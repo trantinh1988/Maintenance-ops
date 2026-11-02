@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Spin, Tabs, message } from 'antd'
+import { Alert, Segmented, Spin, message } from 'antd'
 import dayjs from 'dayjs'
 import StaffAssignFilterBar from './StaffAssignFilterBar'
 import StaffAssignMetricCards from './StaffAssignMetricCards'
 import StaffAssignSummaryTable from './StaffAssignSummaryTable'
 import AssignmentDetailDrawer from './AssignmentDetailDrawer'
 import StaffWorkTimelineDrawer from './StaffWorkTimelineDrawer'
+import KpiMethodPopover from './KpiMethodPopover'
 import {
   buildStatsQueryParams,
   defaultStatsPreset,
@@ -29,8 +30,8 @@ import './staffAssignmentStats.css'
 const ALL_SOURCES = STAFF_STATS_SOURCES.map((s) => s.value)
 
 /**
- * Tab Thống kê Phân công Nhân sự — Lịch công tác.
- * Tách 2 tab nhỏ: Kỹ thuật / Đội ngoài.
+ * Tab Thống kê KPI của Lịch công tác — phân công theo Người phụ trách / Nhân sự thực hiện, điểm KPI.
+ * Chọn nhóm Kỹ thuật / Đội ngoài bằng nút chọn (không lồng tab trong tab).
  */
 export default function StaffAssignmentStatsPage({
   userOptions = [],
@@ -195,13 +196,15 @@ export default function StaffAssignmentStatsPage({
 
   return (
     <div className="sas-page">
-      <Tabs
-        className="sas-dept-tabs"
-        activeKey={deptTab}
-        onChange={handleDeptTabChange}
-        size={isMobile ? 'small' : 'middle'}
-        items={STAFF_STATS_DEPT_TABS}
-      />
+      <div className="sas-head">
+        <Segmented
+          className="sas-dept-tabs"
+          value={deptTab}
+          onChange={handleDeptTabChange}
+          options={STAFF_STATS_DEPT_TABS.map((t) => ({ value: t.key, label: t.label }))}
+        />
+        <KpiMethodPopover />
+      </div>
 
       <StaffAssignFilterBar
         presetKey={presetKey}
@@ -227,6 +230,29 @@ export default function StaffAssignmentStatsPage({
 
       {error ? (
         <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />
+      ) : null}
+      {!error && employees.length > 0 && employees.every((e) => e.kpi_detail?.too_short) ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="Kỳ đang chọn dưới 5 ngày công nên chưa chấm KPI — chọn Tháng này / Tháng trước để xem điểm và xếp loại. Số việc và công quy đổi vẫn hiển thị."
+        />
+      ) : null}
+      {!error && (metrics.kpi_partial || (metrics.kpi_until && metrics.kpi_until < dateToStr)) ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={[
+            metrics.kpi_until && metrics.kpi_until < dateToStr
+              ? `KPI tính tới hôm nay (${dayjs(metrics.kpi_until).format('DD/MM')}); số việc gồm cả lịch đã lên tới ${dayjs(dateToStr).format('DD/MM')}.`
+              : null,
+            metrics.kpi_partial
+              ? 'Đang lọc nguồn / vai trò: số việc theo bộ lọc, KPI vẫn tính trên toàn bộ việc của mỗi người.'
+              : null,
+          ].filter(Boolean).join(' ')}
+        />
       ) : null}
 
       <Spin spinning={loading}>

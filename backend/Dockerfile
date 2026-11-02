@@ -14,6 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     default-mysql-client \
     pkg-config \
     curl \
+    libglib2.0-0 \
+    tesseract-ocr \
+    tesseract-ocr-vie \
+    tesseract-ocr-eng \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # sharing=locked: backend, backup-cron và plan-cache-warmer build song song

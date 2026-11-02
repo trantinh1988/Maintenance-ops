@@ -1,15 +1,15 @@
-"""Admin-only activity feed API."""
+"""Luồng hoạt động quản trị — quyền xem Log (system_log)."""
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from app.models import AdminActivityEvent
-from app.permissions import IsAdminUser
+from app.permissions import CanViewSystemLog
 from app.serializers import AdminActivityEventSerializer
 
 
 class AdminActivityFeedView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, CanViewSystemLog]
     # Poll nhẹ mỗi 10s — không tính vào UserRateThrottle toàn cục (tránh chiếm ~360 req/giờ).
     throttle_classes = []
 

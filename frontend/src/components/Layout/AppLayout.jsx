@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, Suspense } from 'react'
+import { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   Layout,
@@ -29,7 +29,6 @@ import {
   BarChartOutlined,
   UsergroupAddOutlined,
   DatabaseOutlined,
-  MenuOutlined,
   ProjectOutlined,
   SolutionOutlined,
   ApartmentOutlined,
@@ -39,7 +38,6 @@ import {
   ScheduleOutlined,
   InboxOutlined,
   FundProjectionScreenOutlined,
-  SearchOutlined,
   FolderOpenOutlined,
   FileTextOutlined,
   ProfileOutlined,
@@ -48,90 +46,87 @@ import {
   CalculatorOutlined,
   KeyOutlined,
   CheckSquareOutlined,
+  RobotOutlined,
+  SearchOutlined,
+  FieldTimeOutlined,
+  AuditOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
-import { filterMenuItems } from '../../utils/permissions'
+import { filterMenuItems, hasPermission } from '../../utils/permissions'
 import { buildSidebarMenuItems } from '../../utils/navigationConfig'
 import useAutoLogout from '../../hooks/useAutoLogout'
 import useDocumentTitle from '../../hooks/useDocumentTitle'
 import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
 import ProfileModal from '../ProfileModal'
-import BotSearchWidget from '../../features/botSearch/BotSearchWidget'
-import QuickActionFAB from '../../features/quickActionFab'
 import BellNotifications from './BellNotifications'
+import AssistantIcon from '../../features/dataAssistant/AssistantIcon'
+import QuickCreateButton from './QuickCreateButton'
+import MobileBottomNav from './MobileBottomNav'
+import CommandPalette from './CommandPalette'
+import useNavBadges from '../../hooks/useNavBadges'
 import './appLayoutMobile.css'
 
+// Tải khi mở lần đầu; giữ mount sau đó để câu hỏi đang chạy vẫn nhận kết quả khi đóng drawer.
+const AssistantDrawer = lazy(() => import('../../features/dataAssistant/AssistantDrawer'))
+
+// Component (không phải element) — mỗi lần resolve tạo <Icon /> mới.
+// Cùng một React element dùng cho cả nhóm + mục con (vd. SettingOutlined) sẽ
+// bị React chỉ gắn một chỗ → mục «Cài đặt» có thể biến mất khỏi menu.
 const MENU_ICON_MAP = {
-  DashboardOutlined: <DashboardOutlined />,
-  ProjectOutlined: <ProjectOutlined />,
-  BuildOutlined: <BuildOutlined />,
-  HomeOutlined: <HomeOutlined />,
-  ToolOutlined: <ToolOutlined />,
-  SettingOutlined: <SettingOutlined />,
-  AlertOutlined: <AlertOutlined />,
-  TeamOutlined: <TeamOutlined />,
-  SafetyOutlined: <SafetyOutlined />,
-  BarChartOutlined: <BarChartOutlined />,
-  SolutionOutlined: <SolutionOutlined />,
-  IdcardOutlined: <IdcardOutlined />,
-  CalendarOutlined: <CalendarOutlined />,
-  TrophyOutlined: <TrophyOutlined />,
-  ScheduleOutlined: <ScheduleOutlined />,
-  UserOutlined: <UserOutlined />,
-  DatabaseOutlined: <DatabaseOutlined />,
-  HistoryOutlined: <HistoryOutlined />,
-  UsergroupAddOutlined: <UsergroupAddOutlined />,
-  AppstoreOutlined: <AppstoreOutlined />,
-  FileOutlined: <FileOutlined />,
-  UnorderedListOutlined: <UnorderedListOutlined />,
-  ApartmentOutlined: <ApartmentOutlined />,
-  InboxOutlined: <InboxOutlined />,
-  FundProjectionScreenOutlined: <FundProjectionScreenOutlined />,
-  FolderOpenOutlined: <FolderOpenOutlined />,
-  FileTextOutlined: <FileTextOutlined />,
-  ProfileOutlined: <ProfileOutlined />,
-  CloudServerOutlined: <CloudServerOutlined />,
-  SendOutlined: <SendOutlined />,
-  CalculatorOutlined: <CalculatorOutlined />,
-  KeyOutlined: <KeyOutlined />,
-  CheckSquareOutlined: <CheckSquareOutlined />,
+  DashboardOutlined,
+  ProjectOutlined,
+  BuildOutlined,
+  HomeOutlined,
+  ToolOutlined,
+  SettingOutlined,
+  AlertOutlined,
+  TeamOutlined,
+  SafetyOutlined,
+  BarChartOutlined,
+  SolutionOutlined,
+  IdcardOutlined,
+  CalendarOutlined,
+  TrophyOutlined,
+  ScheduleOutlined,
+  UserOutlined,
+  DatabaseOutlined,
+  HistoryOutlined,
+  UsergroupAddOutlined,
+  AppstoreOutlined,
+  FileOutlined,
+  UnorderedListOutlined,
+  ApartmentOutlined,
+  InboxOutlined,
+  FundProjectionScreenOutlined,
+  FolderOpenOutlined,
+  FileTextOutlined,
+  ProfileOutlined,
+  CloudServerOutlined,
+  SendOutlined,
+  CalculatorOutlined,
+  KeyOutlined,
+  CheckSquareOutlined,
+  RobotOutlined,
+  FieldTimeOutlined,
+  AuditOutlined,
 }
 
-const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlined />
-
-/** Shortcut ưu tiên trên mobile — lọc theo quyền menu thực tế */
-const MOBILE_SHORTCUT_CANDIDATES = [
-  { path: '/assignments/add', label: 'Bảo trì', iconName: 'CalendarOutlined' },
-  { path: '/incidents', label: 'Sự cố', iconName: 'AlertOutlined' },
-  { path: '/repairs', label: 'Sửa chữa', iconName: 'ToolOutlined' },
-  { path: '/assignments/construction', label: 'Hạng mục nhỏ', iconName: 'ApartmentOutlined' },
-  { path: '/projects', label: 'Dự án', iconName: 'ProjectOutlined' },
-  { path: '/', label: 'Dashboard', iconName: 'DashboardOutlined' },
-  { path: '/buildings/list', label: 'Công trình', iconName: 'HomeOutlined' },
-  { path: '/reports/employee', label: 'Lịch CT', iconName: 'ScheduleOutlined' },
-  { path: '/equipment', label: 'Thiết bị', iconName: 'ToolOutlined' },
-]
+const resolveMenuIcon = (iconName) => {
+  const Icon = MENU_ICON_MAP[iconName] || AppstoreOutlined
+  return <Icon />
+}
 
 function getOpenMenuGroups(pathname) {
   const groups = []
-  if (pathname.startsWith('/maintenance') || pathname.startsWith('/buildings') || pathname.startsWith('/equipment')) {
+  // Hồ sơ bảo trì: Kế hoạch · Biên bản · Lịch sử (Tổng quan / Bảo hành nằm ngoài nhóm)
+  if (
+    pathname === '/maintenance'
+    || pathname.startsWith('/maintenance/projects')
+    || pathname.startsWith('/maintenance/reports')
+    || pathname.startsWith('/maintenance/history')
+  ) {
     groups.push('/maintenance')
-  }
-  if (
-    pathname.startsWith('/construction-mgmt') ||
-    pathname.startsWith('/projects') ||
-    pathname.startsWith('/assignments/construction')
-  ) {
-    groups.push('/construction-mgmt')
-  }
-  if (
-    pathname.startsWith('/incidents') ||
-    pathname.startsWith('/repairs') ||
-    pathname.startsWith('/incidents-repairs') ||
-    (pathname.startsWith('/assignments') && !pathname.startsWith('/assignments/construction'))
-  ) {
-    groups.push('/incidents-repairs')
   }
   if (
     pathname.startsWith('/users')
@@ -139,19 +134,36 @@ function getOpenMenuGroups(pathname) {
     || pathname.startsWith('/log')
     || pathname.startsWith('/system/host')
     || pathname.startsWith('/system/telegram')
+    || pathname.startsWith('/system/settings')
   ) {
     groups.push('/users-menu')
   }
-  if (pathname.startsWith('/hr') || pathname.startsWith('/reports')) {
+  if (pathname.startsWith('/hr') && !pathname.startsWith('/hr/overview')) {
     groups.push('/hr-menu')
-  }
-  if (pathname.startsWith('/materials')) {
-    // leaf item — no group
   }
   if (pathname.startsWith('/resources')) {
     groups.push('/resources')
   }
   return groups
+}
+
+/** Gắn số (badge) vào nhãn menu — số lấy từ trang Hôm nay, xem hooks/useNavBadges */
+function withMenuBadges(items, badges) {
+  if (!badges || Object.keys(badges).length === 0) return items
+  return items.map((item) => {
+    if (item.children?.length) return { ...item, children: withMenuBadges(item.children, badges) }
+    const badge = badges[item.key]
+    if (!badge) return item
+    return {
+      ...item,
+      label: (
+        <span className="app-menu-label" title={badge.title}>
+          <span className="app-menu-label-text">{item.label}</span>
+          <span className={`app-menu-badge is-${badge.tone}`}>{badge.count > 99 ? '99+' : badge.count}</span>
+        </span>
+      ),
+    }
+  })
 }
 
 function getSelectedMenuKeys(pathname, search = '') {
@@ -162,26 +174,9 @@ function getSelectedMenuKeys(pathname, search = '') {
   if (pathname.startsWith('/buildings')) keys.push('/buildings/list', '/buildings')
   if (pathname.startsWith('/projects')) keys.push('/projects')
   if (pathname.startsWith('/construction-mgmt')) keys.push('/construction-mgmt/overview')
-  if (
-    pathname.startsWith('/users')
-    || pathname.startsWith('/backup')
-    || pathname.startsWith('/log')
-    || pathname.startsWith('/system/host')
-    || pathname.startsWith('/system/telegram')
-  ) {
-    keys.push('/users-menu')
-  }
-  if (
-    pathname.startsWith('/incidents') ||
-    pathname.startsWith('/repairs') ||
-    pathname.startsWith('/incidents-repairs') ||
-    (pathname.startsWith('/assignments') && !pathname.startsWith('/assignments/construction'))
-  ) {
-    keys.push('/incidents-repairs')
-  }
+  // Chỉ chọn leaf — key nhóm (/users-menu, …) để ở openKeys, không đưa vào selectedKeys
+  // (Ant Design coi selectedKeys là mục đang chọn; nhét key submenu dễ lệch highlight).
   if (pathname.startsWith('/repairs')) keys.push('/repairs')
-  if (pathname.startsWith('/hr')) keys.push('/hr-menu')
-  if (pathname.startsWith('/resources')) keys.push('/resources')
   return keys
 }
 
@@ -195,13 +190,15 @@ function collectLeafPaths(items, set = new Set()) {
 
 const { Header, Sider, Content } = Layout
 
+/** menuKey của nhóm Hệ thống trong NAVIGATION_TREE — ghim ở đáy sidebar desktop */
+const SYSTEM_MENU_KEY = '/users-menu'
+
 const WELCOME_GREETING_KEY = 'mo:welcome-greeting'
 
 const AppLayout = () => {
   const [collapsed, setCollapsed] = useState(false)
   const [openMenuKeys, setOpenMenuKeys] = useState([])
   const [mobileMenuVisible, setMobileMenuVisible] = useState(false)
-  const [botSearchOpen, setBotSearchOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
   const [showWelcomeGreeting, setShowWelcomeGreeting] = useState(
@@ -216,16 +213,32 @@ const AppLayout = () => {
   useDocumentTitle()
   useAdminActivityFeed(user)
   const pageHeading = resolvePageHeading(location.pathname, location.search)
+  const canUseAssistant = hasPermission(user, 'data_assistant', 'view')
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [assistantMounted, setAssistantMounted] = useState(false)
+  const openAssistant = useCallback(() => {
+    setAssistantMounted(true)
+    setAssistantOpen(true)
+  }, [])
 
-  const openIncidentModal = useCallback(() => {
-    navigate('/incidents?create=1')
-  }, [navigate])
-  const openRepairModal = useCallback(() => {
-    navigate('/repairs?create=1')
-  }, [navigate])
-  const openMaintenanceModal = useCallback(() => {
-    navigate('/assignments/add?create=1')
-  }, [navigate])
+  // Bot Search (kính lúp) đã gỡ: xóa chỉ mục cũ còn lưu trong IndexedDB của trình duyệt
+  useEffect(() => {
+    try {
+      window.indexedDB?.deleteDatabase('mo_bot_search')
+    } catch {
+      // trình duyệt chặn IndexedDB — bỏ qua
+    }
+  }, [])
+
+  // ?assistant=1 (từ /assistant) → mở drawer rồi bỏ tham số khỏi URL
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    if (params.get('assistant') !== '1') return
+    params.delete('assistant')
+    if (canUseAssistant) openAssistant()
+    const rest = params.toString()
+    navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true })
+  }, [location.pathname, location.search, canUseAssistant, openAssistant, navigate])
 
   const [siderWidth, setSiderWidth] = useState(250)
   const [siderCollapsedWidth, setSiderCollapsedWidth] = useState(80)
@@ -285,12 +298,35 @@ const AppLayout = () => {
   )
 
   const allowedLeafPaths = useMemo(() => collectLeafPaths(menuItems), [menuItems])
-
-  const mobileShortcuts = useMemo(
-    () =>
-      MOBILE_SHORTCUT_CANDIDATES.filter((item) => allowedLeafPaths.has(item.path)).slice(0, 8),
-    [allowedLeafPaths]
+  const navBadges = useNavBadges(user)
+  const menuItemsWithBadges = useMemo(() => withMenuBadges(menuItems, navBadges), [menuItems, navBadges])
+  // Desktop: "Hệ thống" ghim ở đáy sidebar (mở sang phải), phần còn lại cuộn trong vùng riêng
+  const siderMainItems = useMemo(
+    () => menuItemsWithBadges.filter((item) => item.key !== SYSTEM_MENU_KEY),
+    [menuItemsWithBadges]
   )
+  const siderPinnedItems = useMemo(
+    () => menuItemsWithBadges.filter((item) => item.key === SYSTEM_MENU_KEY),
+    [menuItemsWithBadges]
+  )
+
+  // Ô tìm nhanh: Ctrl+K / ⌘K ở mọi trang
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [assistantSeed, setAssistantSeed] = useState(null)
+  useEffect(() => {
+    const onKey = (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'k' || event.key === 'K')) {
+        event.preventDefault()
+        setPaletteOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const askAssistant = useCallback((text) => {
+    setAssistantSeed({ text, at: Date.now() })
+    openAssistant()
+  }, [openAssistant])
 
   const selectedKeys = useMemo(
     () => getSelectedMenuKeys(location.pathname, location.search),
@@ -338,7 +374,10 @@ const AppLayout = () => {
   const contentMarginLeft = isMobile ? 0 : (collapsed ? siderCollapsedWidth : siderWidth)
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
+    <Layout
+      style={{ minHeight: '100vh', background: 'transparent' }}
+      className={isMobile ? 'app-has-bottom-nav' : undefined}
+    >
       {!isMobile && (
         <Sider
           collapsible
@@ -355,8 +394,7 @@ const AppLayout = () => {
             top: 0,
             bottom: 0,
             height: '100vh',
-            overflowY: 'auto',
-            overflowX: 'hidden',
+            overflow: 'hidden',
             zIndex: 1000,
           }}
         >
@@ -378,16 +416,32 @@ const AppLayout = () => {
               </>
             )}
           </div>
-          <Menu
-            theme="dark"
-            mode="inline"
-            selectedKeys={selectedKeys}
-            openKeys={openMenuKeys}
-            onOpenChange={setOpenMenuKeys}
-            items={menuItems}
-            onClick={handleMenuClick}
-            className="app-sider-menu"
-          />
+          {/* Menu cuộn trong vùng riêng: trước đây cả sidebar cuộn và mục cuối nằm dưới nút thu gọn (bị che) */}
+          <div className="app-sider-scroll">
+            <Menu
+              theme="dark"
+              mode="inline"
+              selectedKeys={selectedKeys}
+              openKeys={openMenuKeys}
+              onOpenChange={setOpenMenuKeys}
+              items={siderMainItems}
+              onClick={handleMenuClick}
+              className="app-sider-menu"
+            />
+          </div>
+          {siderPinnedItems.length > 0 && (
+            <div className="app-sider-pinned">
+              <Menu
+                theme="dark"
+                mode="vertical"
+                selectedKeys={selectedKeys}
+                items={siderPinnedItems}
+                onClick={handleMenuClick}
+                className="app-sider-menu"
+                triggerSubMenuAction="click"
+              />
+            </div>
+          )}
         </Sider>
       )}
 
@@ -433,7 +487,7 @@ const AppLayout = () => {
             selectedKeys={selectedKeys}
             openKeys={openMenuKeys}
             onOpenChange={setOpenMenuKeys}
-            items={menuItems}
+            items={menuItemsWithBadges}
             onClick={({ key }) => {
               handleMenuClick({ key })
               setMobileMenuVisible(false)
@@ -476,27 +530,19 @@ const AppLayout = () => {
               minWidth: 0,
             }}
           >
-            {isMobile && (
-              <Button
-                type="text"
-                icon={<MenuOutlined />}
-                onClick={() => setMobileMenuVisible(true)}
-                aria-label="Mở menu"
-                className="app-mobile-menu-btn"
-                style={{
-                  fontSize: 20,
-                  flexShrink: 0,
-                  width: 44,
-                  height: 44,
-                  minWidth: 44,
-                  padding: 0,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              />
-            )}
             <h1 className="app-header-title">{pageHeading}</h1>
+            {!isMobile && (
+              <button
+                type="button"
+                className="app-header-search"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Tìm nhanh (Ctrl+K)"
+              >
+                <SearchOutlined />
+                <span className="app-header-search-text">Tìm mã phiếu, công trình, nhân viên…</span>
+                <kbd>Ctrl K</kbd>
+              </button>
+            )}
           </div>
           {showWelcomeGreeting && (
             <div
@@ -524,16 +570,27 @@ const AppLayout = () => {
               minWidth: 0,
             }}
           >
+            {!isMobile && <QuickCreateButton user={user} isMobile={false} resolveIcon={resolveMenuIcon} />}
             <Space size={2} className="app-header-quick-actions" align="center">
-              <Tooltip title="Tìm kiếm nhanh (Ctrl+K)" placement="bottom">
+              {isMobile && (
                 <Button
                   type="text"
-                  icon={<SearchOutlined style={{ fontSize: isMobile ? 18 : 20 }} />}
-                  className="app-header-search-btn"
-                  aria-label="Tìm kiếm nhanh"
-                  onClick={() => setBotSearchOpen(true)}
+                  icon={<SearchOutlined style={{ fontSize: 20 }} />}
+                  aria-label="Tìm nhanh"
+                  onClick={() => setPaletteOpen(true)}
                 />
-              </Tooltip>
+              )}
+              {canUseAssistant && (
+                <Tooltip title="Trợ lý tra cứu — hỏi số liệu bằng tiếng Việt" placement="bottom">
+                  <Button
+                    type="text"
+                    icon={<AssistantIcon style={{ fontSize: isMobile ? 20 : 22 }} />}
+                    className="app-header-assistant-btn"
+                    aria-label="Trợ lý tra cứu"
+                    onClick={openAssistant}
+                  />
+                </Tooltip>
+              )}
               <BellNotifications user={user} isMobile={isMobile} />
             </Space>
             <Dropdown
@@ -557,27 +614,6 @@ const AppLayout = () => {
           </Space>
         </Header>
 
-        {isMobile && mobileShortcuts.length > 0 && (
-          <div className="app-mobile-shortcuts" role="navigation" aria-label="Lối tắt nhanh">
-            {mobileShortcuts.map((item) => {
-              const active =
-                location.pathname === item.path ||
-                (item.path !== '/' && location.pathname.startsWith(item.path))
-              return (
-                <button
-                  key={item.path}
-                  type="button"
-                  className={`app-mobile-shortcut-chip${active ? ' is-active' : ''}`}
-                  onClick={() => navigate(item.path)}
-                >
-                  {resolveMenuIcon(item.iconName)}
-                  <span>{item.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
         <Content
           style={{ minHeight: 'var(--layout-content-min-height, calc(100vh - 112px))' }}
           className="app-layout-content"
@@ -595,18 +631,35 @@ const AppLayout = () => {
           </div>
         </Content>
       </Layout>
+      {isMobile && (
+        <MobileBottomNav
+          user={user}
+          allowedPaths={allowedLeafPaths}
+          badges={navBadges}
+          resolveIcon={resolveMenuIcon}
+          onOpenMenu={() => setMobileMenuVisible(true)}
+          onOpenSearch={() => setPaletteOpen(true)}
+        />
+      )}
       <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
-      <BotSearchWidget
-        open={botSearchOpen}
-        onOpenChange={setBotSearchOpen}
-        showFab={false}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        user={user}
+        allowedPaths={allowedLeafPaths}
+        resolveIcon={resolveMenuIcon}
+        onAskAssistant={canUseAssistant ? askAssistant : null}
       />
-      <QuickActionFAB
-        openIncidentModal={openIncidentModal}
-        openRepairModal={openRepairModal}
-        openMaintenanceModal={openMaintenanceModal}
-        visible={!botSearchOpen && !isMobile}
-      />
+      {canUseAssistant && assistantMounted && (
+        <Suspense fallback={null}>
+          <AssistantDrawer
+            open={assistantOpen}
+            onClose={() => setAssistantOpen(false)}
+            isMobile={isMobile}
+            draftSeed={assistantSeed}
+          />
+        </Suspense>
+      )}
     </Layout>
   )
 }

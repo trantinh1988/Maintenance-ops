@@ -2,7 +2,9 @@
 Warehouse / materials lifecycle: checkout, checkin, auto-create Repair,
 resolve assignment location from Điều phối công việc.
 """
-from django.db import transaction
+from datetime import timedelta
+
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -10,6 +12,8 @@ from rest_framework.exceptions import ValidationError
 from app.models import (
     EquipmentAsset,
     EquipmentMovement,
+    EquipmentMovementEvent,
+    Incident,
     Repair,
     Project,
     Building,
@@ -18,12 +22,113 @@ from app.models import (
     ConstructionWorkAssignment,
     ConstructionWorkDailyStaffing,
     ProjectTaskDailyStaffing,
+    User,
     UserBuildingAssignment,
 )
 
 
 ACTIVE_TASK_STATUSES = ('active', 'in_progress')
 COMPLETED_TASK_STATUSES = ('completed', 'done')
+
+# Đã xuất kho = đang ở chỗ người mượn (dự án / bảo trì / sự cố / thi công / cá nhân / phiếu sửa chữa)
+ALLOCATED_LIFECYCLE_STATUSES = (
+    EquipmentAsset.LIFECYCLE_ALLOCATED_PROJECT,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_REPAIR,
+)
+# Thiết bị hỏng của chính kho, chờ xử lý tiếp
+EXCEPTION_LIFECYCLE_STATUSES = (
+    EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
+    EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT,
+)
+CONDITION_VALUES = {'good', 'fair', 'damaged'}
+MAX_BATCH_ITEMS = 100
+# Cho phép lệch giờ máy người dùng một chút khi ghi giờ trả
+RETURN_CLOCK_SKEW_MINUTES = 10
+
+
+def first_error_message(exc):
+    """Câu lỗi đầu tiên trong ValidationError (dict / list / chuỗi)."""
+    detail = getattr(exc, 'detail', exc)
+    while isinstance(detail, (dict, list)):
+        if not detail:
+            return ''
+        detail = next(iter(detail.values())) if isinstance(detail, dict) else detail[0]
+    return str(detail)
+
+
+def _active_borrower(borrower_id, field='borrower_id'):
+    """Người mượn / người giữ phải là nhân viên còn làm việc."""
+    try:
+        pk = int(borrower_id)
+    except (TypeError, ValueError):
+        raise ValidationError({field: 'Bắt buộc chọn người mượn.'})
+    user = User.objects.filter(pk=pk).first()
+    if not user:
+        raise ValidationError({field: 'Không tìm thấy nhân viên.'})
+    if (user.status or '') != 'active' or getattr(user, 'is_terminated', False):
+        raise ValidationError({field: f'{user.full_name or user.username} đã ngừng hoạt động hoặc nghỉ việc.'})
+    return user
+
+
+def _clean_ids(raw, field):
+    if not isinstance(raw, (list, tuple)):
+        raise ValidationError({field: 'Phải là danh sách.'})
+    ids = []
+    for value in raw:
+        try:
+            pk = int(value)
+        except (TypeError, ValueError):
+            raise ValidationError({field: 'Mã không hợp lệ.'})
+        if pk not in ids:
+            ids.append(pk)
+    if not ids:
+        raise ValidationError({field: 'Chọn ít nhất một thiết bị.'})
+    if len(ids) > MAX_BATCH_ITEMS:
+        raise ValidationError({field: f'Tối đa {MAX_BATCH_ITEMS} thiết bị một lần.'})
+    return ids
+
+
+def log_event(movement, kind, actor=None, note='', **data):
+    """Ghi một dòng nhật ký phiếu (xuất, chuyển, gia hạn, cố định, nhận trả, việc đã xong)."""
+    return EquipmentMovementEvent.objects.create(
+        movement=movement,
+        kind=kind,
+        actor=actor if getattr(actor, 'pk', None) else None,
+        note=(note or '')[:2000],
+        data={k: v for k, v in data.items() if v not in (None, '')},
+    )
+
+
+def _iso(dt):
+    return dt.isoformat() if dt else None
+
+
+LOCATION_MODE_AUTO = 'auto'
+LOCATION_MODE_LOCK = 'lock'
+LOCATION_MODE_FOLLOW = 'follow'
+
+
+def _wants_location_lock(data, asset, destination_type):
+    """
+    Cố định tại công trình hay đi theo người mượn:
+    location_mode = lock | follow | auto (mặc định: theo loại vật tư «Để tại công trình»).
+    Vẫn nhận location_locked (bool) kiểu cũ.
+    """
+    if destination_type not in _SITE_LOCK_DESTINATIONS:
+        return False
+    mode = (data.get('location_mode') or '').strip().lower()
+    if mode == LOCATION_MODE_LOCK:
+        return True
+    if mode == LOCATION_MODE_FOLLOW:
+        return False
+    if not mode and 'location_locked' in data:
+        return _as_bool(data.get('location_locked'))
+    category = getattr(asset, 'category', None)
+    return bool(category and category.stays_on_site)
 
 
 def resolve_movement_building_name(movement):
@@ -347,16 +452,18 @@ def resolve_borrower_assignment(borrower_id, destination_type):
             raise ValidationError({'borrower_id': no_assignment_msg})
         last = _last_task_by_end(qs)
 
-        expected = (last.end_date or last.execution_date) if last else (current.end_date or current.execution_date)
+        # Hạn trả = hết việc hiện tại (không phải việc cuối cùng trong lịch) — xong việc là phải trả / chuyển
         current_end = current.end_date or current.execution_date
+        schedule_end = (last.end_date or last.execution_date) if last else current_end
         result.update({
             'building_id': current.building_id,
             'building_name': current.building.name if current.building_id else None,
             'region': getattr(current.building, 'region', None) if current.building_id else None,
             'personnel_task_id': current.id,
             'maintenance_dot': current.so_thu_tu_dot,
-            'expected_return_at': expected.isoformat() if expected else None,
+            'expected_return_at': current_end.isoformat() if current_end else None,
             'current_expected_return_at': current_end.isoformat() if current_end else None,
+            'schedule_end_at': schedule_end.isoformat() if schedule_end else None,
             'purpose_label': (
                 f"{'BT' if work_type == 'maintenance' else 'SC'} "
                 f"{current.building.name if current.building_id else ''}"
@@ -372,13 +479,14 @@ def resolve_borrower_assignment(borrower_id, destination_type):
             active = _construction_works_for_checkout(borrower_id)
             last = _last_construction_by_end(active)
             current_end = work.end_date or work.start_date
-            expected = (last.end_date or last.start_date) if last else current_end
+            schedule_end = (last.end_date or last.start_date) if last else current_end
             place = work.building_name or work.name
             result.update({
                 'construction_work_id': work.id,
                 'construction_work_name': work.name,
                 'building_name': place,
-                'expected_return_at': expected.isoformat() if expected else None,
+                'expected_return_at': current_end.isoformat() if current_end else None,
+                'schedule_end_at': schedule_end.isoformat() if schedule_end else None,
                 'current_expected_return_at': current_end.isoformat() if current_end else None,
                 'purpose_label': f'Thi công {place}',
                 'current_task_label': work.name,
@@ -421,20 +529,6 @@ def _last_task_by_end(qs):
     return max(tasks, key=sort_key)
 
 
-def resolve_next_maintenance_task(borrower_id, after_task=None):
-    """Task bảo trì active tiếp theo của người mượn (sau task vừa hoàn thành)."""
-    qs = _personnel_tasks_for_borrower(borrower_id, 'maintenance').order_by('execution_date', 'id')
-    if after_task and after_task.execution_date:
-        nxt = qs.filter(execution_date__gt=after_task.execution_date).first()
-        if nxt:
-            return nxt
-    now = timezone.now()
-    return (
-        qs.filter(execution_date__lte=now).order_by('-execution_date').first()
-        or qs.filter(execution_date__gte=now).order_by('execution_date').first()
-    )
-
-
 def _without_activity_log(fn):
     """Hiệu ứng phụ (đổi công trình phiếu kho) không tạo thêm dòng log."""
 
@@ -448,73 +542,28 @@ def _without_activity_log(fn):
     return wrapper
 
 
-@transaction.atomic
-@_without_activity_log
 def advance_assets_after_personnel_task_completed(task):
     """
-    Khi task bảo trì/sự cố hoàn thành: chuyển thiết bị đang mượn
-    sang công trình task tiếp theo theo lịch phân công.
+    Việc bảo trì / sự cố hoàn thành: KHÔNG tự đổi phiếu mượn sang việc tiếp theo nữa
+    (trước đây sửa ngầm công trình + hạn trả, thủ kho mất kiểm soát).
+    Chỉ báo người mượn rằng thiết bị cần trả hoặc nhờ thủ kho chuyển; phiếu hiện ở nhóm
+    "Việc đã xong, chưa trả" trên tab Đang mượn.
     """
     if not task or task.work_type not in ('maintenance', 'incident'):
         return 0
     if task.status not in COMPLETED_TASK_STATUSES:
         return 0
-
-    user_ids = set(
-        UserBuildingAssignment.objects.filter(personnel_task=task).values_list('user_id', flat=True)
+    ids = list(
+        EquipmentMovement.objects.filter(
+            status=EquipmentMovement.STATUS_OPEN, personnel_task=task, asset__status='active',
+        ).values_list('id', flat=True)
     )
-    if task.leader_id:
-        user_ids.add(task.leader_id)
-    if not user_ids:
-        return 0
-
-    dest = (
-        EquipmentMovement.DEST_MAINTENANCE
-        if task.work_type == 'maintenance'
-        else EquipmentMovement.DEST_INCIDENT
-    )
-    movements = (
-        EquipmentMovement.objects
-        .select_for_update()
-        .select_related('asset')
-        .filter(
-            status=EquipmentMovement.STATUS_OPEN,
-            destination_type=dest,
-            borrower_id__in=user_ids,
-        )
-    )
-    updated = 0
-    for mov in movements:
-        if mov.location_locked:
-            continue
-        nxt = resolve_next_maintenance_task(mov.borrower_id, after_task=task) if dest == EquipmentMovement.DEST_MAINTENANCE else None
-        if dest == EquipmentMovement.DEST_INCIDENT:
-            nxt = (
-                _personnel_tasks_for_borrower(mov.borrower_id, 'incident')
-                .exclude(pk=task.pk)
-                .order_by('execution_date')
-                .first()
-            )
-        if not nxt:
-            continue
-        mov.building_id = nxt.building_id
-        mov.personnel_task_id = nxt.id
-        mov.maintenance_dot = nxt.so_thu_tu_dot
-        mov.region_snapshot = getattr(nxt.building, 'region', None) if nxt.building_id else mov.region_snapshot
-        last = _last_task_by_end(_personnel_tasks_for_borrower(mov.borrower_id, task.work_type))
-        if last and (last.end_date or last.execution_date):
-            mov.expected_return_at = last.end_date or last.execution_date
-        mov.purpose_label = (
-            f"{'BT' if task.work_type == 'maintenance' else 'SC'} "
-            f"{nxt.building.name if nxt.building_id else ''}"
-            f"{f' – đợt {nxt.so_thu_tu_dot}' if nxt.so_thu_tu_dot else ''}"
-        ).strip()
-        mov.save()
-        asset = mov.asset
-        asset.current_building_id = nxt.building_id
-        asset.save(update_fields=['current_building', 'updated_at'])
-        updated += 1
-    return updated
+    for movement in EquipmentMovement.objects.filter(pk__in=ids):
+        log_event(movement, EquipmentMovementEvent.KIND_WORK_DONE, note=str(task)[:200])
+    if ids:
+        from app.services.warehouse_notify import queue_work_done_notice
+        queue_work_done_notice(ids)
+    return len(ids)
 
 
 def _construction_user_ids(work):
@@ -662,68 +711,52 @@ def _last_construction_by_end(works):
     return max(works, key=end_key)
 
 
-@transaction.atomic
-@_without_activity_log
 def advance_assets_after_construction_work_completed(work):
-    """
-    Khi hạng mục thi công hoàn thành: chuyển thiết bị đang mượn cho thi công
-    sang hạng mục thi công tiếp theo của người mượn.
-    Không có hạng mục tiếp theo thì giữ nguyên công trình cuối (để báo quá hạn nếu chưa trả).
-    """
+    """Hạng mục thi công hoàn thành: báo người mượn trả / chuyển, không tự sửa phiếu (xem hàm bảo trì)."""
     if not work or work.status != 'completed':
         return 0
-    user_ids = _construction_user_ids(work)
-    if not user_ids:
-        return 0
-
-    movements = (
-        EquipmentMovement.objects
-        .select_for_update()
-        .select_related('asset')
-        .filter(
-            status=EquipmentMovement.STATUS_OPEN,
-            destination_type=EquipmentMovement.DEST_CONSTRUCTION,
-            borrower_id__in=user_ids,
-        )
+    ids = list(
+        EquipmentMovement.objects.filter(
+            status=EquipmentMovement.STATUS_OPEN, construction_work=work, asset__status='active',
+        ).values_list('id', flat=True)
     )
-    updated = 0
-    for mov in movements:
-        if mov.location_locked:
+    for movement in EquipmentMovement.objects.filter(pk__in=ids):
+        log_event(movement, EquipmentMovementEvent.KIND_WORK_DONE, note=work.name[:200])
+    if ids:
+        from app.services.warehouse_notify import queue_work_done_notice
+        queue_work_done_notice(ids)
+    return len(ids)
+
+
+def _manual_building(building_id):
+    building = Building.objects.filter(pk=building_id, building_type='building').first()
+    if not building:
+        raise ValidationError({'building_id': 'Không tìm thấy công trình.'})
+    return building
+
+
+def _create_checkout_movement(*, slip_code, **fields):
+    """Tạo dòng phiếu với mã PM tuần tự; hai lần xuất cùng lúc không đụng mã nhau."""
+    for _attempt in range(5):
+        code = _next_movement_code()
+        try:
+            with transaction.atomic():
+                return EquipmentMovement.objects.create(code=code, slip_code=slip_code or code, **fields)
+        except IntegrityError:
             continue
-        nxt = resolve_next_construction_work(mov.borrower_id, after_work=work)
-        if not nxt:
-            continue
-        mov.construction_work_id = nxt.id
-        mov.work_context_type = EquipmentMovement.WORK_CONTEXT_CONSTRUCTION
-        mov.work_context_id = nxt.id
-        mov.project = None
-        mov.building = None
-        mov.personnel_task = None
-        mov.purpose_label = f'Thi công {nxt.building_name or nxt.name}'
-        last = _last_construction_by_end(_active_construction_works_for_user(mov.borrower_id))
-        if last and (last.end_date or last.start_date):
-            mov.expected_return_at = last.end_date or last.start_date
-        mov.save()
-        asset = mov.asset
-        asset.current_project = None
-        asset.current_building = None
-        asset.lifecycle_status = EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION
-        asset.save(update_fields=[
-            'current_project', 'current_building', 'lifecycle_status', 'updated_at',
-        ])
-        updated += 1
-    return updated
+    raise ValidationError({'detail': 'Không cấp được số phiếu, hãy thử lại.'})
 
 
 @transaction.atomic
-def checkout_asset(*, asset_id, actor, data):
+def checkout_asset(*, asset_id, actor, data, slip_code=None, notify=True):
     """
     Xuất kho vật tư.
     destination_type: project | maintenance | incident | construction | repair | personal
+    slip_code: ép vào phiếu có sẵn (xuất nhiều thiết bị một lần).
     """
     asset = (
         EquipmentAsset.objects.select_for_update()
-        .select_related('current_movement')
+        .select_related('current_movement', 'category')
         .filter(pk=asset_id)
         .first()
     )
@@ -748,14 +781,9 @@ def checkout_asset(*, asset_id, actor, data):
     if destination_type not in allowed:
         raise ValidationError({'destination_type': 'Loại xuất kho không hợp lệ.'})
 
-    location_locked = (
-        _as_bool(data.get('location_locked'))
-        and destination_type in _SITE_LOCK_DESTINATIONS
-    )
+    location_locked = _wants_location_lock(data, asset, destination_type)
 
-    borrower_id = data.get('borrower_id')
-    if not borrower_id:
-        raise ValidationError({'borrower_id': 'Bắt buộc chọn người mượn.'})
+    borrower_id = _active_borrower(data.get('borrower_id')).id
 
     project = None
     building = None
@@ -779,6 +807,36 @@ def checkout_asset(*, asset_id, actor, data):
         lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_PROJECT
         if not purpose_label:
             purpose_label = f'Dự án {project.code or project.name}'
+
+    elif destination_type == EquipmentMovement.DEST_INCIDENT and data.get('incident_id'):
+        # Chọn đúng sự cố trên form → công trình của sự cố, không đoán theo Điều phối
+        incident = Incident.objects.select_related('building').filter(pk=data.get('incident_id')).first()
+        if not incident:
+            raise ValidationError({'incident_id': 'Không tìm thấy sự cố.'})
+        if incident.status in ('resolved', 'closed', 'cancelled'):
+            raise ValidationError({'incident_id': 'Sự cố đã xử lý xong.'})
+        building = incident.building
+        maintenance_dot = None
+        if not purpose_label:
+            purpose_label = f'SC {incident.title} – {building.name}' if building else f'SC {incident.title}'
+        work_context_type = EquipmentMovement.WORK_CONTEXT_AD_HOC
+        work_context_id = incident.id
+        lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT
+
+    elif destination_type in (
+        EquipmentMovement.DEST_MAINTENANCE,
+        EquipmentMovement.DEST_INCIDENT,
+    ) and data.get('building_id'):
+        # Thủ kho chọn công trình tay (kỹ thuật đi gấp, chưa có việc trên Điều phối)
+        building = _manual_building(data.get('building_id'))
+        personnel_task_id = None
+        maintenance_dot = None
+        if not purpose_label:
+            prefix = 'BT' if destination_type == EquipmentMovement.DEST_MAINTENANCE else 'SC'
+            purpose_label = f'{prefix} {building.name}'
+        work_context_type = EquipmentMovement.WORK_CONTEXT_AD_HOC
+        work_context_id = None
+        lifecycle = _lifecycle_for_destination(destination_type)
 
     elif destination_type in (
         EquipmentMovement.DEST_MAINTENANCE,
@@ -842,7 +900,8 @@ def checkout_asset(*, asset_id, actor, data):
             data = {**data, 'expected_return_at': repair.expected_return_date}
         if not purpose_label:
             purpose_label = f'Sửa chữa #{repair.id} – {repair.equipment_name or repair.building_name or ""}'
-        lifecycle = EquipmentAsset.LIFECYCLE_UNDER_REPAIR
+        # Dụng cụ mang đi làm phiếu sửa chữa — không phải bản thân thiết bị đang hỏng
+        lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_REPAIR
 
     elif destination_type == EquipmentMovement.DEST_PERSONAL:
         # Xuất cá nhân: chỉ người mượn + ngày / bàn giao — không gắn công trình.
@@ -879,8 +938,11 @@ def checkout_asset(*, asset_id, actor, data):
             'expected_return_at': 'Ngày dự kiến trả không được nhỏ hơn ngày mượn.',
         })
 
-    line_code = _next_movement_code()
-    slip_code = resolve_slip_code(
+    condition_out = data.get('condition_out') or 'good'
+    if condition_out not in CONDITION_VALUES:
+        raise ValidationError({'condition_out': 'Tình trạng không hợp lệ.'})
+
+    slip_code = slip_code or resolve_slip_code(
         destination_type=destination_type,
         borrower_id=borrower_id,
         checkout_at=checkout_at,
@@ -888,10 +950,9 @@ def checkout_asset(*, asset_id, actor, data):
         project_id=project.id if project else None,
         construction_work_id=construction_work_id,
         target_repair_id=target_repair_id,
-    ) or line_code
+    )
 
-    movement = EquipmentMovement.objects.create(
-        code=line_code,
+    movement = _create_checkout_movement(
         slip_code=slip_code,
         movement_type=EquipmentMovement.MOVEMENT_CHECKOUT,
         asset=asset,
@@ -911,7 +972,7 @@ def checkout_asset(*, asset_id, actor, data):
         issued_by=actor,
         checkout_at=checkout_at,
         expected_return_at=expected_return_at,
-        condition_out=data.get('condition_out') or 'good',
+        condition_out=condition_out,
         handover_notes_out=data.get('handover_notes_out') or '',
         location_locked=location_locked,
         status=EquipmentMovement.STATUS_OPEN,
@@ -929,15 +990,52 @@ def checkout_asset(*, asset_id, actor, data):
         'lifecycle_status', 'current_project', 'current_building',
         'current_holder', 'current_movement', 'condition_on_hand', 'notes', 'updated_at',
     ])
+    log_event(
+        movement, EquipmentMovementEvent.KIND_CHECKOUT, actor,
+        note=movement.handover_notes_out or '',
+        place=resolve_movement_building_name(movement) or movement.purpose_label,
+        borrower=movement.borrower_id,
+        due=_iso(movement.expected_return_at),
+        locked=movement.location_locked,
+    )
+    if notify:
+        from app.services.warehouse_notify import queue_checkout_notice
+        queue_checkout_notice([movement.id])
     return movement
 
 
 @transaction.atomic
-def checkin_asset(*, movement_id, actor, data):
-    """Trả kho. damage_flag → Repair; replace_flag → pending_replacement."""
+def checkout_assets(*, asset_ids, actor, data):
+    """Xuất nhiều thiết bị cho một người trên cùng một phiếu mượn; lỗi một cái thì không xuất cái nào."""
+    ids = _clean_ids(asset_ids, 'asset_ids')
+    labels = dict(EquipmentAsset.objects.filter(pk__in=ids).values_list('id', 'asset_code'))
+    movements = []
+    slip_code = None
+    for asset_id in ids:
+        try:
+            movement = checkout_asset(
+                asset_id=asset_id, actor=actor, data=data, slip_code=slip_code, notify=False,
+            )
+        except ValidationError as exc:
+            if len(ids) == 1:
+                raise
+            raise ValidationError({'detail': f'{labels.get(asset_id, asset_id)}: {first_error_message(exc)}'})
+        slip_code = slip_code or movement.slip_code
+        movements.append(movement)
+    from app.services.warehouse_notify import queue_checkout_notice
+    queue_checkout_notice([m.id for m in movements])
+    return movements
+
+
+@transaction.atomic
+def checkin_asset(*, movement_id, actor, data, return_slip_code='', notify=True):
+    """
+    Trả kho. damage_flag (hoặc tình trạng Hư hỏng) → tạo phiếu Sửa chữa;
+    replace_flag → Chờ thay thế. return_slip_code: gom vào phiếu trả đã cấp trong cùng lần nhận.
+    """
     movement = (
         EquipmentMovement.objects.select_for_update()
-        .select_related('asset', 'building', 'project')
+        .select_related('asset', 'building', 'project', 'construction_work', 'target_repair')
         .filter(pk=movement_id)
         .first()
     )
@@ -952,9 +1050,17 @@ def checkin_asset(*, movement_id, actor, data):
 
     now = timezone.now()
     condition_in = data.get('condition_in') or 'good'
-    damage_flag = bool(data.get('damage_flag'))
-    replace_flag = bool(data.get('replace_flag'))
+    if condition_in not in CONDITION_VALUES:
+        raise ValidationError({'condition_in': 'Tình trạng không hợp lệ.'})
+    damage_flag = _as_bool(data.get('damage_flag'))
+    replace_flag = _as_bool(data.get('replace_flag'))
     notes_in = data.get('handover_notes_in') or ''
+
+    actual_return_at = _parse_dt(data.get('actual_return_at')) or now
+    if movement.checkout_at and actual_return_at < movement.checkout_at:
+        raise ValidationError({'actual_return_at': 'Ngày trả không được trước ngày mượn.'})
+    if actual_return_at > now + timedelta(minutes=RETURN_CLOCK_SKEW_MINUTES):
+        raise ValidationError({'actual_return_at': 'Ngày trả không được ở tương lai.'})
 
     repair = None
     if replace_flag:
@@ -971,6 +1077,8 @@ def checkin_asset(*, movement_id, actor, data):
             building_name = movement.construction_work.building_name or ''
         elif movement.project_id and movement.project:
             building_name = movement.project.name
+        elif movement.target_repair_id and movement.target_repair:
+            building_name = movement.target_repair.building_name or ''
         repair = Repair.objects.create(
             equipment_asset=asset,
             equipment_name=asset.name,
@@ -986,7 +1094,6 @@ def checkin_asset(*, movement_id, actor, data):
     else:
         lifecycle = EquipmentAsset.LIFECYCLE_IN_STOCK
 
-    actual_return_at = _parse_dt(data.get('actual_return_at')) or now
     return_slip = resolve_return_slip_code(
         borrower_id=movement.borrower_id,
         returned_at=actual_return_at,
@@ -996,7 +1103,7 @@ def checkin_asset(*, movement_id, actor, data):
         construction_work_id=movement.construction_work_id,
         target_repair_id=movement.target_repair_id,
         source_slip_code=movement.slip_code or '',
-        explicit_return_slip_code=data.get('return_slip_code') or '',
+        explicit_return_slip_code=return_slip_code,
     ) or _next_return_slip_code()
 
     movement.actual_return_at = actual_return_at
@@ -1025,7 +1132,65 @@ def checkin_asset(*, movement_id, actor, data):
         'lifecycle_status', 'condition_on_hand', 'current_project',
         'current_building', 'current_holder', 'current_movement', 'updated_at',
     ])
+    log_event(
+        movement, EquipmentMovementEvent.KIND_CHECKIN, actor,
+        note=notes_in,
+        slip=movement.return_slip_code,
+        condition=condition_in,
+        repair=repair.id if repair else None,
+        replace=replace_flag or None,
+    )
+    if notify:
+        from app.services.warehouse_notify import queue_checkin_notice
+        queue_checkin_notice([movement.id])
     return movement, repair
+
+
+@transaction.atomic
+def checkin_movements(*, movement_ids, actor, data, items=None):
+    """
+    Nhận trả nhiều thiết bị một lần. Mỗi người trả nhận một phiếu trả (PT) chung.
+    items: [{movement_id, condition_in, damage_flag, replace_flag, handover_notes_in}] —
+    tình trạng riêng từng thiết bị, thiếu thì dùng giá trị chung trong data.
+    """
+    ids = _clean_ids(movement_ids, 'movement_ids')
+    overrides = {}
+    for item in items or []:
+        if isinstance(item, dict) and item.get('movement_id') is not None:
+            try:
+                overrides[int(item['movement_id'])] = item
+            except (TypeError, ValueError):
+                continue
+    labels = dict(
+        EquipmentMovement.objects.filter(pk__in=ids).values_list('id', 'asset__asset_code')
+    )
+    slip_by_borrower = {}
+    movements = []
+    repairs = []
+    for movement_id in ids:
+        row = {**data, **{k: v for k, v in overrides.get(movement_id, {}).items() if k != 'movement_id'}}
+        borrower_id = (
+            EquipmentMovement.objects.filter(pk=movement_id).values_list('borrower_id', flat=True).first()
+        )
+        try:
+            movement, repair = checkin_asset(
+                movement_id=movement_id,
+                actor=actor,
+                data=row,
+                return_slip_code=slip_by_borrower.get(borrower_id, ''),
+                notify=False,
+            )
+        except ValidationError as exc:
+            if len(ids) == 1:
+                raise
+            raise ValidationError({'detail': f'{labels.get(movement_id, movement_id)}: {first_error_message(exc)}'})
+        slip_by_borrower.setdefault(movement.borrower_id, movement.return_slip_code)
+        movements.append(movement)
+        if repair:
+            repairs.append(repair)
+    from app.services.warehouse_notify import queue_checkin_notice
+    queue_checkin_notice([m.id for m in movements])
+    return movements, repairs
 
 
 def _lifecycle_for_destination(destination_type):
@@ -1035,7 +1200,7 @@ def _lifecycle_for_destination(destination_type):
         EquipmentMovement.DEST_INCIDENT: EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
         EquipmentMovement.DEST_CONSTRUCTION: EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
         EquipmentMovement.DEST_PERSONAL: EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
-        EquipmentMovement.DEST_REPAIR: EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
+        EquipmentMovement.DEST_REPAIR: EquipmentAsset.LIFECYCLE_ALLOCATED_REPAIR,
     }.get(destination_type, EquipmentAsset.LIFECYCLE_IN_STOCK)
 
 
@@ -1274,8 +1439,8 @@ def apply_lifecycle_action(*, asset_id, actor, action, notes=''):
     asset = EquipmentAsset.objects.select_for_update().filter(pk=asset_id).first()
     if not asset:
         raise ValidationError({'asset_id': 'Không tìm thấy vật tư.'})
-    if asset.status != 'active' and action != 'dispose':
-        raise ValidationError({'asset_id': 'Vật tư không còn hoạt động.'})
+    if asset.status != 'active':
+        raise ValidationError({'asset_id': 'Vật tư đã thanh lý hoặc thất lạc.'})
     if asset.lifecycle_status not in spec['from']:
         raise ValidationError({
             'action': (
@@ -1417,14 +1582,10 @@ def transfer_asset(*, movement_id, actor, data):
     asset = EquipmentAsset.objects.select_for_update().filter(pk=movement.asset_id).first()
     if not asset:
         raise ValidationError({'asset_id': 'Vật tư không tồn tại.'})
-    if asset.lifecycle_status not in (
-        EquipmentAsset.LIFECYCLE_ALLOCATED_PROJECT,
-        EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE,
-        EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
-        EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
-        EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
-    ):
+    if asset.lifecycle_status not in ALLOCATED_LIFECYCLE_STATUSES:
         raise ValidationError({'asset_id': 'Thiết bị không ở trạng thái có thể điều động.'})
+    previous_holder_id = movement.borrower_id
+    previous_place = resolve_movement_building_name(movement) or movement.purpose_label
 
     destination_type = data.get('destination_type') or movement.destination_type
     allowed = {
@@ -1437,17 +1598,24 @@ def transfer_asset(*, movement_id, actor, data):
     if destination_type not in allowed:
         raise ValidationError({'destination_type': 'Loại điều động không hợp lệ (không dùng sửa chữa).'})
 
-    if 'location_locked' in data:
-        location_locked = _as_bool(data.get('location_locked')) and destination_type in _SITE_LOCK_DESTINATIONS
+    if data.get('location_mode') or 'location_locked' in data:
+        location_locked = _wants_location_lock(data, asset, destination_type)
     else:
         location_locked = bool(movement.location_locked) and destination_type in _SITE_LOCK_DESTINATIONS
 
-    borrower_id = data.get('borrower_id') or movement.borrower_id
+    borrower_id = (
+        _active_borrower(data.get('borrower_id')).id if data.get('borrower_id') else movement.borrower_id
+    )
     project = None
     building = None
     personnel_task_id = None
-    construction_work_id = data.get('construction_work_id')
-    purpose_label = data.get('purpose_label') or movement.purpose_label or ''
+    construction_work_id = (
+        data.get('construction_work_id')
+        if destination_type == EquipmentMovement.DEST_CONSTRUCTION
+        else None
+    )
+    # Không giữ nhãn cũ: nơi dùng mới thì nhãn sinh theo nơi mới (trừ khi người dùng tự nhập)
+    purpose_label = (data.get('purpose_label') or '').strip()
     maintenance_dot = None
     lifecycle = asset.lifecycle_status
 
@@ -1462,6 +1630,16 @@ def transfer_asset(*, movement_id, actor, data):
         lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_PROJECT
         if not purpose_label:
             purpose_label = f'Điều động → Dự án {project.code or project.name}'
+
+    elif destination_type in (
+        EquipmentMovement.DEST_MAINTENANCE,
+        EquipmentMovement.DEST_INCIDENT,
+    ) and data.get('building_id'):
+        building = _manual_building(data.get('building_id'))
+        purpose_label = purpose_label or (
+            f"{'BT' if destination_type == EquipmentMovement.DEST_MAINTENANCE else 'SC'} {building.name}"
+        )
+        lifecycle = _lifecycle_for_destination(destination_type)
 
     elif destination_type in (
         EquipmentMovement.DEST_MAINTENANCE,
@@ -1494,6 +1672,10 @@ def transfer_asset(*, movement_id, actor, data):
         cw = ConstructionWork.objects.filter(pk=construction_work_id).first()
         if not cw:
             raise ValidationError({'construction_work_id': 'Không tìm thấy công việc thi công.'})
+        if cw.status not in ('in_progress', 'pending', 'active'):
+            raise ValidationError({
+                'construction_work_id': 'Chỉ chuyển sang hạng mục đang thực hiện hoặc chưa bắt đầu.',
+            })
         if not data.get('expected_return_at') and cw.end_date:
             data = {**data, 'expected_return_at': cw.end_date}
         purpose_label = purpose_label or f'Điều động → Thi công {cw.building_name or cw.name}'
@@ -1511,7 +1693,7 @@ def transfer_asset(*, movement_id, actor, data):
     note = (data.get('handover_notes') or '').strip()
     if note:
         prev = movement.handover_notes_out or ''
-        stamp = timezone.now().strftime('%d/%m/%Y %H:%M')
+        stamp = timezone.localtime().strftime('%d/%m/%Y %H:%M')
         movement.handover_notes_out = (
             f'{prev}\n[{stamp} điều động] {note}'.strip() if prev else f'[{stamp} điều động] {note}'
         )
@@ -1527,6 +1709,8 @@ def transfer_asset(*, movement_id, actor, data):
     movement.building = building
     movement.personnel_task_id = personnel_task_id
     movement.construction_work_id = construction_work_id
+    # Điều động không bao giờ sang sửa chữa → bỏ liên kết phiếu SC cũ
+    movement.target_repair = None
     movement.maintenance_dot = maintenance_dot
     movement.purpose_label = purpose_label
     movement.borrower_id = borrower_id
@@ -1548,7 +1732,8 @@ def transfer_asset(*, movement_id, actor, data):
     elif project:
         movement.work_context_type = EquipmentMovement.WORK_CONTEXT_AD_HOC
         movement.work_context_id = project.id
-    elif destination_type == EquipmentMovement.DEST_PERSONAL:
+    else:
+        # Cá nhân, hoặc công trình bảo trì / sự cố chọn tay: không gắn việc cụ thể
         movement.work_context_type = EquipmentMovement.WORK_CONTEXT_AD_HOC
         movement.work_context_id = None
     movement.save()
@@ -1561,11 +1746,61 @@ def transfer_asset(*, movement_id, actor, data):
         'lifecycle_status', 'current_project', 'current_building',
         'current_holder', 'updated_at',
     ])
+    movement.refresh_from_db()
+    log_event(
+        movement, EquipmentMovementEvent.KIND_TRANSFER, actor,
+        note=note,
+        from_holder=previous_holder_id,
+        to_holder=movement.borrower_id,
+        from_place=previous_place,
+        to_place=resolve_movement_building_name(movement) or movement.purpose_label,
+        due=_iso(movement.expected_return_at),
+    )
+    from app.services.warehouse_notify import queue_transfer_notice
+    queue_transfer_notice(movement.id, previous_holder_id)
     return movement
 
 
 @transaction.atomic
-def set_location_lock(*, movement_id, location_locked):
+def extend_movements(*, movement_ids, actor, expected_return_at, note=''):
+    """Gia hạn trả cho phiếu đang mở — cách duy nhất để dời hạn (lịch phân công không tự dời nữa)."""
+    ids = _clean_ids(movement_ids, 'movement_ids')
+    due = _parse_dt(expected_return_at)
+    if not due:
+        raise ValidationError({'expected_return_at': 'Chọn hạn trả mới.'})
+    if due < timezone.now():
+        raise ValidationError({'expected_return_at': 'Hạn trả mới phải sau thời điểm hiện tại.'})
+    note = (note or '').strip()
+    movements = list(
+        EquipmentMovement.objects.select_for_update().filter(pk__in=ids).order_by('id')
+    )
+    if len(movements) != len(ids):
+        raise ValidationError({'movement_ids': 'Có phiếu không tồn tại.'})
+    stamp = timezone.localtime().strftime('%d/%m/%Y %H:%M')
+    who = getattr(actor, 'full_name', None) or getattr(actor, 'username', '') or ''
+    for movement in movements:
+        if movement.status != EquipmentMovement.STATUS_OPEN:
+            raise ValidationError({'movement_ids': f'Phiếu {movement.code} đã đóng.'})
+        if movement.checkout_at and due < movement.checkout_at:
+            raise ValidationError({'expected_return_at': 'Hạn trả không được trước ngày mượn.'})
+        old_due = movement.expected_return_at
+        line = (
+            f'[{stamp} gia hạn {timezone.localtime(old_due).strftime("%d/%m") if old_due else "—"}'
+            f' → {timezone.localtime(due).strftime("%d/%m/%Y")}{f" bởi {who}" if who else ""}]'
+            f'{f" {note}" if note else ""}'
+        )
+        prev = movement.handover_notes_out or ''
+        movement.handover_notes_out = f'{prev}\n{line}'.strip() if prev else line
+        movement.expected_return_at = due
+        movement.save(update_fields=['expected_return_at', 'handover_notes_out', 'updated_at'])
+        log_event(movement, EquipmentMovementEvent.KIND_EXTEND, actor, note=note, old_due=_iso(old_due), due=_iso(due))
+    from app.services.warehouse_notify import queue_extend_notice
+    queue_extend_notice([m.id for m in movements])
+    return movements
+
+
+@transaction.atomic
+def set_location_lock(*, movement_id, location_locked, actor=None):
     """Ghim hoặc bỏ ghim phiếu đang mở tại đúng công trình hiện ghi trên phiếu."""
     movement = (
         EquipmentMovement.objects.select_for_update()
@@ -1585,6 +1820,14 @@ def set_location_lock(*, movement_id, location_locked):
     ):
         raise ValidationError({'location_locked': 'Phiếu chưa có công trình để cố định.'})
 
+    changed = movement.location_locked != locked
     movement.location_locked = locked
     movement.save(update_fields=['location_locked', 'updated_at'])
+    if changed:
+        log_event(
+            movement,
+            EquipmentMovementEvent.KIND_LOCK if locked else EquipmentMovementEvent.KIND_UNLOCK,
+            actor,
+            place=resolve_movement_building_name(movement),
+        )
     return movement

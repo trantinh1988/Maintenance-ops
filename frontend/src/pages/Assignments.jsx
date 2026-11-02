@@ -3002,6 +3002,7 @@ const Assignments = () => {
               checked={dailyStaffingChecked}
               onChange={setDailyStaffingChecked}
               canEdit={canCreate || canEdit}
+              otSource={editingAssignment?.id ? { sourceType: 'maintenance', sourceId: editingAssignment.id } : null}
             />
           </FormSection>
         </Form>

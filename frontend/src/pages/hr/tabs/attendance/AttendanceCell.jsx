@@ -1,13 +1,13 @@
 import { memo, useState } from 'react'
 import { Select, message } from 'antd'
-import api from '../../../../utils/api'
+import api, { getApiErrorMessage } from '../../../../utils/api'
 import { STATUS_CONFIG, STATUS_OPTIONS, CELL_BOX } from './constants'
 
 const { Option } = Select
 
 /** Lazy Select — chỉ mount khi click ô */
 const AttendanceCell = memo(function AttendanceCell({
-  ts, day, employeeId, year, month, isSunday, onCellChange,
+  ts, day, employeeId, year, month, isSunday, readOnly = false, onCellChange,
 }) {
   const [editing, setEditing] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -51,8 +51,8 @@ const AttendanceCell = memo(function AttendanceCell({
       }
       onCellChange?.(res.data)
       setEditing(false)
-    } catch {
-      message.error(ts?.id ? 'Lỗi cập nhật' : 'Lỗi tạo mới')
+    } catch (err) {
+      message.error(getApiErrorMessage(err, ts?.id ? 'Lỗi cập nhật ô công' : 'Lỗi tạo ô công'))
     } finally {
       setLoading(false)
     }
@@ -95,6 +95,22 @@ const AttendanceCell = memo(function AttendanceCell({
             </Option>
           ))}
         </Select>
+      </div>
+    )
+  }
+
+  if (readOnly) {
+    return (
+      <div
+        style={{
+          ...CELL_BOX,
+          background: cfg ? cfg.bg : '#fafafa',
+          border: `1px solid ${cfg ? cfg.border : '#e8e8e8'}`,
+          color: cfg ? cfg.color : '#ccc',
+        }}
+        title={cfg ? cfg.title : 'Chưa chấm'}
+      >
+        {cfg ? cfg.label : '–'}
       </div>
     )
   }

@@ -11,13 +11,17 @@ from app.constants import ErrorMessages, UserRole
 from app.models import Project
 from app.services.technician_work_access import filter_led_queryset, is_technician_role, led_user_ids
 
+PROJECT_LOCKED_FOR_PM = ('accepted', 'closed')
+
 
 def is_project_manager_role(user) -> bool:
     return getattr(user, 'role', None) == UserRole.PROJECT_MANAGER
 
 
 def is_elevated_project_role(user) -> bool:
-    return getattr(user, 'role', None) in (UserRole.ADMIN, UserRole.MANAGER)
+    """Admin bỏ qua mọi giới hạn dự án. Vai trò khác theo ma trận (ModuleWritePermission)
+    và chỉ QL dự án / kỹ thuật viên bị giới hạn ở dự án của mình."""
+    return getattr(user, 'role', None) == UserRole.ADMIN
 
 
 def get_project_from_object(obj: Any) -> Optional[Project]:
@@ -66,6 +70,9 @@ def can_edit_project(user, project: Project) -> bool:
     if is_elevated_project_role(user):
         return True
     if is_project_manager_role(user):
+        # Đã nghiệm thu / đóng: QL dự án chỉ xem (khớp FE resolveProjectAccess)
+        if project.status in PROJECT_LOCKED_FOR_PM:
+            return False
         return project.project_manager_id == user.id
     if is_technician_role(user):
         return project.project_manager_id in led_user_ids(user)

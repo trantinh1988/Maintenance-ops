@@ -98,11 +98,17 @@ export default function AssignmentDetailDrawer({
   const summary = useMemo(() => {
     let inProgress = 0
     let completed = 0
+    let points = 0
+    let due = 0
+    let dueDone = 0
     items.forEach((row) => {
       if (row.status_bucket === 'completed') completed += 1
       else inProgress += 1
+      points += Number(row.kpi_points) || 0
+      due += Number(row.due_total) || 0
+      dueDone += Number(row.due_done) || 0
     })
-    return { total: items.length, inProgress, completed }
+    return { total: items.length, inProgress, completed, points: Math.round(points * 100) / 100, due, dueDone }
   }, [items])
 
   const openDetail = (path) => {
@@ -142,6 +148,18 @@ export default function AssignmentDetailDrawer({
               <span className="sas-log-summary__item is-done">
                 <strong>{summary.completed}</strong> hoàn thành
               </span>
+              <span className="sas-log-summary__sep" aria-hidden>·</span>
+              <span className="sas-log-summary__item" title="Tổng công quy đổi tới hôm nay — khớp cột Công quy đổi trên bảng">
+                <strong>{summary.points}</strong> công quy đổi
+              </span>
+              {summary.due > 0 && (
+                <>
+                  <span className="sas-log-summary__sep" aria-hidden>·</span>
+                  <span className="sas-log-summary__item" title="Việc có ngày kết thúc trong kỳ (tới hôm nay)">
+                    đến hạn <strong>{summary.dueDone}/{summary.due}</strong> xong
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="sas-log-list">
@@ -192,6 +210,27 @@ export default function AssignmentDetailDrawer({
                         </span>
                         <span className="sas-log-card__dot-sep" aria-hidden>·</span>
                         <span className={`sas-log-card__role is-${tone}`}>{roleLabel}</span>
+                        {row.kpi_points != null && (
+                          <>
+                            <span className="sas-log-card__dot-sep" aria-hidden>·</span>
+                            <span className="sas-log-card__kpi" title="Ngày làm tới hôm nay · công quy đổi tính vào KPI (tối thiểu 1 ca = 0,5 ngày × hệ số)">
+                              {Number(row.work_days || 0)} ngày · <b>{row.kpi_points_worker}</b> công TH
+                              {row.kpi_points_lead > 0 ? <> · <b>{row.kpi_points_lead}</b> công PT</> : null}
+                              {row.solo && row.role === 'both' ? ' (làm một mình — không cộng điểm phụ trách)' : ''}
+                            </span>
+                          </>
+                        )}
+                        {row.due_total > 0 && (
+                          <Tag
+                            className="sas-log-card__due"
+                            color={row.due_done === row.due_total ? 'success' : 'error'}
+                            title="Phiếu / Công việc có hạn trong kỳ (tới hôm nay)"
+                          >
+                            {row.source === 'project'
+                              ? `Đến hạn ${row.due_done}/${row.due_total} công việc xong`
+                              : (row.due_done === row.due_total ? 'Đến hạn · xong' : 'Đến hạn · chưa xong')}
+                          </Tag>
+                        )}
                         {row.detail_path ? (
                           <Button
                             type="link"

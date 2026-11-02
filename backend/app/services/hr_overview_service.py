@@ -7,6 +7,9 @@ Công thức Kỹ thuật (theo ngày):
   AtOffice = |Total| − |OnSite ∪ OnLeave|
              (lịch đã Hoàn thành trong ngày không còn tính Ngoài CT)
   Dự án    = status lấy từ Project (khớp Lịch công tác), không dùng ProjectTask.status
+
+Trung bình tháng chỉ tính *ngày làm việc đã qua* (bỏ Chủ nhật, ngày lễ, ngày tương lai),
+khớp bảng chấm công (CN và ngày lễ không có ô công).
 """
 from __future__ import annotations
 
@@ -26,6 +29,10 @@ EXCLUDED_TIMESHEET_DEPTS = frozenset({'đội ngoài', 'giám đốc'})
 
 LEAVE_TIMESHEET_STATUSES = frozenset({'LEAVE', 'MORNING', 'AFTERNOON'})
 PRESENT_TIMESHEET = frozenset({'FULL'})
+
+# Ngưỡng cảnh báo hồ sơ (khớp help_text User.contract_end_date: báo trước 30 ngày)
+CONTRACT_EXPIRING_DAYS = 30
+PROBATION_ENDING_DAYS = 14
 
 # Trạng thái còn đang ngoài công trình (khớp Lịch công tác)
 ACTIVE_SITE_STATUSES = frozenset({
@@ -275,6 +282,31 @@ def _is_past_overview_day(day: date | None) -> bool:
     return bool(day and day < timezone.localdate())
 
 
+def _holiday_names(day_start: date, day_end: date) -> dict[date, str]:
+    from app.models import PublicHoliday
+
+    return {
+        row['date']: (row['name'] or '').strip() or 'Nghỉ lễ'
+        for row in PublicHoliday.objects.filter(
+            date__gte=day_start, date__lte=day_end,
+        ).values('date', 'name')
+    }
+
+
+def _is_working_day(day: date, holidays: dict[date, str]) -> bool:
+    """Ngày có ô chấm công: Thứ 2 → Thứ 7, không phải ngày lễ (khớp TimesheetInitService)."""
+    return day.weekday() != 6 and day not in holidays
+
+
+def _day_info(day: date, holidays: dict[date, str]) -> dict:
+    holiday = holidays.get(day)
+    return {
+        'is_sunday': day.weekday() == 6,
+        'holiday_name': holiday,
+        'is_working_day': _is_working_day(day, holidays),
+    }
+
+
 class HROverviewService:
     """Tổng hợp dữ liệu trang Tổng quan Nhân sự."""
 
@@ -289,6 +321,7 @@ class HROverviewService:
             User.objects.filter(role=UserRole.TECHNICIAN).values(
                 'id', 'full_name', 'username', 'department', 'employee_code',
                 'status', 'is_terminated', 'contract_type', 'termination_date',
+                'contract_end_date', 'probation_end_date', 'telegram_chat_id',
             )
         )
         # Tài khoản tạo từ tab Quản trị có thể gán vai trò kỹ thuật viên
@@ -296,20 +329,38 @@ class HROverviewService:
         return [row for row in rows if (row.get('employee_code') or '').strip()]
 
     @classmethod
-    def _workforce_snapshot(cls, employees: list[dict], month_start: date | None = None, month_end: date | None = None) -> dict:
+    def _workforce_snapshot(
+        cls,
+        employees: list[dict],
+        month_start: date,
+        month_end: date,
+        ref_day: date,
+    ) -> dict:
+        """Nhân sự nội bộ (không gồm Đội ngoài). Nghỉ việc = nghỉ trong tháng đang xem."""
         internal = [e for e in employees if not _is_external(e.get('department'))]
         active = [e for e in internal if e.get('status') == 'active' and not e.get('is_terminated')]
-        terminated = [e for e in internal if e.get('is_terminated')]
-        if month_start and month_end:
-            terminated_in_period = [
-                e for e in terminated
-                if e.get('termination_date') and month_start <= e['termination_date'] <= month_end
-            ]
-            terminated_count = len(terminated_in_period)
-        else:
-            terminated_count = len(terminated)
+        terminated_count = sum(
+            1 for e in internal
+            if e.get('is_terminated') and e.get('termination_date')
+            and month_start <= e['termination_date'] <= month_end
+        )
 
         probation = [e for e in active if e.get('contract_type') == 'PROBATION']
+        contract_limit = ref_day + timedelta(days=CONTRACT_EXPIRING_DAYS)
+        probation_limit = ref_day + timedelta(days=PROBATION_ENDING_DAYS)
+        contract_expiring = [
+            e for e in active
+            if e.get('contract_end_date') and e['contract_end_date'] <= contract_limit
+        ]
+        probation_ending = [
+            e for e in probation
+            if e.get('probation_end_date') and e['probation_end_date'] <= probation_limit
+        ]
+        no_department = [e for e in active if not (e.get('department') or '').strip()]
+        telegram_unlinked = [
+            e for e in active
+            if _is_ky_thuat(e.get('department')) and not e.get('telegram_chat_id')
+        ]
         by_dept_map: dict[str, int] = defaultdict(int)
         for e in active:
             label = (e.get('department') or '').strip() or 'Chưa phân phòng'
@@ -326,6 +377,13 @@ class HROverviewService:
             'probation': len(probation),
             'terminated': terminated_count,
             'by_department': by_department,
+            'contract_expiring': len(contract_expiring),
+            'contract_expired': sum(1 for e in contract_expiring if e['contract_end_date'] < ref_day),
+            'probation_ending': len(probation_ending),
+            'no_department': len(no_department),
+            'telegram_unlinked': len(telegram_unlinked),
+            'contract_expiring_days': CONTRACT_EXPIRING_DAYS,
+            'probation_ending_days': PROBATION_ENDING_DAYS,
         }
 
     @classmethod
@@ -356,6 +414,19 @@ class HROverviewService:
                 'full_name': e.get('full_name') or e.get('username') or f"User {e['id']}",
             }
         return roster
+
+    @classmethod
+    def _external_roster(cls, employees: list[dict]) -> dict[int, dict]:
+        """Đội ngoài đang làm việc — cùng dạng với `_ky_thuat_roster`."""
+        return {
+            e['id']: {
+                'user_id': e['id'],
+                'full_name': e.get('full_name') or e.get('username') or f"User {e['id']}",
+            }
+            for e in employees
+            if _is_external(e.get('department'))
+            and e.get('status') == 'active' and not e.get('is_terminated')
+        }
 
     @classmethod
     def _timesheet_employee_ids(cls, employees: list[dict]) -> set[int]:
@@ -448,6 +519,8 @@ class HROverviewService:
             'leave_morning': 0,   # Nghỉ phép (S) — nửa sáng
             'leave_afternoon': 0, # Nghỉ phép (C) — nửa chiều
             'leave': 0,           # Nghỉ phép cả ngày
+            'absent': 0,          # Vắng không phép
+            'marked': 0,          # Số ô đã có trên bảng công
         }
 
     @classmethod
@@ -460,29 +533,36 @@ class HROverviewService:
           FULL     → Đi làm
         S/C trên bảng công = nghỉ nửa buổi (MANUAL hoặc LEAVE_SYNC đều tính).
         """
+        bucket['marked'] += 1
         if status == 'MORNING':
             bucket['leave_morning'] += 1
         elif status == 'AFTERNOON':
             bucket['leave_afternoon'] += 1
         elif status == 'LEAVE':
             bucket['leave'] += 1
+        elif status == 'ABSENT':
+            bucket['absent'] += 1
         elif status in PRESENT_TIMESHEET:
             bucket['present'] += 1
 
     @classmethod
-    def _attendance_for_day(cls, day: date, employee_ids: set[int]) -> dict:
+    def _attendance_for_day(cls, day: date, employee_ids: set[int], *, working_day: bool = True) -> dict:
+        """
+        Một ngày trên bảng công. `expected` = số NV thuộc bảng công; `not_marked` = NV chưa có ô
+        (ngày làm việc mà bảng công tháng chưa khởi tạo hoặc thiếu ô) — ngày nghỉ luôn 0.
+        """
         from app.models import Timesheet
 
         counts = cls._empty_attendance()
-        if not employee_ids:
-            return counts
-
-        rows = Timesheet.objects.filter(
-            year=day.year, month=day.month, day=day.day,
-            employee_id__in=employee_ids,
-        ).values_list('status', 'source')
-        for status, source in rows:
-            cls._count_attendance_row(status, source, counts)
+        counts['expected'] = len(employee_ids) if working_day else 0
+        if employee_ids:
+            rows = Timesheet.objects.filter(
+                year=day.year, month=day.month, day=day.day,
+                employee_id__in=employee_ids,
+            ).values_list('status', 'source')
+            for status, source in rows:
+                cls._count_attendance_row(status, source, counts)
+        counts['not_marked'] = max(0, counts['expected'] - counts['marked'])
         return counts
 
     @classmethod
@@ -932,26 +1012,123 @@ class HROverviewService:
                 payload['on_site_empty_text'] = None
         return payload
 
+    # ── Cần xử lý ─────────────────────────────────────────────────────────────
+
+    @classmethod
+    def _insights(cls, workforce: dict, ts_ids: set[int], ref_day: date) -> list[dict]:
+        """
+        Việc HR nên làm, mỗi mục mở đúng danh sách đã lọc (FE map `key` → đường dẫn).
+        severity: danger (làm ngay) · warning (nên làm) · info (lưu ý).
+        """
+        from app.models import LeaveRequest, Timesheet
+
+        items: list[dict] = []
+
+        pending = LeaveRequest.objects.filter(status=LeaveRequest.Status.PENDING).count()
+        if pending:
+            items.append({
+                'key': 'pending_leaves',
+                'severity': 'warning',
+                'title': 'Đơn nghỉ phép chờ duyệt',
+                'message': 'Duyệt hoặc từ chối để bảng công và lịch nhân sự đúng',
+                'count': pending,
+            })
+
+        today = timezone.localdate()
+        ts_month = (ref_day.year, ref_day.month)
+        if ts_ids and ts_month <= (today.year, today.month):
+            has_cells = Timesheet.objects.filter(
+                year=ref_day.year, month=ref_day.month, employee_id__in=ts_ids,
+            ).exists()
+            if not has_cells:
+                items.append({
+                    'key': 'timesheet_not_initialized',
+                    'severity': 'danger',
+                    'title': f'Bảng công tháng {ref_day.month}/{ref_day.year} chưa khởi tạo',
+                    'message': 'Bấm "Khởi tạo tháng" ở trang Chấm công',
+                    'count': len(ts_ids),
+                    'year': ref_day.year,
+                    'month': ref_day.month,
+                })
+
+        if workforce.get('contract_expiring'):
+            expired = workforce.get('contract_expired') or 0
+            items.append({
+                'key': 'contract_expiring',
+                'severity': 'danger' if expired else 'warning',
+                'title': 'Hợp đồng sắp hết hạn',
+                'message': (
+                    f'{expired} đã quá hạn · còn ≤ {CONTRACT_EXPIRING_DAYS} ngày'
+                    if expired else f'Còn ≤ {CONTRACT_EXPIRING_DAYS} ngày — chuẩn bị gia hạn'
+                ),
+                'count': workforce['contract_expiring'],
+            })
+        if workforce.get('probation_ending'):
+            items.append({
+                'key': 'probation_ending',
+                'severity': 'warning',
+                'title': 'Thử việc sắp kết thúc',
+                'message': f'Còn ≤ {PROBATION_ENDING_DAYS} ngày hoặc đã qua — đánh giá và đổi loại hợp đồng',
+                'count': workforce['probation_ending'],
+            })
+        if workforce.get('telegram_unlinked'):
+            items.append({
+                'key': 'telegram_unlinked',
+                'severity': 'info',
+                'title': 'Kỹ thuật chưa liên kết Telegram',
+                'message': 'Không nhận được tin việc trong ngày từ bot',
+                'count': workforce['telegram_unlinked'],
+            })
+        if workforce.get('no_department'):
+            items.append({
+                'key': 'no_department',
+                'severity': 'info',
+                'title': 'Nhân viên chưa có phòng ban',
+                'message': 'Không vào bảng công và thống kê theo phòng ban',
+                'count': workforce['no_department'],
+            })
+        return items
+
+    @classmethod
+    def _external_summary(cls, day: date, employees: list[dict]) -> dict:
+        ext = cls.build_external_day(day, employees)
+        return {
+            'total': ext.get('total', 0),
+            'on_site': ext.get('on_site', 0),
+            'idle': ext.get('at_office', 0),
+            'after_hours': ext.get('after_hours', False),
+            'on_site_list': ext.get('on_site_list') or [],
+            'idle_list': ext.get('at_office_list') or [],
+        }
+
     # ── Public API ────────────────────────────────────────────────────────────
 
     @classmethod
-    def build_day(cls, target: date | None = None) -> dict:
+    def build_day(cls, target: date | None = None, *, detailed: bool = False) -> dict:
+        """
+        detailed=True (trang Tổng quan Nhân sự): thêm Đội ngoài, "Cần xử lý", thông tin ngày nghỉ.
+        Dashboard gọi bản gọn (detailed=False).
+        """
         day = target or timezone.localdate()
         employees = cls._load_employees()
         roster = cls._ky_thuat_roster(employees)
         ky_ids = set(roster.keys())
         ts_ids = cls._timesheet_employee_ids(employees)
+        month_start, month_end = _month_bounds(day.year, day.month)
+        holidays = _holiday_names(day, day)
+        info = _day_info(day, holidays)
 
         leave_map = cls._load_leave_by_day(day, day, ky_thuat_ids=ky_ids)
         onsite_map = cls._collect_onsite_map(day, day, ky_ids)
+        workforce = cls._workforce_snapshot(employees, month_start, month_end, day)
 
-        return {
+        data = {
             'mode': 'day',
             'date': day.isoformat(),
             'year': day.year,
             'month': day.month,
-            'workforce': cls._workforce_snapshot(employees),
-            'attendance': cls._attendance_for_day(day, ts_ids),
+            'workforce': workforce,
+            'attendance': cls._attendance_for_day(day, ts_ids, working_day=info['is_working_day']),
             'ky_thuat': cls._build_ky_thuat_day(
                 roster,
                 onsite_map.get(day, {}),
@@ -962,6 +1139,23 @@ class HROverviewService:
             'averages': None,
             'daily_series': None,
         }
+        if detailed:
+            data['day_info'] = info
+            data['doi_ngoai'] = cls._external_summary(day, employees)
+            data['insights'] = cls._insights(workforce, ts_ids, day)
+        return data
+
+    @classmethod
+    def build_external_day(cls, target: date | None = None, employees: list[dict] | None = None) -> dict:
+        """
+        Đội ngoài hôm nay: ai đang ở công trình nào — cùng luật "Ngoài CT" của khối Kỹ thuật
+        (lưới phân công theo ngày, khớp Lịch công tác; sau giờ làm chỉ còn người gắn OT).
+        Đội ngoài không chấm công nên không tính nghỉ phép; `at_office` = chưa có lịch hôm nay.
+        """
+        day = target or timezone.localdate()
+        roster = cls._external_roster(employees if employees is not None else cls._load_employees())
+        onsite_map = cls._collect_onsite_map(day, day, set(roster.keys()))
+        return cls._build_ky_thuat_day(roster, onsite_map.get(day, {}), {}, include_lists=True, day=day)
 
     @classmethod
     def build_month(cls, year: int, month: int) -> dict:
@@ -974,11 +1168,14 @@ class HROverviewService:
         leave_map = cls._load_leave_by_day(month_start, month_end, ky_thuat_ids=ky_ids)
         onsite_map = cls._collect_onsite_map(month_start, month_end, ky_ids)
         attendance_series = cls._attendance_month_series(year, month, ts_ids)
+        holidays = _holiday_names(month_start, month_end)
+        today = timezone.localdate()
 
         daily_series = []
-        sum_on_site = sum_on_leave = sum_at_office = 0
-        sum_present = sum_leave_morning = sum_leave_afternoon = sum_leave = 0
-        day_count = 0
+        att_keys = ('present', 'leave_morning', 'leave_afternoon', 'leave', 'absent')
+        sums = defaultdict(float)
+        working_days = 0
+        elapsed_days = 0
 
         for day in _iter_days(month_start, month_end):
             kt = cls._build_ky_thuat_day(
@@ -989,39 +1186,50 @@ class HROverviewService:
                 day=day,
             )
             att = attendance_series.get(day) or cls._empty_attendance()
+            info = _day_info(day, holidays)
             daily_series.append({
                 'date': day.isoformat(),
                 'day': day.day,
                 'ky_thuat': kt,
                 'attendance': att,
+                **info,
             })
-            sum_on_site += kt['on_site']
-            sum_on_leave += kt['on_leave']
-            sum_at_office += kt['at_office']
-            sum_present += att['present']
-            sum_leave_morning += att['leave_morning']
-            sum_leave_afternoon += att['leave_afternoon']
-            sum_leave += att['leave']
-            day_count += 1
+            if not info['is_working_day']:
+                continue
+            working_days += 1
+            # Ngày tương lai chưa có dữ liệu thật → không kéo trung bình xuống
+            if day > today:
+                continue
+            elapsed_days += 1
+            for key in ('on_site', 'on_leave', 'at_office'):
+                sums[key] += kt[key]
+            for key in att_keys:
+                sums[key] += att[key]
 
-        n = max(day_count, 1)
+        n = elapsed_days
+
+        def _avg(key):
+            return round(sums[key] / n, 1) if n else 0
+
         averages = {
             'ky_thuat': {
                 'total': len(roster),
-                'on_site': round(sum_on_site / n, 1),
-                'on_leave': round(sum_on_leave / n, 1),
-                'at_office': round(sum_at_office / n, 1),
+                'on_site': _avg('on_site'),
+                'on_leave': _avg('on_leave'),
+                'at_office': _avg('at_office'),
             },
-            'attendance': {
-                'present': round(sum_present / n, 1),
-                'leave_morning': round(sum_leave_morning / n, 1),
-                'leave_afternoon': round(sum_leave_afternoon / n, 1),
-                'leave': round(sum_leave / n, 1),
-            },
+            'attendance': {key: _avg(key) for key in att_keys},
         }
+        averages['attendance'].update({
+            # Tổng ngày nghỉ phép quy đổi trong kỳ đã qua (S/C = 0.5)
+            'leave_days_total': round(
+                sums['leave'] + 0.5 * (sums['leave_morning'] + sums['leave_afternoon']), 1,
+            ),
+            'working_days': working_days,
+            'elapsed_days': elapsed_days,
+        })
 
         # Snapshot KT hôm nay trong tháng (hoặc ngày cuối tháng nếu tháng quá khứ) cho panel chính
-        today = timezone.localdate()
         if month_start <= today <= month_end:
             focus = today
         else:
@@ -1033,13 +1241,16 @@ class HROverviewService:
             include_lists=True,
             day=focus,
         )
+        workforce = cls._workforce_snapshot(employees, month_start, month_end, min(focus, today))
 
         return {
             'mode': 'month',
             'date': focus.isoformat(),
             'year': year,
             'month': month,
-            'workforce': cls._workforce_snapshot(employees, month_start, month_end),
+            'day_info': _day_info(focus, holidays),
+            'insights': cls._insights(workforce, ts_ids, focus),
+            'workforce': workforce,
             'attendance': averages['attendance'],
             'ky_thuat': {
                 **averages['ky_thuat'],

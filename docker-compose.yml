@@ -11,6 +11,9 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
       MYSQL_USER: ${MYSQL_USER:-maintenance_user}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
+      # User chỉ SELECT cho Trợ lý tra cứu (docker/mysql/init/02-assistant-readonly-user.sh, chỉ chạy khi volume mới)
+      MYSQL_RO_USER: ${MYSQL_RO_USER:-}
+      MYSQL_RO_PASSWORD: ${MYSQL_RO_PASSWORD:-}
       TZ: Asia/Ho_Chi_Minh
     volumes:
       - mysql_data:/var/lib/mysql
@@ -64,6 +67,11 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
+      # Trợ lý tra cứu: kết nối CHỈ ĐỌC (trống = user của app + phiên transaction_read_only)
+      MYSQL_RO_USER: ${MYSQL_RO_USER:-}
+      MYSQL_RO_PASSWORD: ${MYSQL_RO_PASSWORD:-}
+      # Ghi đè model Trợ lý tra cứu (trống = theo Hệ thống → Cài đặt, mặc định Tự động)
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-}
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
@@ -150,6 +158,7 @@ services:
           python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
           python manage.py sync_backups_to_drive || echo 'sync_backups_to_drive failed, will retry' &&
           python manage.py backup_restore_check || echo 'backup_restore_check failed, will retry' &&
+          python manage.py recalculate_active_projects || echo 'recalculate_active_projects failed, will retry' &&
           echo \"[$$(date -Iseconds)] telegram_tick\" &&
           python manage.py telegram_tick || echo 'telegram_tick failed, will retry' &&
           python manage.py system_watch || echo 'system_watch failed, will retry' &&
@@ -207,6 +216,38 @@ services:
           sleep $${WARM_INTERVAL:-240}
         done
       "
+
+  # Nhận update Telegram liên tục (long polling): nút Đang làm / Hoàn thành phản hồi ngay khi chưa bật webhook.
+  # Dừng container này thì telegram_tick trong backup-cron tự nhận thay (chậm hơn, ~1 phút).
+  telegram-poller:
+    build: ./backend
+    container_name: maintenance_ops_telegram_poller
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
+      MYSQL_USER: ${MYSQL_USER:-maintenance_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      PYTHONUNBUFFERED: 1
+      DJANGO_SETTINGS_MODULE: maintenance_ops.settings
+      REDIS_URL: redis://redis:6379/1
+      DJANGO_DEBUG: "false"
+      USE_PYMYSQL: "false"
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - ./backend:/app
+    networks:
+      - maintenance_net
+    command: sh -c "until python manage.py telegram_poll; do echo 'telegram_poll stopped, restarting in 5s'; sleep 5; done"
 
   # =========================
   # Frontend - React

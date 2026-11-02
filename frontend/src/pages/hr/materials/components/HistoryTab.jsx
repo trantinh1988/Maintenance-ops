@@ -1,23 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Checkbox, DatePicker, Input, Select, Table, Tabs } from 'antd'
-import { FileExcelOutlined, FilePdfOutlined, FilterOutlined } from '@ant-design/icons'
+import { FilterOutlined } from '@ant-design/icons'
 import { DEST_OPTIONS } from '../constants'
 import { useIsMobile } from '../../../../hooks/useIsMobile'
 import { buildHistoryTaskColumns, renderTaskEquipment } from './historyColumns'
 import { groupHistoryTasks } from '../utils/groupHistoryTasks'
-import { exportMovementsExcel, exportMovementsPdf } from '../utils/exportMaterials'
+import { INITIAL_HISTORY_FILTERS, defaultHistoryRange } from '../hooks/useMaterialsData'
 import FilterDrawer from './mobile/FilterDrawer'
 import HistoryCardList from './mobile/HistoryCardList'
 
-const INITIAL_HISTORY_FILTERS = {
-  search: '',
-  status: undefined,
-  destination_type: undefined,
-  borrower: undefined,
-  category_id: undefined,
-  checkout_range: null,
-  overdue_only: false,
-}
+const resetHistoryFilters = () => ({ ...INITIAL_HISTORY_FILTERS, checkout_range: defaultHistoryRange() })
 
 /**
  * Gom người mượn/giữ từ danh sách vật tư (+ phiếu đã tải), không lấy toàn bộ User.
@@ -121,16 +113,7 @@ const HistoryTab = ({
     [canDelete, onOpenSlip, onDeleteTask]
   )
 
-  const exportRows = useMemo(
-    () => historyTasks.flatMap((t) => t.items || []),
-    [historyTasks]
-  )
-
   const isBorrowTab = historySubTab === 'borrow'
-  const exportPrefix = isBorrowTab ? 'VatTu_PhieuMuon' : 'VatTu_PhieuTra'
-  const exportTitle = isBorrowTab
-    ? 'LỊCH SỬ PHIẾU MƯỢN VẬT TƯ'
-    : 'LỊCH SỬ PHIẾU TRẢ VẬT TƯ'
   const emptyText = isBorrowTab ? 'Chưa có phiếu mượn' : 'Chưa có phiếu trả'
   const activeFilterCount = countHistoryFilters(historyFilters)
 
@@ -238,31 +221,13 @@ const HistoryTab = ({
               Lọc
             </Button>
           </Badge>
-          <Button
-            icon={<FileExcelOutlined />}
-            onClick={() => exportMovementsExcel(exportRows, exportPrefix)}
-          />
-          <Button
-            icon={<FilePdfOutlined />}
-            onClick={() => exportMovementsPdf(exportRows, exportTitle)}
-          />
         </div>
 
         <FilterDrawer
           open={filterOpen}
           onClose={() => setFilterOpen(false)}
           activeCount={activeFilterCount}
-          onClear={() =>
-            setHistoryFilters((f) => ({
-              ...f,
-              status: undefined,
-              destination_type: undefined,
-              borrower: undefined,
-              category_id: undefined,
-              checkout_range: null,
-              overdue_only: false,
-            }))
-          }
+          onClear={() => setHistoryFilters((f) => ({ ...resetHistoryFilters(), search: f.search }))}
         >
           {filterFields}
         </FilterDrawer>
@@ -347,7 +312,7 @@ const HistoryTab = ({
         </Checkbox>
         <Button
           icon={<FilterOutlined />}
-          onClick={() => setHistoryFilters(INITIAL_HISTORY_FILTERS)}
+          onClick={() => setHistoryFilters(resetHistoryFilters())}
         >
           Xóa lọc
         </Button>

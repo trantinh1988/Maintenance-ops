@@ -134,19 +134,19 @@ MODULE_SPECS = [
         'tables': ['equipment_asset_categories', 'equipment_assets', 'equipment_movements'],
     },
     {
-        'key': 'resources_operation', 'label': 'Hướng dẫn vận hành', 'group': 'Tài Nguyên',
+        'key': 'resources_operation', 'label': 'Hướng dẫn vận hành', 'group': 'Tài nguyên',
         'tables': [],
     },
     {
-        'key': 'resources_system', 'label': 'Tài liệu hệ thống', 'group': 'Tài Nguyên',
+        'key': 'resources_system', 'label': 'Tài liệu kỹ thuật', 'group': 'Tài nguyên',
         'tables': ['resource_brands'],
     },
     {
-        'key': 'resources_technical', 'label': 'Tài liệu theo công trình', 'group': 'Tài Nguyên',
+        'key': 'resources_technical', 'label': 'Hồ sơ công trình', 'group': 'Tài nguyên',
         'tables': [],
     },
     {
-        'key': 'resources_system_config', 'label': 'Quản lý cấu hình hệ thống', 'group': 'Tài Nguyên',
+        'key': 'resources_system_config', 'label': 'Tài khoản thiết bị', 'group': 'Tài nguyên',
         'tables': ['system_device_configs'],
     },
     {'key': 'users_admin', 'label': 'Quản trị viên', 'group': 'Hệ thống', 'tables': ['roles']},
@@ -169,6 +169,10 @@ MODULE_SPECS = [
     {
         'key': 'system_telegram', 'label': 'Telegram', 'group': 'Hệ thống',
         'tables': ['telegram_settings', 'telegram_digest_stamps', 'telegram_message_logs'],
+    },    {
+        'key': 'system_settings', 'label': 'Cài đặt', 'group': 'Hệ thống',
+        'tables': ['gemini_settings'],
+        'note': 'Gemini API key (dịch tài liệu)',
     },
 ]
 

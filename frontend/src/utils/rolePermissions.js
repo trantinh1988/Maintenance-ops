@@ -54,6 +54,7 @@ export function officePermissions() {
     if (RESTRICTED_ADMIN_MODULES.has(module)) return
     if (actions.includes('view')) enabled.add(`${module}:view`)
   })
+  enabled.add('tasks:view_all')
   return buildModulePermissions(enabled)
 }
 
@@ -65,6 +66,7 @@ export function salePermissions() {
   })
   enabled.add('projects:create')
   enabled.add('projects:edit')
+  enabled.add('tasks:view_all')
   return buildModulePermissions(enabled)
 }
 

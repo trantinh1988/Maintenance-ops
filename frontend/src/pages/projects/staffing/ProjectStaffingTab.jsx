@@ -10,6 +10,7 @@ import {
   findWbsNodeByEntityId,
 } from './staffingUtils'
 import { canEditTask } from '../permissions'
+import StaffingConflictsBar, { useStaffingConflicts } from './StaffingConflicts'
 import './projectStaffing.css'
 
 const ProjectStaffingTab = ({
@@ -83,6 +84,17 @@ const ProjectStaffingTab = ({
     }
   }, [treeNodes, selectedTaskId, focusTaskId, isMobile])
 
+  // wbsTree đổi sau mỗi lần lưu lưới → tải lại trùng lịch
+  const { data: conflictData, conflictMapForTask } = useStaffingConflicts(projectId, wbsTree)
+
+  const selectConflictTask = (taskId) => {
+    const node = findWbsNodeByEntityId(treeNodes, taskId)
+    if (!node) return
+    setSelectedTaskId(node.entityId)
+    setSelectedKey(node.key)
+    if (isMobile) setMobileGridOpen(true)
+  }
+
   const taskNode = useMemo(
     () => findWbsNodeByEntityId(treeNodes, selectedTaskId),
     [treeNodes, selectedTaskId]
@@ -127,6 +139,8 @@ const ProjectStaffingTab = ({
         </Space>
       </div>
 
+      <StaffingConflictsBar data={conflictData} onSelectTask={selectConflictTask} />
+
       {isMobile ? (
         <>
           <MobileStaffingTaskPicker
@@ -164,8 +178,10 @@ const ProjectStaffingTab = ({
               <StaffingTaskGrid
                 taskNode={taskNode}
                 taskRecord={taskRecord}
+                projectId={projectId}
                 users={users}
                 canEdit={canEdit}
+                conflictMap={conflictMapForTask(selectedTaskId)}
                 onSaved={() => { onRefresh?.(); setMobileGridOpen(false) }}
                 isMobile
               />
@@ -186,8 +202,10 @@ const ProjectStaffingTab = ({
             <StaffingTaskGrid
               taskNode={taskNode}
               taskRecord={taskRecord}
+              projectId={projectId}
               users={users}
               canEdit={canEdit}
+              conflictMap={conflictMapForTask(selectedTaskId)}
               onSaved={onRefresh}
             />
           </main>

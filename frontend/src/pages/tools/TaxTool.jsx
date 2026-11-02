@@ -9,6 +9,7 @@ import {
 } from 'antd'
 import { CopyOutlined, FilePdfOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
+import { copyTextToClipboard } from '../resources/copySystemConfig'
 import { readToolDraft } from '../../utils/toolDraft'
 import { openToolReport } from './exportToolReport'
 import { useSaveToolDraft } from './useToolDraft'
@@ -47,7 +48,7 @@ function readTaxInitial() {
 
 async function copyText(text, label) {
   try {
-    await navigator.clipboard.writeText(text)
+    await copyTextToClipboard(text)
     message.success(`Đã chép ${label}`)
   } catch {
     message.error('Trình duyệt không cho chép. Hãy chọn số và chép tay.')
@@ -169,7 +170,9 @@ export default function TaxTool() {
             />
           )}
           <p className="tool-help">
-            0% xuất khẩu. 5% một số hàng thiết yếu. 8% mức giảm đang dùng cho nhiều hàng hóa, dịch vụ. 10% mức thông thường.
+            10% là mức thông thường. 8% là mức giảm 2% theo Nghị quyết 204/2025/QH15, áp dụng từ 01/07/2025
+            đến 31/12/2026 cho phần lớn hàng hóa, dịch vụ (trừ viễn thông, CNTT, ngân hàng, bất động sản…).
+            5% một số hàng thiết yếu. 0% hàng xuất khẩu. Kiểm tra lại mức thuế trên hóa đơn của nhà cung cấp.
           </p>
         </label>
       </div>

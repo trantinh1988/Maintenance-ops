@@ -109,7 +109,7 @@ export const buildStaffingAntTree = (nodes, wbsNumberMap) => {
   return (nodes || []).map(walk)
 }
 
-/** @deprecated Dùng gridToDaysPayload từ assignments/staffingUtils (có F/S/C). */
+/** @deprecated Dùng gridToDaysPayload từ assignments/staffingUtils (có N/S/C). */
 export { gridToDaysPayload } from '../../assignments/staffingUtils'
 
 /** Tổng hợp KPI nguồn lực từ staffing-plan API (Tab Phân công / nhân công). */

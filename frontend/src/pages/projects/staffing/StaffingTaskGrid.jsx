@@ -39,6 +39,7 @@ import {
   removeOvertimeDates,
 } from '../../../utils/sundayOvertimeUtils'
 import '../../assignments/components/assignmentDailyStaffing.css'
+import useOtGrid from '../../../components/otPlan/useOtGrid'
 import './projectStaffing.css'
 import { ConflictTooltip } from './StaffingConflicts'
 import {
@@ -60,7 +61,7 @@ const formatOtBadge = (notes, dateStr) => {
   return `${from}–${to}`
 }
 
-const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMobile, conflictMap = null }) => {
+const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMobile, conflictMap = null, projectId = null }) => {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [staffingData, setStaffingData] = useState(null)
@@ -206,6 +207,20 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     })
     return Array.from(ids).sort((a, b) => a - b)
   }, [taskRecord, checked, staffingData, extraUserIds, removedUserIds])
+
+  // Ô Tăng ca theo người × ngày (đặc tả OT mục 6). Bật thì thay ngoài giờ theo tiêu đề ngày (cách cũ).
+  const ot = useOtGrid({
+    source: projectId && taskId ? { sourceType: 'project', sourceId: projectId, projectTaskId: taskId } : null,
+    from: dateColumns[0],
+    to: dateColumns[dateColumns.length - 1],
+    rowUserIds,
+    nameOf: displayUserName,
+    shiftLabelOf: (uid, d) => {
+      const shift = getCellShift(checked, uid, d)
+      return shift ? SHIFT_LABEL_SHORT[shift] : ''
+    },
+  })
+  const canEditOldOt = canEdit && !ot.enabled
 
   const cycleCell = (userId, dateStr) => {
     if (!canEdit) return
@@ -381,7 +396,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
   const renderDateTitle = (d) => {
     const otLabel = formatOtBadge(overtimeNotes, d)
     const sunday = isSundayDate(d)
-    const otHint = canEdit
+    const otHint = canEditOldOt
       ? (otLabel ? `Ngoài giờ: ${otLabel} — bấm để sửa` : 'Bấm để gắn ngoài giờ ngày này')
       : (otLabel ? `Ngoài giờ: ${otLabel}` : undefined)
     const title = [dayTitle(d, today), otHint].filter(Boolean).join(' · ') || undefined
@@ -391,14 +406,14 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           type="button"
           className={`staffing-date-ot-header${otLabel ? ' is-ot' : ''}${sunday ? ' is-sunday' : ''}`}
           onClick={() => openOtModal(d)}
-          disabled={!canEdit && !otLabel}
+          disabled={!canEditOldOt && !otLabel}
         >
           <DayLabel date={d} />
           {otLabel ? (
             <span className="staffing-date-ot-badge">
               <ClockCircleOutlined /> OT
             </span>
-          ) : canEdit ? (
+          ) : canEditOldOt ? (
             <span className="staffing-date-ot-hint">
               <ClockCircleOutlined />
             </span>
@@ -445,7 +460,8 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
         {label}
       </button>
     )
-    return clashes ? <Tooltip title={<ConflictTooltip others={clashes} />}>{button}</Tooltip> : button
+    const cellEl = clashes ? <Tooltip title={<ConflictTooltip others={clashes} />}>{button}</Tooltip> : button
+    return ot.wrapCell(userId, d, shift, cellEl)
   }
 
   const otModal = (
@@ -534,7 +550,9 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               ) : null}
             </div>
             <div className="staffing-grid-meta" style={{ marginTop: 2 }}>
-              Chạm ô: N/S/C · Chạm OT: gắn ngoài giờ · Vuốt ngang để xem ngày
+              {ot.enabled
+                ? 'Chạm ô: N/S/C · Giữ ngón tay trên ô: Tăng ca · Vuốt ngang để xem ngày'
+                : 'Chạm ô: N/S/C · Chạm OT: gắn ngoài giờ · Vuốt ngang để xem ngày'}
             </div>
           </div>
           {(canEdit || hasToday) && (
@@ -545,6 +563,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               {canEdit && (
                 <>
                   <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay} aria-label="Sao chép ngày trước" />
+                  {ot.toolbar}
                   <Button type="primary" size="small" icon={<SaveOutlined />} loading={saving} onClick={handleSave}>
                     Lưu
                   </Button>
@@ -598,10 +617,10 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                           className={`staffing-date-ot-chip${formatOtBadge(overtimeNotes, d) ? ' is-ot' : ''}${sunday ? ' is-sunday' : ''}${isToday ? ' is-today assignment-col-today-anchor' : ''}`}
                           title={dayTitle(d, today)}
                           onClick={() => openOtModal(d)}
-                          disabled={!canEdit && !formatOtBadge(overtimeNotes, d)}
+                          disabled={!canEditOldOt && !formatOtBadge(overtimeNotes, d)}
                         >
                           <DayLabel date={d} />
-                          <span>{formatOtBadge(overtimeNotes, d) || 'OT+'}</span>
+                          <span>{formatOtBadge(overtimeNotes, d) || (canEditOldOt ? 'OT+' : '')}</span>
                         </button>
                       )
                     })}
@@ -656,10 +675,11 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                 />
               </div>
             )}
-            <ShiftLegend canEdit={canEdit} />
+            <ShiftLegend canEdit={canEdit} extra={ot.legend} />
           </>
         )}
         {otModal}
+        {ot.modals}
       </div>
     )
   }
@@ -724,7 +744,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             {totalPersonDays != null ? (
               <span className="staffing-grid-summary"> · NC: {totalPersonDays}</span>
             ) : null}
-            {canEdit ? <span className="staffing-grid-hint"> · Bấm tiêu đề ngày để gắn ngoài giờ (OT)</span> : null}
+            {canEditOldOt ? <span className="staffing-grid-hint"> · Bấm tiêu đề ngày để gắn ngoài giờ (OT)</span> : null}
           </div>
         </div>
         <Space wrap>
@@ -738,6 +758,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay}>
                 Sao chép ngày trước
               </Button>
+              {ot.toolbar}
               <Button
                 type="primary"
                 size="small"
@@ -821,7 +842,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             )}
             <ShiftLegend
               canEdit={canEdit}
-              extra={(
+              extra={ot.enabled ? ot.legend : (
                 <span className="assignment-staffing-legend__item">
                   <span className="staffing-date-ot-badge"><ClockCircleOutlined /> OT</span>
                   Ngày có ngoài giờ
@@ -832,6 +853,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
         </>
       )}
       {otModal}
+      {ot.modals}
     </div>
   )
 }

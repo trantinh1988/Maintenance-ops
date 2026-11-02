@@ -227,3 +227,24 @@ export const groupIncidentBoard = (records = [], roundRecords = []) => {
 
   return list
 }
+
+const CLOSED_INCIDENT = ['resolved', 'closed']
+
+/** Nhãn hạn xử lý: đang mở → "Quá 5 giờ" / "Còn 3 giờ"; đã xong → "Đúng hạn" / "Trễ" */
+export const describeIncidentDeadline = (record) => {
+  const deadline = record?.deadline ? dayjs(record.deadline) : null
+  if (!deadline || !deadline.isValid()) return null
+  const title = `Hạn: ${deadline.format('DD/MM/YYYY HH:mm')}`
+  if (CLOSED_INCIDENT.includes(record.status)) {
+    const doneAt = record.resolved_at ? dayjs(record.resolved_at) : null
+    if (!doneAt?.isValid()) return null
+    return doneAt.isAfter(deadline)
+      ? { text: 'Xong trễ', tone: 'warning', title }
+      : { text: 'Xong đúng hạn', tone: 'success', title }
+  }
+  const diffH = deadline.diff(dayjs(), 'hour', true)
+  const abs = Math.abs(diffH)
+  const span = abs < 24 ? `${Math.max(1, Math.round(abs))} giờ` : `${Math.round(abs / 24)} ngày`
+  if (diffH < 0) return { text: `Quá ${span}`, tone: 'danger', title }
+  return { text: `Còn ${span}`, tone: diffH < 4 ? 'warning' : 'neutral', title }
+}

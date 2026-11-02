@@ -2,8 +2,8 @@ import { Button, Dropdown } from 'antd'
 import {
   AppstoreAddOutlined,
   DownOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
+  ExportOutlined,
+  ImportOutlined,
   PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
@@ -11,32 +11,47 @@ import { useIsMobile } from '../../../../hooks/useIsMobile'
 import { ExportMenu, PageToolbar, ReloadButton } from '../../../../components/ui'
 
 /**
- * Thanh công cụ trang Vật tư (tiêu đề trang đã hiện ở header):
- * trái: Thêm thiết bị, Thêm loại · phải: Làm mới, Xuất.
+ * Thanh công cụ trang Vật tư (tiêu đề trang đã hiện ở header).
+ * Trái: hai việc hằng ngày của thủ kho — Xuất kho, Nhận trả — rồi Thêm thiết bị / loại.
+ * Phải: Làm mới, Xuất (theo tab đang mở).
+ * exportItems: [{ key, label, onClick }]
  */
-const MaterialsHero = ({ canCreate, onExportExcel, onExportPdf, onRefresh, onAddCategory, onAddAsset }) => {
+const MaterialsHero = ({ canCreate, canEdit, onCheckout, onCheckin, onAddAsset, onAddCategory, onRefresh, exportItems }) => {
   const isMobile = useIsMobile()
+
+  const addMenu = {
+    items: [{ key: 'category', icon: <AppstoreAddOutlined />, label: 'Thêm loại vật tư', onClick: onAddCategory }],
+  }
 
   if (isMobile) {
     const moreItems = [
-      { key: 'excel', icon: <FileExcelOutlined />, label: 'Xuất Excel', onClick: onExportExcel },
-      { key: 'pdf', icon: <FilePdfOutlined />, label: 'Xuất PDF', onClick: onExportPdf },
+      ...(canCreate
+        ? [
+            { key: 'asset', icon: <PlusOutlined />, label: 'Thêm thiết bị', onClick: onAddAsset },
+            { key: 'category', icon: <AppstoreAddOutlined />, label: 'Thêm loại', onClick: onAddCategory },
+          ]
+        : []),
+      ...exportItems.map((i) => ({ key: i.key, label: i.label, onClick: i.onClick })),
       { key: 'refresh', icon: <ReloadOutlined />, label: 'Làm mới', onClick: onRefresh },
-      ...(canCreate ? [{ key: 'category', icon: <AppstoreAddOutlined />, label: 'Thêm loại', onClick: onAddCategory }] : []),
     ]
     return (
       <PageToolbar
         left={
-          canCreate && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={onAddAsset}>
-              Thêm thiết bị
-            </Button>
+          canEdit && (
+            <>
+              <Button type="primary" icon={<ExportOutlined />} onClick={onCheckout}>
+                Xuất kho
+              </Button>
+              <Button icon={<ImportOutlined />} onClick={onCheckin}>
+                Nhận trả
+              </Button>
+            </>
           )
         }
         right={
           <Dropdown menu={{ items: moreItems }} trigger={['click']} placement="bottomRight">
             <Button>
-              Thao tác <DownOutlined />
+              Thêm <DownOutlined />
             </Button>
           </Dropdown>
         }
@@ -47,26 +62,28 @@ const MaterialsHero = ({ canCreate, onExportExcel, onExportPdf, onRefresh, onAdd
   return (
     <PageToolbar
       left={
-        canCreate && (
-          <>
-            <Button type="primary" icon={<PlusOutlined />} onClick={onAddAsset}>
-              Thêm thiết bị
-            </Button>
-            <Button icon={<AppstoreAddOutlined />} onClick={onAddCategory}>
-              Thêm loại
-            </Button>
-          </>
-        )
+        <>
+          {canEdit && (
+            <>
+              <Button type="primary" icon={<ExportOutlined />} onClick={onCheckout}>
+                Xuất kho
+              </Button>
+              <Button icon={<ImportOutlined />} onClick={onCheckin}>
+                Nhận trả
+              </Button>
+            </>
+          )}
+          {canCreate && (
+            <Dropdown.Button menu={addMenu} icon={<DownOutlined />} onClick={onAddAsset}>
+              <PlusOutlined /> Thêm thiết bị
+            </Dropdown.Button>
+          )}
+        </>
       }
       right={
         <>
           <ReloadButton onClick={() => onRefresh?.()} />
-          <ExportMenu
-            items={[
-              { key: 'excel', label: 'Xuất Excel', onClick: onExportExcel },
-              { key: 'pdf', label: 'Xuất PDF', onClick: onExportPdf },
-            ]}
-          />
+          <ExportMenu items={exportItems} />
         </>
       }
     />

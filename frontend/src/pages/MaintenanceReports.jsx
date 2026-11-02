@@ -20,6 +20,7 @@ import {
   Tooltip,
   Badge,
   Pagination,
+  Segmented,
 } from 'antd'
 import {
   FilePdfOutlined,
@@ -43,11 +44,13 @@ import {
   findCategoryForBuilding,
 } from './Maintenance/utils'
 import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
-import { BulkBar, FilterButton, PageToolbar, ReloadButton, RowActions } from '../components/ui'
+import { BulkBar, FilterButton, PageToolbar, ReloadButton, RowActions, StatCards } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import ReportsMobileList from './MaintenanceReports/components/mobile/ReportsMobileList'
+import MissingReportsPanel from './MaintenanceReports/components/MissingReportsPanel'
+import useReportsCoverage from './MaintenanceReports/useReportsCoverage'
 import './Maintenance/maintenance.css'
 
 const { Text } = Typography
@@ -68,12 +71,18 @@ const MaintenanceReports = () => {
   const [reports, setReports] = useState([])
   const [reportsLoading, setReportsLoading] = useState(false)
   const [isRefreshingAfterUpload, setIsRefreshingAfterUpload] = useState(false)
-  const [filters, setFilters] = useState({
-    category_id: null,
-    zone_id: null,
-    building_id: null,
-    system_type_id: null,
-    so_thu_tu_dot: null,
+  // ?building_id=&system_type_id= (từ Dashboard công trình / Chi tiết hệ thống) → lọc sẵn danh sách biên bản
+  const [filters, setFilters] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const b = Number(params.get('building_id'))
+    const st = Number(params.get('system_type_id'))
+    return {
+      category_id: null,
+      zone_id: null,
+      building_id: params.get('missing') !== '1' && Number.isFinite(b) && b > 0 ? b : null,
+      system_type_id: Number.isFinite(st) && st > 0 ? st : null,
+      so_thu_tu_dot: null,
+    }
   })
   const [uploadModalVisible, setUploadModalVisible] = useState(false)
   const [uploadForm] = Form.useForm()
@@ -109,6 +118,15 @@ const MaintenanceReports = () => {
   const [editReplaceFiles, setEditReplaceFiles] = useState([])
   const [editSubmitting, setEditSubmitting] = useState(false)
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
+  // Chế độ xem: biên bản đã tải | đợt đã xong thiếu biên bản (?missing=1 từ Tổng quan)
+  const [view, setView] = useState(() => (searchParams.get('missing') === '1' ? 'missing' : 'reports'))
+  const [coverageYear, setCoverageYear] = useState(
+    () => Number(searchParams.get('year')) || getStoredOperatingYear() || dayjs().year()
+  )
+  const coverageMonth = Number(searchParams.get('month')) || null
+  const coverage = useReportsCoverage(coverageYear, view === 'missing' ? coverageMonth : null)
+  const initialMissingBuildingRef = useRef(Number(searchParams.get('building_id')) || null)
+  const uploadPrefillRef = useRef(null)
 
   // Deep-link: /maintenance/reports?id=123 → mở drawer sửa biên bản
   useEffect(() => {
@@ -488,9 +506,15 @@ const MaintenanceReports = () => {
 
   useEffect(() => {
     if (uploadModalVisible) {
-      setImportStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
-      setImportBuildingSystemTypes([]) // Reset hệ thống khi modal mở
+      // Mở từ "Tải biên bản" (đợt thiếu biên bản): giữ công trình / hệ thống / đợt đã chọn sẵn
+      const prefill = uploadPrefillRef.current
+      uploadPrefillRef.current = null
+      setImportStep(prefill || { category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+      if (!prefill) setImportBuildingSystemTypes([]) // Reset hệ thống khi modal mở
       uploadForm.resetFields()
+      if (prefill?.so_thu_tu_dot != null) {
+        setTimeout(() => uploadForm.setFieldsValue({ so_thu_tu_dot: String(prefill.so_thu_tu_dot) }), 0)
+      }
     }
   }, [uploadModalVisible])
 
@@ -928,6 +952,7 @@ const MaintenanceReports = () => {
       console.log('[MaintenanceReports] Import - Upload completed. Success:', successCount, 'Failed:', failCount)
       if (successCount > 0) {
         message.success(`Đã import ${successCount} file${failCount > 0 ? `, ${failCount} lỗi` : ''}`)
+        coverage.reload()
         if (keepOpen) {
           setSelectedFiles([])
           uploadForm.setFieldsValue({ so_thu_tu_dot: undefined })
@@ -1162,6 +1187,45 @@ const MaintenanceReports = () => {
     filters.so_thu_tu_dot,
   ].filter((v) => v != null && v !== '').length
 
+  // "Tải biên bản" cho một đợt thiếu: mở form tải lên đã chọn sẵn công trình / hệ thống / đợt
+  const openUploadForMissing = (row) => {
+    uploadPrefillRef.current = {
+      category_id: row.category_id ?? null,
+      zone_id: row.zone_id ?? null,
+      building_id: row.building_id,
+      system_type_ids: row.system_type_id ? [row.system_type_id] : [],
+      so_thu_tu_dot: row.dot,
+    }
+    setSelectedFiles([])
+    setUploadModalVisible(true)
+  }
+
+  const cs = coverage.data?.summary
+  const coverageScope = coverageMonth && view === 'missing' ? `T${coverageMonth}/${coverageYear}` : `năm ${coverageYear}`
+  const reportCards = [
+    {
+      key: 'reports',
+      label: 'Biên bản đã tải',
+      value: cs?.reports_total,
+      tone: 'neutral',
+      hint: cs ? `${cs.reports_period} trong ${coverageScope} · ${cs.buildings_period} công trình` : null,
+    },
+    {
+      key: 'rate',
+      label: `Đợt xong có biên bản · ${coverageScope}`,
+      value: cs ? `${cs.rate}%` : null,
+      tone: cs ? (cs.rate >= 90 ? 'success' : cs.rate >= 60 ? 'warning' : 'danger') : 'neutral',
+      hint: cs ? `${cs.with_report}/${cs.done} đợt đã xong` : null,
+    },
+    {
+      key: 'missing',
+      label: 'Đợt xong thiếu biên bản',
+      value: cs?.missing,
+      tone: cs?.missing ? 'warning' : 'neutral',
+      hint: cs ? `${cs.missing_buildings} công trình — bấm để xem` : null,
+    },
+  ]
+
   const openEditReport = (record) => {
     setEditingReport(record)
     setEditReplaceFiles([])
@@ -1171,7 +1235,46 @@ const MaintenanceReports = () => {
   return (
     <div style={{ padding: '0 8px' }}>
       <Card>
-        {isMobile ? (
+        <StatCards
+          loading={coverage.loading && !coverage.data}
+          items={reportCards}
+          activeKey={view === 'missing' ? 'missing' : null}
+          onItemClick={(key) => setView(key === 'missing' && view !== 'missing' ? 'missing' : 'reports')}
+        />
+        <div className="mnt-reports-views">
+          <Segmented
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'reports', label: 'Biên bản đã tải' },
+              { value: 'missing', label: `Đợt xong thiếu biên bản${cs ? ` (${cs.missing})` : ''}` },
+            ]}
+          />
+          {view === 'missing' && (
+            <>
+              <Select
+                value={coverageYear}
+                onChange={setCoverageYear}
+                style={{ width: 110 }}
+                options={[0, 1, 2].map((i) => {
+                  const y = dayjs().year() - i
+                  return { value: y, label: `Năm ${y}` }
+                })}
+              />
+              <ReloadButton onClick={coverage.reload} loading={coverage.loading} />
+            </>
+          )}
+        </div>
+        {view === 'missing' ? (
+          <MissingReportsPanel
+            rows={coverage.data?.missing || []}
+            loading={coverage.loading}
+            canCreate={canCreate}
+            onUpload={openUploadForMissing}
+            initialBuildingId={initialMissingBuildingRef.current}
+            isMobile={isMobile}
+          />
+        ) : isMobile ? (
           <>
             <div className="mnt-m-toolbar">
               <div className="mnt-m-toolbar-row">

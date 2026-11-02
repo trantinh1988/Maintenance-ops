@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
@@ -227,6 +227,24 @@ const ProjectTeamTab = ({
   const summary = data?.summary
   const personnel = data?.personnel || []
 
+  // Ngày cuối còn trên lưới phân công (từ hôm nay) theo từng người
+  const scheduledUntil = useMemo(() => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const map = {}
+    ;(staffingPlan?.tasks || []).forEach((t) => {
+      ;(t.days || []).forEach((d) => {
+        if (!d.work_date || d.work_date < today) return
+        const people = Array.isArray(d.assignments) && d.assignments.length
+          ? d.assignments.map((a) => a.user_id ?? a.id)
+          : d.user_ids || []
+        people.forEach((uid) => {
+          if (uid != null && (!map[uid] || map[uid] < d.work_date)) map[uid] = d.work_date
+        })
+      })
+    })
+    return map
+  }, [staffingPlan])
+
   const columns = [
     {
       title: 'Họ tên',
@@ -244,6 +262,17 @@ const ProjectTeamTab = ({
           </Space>
         </Space>
       ),
+    },
+    {
+      title: (
+        <Tooltip title="Ngày cuối người này còn trên lưới phân công của dự án, tính từ hôm nay">
+          Còn lịch tới
+        </Tooltip>
+      ),
+      key: 'scheduled_until',
+      width: 110,
+      render: (_, record) =>
+        scheduledUntil[record.user_id] ? fmtDate(scheduledUntil[record.user_id]) : '—',
     },
     {
       title: 'Vai trò',

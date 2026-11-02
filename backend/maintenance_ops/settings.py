@@ -159,6 +159,27 @@ else:
         }
     }
 
+# Kết nối CHỈ ĐỌC cho Trợ lý tra cứu (app/services/assistant/readonly.py).
+# Production: user MySQL chỉ có quyền SELECT (MYSQL_RO_USER / MYSQL_RO_PASSWORD,
+# xem docker/mysql/init/02-assistant-readonly-user.sh). Chưa khai báo thì dùng user của app
+# nhưng phiên vẫn ở chế độ transaction_read_only — MySQL từ chối mọi lệnh ghi.
+# Chạy test: mirror của default (không tạo DB test riêng). Router chỉ đổi kết nối khi trợ lý đang chạy.
+_readonly_db = dict(DATABASES['default'])
+_readonly_db['OPTIONS'] = dict(_readonly_db.get('OPTIONS') or {})
+if not USE_SQLITE_FOR_TESTING:
+    _ro_user = os.getenv('MYSQL_RO_USER', '').strip()
+    if _ro_user:
+        _readonly_db['USER'] = _ro_user
+        _readonly_db['PASSWORD'] = os.getenv('MYSQL_RO_PASSWORD', '')
+    _readonly_db['OPTIONS']['init_command'] = (
+        "SET sql_mode='STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION', "
+        "SESSION transaction_read_only=1"
+    )
+    _readonly_db['OPTIONS']['read_timeout'] = int(os.getenv('ASSISTANT_DB_READ_TIMEOUT', '30'))
+_readonly_db['TEST'] = {'MIRROR': 'default'}
+DATABASES['readonly'] = _readonly_db
+DATABASE_ROUTERS = ['app.services.assistant.readonly.AssistantReadOnlyRouter']
+
 # Cache (optional)
 # - Nếu set REDIS_URL => dùng Redis cache backend
 # - Không set => dùng LocMemCache (không đổi logic, chỉ không có cache chia sẻ giữa processes)
@@ -258,6 +279,8 @@ REST_FRAMEWORK = {
         'backup': '20/minute',
         # Đăng nhập: chặn dò mật khẩu theo IP (ScopedRateThrottle trên /api/auth/login/)
         'login': os.getenv('LOGIN_THROTTLE_RATE', '20/minute'),
+        # Trợ lý tra cứu: mỗi câu tốn 2–4 request Gemini (Flash-Lite miễn phí 15 / phút cho cả công ty)
+        'assistant': os.getenv('ASSISTANT_THROTTLE_RATE', '6/minute'),
     },
 }
 

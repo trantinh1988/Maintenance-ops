@@ -1,12 +1,4 @@
-.tools-page {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.tools-header h4.ant-typography {
-  margin: 0 0 2px;
-}
+/* Công cụ kỹ thuật (/resources/tools) — màu lấy từ biến --app-* */
 
 .tools-tabs .ant-tabs-nav {
   margin-bottom: 14px;
@@ -30,9 +22,9 @@
 
 .tool-form,
 .tool-result {
-  border: 1px solid #e7e1f4;
+  border: 1px solid var(--app-border);
   border-radius: 16px;
-  background: #fff;
+  background: var(--app-surface);
 }
 
 .tool-form {
@@ -44,7 +36,7 @@
 
 .tool-result {
   padding: 16px;
-  background: linear-gradient(180deg, #f6f4ff 0%, #ffffff 128px);
+  background: var(--app-surface);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -53,7 +45,7 @@
 
 .tool-hint {
   margin: 0;
-  color: #6b6280;
+  color: var(--app-text-secondary);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -81,7 +73,7 @@
 .load-head span {
   font-size: 12px;
   font-weight: 600;
-  color: #5c5670;
+  color: var(--app-text-secondary);
 }
 
 .tool-field .ant-input-number,
@@ -102,7 +94,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6d63a8;
+  color: var(--app-primary);
 }
 
 .tool-hero-value {
@@ -110,14 +102,14 @@
   font-size: 26px;
   line-height: 1.2;
   font-weight: 700;
-  color: #24184a;
+  color: var(--app-text);
   letter-spacing: -0.03em;
   word-break: break-word;
 }
 
 .tool-sub {
   margin-top: 4px;
-  color: #5c5670;
+  color: var(--app-text-secondary);
   font-size: 13px;
 }
 
@@ -128,8 +120,8 @@
 }
 
 .tool-stat {
-  background: #fff;
-  border: 1px solid #efeaf8;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
   border-radius: 12px;
   padding: 10px 12px;
   min-width: 0;
@@ -140,7 +132,7 @@
   font-style: normal;
   font-size: 11px;
   font-weight: 600;
-  color: #7a738c;
+  color: var(--app-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
@@ -150,7 +142,7 @@
   margin-top: 3px;
   font-size: 15px;
   font-weight: 680;
-  color: #24184a;
+  color: var(--app-text);
   font-variant-numeric: tabular-nums;
   word-break: break-word;
 }
@@ -159,7 +151,7 @@
   margin: 4px 0 0;
   font-size: 13px;
   font-weight: 700;
-  color: #3d348b;
+  color: var(--app-primary);
 }
 
 .tool-step {
@@ -173,7 +165,7 @@
   margin: 0;
   font-size: 14px;
   font-weight: 700;
-  color: #24184a;
+  color: var(--app-text);
 }
 
 .tool-help {
@@ -181,17 +173,17 @@
   font-size: 12px;
   line-height: 1.4;
   font-weight: 400;
-  color: #7a738c;
+  color: var(--app-text-secondary);
 }
 
 .load-va-line {
   margin: 0;
   font-size: 13px;
-  color: #4c4563;
+  color: var(--app-text-secondary);
 }
 
 .load-va-line b {
-  color: #3d348b;
+  color: var(--app-primary);
 }
 
 .ups-explain {
@@ -200,7 +192,7 @@
   gap: 8px;
   font-size: 13px;
   line-height: 1.5;
-  color: #3c3554;
+  color: var(--app-text-secondary);
 }
 
 .ups-explain p,
@@ -221,7 +213,7 @@
 
 .tool-result .ant-collapse-header {
   padding-inline: 0 !important;
-  color: #3d348b !important;
+  color: var(--app-primary) !important;
   font-weight: 650;
 }
 
@@ -244,9 +236,9 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid #efeaf8;
+  border: 1px solid var(--app-border);
   border-radius: 12px;
-  background: #fbfaff;
+  background: var(--app-bg-layout);
 }
 
 .load-card-top {
@@ -273,13 +265,13 @@
   font-style: normal;
   font-size: 12px;
   font-weight: 600;
-  color: #5c5670;
+  color: var(--app-text-secondary);
 }
 
 .load-va b {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  color: #3d348b;
+  color: var(--app-primary);
 }
 
 .tool-add {
@@ -294,7 +286,7 @@
 .tax-stat .tax-words {
   display: block;
   margin-top: 4px;
-  color: #5c5670;
+  color: var(--app-text-secondary);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -318,11 +310,11 @@
 .bandwidth-unit {
   height: 32px;
   max-width: 190px;
-  border: 1px solid #d9d9d9;
+  border: 1px solid var(--app-border);
   border-radius: 6px;
   padding: 0 8px;
-  background: #fff;
-  color: #24184a;
+  background: var(--app-surface);
+  color: var(--app-text);
   font: inherit;
   font-size: 14px;
 }
@@ -330,8 +322,8 @@
 .subnet-facts {
   display: flex;
   flex-direction: column;
-  background: #fff;
-  border: 1px solid #efeaf8;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -341,7 +333,7 @@
   grid-template-columns: minmax(132px, 190px) minmax(0, 1fr);
   gap: 10px;
   padding: 8px 12px;
-  border-bottom: 1px solid #f3eef8;
+  border-bottom: 1px solid var(--app-border);
 }
 
 .subnet-fact:last-child {
@@ -352,12 +344,12 @@
   font-style: normal;
   font-size: 12px;
   font-weight: 650;
-  color: #6b6280;
+  color: var(--app-text-secondary);
 }
 
 .subnet-fact b {
   font-weight: 650;
-  color: #24184a;
+  color: var(--app-text);
   word-break: break-word;
 }
 
@@ -368,7 +360,7 @@
 }
 
 .subnet-current td {
-  background: #f3eeff !important;
+  background: var(--app-primary-soft) !important;
 }
 
 .password-length {
@@ -396,7 +388,7 @@
   letter-spacing: 0.04em;
   line-height: 1.35;
   word-break: break-all;
-  color: #24184a;
+  color: var(--app-text);
 }
 
 .password-value.long {
@@ -412,7 +404,7 @@
 }
 
 .strength-row > span {
-  color: #5c5670;
+  color: var(--app-text-secondary);
   font-size: 13px;
 }
 
@@ -426,6 +418,49 @@
   width: 28px;
   height: 8px;
   border-radius: 99px;
+}
+
+.tool-clear {
+  align-self: flex-start;
+}
+
+.password-sub-option {
+  margin-left: 24px;
+}
+
+.password-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.password-batch .tool-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.password-batch-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 8px;
+  background: var(--app-bg-layout);
+  border-radius: 6px;
+}
+
+.password-batch-row code {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--app-text);
+}
+
+.password-batch-index {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  text-align: right;
 }
 
 @media (max-width: 1100px) {
@@ -461,4 +496,460 @@
   .load-card-metrics {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+/* ---------- PDF sang Word / Excel ---------- */
+/* Trái: luồng tải lên → tùy chọn → tiến trình → kết quả. Phải: File gần đây (lưu trên máy chủ 1 giờ). */
+.pdfc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.pdfc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pdfc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+
+.pdfc-drop.ant-upload-wrapper .ant-upload-drag {
+  background: var(--app-primary-soft);
+  border: 2px dashed var(--app-primary);
+  border-radius: 10px;
+}
+
+.pdfc-drop .ant-upload-btn {
+  padding: 32px 16px !important;
+}
+
+.pdfc-drop-icon {
+  font-size: 48px;
+  color: var(--app-primary);
+}
+
+.pdfc-drop-title {
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.pdfc-drop-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  margin: 8px 0 14px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-drop-note {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-tips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-tips > div {
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.pdfc-tips b {
+  color: var(--app-text);
+}
+
+.pdfc-file {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pdfc-file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: var(--app-bg-layout);
+  border-radius: 8px;
+}
+
+.pdfc-file-icon {
+  font-size: 32px;
+}
+
+.pdfc-file-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdfc-file-name {
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--app-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdfc-file-sub,
+.pdfc-status-sub,
+.pdfc-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+/* Tùy chọn */
+.pdfc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pdfc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.pdfc-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.pdfc-section-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pdfc-targets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pdfc-target-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--app-text);
+  cursor: pointer;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.pdfc-target-card:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+
+.pdfc-target-card.is-active {
+  background: var(--app-primary-soft);
+  border-color: var(--app-primary);
+}
+
+.pdfc-target-card b {
+  display: block;
+}
+
+.pdfc-target-card small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-target-icon {
+  font-size: 26px;
+}
+
+.pdfc-field {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: start;
+}
+
+.pdfc-field-label {
+  padding-top: 5px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-field-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pdfc-field-body .ant-input-affix-wrapper,
+.pdfc-field-body > .ant-input {
+  max-width: 320px;
+}
+
+.pdfc-sheets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.pdfc-field-body small,
+.pdfc-start small {
+  font-size: 12px;
+}
+
+.pdfc-field-note {
+  color: var(--app-text-secondary);
+}
+
+.pdfc-field-error {
+  color: var(--app-danger);
+}
+
+.pdfc-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.pdfc-lang label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 180px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pdfc-lang label > span {
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-lang .ant-select {
+  width: 100%;
+}
+
+.pdfc-advanced.ant-collapse > .ant-collapse-item > .ant-collapse-header {
+  padding-inline: 4px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-advanced .ant-collapse-content-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pdfc-start {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Tiến trình / kết quả */
+.pdfc-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pdfc-status-title {
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.pdfc-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 4px;
+  text-align: center;
+}
+
+.pdfc-done-icon {
+  font-size: 44px;
+}
+
+.pdfc-done-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--app-text);
+}
+
+.pdfc-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* File gần đây */
+.pdfc-recent {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+
+.pdfc-recent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pdfc-recent-head small {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pdfc-recent-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.pdfc-recent-item.is-selected {
+  background: var(--app-primary-soft);
+  border-color: var(--app-primary);
+}
+
+.pdfc-recent-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--app-text);
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.pdfc-recent-icon {
+  margin-top: 2px;
+  font-size: 18px;
+}
+
+.pdfc-recent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pdfc-recent-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdfc-recent-text small {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.pdfc-recent-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.pdfc-recent-actions .ant-tag {
+  margin-inline-end: auto;
+}
+
+@media (max-width: 1100px) {
+  .pdfc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pdfc-recent {
+    position: static;
+  }
+}
+
+@media (max-width: 768px) {
+  .pdfc-tips,
+  .pdfc-targets {
+    grid-template-columns: 1fr;
+  }
+
+  .pdfc-field {
+    grid-template-columns: 1fr;
+  }
+
+  .pdfc-field-label {
+    padding-top: 0;
+  }
+}
+
+/* Lưới chọn chế độ (tab Băng thông & lưu trữ) */
+.tool-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+}
+
+.tool-mode-grid .ant-btn {
+  justify-content: flex-start;
+  padding-inline: 10px;
 }

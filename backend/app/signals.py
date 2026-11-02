@@ -16,7 +16,7 @@ Recalculate strategy:
 import logging
 
 from django.db import connection, transaction
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,28 @@ def _bump_dashboard_schedule():
 
 def _schedule_dashboard_schedule_bump():
     transaction.on_commit(_bump_dashboard_schedule)
+
+
+# Dashboard (/dashboard/overview/): mọi model góp số vào thẻ → làm hết hạn cache ngay sau commit.
+# Lưới phân công lưu bằng bulk_create (không có signal) nên các hàm bulk_set_* tự gọi mark_dashboard_changed.
+DASHBOARD_SOURCE_MODELS = (
+    'app.Incident', 'app.Repair', 'app.PersonnelTask', 'app.Project', 'app.ProjectTask',
+    'app.ConstructionWork', 'app.Timesheet', 'app.LeaveRequest',
+    'app.OvertimeRecord', 'app.Building', 'app.MaintenanceSchedule',
+    # Ảnh hiện trường / «Đã làm ngày này» hiện trên lịch hôm nay (field_presence)
+    'app.WorkPhoto', 'app.WorkDailyNote',
+)
+
+
+def dashboard_source_changed(sender, **kwargs):
+    from app.services.dashboard_schedule_cache import mark_dashboard_changed
+
+    mark_dashboard_changed()
+
+
+for _model in DASHBOARD_SOURCE_MODELS:
+    post_save.connect(dashboard_source_changed, sender=_model, dispatch_uid=f'dashboard_save_{_model}')
+    post_delete.connect(dashboard_source_changed, sender=_model, dispatch_uid=f'dashboard_delete_{_model}')
 
 
 def _run_recalculate(project_id: int, seed_task_id: int | None = None) -> None:
@@ -144,6 +166,25 @@ def personnel_task_post_save(sender, instance, created, **kwargs):
 def personnel_task_post_delete(sender, instance, **kwargs):
     _schedule_dashboard_schedule_bump()
     _schedule_maintenance_history_bump(instance)
+
+
+@receiver(pre_delete, sender='app.Incident')
+def incident_pre_delete_cleanup(sender, instance, **kwargs):
+    """Xóa sự cố → xóa luôn phiếu điều phối đi kèm (PersonnelTask work_type=incident) và lưới phân công của nó.
+
+    Khóa PersonnelTask.incident là SET_NULL: trước đây phiếu điều phối mồ côi vẫn giữ lưới phân công, nên lịch công tác /
+    «trùng lịch» vẫn thấy sự cố đã xóa. Ô Tăng ca và phiếu OT chưa bắt đầu của sự cố cũng bỏ theo (không có khóa ngoại).
+    """
+    from app.models import OvertimePlanCell, OvertimeSession, PersonnelTask
+
+    PersonnelTask.objects.filter(incident=instance, work_type='incident').delete()
+    try:
+        OvertimePlanCell.objects.filter(source_type='incident', source_id=instance.pk).delete()
+        OvertimeSession.objects.filter(
+            source_type='incident', source_id=instance.pk, status=OvertimeSession.STATUS_PLANNED,
+        ).update(status=OvertimeSession.STATUS_CANCELLED, cancel_reason='Sự cố đã bị xóa')
+    except Exception:
+        logger.warning('incident delete: OT cleanup skipped', exc_info=True)
 
 
 def _schedule_maintenance_history_bump(instance):
@@ -336,3 +377,27 @@ def _connect_leader_normalizer():
 
 
 _connect_leader_normalizer()
+
+
+# ── Nghỉ việc / ngừng hoạt động: gỡ liên kết Telegram (không còn nhận việc, không bấm nút được) ──
+@receiver(post_save, sender='app.User')
+def unlink_telegram_when_inactive(sender, instance, **kwargs):
+    if kwargs.get('raw') or not (instance.telegram_chat_id or instance.telegram_link_code):
+        return
+    if not instance.is_terminated and (instance.status or '') == 'active':
+        return
+    user_id = instance.pk
+
+    def _run():
+        from app.models import User
+        from app.services.telegram_service import unlink_user
+
+        user = User.objects.filter(pk=user_id).first()
+        if user is None:
+            return
+        try:
+            unlink_user(user, reason='nhân viên đã nghỉ việc hoặc ngừng hoạt động.')
+        except Exception:
+            logger.warning('telegram unlink on termination failed user=%s', user_id, exc_info=True)
+
+    transaction.on_commit(_run)

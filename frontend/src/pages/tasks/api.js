@@ -85,3 +85,61 @@ export const fetchWorkPhotoBlob = async (photoId, variant = 'thumb') => {
   })
   return URL.createObjectURL(response.data)
 }
+
+// ---- Phiên làm ngoài giờ (OT). Giờ = lúc máy chủ nhận yêu cầu; web không gửi giờ.
+
+export const fetchOvertime = async (sourceType, sourceId, projectTaskId) => {
+  const { data } = await api.get('/staff-tasks/overtime/', {
+    params: {
+      source_type: sourceType,
+      source_id: sourceId,
+      ...(projectTaskId ? { project_task_id: projectTaskId } : {}),
+    },
+  })
+  return data
+}
+
+export const startOvertime = async ({ sourceType, sourceId, projectTaskId, memberIds, photo }) => {
+  const body = new FormData()
+  body.append('source_type', sourceType)
+  body.append('source_id', String(sourceId))
+  if (projectTaskId) body.append('project_task_id', String(projectTaskId))
+  body.append('member_ids', memberIds.join(','))
+  body.append('photo', photo)
+  const { data } = await api.post('/staff-tasks/overtime/start/', body)
+  return data
+}
+
+/** B2 «Cần ở lại» trên web (cùng luật với bot). */
+export const stayOvertime = async (body) => {
+  const { data } = await api.post('/staff-tasks/overtime/stay/', body)
+  return data
+}
+
+/** B3: quản lý yêu cầu tăng ca (phiếu Đã duyệt trước, người phụ trách nhận tin Telegram). */
+export const requestOvertime = async (body) => {
+  const { data } = await api.post('/staff-tasks/overtime/request/', body)
+  return data
+}
+
+export const overtimeLeave = async (sessionId, userId) => {
+  const { data } = await api.post(`/staff-tasks/overtime/${sessionId}/leave/`, { user_id: userId })
+  return data
+}
+
+export const endOvertime = async (sessionId, photo) => {
+  const body = new FormData()
+  body.append('photo', photo)
+  const { data } = await api.post(`/staff-tasks/overtime/${sessionId}/end/`, body)
+  return data
+}
+
+export const cancelOvertime = async (sessionId, reason) => {
+  const { data } = await api.post(`/staff-tasks/overtime/${sessionId}/cancel/`, { reason })
+  return data
+}
+
+export const confirmOvertime = async (memberId, agreed, note = '') => {
+  const { data } = await api.post(`/staff-tasks/overtime/members/${memberId}/confirm/`, { agreed, note })
+  return data
+}

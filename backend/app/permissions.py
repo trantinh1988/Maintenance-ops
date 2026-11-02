@@ -1,7 +1,22 @@
 """
 Custom Permission Classes
+
+Nguyên tắc phân quyền (khớp frontend utils/permissions.js):
+- Ma trận trên tab Vai trò (module → view/create/edit/delete) là nguồn sự thật cho MỌI vai trò,
+  kể cả manager. Không kiểm tra mã vai trò để cho thêm quyền.
+- Có quyền xem module = xem toàn bộ dữ liệu module đó, trừ SCOPED_ROLES (chỉ việc của mình).
+  Bảng công việc là bảng việc cá nhân: thấy việc của mọi người cần thêm quyền tasks.view_all.
+- Chỉ vài thao tác giữ riêng cho admin (IsAdminUser): sửa ma trận vai trò, mật khẩu / vai trò của
+  tài khoản đăng nhập, khôi phục cơ sở dữ liệu — vì chúng cho phép tự nâng quyền hoặc ghi đè toàn bộ.
 """
 from rest_framework import permissions
+
+# Vai trò luôn chỉ thấy việc mình phụ trách / được phân công, dù được tích quyền gì.
+SCOPED_ROLES = frozenset({'technician', 'project_manager'})
+
+
+def is_scoped_role(user):
+    return getattr(user, 'role', None) in SCOPED_ROLES
 
 
 class IsAdminUser(permissions.BasePermission):
@@ -30,37 +45,12 @@ class IsAdminOrReadOnly(permissions.BasePermission):
         )
 
 
-class IsAdminOrManager(permissions.BasePermission):
-    """
-    Permission class: Admin và Manager có quyền đầy đủ
-    """
-    def has_permission(self, request, view):
-        return (
-            request.user and
-            request.user.is_authenticated and
-            request.user.role in ['admin', 'manager']
-        )
-
-
-class IsAdminOrManagerOrReadOnly(permissions.BasePermission):
-    """
-    Permission class: Admin và Manager có quyền đầy đủ, user khác chỉ đọc
-    """
-    def has_permission(self, request, view):
-        if request.method in permissions.SAFE_METHODS:
-            return request.user and request.user.is_authenticated
-        return (
-            request.user and
-            request.user.is_authenticated and
-            request.user.role in ['admin', 'manager']
-        )
-
-
 class IsAdminOrManagerOrHREmployees(permissions.BasePermission):
     """
-    Đọc: mọi user đã đăng nhập.
-    Ghi: admin/manager, hoặc role có quyền module hr_employees / users_admin
-    (vd. vai trò HR quản lý nhân viên).
+    Người dùng / hồ sơ nhân viên.
+    Đọc: mọi user đã đăng nhập (dropdown chọn người ở mọi module).
+    Ghi: quyền tương ứng trên hr_employees hoặc users_admin. UserSerializer.validate còn giới hạn
+    người không phải admin chỉ được ghi hồ sơ nhân viên, không chạm tài khoản đăng nhập.
     """
 
     message = 'Bạn không có quyền thực hiện thao tác này.'
@@ -71,7 +61,7 @@ class IsAdminOrManagerOrHREmployees(permissions.BasePermission):
             return False
         if request.method in permissions.SAFE_METHODS:
             return True
-        if getattr(user, 'role', None) in ('admin', 'manager'):
+        if getattr(user, 'role', None) == 'admin':
             return True
         required = resolve_required_module_action(view, request)
         return (
@@ -83,8 +73,8 @@ class IsAdminOrManagerOrHREmployees(permissions.BasePermission):
 class IsAdminOrRolesReadForHR(permissions.BasePermission):
     """
     Vai trò (Role):
-    - Admin: full CRUD
-    - Manager / HR (hr_employees.view) / users_admin.view: chỉ đọc (dropdown form NV)
+    - Ghi (sửa ma trận quyền): chỉ admin — ai sửa được ma trận thì tự nâng quyền được.
+    - Đọc: quyền xem Quản trị viên (users_admin) hoặc Nhân viên (hr_employees, dropdown form NV).
     """
 
     message = 'Bạn không có quyền thực hiện thao tác này.'
@@ -97,8 +87,6 @@ class IsAdminOrRolesReadForHR(permissions.BasePermission):
             return True
         if request.method not in permissions.SAFE_METHODS:
             return False
-        if getattr(user, 'role', None) == 'manager':
-            return True
         return (
             user_has_module_action(user, 'hr_employees', 'view')
             or user_has_module_action(user, 'users_admin', 'view')
@@ -106,10 +94,10 @@ class IsAdminOrRolesReadForHR(permissions.BasePermission):
 
 
 def user_can_manage_hr_employees(user, *, write=False):
-    """admin/manager hoặc có quyền hr_employees (view / edit|create|delete)."""
+    """Quyền trên hr_employees (xem / tạo|sửa|xóa) theo ma trận."""
     if not user or not getattr(user, 'is_authenticated', False):
         return False
-    if getattr(user, 'role', None) in ('admin', 'manager'):
+    if getattr(user, 'role', None) == 'admin':
         return True
     if write:
         return (
@@ -151,6 +139,10 @@ def resolve_required_module_action(view, request):
     action_map = getattr(view, 'module_action_map', None) or {}
     if action_name in action_map:
         return action_map[action_name]
+    # APIView không có view.action: khai báo theo method, vd. {'POST': 'view'}
+    method_map = getattr(view, 'module_method_actions', None) or {}
+    if (request.method or '').upper() in method_map:
+        return method_map[(request.method or '').upper()]
 
     if action_name in ('list', 'retrieve', 'metadata'):
         return 'view'
@@ -248,7 +240,7 @@ def _user_can_manage_overtime(user):
 
 
 class CanViewSystemLog(permissions.BasePermission):
-    """Nhật ký hệ thống / lịch sử đăng nhập: admin, manager hoặc quyền system_log.view."""
+    """Nhật ký hệ thống / lịch sử đăng nhập: quyền system_log.view."""
 
     message = 'Bạn không có quyền xem nhật ký hệ thống.'
 
@@ -256,8 +248,6 @@ class CanViewSystemLog(permissions.BasePermission):
         user = request.user
         if not user or not user.is_authenticated:
             return False
-        if getattr(user, 'role', None) in ('admin', 'manager'):
-            return True
         return user_has_module_action(user, 'system_log', 'view')
 
 
@@ -269,7 +259,7 @@ RESOURCE_CATEGORY_MODULES = {
 
 
 class ResourceBrandPermission(permissions.BasePermission):
-    """Thêm hãng: cần quyền tạo tài liệu trên Hướng dẫn vận hành hoặc Tài liệu hệ thống."""
+    """Thêm hãng: cần quyền tạo tài liệu trên Hướng dẫn vận hành hoặc Tài liệu kỹ thuật."""
 
     message = 'Bạn không có quyền thêm hãng.'
 

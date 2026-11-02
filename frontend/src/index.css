@@ -39,6 +39,7 @@ body {
   --app-primary-soft: #e6f4ff;
   --app-navy: #0f1e3c;
   --app-navy-deep: #0a1630;
+  --app-navy-item: #1b2d52;
   --app-bg-layout: #f4f6fa;
   --app-surface: #ffffff;
   --app-border: #e5e9f0;
@@ -49,6 +50,10 @@ body {
   --app-danger: #cf1322;
   --app-shadow-sm: 0 1px 2px rgba(15, 30, 60, 0.06);
   --app-shadow-md: 0 4px 12px rgba(15, 30, 60, 0.08);
+  /* Tăng ca (OT) trên lưới phân công — cùng tông TONE.accent */
+  --app-ot: #531dab;
+  --app-ot-soft: #f9f0ff;
+  --app-ot-mid: #efdbff;
 }
 
 /* ==================== RESPONSIVE VARIABLES (1366 / 1920 / 2K / 4K) ==================== */
@@ -401,6 +406,32 @@ body {
   text-decoration: underline;
 }
 
+/* Sidebar desktop: thương hiệu trên · menu cuộn giữa · Hệ thống ghim đáy (trên nút thu gọn của antd) */
+.app-sider .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-sider-brand {
+  flex-shrink: 0;
+}
+
+.app-sider-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.app-sider-pinned {
+  flex-shrink: 0;
+  padding: 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .app-sider-menu.ant-menu {
   border-inline-end: none !important;
 }
@@ -413,6 +444,79 @@ body {
 /* Nhóm cha đang chứa trang hiện tại: chữ trắng, không tô nền (chỉ trang con được tô) */
 .app-sider-menu .ant-menu-submenu-selected > .ant-menu-submenu-title {
   color: #fff !important;
+}
+
+/* Tiêu đề mục (Hằng ngày / Tổng quan / Công trình & tài sản / Quản lý) — node `section` */
+.app-sider-menu .ant-menu-item-group-title,
+.app-mobile-nav-menu .ant-menu-item-group-title {
+  padding: 14px 20px 4px !important;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.42) !important;
+}
+
+.app-sider-menu .ant-menu-item-group:first-child .ant-menu-item-group-title {
+  padding-top: 4px !important;
+}
+
+/* Thu gọn sidebar: tiêu đề chữ thành vạch ngăn mảnh */
+.app-sider-menu.ant-menu-inline-collapsed .ant-menu-item-group-title {
+  height: 1px;
+  padding: 0 !important;
+  margin: 8px 16px;
+  overflow: hidden;
+  color: transparent !important;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Mục đang chọn: bo tròn, chữ đậm */
+.app-sider-menu .ant-menu-item-selected,
+.app-mobile-nav-menu .ant-menu-item-selected {
+  font-weight: 600;
+}
+
+/* Số trên menu (useNavBadges) */
+.app-menu-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.app-menu-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-menu-badge {
+  flex-shrink: 0;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  color: #fff;
+  background: var(--app-navy-item);
+}
+
+.app-menu-badge.is-danger {
+  background: var(--app-danger);
+}
+
+.app-menu-badge.is-warning {
+  background: var(--app-warning);
+}
+
+.ant-menu-inline-collapsed .app-menu-badge {
+  display: none;
 }
 
 /* ==================== EXPORT/PRINT BUTTON HOVER EFFECTS ==================== */
@@ -1540,6 +1644,249 @@ body {
   justify-content: center;
   align-items: center;
   min-height: 240px;
+}
+
+/* Ô tìm nhanh trên header (mở CommandPalette, Ctrl+K) */
+.app-header-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 380px;
+  min-width: 180px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-bg-layout);
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.app-header-search:hover,
+.app-header-search:focus-visible {
+  border-color: var(--app-primary);
+  outline: none;
+}
+
+.app-header-search-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header-search kbd,
+.app-command-foot kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  background: var(--app-surface);
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+/* Menu "Tạo nhanh" */
+.app-quick-create-menu .ant-dropdown-menu {
+  min-width: 300px;
+  padding: 6px;
+}
+
+.app-quick-create-menu .ant-dropdown-menu-item {
+  padding: 8px 10px !important;
+}
+
+.app-quick-create-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.app-quick-create-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+.app-quick-create-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app-quick-create-label {
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.app-quick-create-hint {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* Bảng lệnh Ctrl+K */
+.app-command-palette .ant-modal-content {
+  padding: 8px 0 0;
+  overflow: hidden;
+}
+
+.app-command-palette .ant-input-affix-wrapper {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--app-border);
+  border-radius: 0;
+}
+
+.app-command-list {
+  max-height: min(60vh, 460px);
+  overflow-y: auto;
+  padding: 6px 8px 8px;
+}
+
+.app-command-group + .app-command-group {
+  margin-top: 4px;
+}
+
+.app-command-group-title {
+  padding: 8px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--app-text-secondary);
+}
+
+.app-command-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.app-command-item.is-active {
+  background: var(--app-primary-soft);
+}
+
+.app-command-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--app-bg-layout);
+  color: var(--app-text-secondary);
+}
+
+.app-command-item.is-active .app-command-icon {
+  background: var(--app-surface);
+  color: var(--app-primary);
+}
+
+.app-command-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app-command-label {
+  overflow: hidden;
+  font-weight: 500;
+  color: var(--app-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-command-sub {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-command-go {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.app-command-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.app-command-chip {
+  padding: 0 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  background: var(--app-surface);
+  font: inherit;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--app-text);
+  cursor: pointer;
+}
+
+.app-command-chip:hover,
+.app-command-chip:focus-visible {
+  border-color: var(--app-primary);
+  color: var(--app-primary);
+  outline: none;
+}
+
+.app-command-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.app-command-empty {
+  padding: 24px 8px;
+  text-align: center;
+  color: var(--app-text-secondary);
+}
+
+.app-command-foot {
+  display: flex;
+  gap: 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--app-border);
+  background: var(--app-bg-layout);
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.app-command-foot kbd + kbd {
+  margin-left: 2px;
+}
+
+@media (max-width: 768px) {
+  .app-command-foot {
+    display: none;
+  }
 }
 
 @media (max-width: 768px) {

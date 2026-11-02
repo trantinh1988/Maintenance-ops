@@ -3,7 +3,9 @@ import { CheckOutlined, DeleteOutlined, HomeOutlined, ToolOutlined } from '@ant-
 import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { colorRepairStatus, labelRepairStatus } from '../../../../constants/incidentRepairLabels'
-import { isChargeableRepair } from '../../utils'
+import { TONE } from '../../../../theme'
+import { workStatusColor } from '../../../../constants/statusTones'
+import { describeRepairDue, isChargeableRepair } from '../../utils'
 
 const RepairsMobileList = ({
   items = [],
@@ -23,17 +25,12 @@ const RepairsMobileList = ({
       {items.map((record) => {
         const title = getTitle?.(record) || record.title || 'Phiếu sửa chữa'
         const status = record.status
+        const due = describeRepairDue(record)
         return (
           <MaintenanceMobileCard
             key={record.id}
             className={isChargeableRepair(record) ? 'task-card-chargeable' : ''}
-            borderColor={
-              status === 'completed' || status === 'returned'
-                ? '#52c41a'
-                : status === 'cancelled'
-                  ? '#bfbfbf'
-                  : '#1677ff'
-            }
+            borderColor={due?.tone === 'danger' ? TONE.danger.color : workStatusColor(status)}
             onClick={() => onOpen?.(record)}
             actions={
               <>
@@ -48,7 +45,7 @@ const RepairsMobileList = ({
                     okText="Hoàn thành"
                     cancelText="Hủy"
                   >
-                    <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }}>
+                    <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: TONE.success.color }}>
                       Hoàn thành
                     </Button>
                   </Popconfirm>
@@ -84,6 +81,9 @@ const RepairsMobileList = ({
                     ? ' · Công trình'
                     : ''}
               </span>
+              {due && (
+                <span className={`repairs-due is-${due.tone}`} title={due.title}>{due.text}</span>
+              )}
             </div>
             {Array.isArray(record.assigned_to_names) && record.assigned_to_names.filter(Boolean).length > 0 && (
               <div className="mnt-m-card-subtitle" style={{ marginTop: 4 }}>

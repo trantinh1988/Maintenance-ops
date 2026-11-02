@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { message } from 'antd'
+import dayjs from 'dayjs'
 import api, { getResponseData } from '../../../../utils/api'
-import { filterTechDepartmentUsers } from '../../../../utils/rolePermissions'
 
 const INITIAL_FILTERS = {
   lifecycle_status: undefined,
@@ -10,7 +10,10 @@ const INITIAL_FILTERS = {
   category_id: undefined,
 }
 
-const INITIAL_HISTORY_FILTERS = {
+/** Lịch sử mặc định 3 tháng gần nhất — server trả đủ mọi dòng trong khoảng (không cắt 50 dòng). */
+export const defaultHistoryRange = () => [dayjs().subtract(3, 'month').startOf('day'), dayjs().endOf('day')]
+
+export const INITIAL_HISTORY_FILTERS = {
   search: '',
   status: undefined,
   destination_type: undefined,
@@ -20,37 +23,48 @@ const INITIAL_HISTORY_FILTERS = {
   overdue_only: false,
 }
 
+// Danh mục form xuất / chuyển: tải lại nếu đã cũ hơn chừng này (ms)
+const OPTIONS_TTL = 60 * 1000
+
+const asList = (res) => {
+  const data = getResponseData(res)
+  return Array.isArray(data) ? data : data?.results || []
+}
+
 /**
  * Toàn bộ state + loaders của trang Vật tư.
- * Refresh có chọn lọc theo nhóm hành động để tránh gọi lại toàn bộ API mỗi lần:
- * - refreshInventory: sau CRUD loại / thiết bị (stats + tree + categories)
- * - refreshAfterMovement: sau xuất/trả/chuyển/xử lý/xóa phiếu (stats + tree + overdue [+ history nếu đã mở])
- * - refreshAll: nút "Làm mới" — refresh mọi dữ liệu đang cần dùng
+ * - refreshInventory: sau CRUD loại / thiết bị (stats + cây + loại)
+ * - refreshAfterMovement: sau xuất / trả / chuyển / xử lý / xóa phiếu (stats + cây + đang mượn [+ lịch sử nếu đã mở])
+ * - refreshAll: nút "Làm mới"
  */
 export default function useMaterialsData() {
   const [stats, setStats] = useState(null)
   const [treeData, setTreeData] = useState([])
   const [categories, setCategories] = useState([])
-  const [overdue, setOverdue] = useState([])
-  const [overdueTotal, setOverdueTotal] = useState(0)
   const [loading, setLoading] = useState(false)
 
-  const [users, setUsers] = useState([])
-  const [projects, setProjects] = useState([])
-  const [constructionWorks, setConstructionWorks] = useState([])
-  const [repairs, setRepairs] = useState([])
-  const [incidents, setIncidents] = useState([])
-  const lookupsLoadedRef = useRef(false)
+  const [loans, setLoans] = useState([])
+  const [loansLoading, setLoansLoading] = useState(false)
+
+  const [options, setOptions] = useState({
+    borrowers: [],
+    buildings: [],
+    projects: [],
+    construction_works: [],
+    repairs: [],
+    incidents: [],
+  })
+  const optionsLoadedAt = useRef(0)
 
   const [filters, setFilters] = useState(INITIAL_FILTERS)
 
   const [movementHistory, setMovementHistory] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
-  const [historyFilters, setHistoryFilters] = useState(INITIAL_HISTORY_FILTERS)
+  const [historyFilters, setHistoryFilters] = useState(() => ({
+    ...INITIAL_HISTORY_FILTERS,
+    checkout_range: defaultHistoryRange(),
+  }))
   const [historyLoaded, setHistoryLoaded] = useState(false)
-  const [overdueLoaded, setOverdueLoaded] = useState(false)
-
-  const borrowerUsers = useMemo(() => filterTechDepartmentUsers(users), [users])
 
   const loadStats = useCallback(async () => {
     try {
@@ -82,9 +96,8 @@ export default function useMaterialsData() {
   }, [filters])
 
   /**
-   * Click card thống kê loại thiết bị.
-   * stockScope: 'all' | 'in_stock' | 'exported'
-   * Click lại cùng phạm vi đang active → bỏ lọc.
+   * Bấm thẻ loại thiết bị. stockScope: 'all' | 'in_stock' | 'exported'.
+   * Bấm lại cùng phạm vi đang chọn → bỏ lọc.
    */
   const applyCategoryStatFilter = useCallback((categoryId, stockScope = 'all') => {
     setFilters((f) => {
@@ -96,14 +109,8 @@ export default function useMaterialsData() {
           : !f.lifecycle_status && !f.lifecycle_group
             ? 'all'
             : null
-      const sameScope = currentScope === stockScope
-      if (sameCategory && sameScope) {
-        return {
-          ...f,
-          category_id: undefined,
-          lifecycle_status: undefined,
-          lifecycle_group: undefined,
-        }
+      if (sameCategory && currentScope === stockScope) {
+        return { ...f, category_id: undefined, lifecycle_status: undefined, lifecycle_group: undefined }
       }
       return {
         ...f,
@@ -116,36 +123,31 @@ export default function useMaterialsData() {
 
   const loadCategories = useCallback(async () => {
     try {
-      const res = await api.get('/equipment-asset-categories/', {
-        params: { page_size: 200, status: 'active' },
-      })
-      const data = getResponseData(res)
-      setCategories(Array.isArray(data) ? data : data?.results || [])
+      const res = await api.get('/equipment-asset-categories/', { params: { status: 'active' } })
+      setCategories(asList(res))
     } catch {
       setCategories([])
     }
   }, [])
 
-  const loadOverdue = useCallback(async () => {
+  /** Mọi phiếu đang mở (đang cho mượn) — gồm cả quá hạn. */
+  const loadLoans = useCallback(async () => {
+    setLoansLoading(true)
     try {
-      const res = await api.get('/equipment-movements/overdue/', { params: { page_size: 200 } })
-      const data = getResponseData(res)
-      const rows = Array.isArray(data) ? data : data?.results || []
-      setOverdue(rows)
-      const count = typeof res.data?.count === 'number' ? res.data.count : rows.length
-      setOverdueTotal(count)
+      // with_schedule: kèm "Theo lịch hôm nay" khi người giữ đang làm ở nơi khác phiếu
+      const res = await api.get('/equipment-movements/', { params: { status: 'open', with_schedule: 1 } })
+      setLoans(asList(res))
     } catch {
-      setOverdue([])
-      setOverdueTotal(0)
+      setLoans([])
     } finally {
-      setOverdueLoaded(true)
+      setLoansLoading(false)
     }
   }, [])
 
   const loadMovementHistory = useCallback(async () => {
     setHistoryLoading(true)
     try {
-      const params = { page_size: 300 }
+      const params = {}
       if (historyFilters.search) params.search = historyFilters.search
       if (historyFilters.status) params.status = historyFilters.status
       if (historyFilters.destination_type) params.destination_type = historyFilters.destination_type
@@ -159,8 +161,7 @@ export default function useMaterialsData() {
         params.checkout_to = historyFilters.checkout_range[1].format('YYYY-MM-DD')
       }
       const res = await api.get('/equipment-movements/', { params })
-      const data = getResponseData(res)
-      setMovementHistory(Array.isArray(data) ? data : data?.results || [])
+      setMovementHistory(asList(res))
     } catch {
       setMovementHistory([])
     } finally {
@@ -169,63 +170,26 @@ export default function useMaterialsData() {
     }
   }, [historyFilters])
 
-  const loadLookups = useCallback(async () => {
+  /** Danh mục cho form xuất / chuyển (theo quyền vật tư, không phụ thuộc quyền module nguồn). */
+  const ensureLookups = useCallback(async () => {
+    if (Date.now() - optionsLoadedAt.current < OPTIONS_TTL) return
+    optionsLoadedAt.current = Date.now()
     try {
-      const [uRes, pRes, cRes, rRes, iRes] = await Promise.all([
-        api.get('/users/', { params: { page_size: 200 } }),
-        api.get('/projects/', { params: { page_size: 200 } }),
-        api.get('/construction-works/', { params: { page_size: 200 } }),
-        api.get('/repairs/', { params: { page_size: 100, status: 'in_progress' } }),
-        api.get('/incidents/', { params: { page_size: 100 } }),
-      ])
-      const usersData = getResponseData(uRes)
-      let projectsData = getResponseData(pRes)
-      projectsData = Array.isArray(projectsData) ? projectsData : projectsData?.results || []
-      // Xuất kho / Chuyển: Đang thực hiện + Lập kế hoạch.
-      projectsData = projectsData.filter((p) =>
-        ['in_progress', 'planning'].includes(p.status),
-      )
-      let cwData = getResponseData(cRes)
-      cwData = Array.isArray(cwData) ? cwData : cwData?.results || []
-      // Xuất kho / Chuyển: Đang thực hiện + Chưa bắt đầu.
-      cwData = cwData.filter((w) =>
-        ['in_progress', 'pending'].includes(w.status),
-      )
-      let repairData = getResponseData(rRes)
-      repairData = Array.isArray(repairData) ? repairData : repairData?.results || []
-      if (!repairData.length) {
-        const allR = await api.get('/repairs/', { params: { page_size: 50 } })
-        const allRd = getResponseData(allR)
-        repairData = (Array.isArray(allRd) ? allRd : allRd?.results || []).filter((r) =>
-          ['received', 'in_progress'].includes(r.status)
-        )
-      }
-      let incidentData = getResponseData(iRes)
-      incidentData = Array.isArray(incidentData) ? incidentData : incidentData?.results || []
-      incidentData = incidentData.filter((i) => ['open', 'pending', 'in_progress', 'transferred'].includes(i.status))
-      setUsers(Array.isArray(usersData) ? usersData : usersData?.results || [])
-      setProjects(projectsData)
-      setConstructionWorks(cwData)
-      setRepairs(repairData)
-      setIncidents(incidentData)
+      const res = await api.get('/equipment-movements/form-options/')
+      setOptions({
+        borrowers: res.data?.borrowers || [],
+        buildings: res.data?.buildings || [],
+        projects: res.data?.projects || [],
+        construction_works: res.data?.construction_works || [],
+        repairs: res.data?.repairs || [],
+        incidents: res.data?.incidents || [],
+      })
     } catch {
-      /* ignore */
+      optionsLoadedAt.current = 0
+      message.error('Không tải được danh sách người mượn / công trình')
     }
   }, [])
 
-  /** Chỉ tải users/projects/constructionWorks/repairs lần đầu (khi mở modal Xuất kho / Chuyển). */
-  const ensureLookups = useCallback(() => {
-    if (lookupsLoadedRef.current) return
-    lookupsLoadedRef.current = true
-    loadLookups()
-  }, [loadLookups])
-
-  /** Chỉ tải quá hạn lần đầu (khi mở tab Cảnh báo quá hạn). */
-  const ensureOverdueLoaded = useCallback(() => {
-    if (!overdueLoaded) loadOverdue()
-  }, [overdueLoaded, loadOverdue])
-
-  /** Chỉ tải lịch sử lần đầu (khi mở tab Lịch sử mượn / trả). */
   const ensureHistoryLoaded = useCallback(() => {
     if (!historyLoaded) loadMovementHistory()
   }, [historyLoaded, loadMovementHistory])
@@ -239,22 +203,20 @@ export default function useMaterialsData() {
   const refreshAfterMovement = useCallback(() => {
     loadStats()
     loadTree()
-    loadOverdue()
+    loadCategories()
+    loadLoans()
     if (historyLoaded) loadMovementHistory()
-  }, [loadStats, loadTree, loadOverdue, historyLoaded, loadMovementHistory])
+  }, [loadStats, loadTree, loadCategories, loadLoans, historyLoaded, loadMovementHistory])
 
   const refreshAll = useCallback(() => {
-    loadStats()
-    loadTree()
-    loadCategories()
-    loadOverdue()
-    if (historyLoaded) loadMovementHistory()
-  }, [loadStats, loadTree, loadCategories, loadOverdue, historyLoaded, loadMovementHistory])
+    optionsLoadedAt.current = 0
+    refreshAfterMovement()
+  }, [refreshAfterMovement])
 
-  // Mount: chỉ tải thống kê + cây + loại vật tư. Quá hạn/lịch sử tải lười khi mở tab tương ứng.
   useEffect(() => {
     loadStats()
     loadCategories()
+    loadLoans()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -262,44 +224,39 @@ export default function useMaterialsData() {
     loadTree()
   }, [loadTree])
 
-  // Lịch sử: tự tải lại khi đổi bộ lọc, nhưng chỉ nếu tab lịch sử đã từng được mở.
+  // Lịch sử: tự tải lại khi đổi bộ lọc, nhưng chỉ khi tab lịch sử đã từng mở.
   useEffect(() => {
     if (historyLoaded) loadMovementHistory()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyFilters])
 
+  const overdueLoans = useMemo(() => loans.filter((m) => m.is_overdue), [loans])
+
   return {
     stats,
     treeData,
     categories,
-    overdue,
-    overdueTotal,
     loading,
     filters,
     setFilters,
     applyCategoryStatFilter,
+    loans,
+    loansLoading,
+    overdueLoans,
     movementHistory,
     historyLoading,
     historyFilters,
     setHistoryFilters,
-    historyLoaded,
-    overdueLoaded,
-    loadStats,
-    loadTree,
-    loadCategories,
-    loadOverdue,
-    loadMovementHistory,
     ensureLookups,
-    ensureOverdueLoaded,
     ensureHistoryLoaded,
     refreshInventory,
     refreshAfterMovement,
     refreshAll,
-    users,
-    projects,
-    constructionWorks,
-    repairs,
-    incidents,
-    borrowerUsers,
+    borrowerUsers: options.borrowers,
+    buildings: options.buildings,
+    projects: options.projects,
+    constructionWorks: options.construction_works,
+    repairs: options.repairs,
+    incidents: options.incidents,
   }
 }

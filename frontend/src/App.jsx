@@ -21,6 +21,7 @@ function LoginRoute() {
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Buildings = lazy(() => import('./pages/Buildings'))
 const BuildingDashboard = lazy(() => import('./pages/BuildingDashboard'))
+const BuildingActivityPage = lazy(() => import('./pages/buildings/BuildingActivityPage'))
 const SystemDetails = lazy(() => import('./pages/SystemDetails'))
 const Equipment = lazy(() => import('./pages/Equipment'))
 const Reports = lazy(() => import('./pages/Reports'))
@@ -28,6 +29,7 @@ const Assignments = lazy(() => import('./pages/Assignments'))
 const AssignmentsIncidentRedirect = lazy(() => import('./pages/assignments/AssignmentsIncidentRedirect'))
 const ConstructionWork = lazy(() => import('./pages/ConstructionWork'))
 const TasksPage = lazy(() => import('./pages/tasks/TasksPage'))
+const AssistantRedirect = lazy(() => import('./features/dataAssistant/AssistantRedirect'))
 const Incidents = lazy(() => import('./pages/Incidents'))
 const Repairs = lazy(() => import('./pages/Repairs'))
 const Users = lazy(() => import('./pages/Users'))
@@ -35,6 +37,8 @@ const AdminUsers = lazy(() => import('./pages/AdminUsers'))
 const EmployeeUsers = lazy(() => import('./pages/EmployeeUsers'))
 const HRManagement = lazy(() => import('./pages/hr/HRManagement'))
 const AttendancePage = lazy(() => import('./pages/hr/AttendancePage'))
+const OvertimeSettingsPage = lazy(() => import('./pages/hr/otSettings/OvertimeSettingsPage'))
+const OtReviewPage = lazy(() => import('./pages/hr/otReview/OtReviewPage'))
 const MaterialsPage = lazy(() => import('./pages/hr/MaterialsPage'))
 const ResourcesPage = lazy(() => import('./pages/resources'))
 const SystemConfigPage = lazy(() => import('./pages/resources/SystemConfigPage'))
@@ -43,6 +47,7 @@ const Backup = lazy(() => import('./pages/Backup'))
 const Log = lazy(() => import('./pages/Log'))
 const SystemHost = lazy(() => import('./pages/SystemHost'))
 const TelegramSettingsPage = lazy(() => import('./pages/TelegramSettingsPage'))
+const SystemSettingsPage = lazy(() => import('./pages/SystemSettingsPage'))
 const Projects = lazy(() => import('./pages/Projects'))
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
 const Maintenance = lazy(() => import('./pages/Maintenance'))
@@ -171,6 +176,8 @@ function App() {
           <Route path="hr/employees"   element={<AdminRoute><HRManagement /></AdminRoute>} />
           <Route path="hr/departments" element={<AdminRoute><HRManagement /></AdminRoute>} />
           <Route path="hr/attendance"  element={<AdminRoute><AttendancePage /></AdminRoute>} />
+          <Route path="hr/ot-settings" element={<AdminRoute><OvertimeSettingsPage /></AdminRoute>} />
+          <Route path="hr/ot-review" element={<AdminRoute><OtReviewPage /></AdminRoute>} />
           {/* Tạm ẩn KPI — chờ phát triển sau
           <Route path="hr/kpi"         element={<AdminRoute><KPIPage /></AdminRoute>} />
           */}
@@ -194,9 +201,12 @@ function App() {
           <Route path="log" element={<AdminRoute><Log /></AdminRoute>} />
           <Route path="system/host" element={<AdminRoute><SystemHost /></AdminRoute>} />
           <Route path="system/telegram" element={<AdminRoute><TelegramSettingsPage /></AdminRoute>} />
+          <Route path="system/settings" element={<AdminRoute><SystemSettingsPage /></AdminRoute>} />
           
           {/* Assignments Routes */}
           <Route path="tasks" element={<TasksPage />} />
+          {/* Trợ lý tra cứu: drawer trên header; PermissionRoute đã kiểm data_assistant.view */}
+          <Route path="assistant" element={<AssistantRedirect />} />
           <Route path="assignments" element={<Assignments />} />
           <Route path="assignments/add" element={<Assignments />} />
           <Route path="assignments/list" element={<AssignmentsIncidentRedirect />} />
@@ -236,6 +246,7 @@ function App() {
           <Route path="buildings/monitoring" element={<Buildings />} />
           <Route path="buildings/maintenance-planning" element={<Navigate to="/maintenance" replace />} />
           <Route path="buildings/:buildingId/dashboard" element={<BuildingDashboard />} />
+          <Route path="buildings/:buildingId/activity" element={<BuildingActivityPage />} />
           <Route path="buildings/:buildingId/systems/:systemTypeId" element={<SystemDetails />} />
           
           {/* Legacy Routes - Redirect to new structure */}

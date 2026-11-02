@@ -62,13 +62,13 @@ const StatCards = ({ items = [], activeKey = null, onItemClick, loading = false,
 
   return (
     <div className={`ui-stat-cards ${className}`.trim()}>
-      {list.map((item) => (
+      {list.map(({ key, ...item }) => (
         <StatCard
-          key={item.key}
+          key={key}
           {...item}
           loading={loading}
-          active={activeKey != null && activeKey === item.key}
-          onClick={clickable ? () => onItemClick(item.key) : undefined}
+          active={activeKey != null && activeKey === key}
+          onClick={clickable ? () => onItemClick(key) : undefined}
         />
       ))}
     </div>

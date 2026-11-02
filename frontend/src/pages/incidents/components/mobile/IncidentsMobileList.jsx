@@ -14,6 +14,8 @@ import {
   labelIncidentPriority,
   labelIncidentStatus,
 } from '../../../../constants/incidentRepairLabels'
+import { TONE } from '../../../../theme'
+import { describeIncidentDeadline } from '../../incidentBoardModel'
 
 const IncidentsMobileList = ({
   items = [],
@@ -33,16 +35,13 @@ const IncidentsMobileList = ({
       {items.map((record) => {
         const status = record.status
         const priority = record.priority
+        const due = describeIncidentDeadline(record)
+        const closed = status === 'closed' || status === 'resolved'
+        const borderTone = due?.tone === 'danger' ? 'danger' : closed ? 'success' : 'warning'
         return (
           <MaintenanceMobileCard
             key={record.id}
-            borderColor={
-              priority === 'critical' || priority === 'high'
-                ? '#ff4d4f'
-                : status === 'closed' || status === 'resolved'
-                  ? '#52c41a'
-                  : '#faad14'
-            }
+            borderColor={TONE[borderTone].color}
             onClick={() => onView?.(record)}
             actions={
               <>
@@ -58,7 +57,7 @@ const IncidentsMobileList = ({
                       type="text"
                       size="small"
                       icon={<CheckOutlined />}
-                      style={{ color: '#52c41a' }}
+                      style={{ color: TONE.success.color }}
                       onClick={(e) => e.stopPropagation()}
                     >
                       Hoàn thành
@@ -106,6 +105,9 @@ const IncidentsMobileList = ({
                   </>
                 ) : null}
               </span>
+              {due ? (
+                <span style={{ color: TONE[due.tone]?.color, fontWeight: 600 }} title={due.title}>{due.text}</span>
+              ) : null}
               {record.leader_name || record.current_handler_name || record.handler_name || record.assigned_to_name ? (
                 <span>
                   PT: {record.leader_name || record.current_handler_name || record.handler_name || record.assigned_to_name}

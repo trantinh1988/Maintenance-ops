@@ -1,4 +1,4 @@
-"""Hạng mục nhỏ: gợi ý form, nhân sự bận việc khác."""
+"""Hạng mục nhỏ: bước chuyển trạng thái, gợi ý form, nhân sự bận việc khác."""
 from datetime import date, timedelta
 
 from django.test import TestCase
@@ -28,6 +28,22 @@ class _Base(TestCase):
             full_name='CWS Worker', role=UserRole.TECHNICIAN, employee_code='CWS1',
         )
         self.client.force_authenticate(user=self.admin)
+
+
+class StatusTransitionTests(_Base):
+    def test_create_only_initial(self):
+        res = self.client.post('/api/construction-works/', {
+            'name': 'CWS-NEW', 'building_name': 'B', 'status': 'completed',
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('status', res.data)
+
+    def test_cancelled_cannot_complete_but_can_reopen(self):
+        w = ConstructionWork.objects.create(name='CWS-C', building_name='B', status='cancelled')
+        res = self.client.patch(f'/api/construction-works/{w.id}/', {'status': 'completed'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        res = self.client.patch(f'/api/construction-works/{w.id}/', {'status': 'pending'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
 
 
 class FormHintsTests(_Base):

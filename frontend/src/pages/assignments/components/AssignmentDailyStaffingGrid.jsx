@@ -17,6 +17,7 @@ import { shiftsOverlap } from '../useStaffingBusy'
 import {
   dayColClass, DayLabel, dayInfo, dayTitle, ShiftLegend, todayKey, useScrollToToday,
 } from './staffingGridParts'
+import useOtGrid from '../../../components/otPlan/useOtGrid'
 
 const BUSY_SHIFT_LABEL = { full: 'cả ngày', am: 'sáng', pm: 'chiều' }
 
@@ -46,6 +47,8 @@ const AssignmentDailyStaffingGrid = ({
   canEdit = true,
   /** "userId|YYYY-MM-DD" → việc khác cùng ngày (useStaffingBusy) — tùy chọn */
   busyMap = null,
+  /** { sourceType, sourceId } — phiếu đã lưu: bật ô Tăng ca (OT) trên lưới (đặc tả OT mục 6) */
+  otSource = null,
 }) => {
   const [extraUserIds, setExtraUserIds] = useState([])
   const [removedUserIds, setRemovedUserIds] = useState([])
@@ -113,6 +116,25 @@ const AssignmentDailyStaffingGrid = ({
     })
     return Array.from(ids).sort((a, b) => a - b)
   }, [checked, extraUserIds, removedUserIds])
+
+  const nameOf = (userId) => {
+    const uid = Number(userId)
+    const u = usersById[uid]
+    return u?.full_name || u?.username || nameById?.[uid] || nameById?.[userId] || `#${userId}`
+  }
+
+  const ot = useOtGrid({
+    source: otSource,
+    from: dateColumns[0],
+    to: dateColumns[dateColumns.length - 1],
+    rowUserIds,
+    nameOf,
+    jobEnd: endDate || startDate,
+    shiftLabelOf: (uid, d) => {
+      const shift = getCellShift(checked, uid, d)
+      return shift ? SHIFT_LABEL_SHORT[shift] : ''
+    },
+  })
 
   const getRowMap = (checkedMap, userId) => {
     const id = Number(userId)
@@ -259,7 +281,8 @@ const AssignmentDailyStaffingGrid = ({
               {label}
             </button>
           )
-          return jobs?.length ? <Tooltip title={<BusyTip jobs={jobs} clash={clash} />}>{button}</Tooltip> : button
+          const cellEl = jobs?.length ? <Tooltip title={<BusyTip jobs={jobs} clash={clash} />}>{button}</Tooltip> : button
+          return ot.wrapCell(row.userId, d, shift, cellEl)
         },
       }
     }),
@@ -325,6 +348,7 @@ const AssignmentDailyStaffingGrid = ({
               Sao chép ngày trước
             </Button>
           )}
+          {ot.toolbar}
         </Space>
       </div>
 
@@ -427,8 +451,9 @@ const AssignmentDailyStaffingGrid = ({
             }}
           />
         )}
-        <ShiftLegend canEdit={canEdit} />
+        <ShiftLegend canEdit={canEdit} extra={ot.legend} />
       </div>
+      {ot.modals}
     </div>
   )
 }

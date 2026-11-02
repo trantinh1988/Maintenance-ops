@@ -295,9 +295,15 @@ class DriveApiTests(TestCase):
             username=f'drv_mgr_{suffix}', email=f'drv_mgr_{suffix}@t.com', password='x', role='manager',
         )
 
-    def test_only_admin_can_read_settings(self):
-        self.client.force_authenticate(self.manager)
+    def test_settings_follow_backup_permission(self):
+        # Theo ma trận vai trò: không có quyền Backup → chặn; manager mặc định có quyền → xem được
+        hr = User.objects.create_user(
+            username=f'drv_hr_{self.admin.id}', email=f'drv_hr_{self.admin.id}@t.com', password='x', role='hr',
+        )
+        self.client.force_authenticate(hr)
         self.assertEqual(self.client.get('/api/backup-drive/').status_code, 403)
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(self.client.get('/api/backup-drive/').status_code, 200)
         self.client.force_authenticate(self.admin)
         res = self.client.get('/api/backup-drive/')
         self.assertEqual(res.status_code, 200)

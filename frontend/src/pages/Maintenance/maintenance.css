@@ -466,3 +466,84 @@
     padding: 12px 8px;
   }
 }
+
+/* ---------- Tab Tới hạn / Quá hạn (RoundStatusTab) ---------- */
+.mnt-round-rule {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.mnt-round-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mnt-round-name strong {
+  font-weight: 600;
+}
+
+.mnt-round-name span {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.mnt-round-name span.is-main {
+  font-size: 14px;
+  color: var(--app-text);
+}
+
+.mnt-muted {
+  color: var(--app-text-secondary);
+}
+
+.mnt-round-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mnt-round-card {
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--tone);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+
+.mnt-round-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.mnt-round-card-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.mnt-round-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+/* ---------- Trang Biên bản: chế độ xem + đợt thiếu biên bản ---------- */
+.mnt-reports-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.mnt-missing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}

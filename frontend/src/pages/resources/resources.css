@@ -1,34 +1,70 @@
-.resources-page {
+/* Ba trang tài liệu (Hướng dẫn vận hành · Tài liệu kỹ thuật · Hồ sơ công trình) */
+
+.res-name-cell {
   display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.res-kind-icon {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  font-size: 18px;
+}
+
+.res-name-text {
+  min-width: 0;
+}
+
+.res-name-link {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  font: inherit;
+  font-weight: 600;
+  color: var(--app-text);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.res-name-link:hover,
+.res-name-link:focus-visible {
+  color: var(--app-primary);
+  text-decoration: underline;
+}
+
+.res-notes,
+.res-muted {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.res-format {
+  display: inline-flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 2px;
 }
 
-.resources-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.resources-header h4.ant-typography {
+.res-format .ant-tag {
   margin: 0;
 }
 
-.resources-filters {
+.res-mobile-count {
+  margin-bottom: 8px;
+}
+
+.res-mobile-pager {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.resources-filters .ant-select,
-.resources-filters .ant-input-search {
-  min-width: 180px;
-}
-
-.resources-page--mobile .resources-filters .ant-select,
-.resources-page--mobile .resources-filters .ant-input-search {
-  width: 100%;
-  min-width: 0;
+  justify-content: center;
+  margin-top: 12px;
 }

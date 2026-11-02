@@ -1,25 +1,9 @@
 import { useState } from 'react'
-import { Button, Empty, Popconfirm } from 'antd'
+import { Empty } from 'antd'
 import { CopyOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
-import { copySystemConfig } from '../../copySystemConfig'
+import { RowActions } from '../../../../components/ui'
+import { endpointLabel } from '../../copySystemConfig'
 import ConfigSecret from '../ConfigSecret'
-
-const ACCENTS = ['#667eea', '#08979c', '#722ed1', '#d46b08', '#1677ff', '#389e0d', '#c41d7f', '#1d39c4']
-
-function accentFor(name) {
-  const text = String(name || '')
-  let hash = 0
-  for (let index = 0; index < text.length; index += 1) {
-    hash = (hash + text.charCodeAt(index) * (index + 1)) % ACCENTS.length
-  }
-  return ACCENTS[hash]
-}
-
-function endpoint(record) {
-  const host = record.host || '—'
-  if (record.port == null || record.port === '') return host
-  return `${host}:${record.port}`
-}
 
 export default function SystemConfigMobileList({
   items = [],
@@ -27,8 +11,8 @@ export default function SystemConfigMobileList({
   filtering = false,
   canEdit = false,
   canDelete = false,
-  revealed,
-  onToggleSecret,
+  secretProps,
+  onCopy,
   onEdit,
   onDelete,
 }) {
@@ -49,7 +33,7 @@ export default function SystemConfigMobileList({
       <div className="sc-empty">
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={filtering ? 'Không có cấu hình phù hợp' : 'Chưa có cấu hình'}
+          description={filtering ? 'Không có thiết bị phù hợp bộ lọc' : 'Chưa có tài khoản thiết bị'}
         />
       </div>
     )
@@ -60,12 +44,9 @@ export default function SystemConfigMobileList({
       {items.map((record) => {
         const open = openIds.has(record.id)
         const note = String(record.note || '').trim()
+        const endpoint = endpointLabel(record) || '—'
         return (
-          <article
-            key={record.id}
-            className={`sc-card${open ? ' is-open' : ''}`}
-            style={{ '--sc-accent': accentFor(record.system_type_name) }}
-          >
+          <article key={record.id} className={`sc-card${open ? ' is-open' : ''}`}>
             <div className="sc-card-top">
               <span className="sc-card-name" title={record.device_name || undefined}>
                 {record.device_name || '—'}
@@ -76,67 +57,40 @@ export default function SystemConfigMobileList({
                 aria-expanded={open}
                 onClick={() => toggleOpen(record.id)}
               >
-                {open ? 'Thu gọn' : 'Đầy đủ'}
+                {open ? 'Thu gọn' : 'Chi tiết'}
               </button>
-              <div className="sc-card-actions">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<CopyOutlined />}
-                  aria-label="Sao chép"
-                  onMouseDown={(event) => copySystemConfig(record, event)}
-                  onClick={(event) => copySystemConfig(record, event)}
-                />
-                {(canEdit || canDelete) && (
-                  <>
-                  {canEdit && (
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<EditOutlined />}
-                      aria-label="Sửa"
-                      onClick={() => onEdit?.(record)}
-                    />
-                  )}
-                  {canDelete && (
-                    <Popconfirm
-                      title="Xóa cấu hình này?"
-                      onConfirm={() => onDelete?.(record)}
-                      okText="Xóa"
-                      cancelText="Hủy"
-                      okType="danger"
-                    >
-                      <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="Xóa" />
-                    </Popconfirm>
-                  )}
-                  </>
-                )}
-              </div>
+              <RowActions
+                actions={[
+                  { key: 'copy', label: 'Sao chép thông tin', icon: <CopyOutlined />, onClick: () => onCopy?.(record) },
+                  { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => onEdit?.(record) },
+                  {
+                    key: 'delete',
+                    label: 'Xóa',
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    hidden: !canDelete,
+                    confirm: 'Xóa tài khoản thiết bị này?',
+                    onClick: () => onDelete?.(record),
+                  },
+                ]}
+              />
             </div>
 
             {open ? (
               <div className="sc-full">
                 <FullRow label="Công trình" value={record.building_name} />
                 <FullRow label="Hệ thống" value={record.system_type_name} />
-                <FullRow label="Thiết bị" value={record.device_name} />
-                <FullRow label="IP / Tên miền" value={record.host} mono />
-                <FullRow label="Port" value={record.port == null || record.port === '' ? '' : String(record.port)} />
+                <FullRow label="Địa chỉ" value={endpoint} mono />
                 <FullRow label="Tên đăng nhập" value={record.username} />
                 <div className="sc-full-row">
                   <span>Mật khẩu</span>
-                  <strong>
-                    <ConfigSecret
-                      value={record.password}
-                      revealed={revealed?.has(record.id)}
-                      onToggle={() => onToggleSecret?.(record.id)}
-                    />
-                  </strong>
+                  <strong><ConfigSecret {...secretProps(record)} /></strong>
                 </div>
                 <FullRow label="Ghi chú" value={note} />
               </div>
             ) : (
               <>
-                <div className="sc-card-mid">
+                <div className="sc-card-line">
                   <span className="sc-pill" title={record.system_type_name || undefined}>
                     {record.system_type_name || '—'}
                   </span>
@@ -144,27 +98,14 @@ export default function SystemConfigMobileList({
                     {record.building_name || '—'}
                   </span>
                 </div>
-                <div className="sc-card-bot">
-                  <span className="sc-card-host" title={endpoint(record)}>
-                    {endpoint(record)}
-                  </span>
+                <div className="sc-card-line">
+                  <span className="sc-card-host" title={endpoint}>{endpoint}</span>
                   <span className="sc-dot" aria-hidden="true">·</span>
                   <span className="sc-card-user" title={record.username || undefined}>
                     {record.username || '—'}
                   </span>
                   <span className="sc-dot" aria-hidden="true">·</span>
-                  <ConfigSecret
-                    compact
-                    value={record.password}
-                    revealed={revealed?.has(record.id)}
-                    onToggle={() => onToggleSecret?.(record.id)}
-                  />
-                  {note ? (
-                    <>
-                      <span className="sc-dot" aria-hidden="true">·</span>
-                      <span className="sc-card-note" title={note}>{note}</span>
-                    </>
-                  ) : null}
+                  <ConfigSecret compact {...secretProps(record)} />
                 </div>
               </>
             )}

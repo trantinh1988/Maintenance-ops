@@ -1,14 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Drawer, Form, message, Space, Spin, Tooltip } from 'antd'
 import {
   ClearOutlined,
+  ClockCircleOutlined,
+  ExclamationCircleOutlined,
+  FileProtectOutlined,
+  HomeOutlined,
   LinkOutlined,
+  SyncOutlined,
+  WarningOutlined,
 } from '@ant-design/icons'
+import { StatCards } from '../../components/ui'
 import api, { getResponseData } from '../../utils/api'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import BuildingsPageShell from './components/BuildingsPageShell'
-import StatsSummary from './components/StatsSummary'
 import QuickAddButtons from './components/QuickAddButtons'
 import CategoryColumn from './components/CategoryColumn'
 import ZoneColumn from './components/ZoneColumn'
@@ -18,11 +24,14 @@ import BuildingsSplitPane from './components/BuildingsSplitPane'
 import BuildingFormModal from './components/BuildingFormModal'
 import useMediaQuery from './hooks/useMediaQuery'
 import useBuildingsSelectionSync from './hooks/useBuildingsSelectionSync'
+import useBuildingsHealth from './hooks/useBuildingsHealth'
+import { HEALTH_FILTERS } from './utils/healthModel'
 import {
   flattenTreeNodes,
   getBuildingsByZoneFromTree,
   getCategoriesFromTree,
   getZonesByCategoryFromTree,
+  isCatalogBuilding,
   sortTreeByIdAsc,
 } from './utils/treeHelpers'
 import {
@@ -45,6 +54,14 @@ const BuildingsPage = () => {
   const [savingBuilding, setSavingBuilding] = useState(false)
   const isMobile = useMediaQuery('(max-width: 900px)')
   const { filters, setFilters, detailOpen, setDetailOpen } = useBuildingsSelectionSync()
+  const [searchParams] = useSearchParams()
+  // ?health= từ Tổng quan; không ghi lại URL (URL do useBuildingsSelectionSync quản lý)
+  const [healthFilter, setHealthFilter] = useState(() => {
+    const h = searchParams.get('health')
+    return h && HEALTH_FILTERS[h] ? h : null
+  })
+  const { healthById, summary: healthSummary, loading: healthLoading, reload: reloadHealth, expiringDays } =
+    useBuildingsHealth()
 
   const [buildings, setBuildings] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
@@ -377,6 +394,7 @@ const BuildingsPage = () => {
       setSelectedCategoryInModal(null)
       buildingForm.resetFields()
       fetchBuildings()
+      reloadHealth()
     } catch (error) {
       console.error('Error saving building:', error)
       console.error('Error response:', error.response?.data)
@@ -453,6 +471,7 @@ const BuildingsPage = () => {
         })
       }
       fetchBuildings()
+      reloadHealth()
     } catch (error) {
       message.error({
         content: error?.response?.data?.detail || 'Lỗi khi xóa',
@@ -481,6 +500,20 @@ const BuildingsPage = () => {
   const getZonesByCategory = (categoryId) =>
     getZonesByCategoryFromTree(buildingsTree, categoryId)
   const getBuildingsByZone = (zoneId) => getBuildingsByZoneFromTree(buildingsTree, zoneId)
+
+  // Công trình nằm dưới Danh mục → Khu vực (dùng cho lọc theo tình trạng trên mọi khu vực)
+  const buildingsById = useMemo(
+    () => new Map(buildings.filter((b) => b?.id != null).map((b) => [String(b.id), b])),
+    [buildings]
+  )
+  const catalogBuildings = useMemo(
+    () =>
+      buildings
+        .filter((b) => isCatalogBuilding(b, buildingsById))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'vi', { sensitivity: 'base' })),
+    [buildings, buildingsById]
+  )
+  const zoneNameOf = (building) => buildingsById.get(String(building.parent))?.name || ''
 
   const getModalSystemTypeOptions = () => {
     const fromMaster = Array.isArray(systemTypes) ? systemTypes : []
@@ -560,7 +593,14 @@ const BuildingsPage = () => {
     ) {
       return
     }
-    setFilters((prev) => ({ ...prev, building: building.id }))
+    // Đang lọc trên mọi khu vực: chọn luôn danh mục / khu vực của công trình để URL và cột trái khớp
+    const zone = buildingsById.get(String(building.parent))
+    const category = zone ? buildingsById.get(String(zone.parent)) : null
+    setFilters((prev) =>
+      healthFilter && zone && category
+        ? { category: category.id, zone: zone.id, building: building.id }
+        : { ...prev, building: building.id }
+    )
     setDetailOpen(true)
   }
 
@@ -600,7 +640,11 @@ const BuildingsPage = () => {
 
   const categories = getCategories()
   const zones = filters.category ? getZonesByCategory(filters.category) : []
-  const masterBuildings = filters.zone ? getBuildingsByZone(filters.zone) : []
+  const masterBuildings = healthFilter
+    ? catalogBuildings.filter((b) => HEALTH_FILTERS[healthFilter].match(healthById[b.id]))
+    : filters.zone
+      ? getBuildingsByZone(filters.zone)
+      : []
   const selectedCategoryNode =
     filters.category != null
       ? categories.find((c) => c.id === filters.category) ||
@@ -625,6 +669,61 @@ const BuildingsPage = () => {
     .join(' / ')
 
   const hasSelection = !!(filters.category || filters.zone || filters.building)
+
+  const toggleHealth = (key) => {
+    setHealthFilter((prev) => (prev === key ? null : key))
+  }
+
+  const hs = healthSummary
+  const healthCards = [
+    {
+      key: 'all',
+      label: 'Công trình hoạt động',
+      value: hs?.buildings,
+      tone: 'neutral',
+      icon: <HomeOutlined />,
+      hint: hs ? `${hs.with_contract || 0} có HĐ · ${hs.no_contract || 0} chưa có HĐ` : null,
+    },
+    {
+      key: 'overdue',
+      label: 'Quá hạn bảo trì',
+      value: hs?.overdue || 0,
+      tone: hs?.overdue ? 'danger' : 'neutral',
+      icon: <ExclamationCircleOutlined />,
+      hint: 'Đã qua ngày bắt đầu đợt',
+    },
+    {
+      key: 'due',
+      label: 'Tới hạn ≤ 20 ngày',
+      value: hs?.due || 0,
+      tone: hs?.due ? 'warning' : 'neutral',
+      icon: <ClockCircleOutlined />,
+      hint: 'Đợt bắt đầu trong 20 ngày',
+    },
+    {
+      key: 'in_progress',
+      label: 'Đang bảo trì',
+      value: hs?.in_progress || 0,
+      tone: 'info',
+      icon: <SyncOutlined />,
+      hint: 'Có việc đang thực hiện trên Điều phối',
+    },
+    {
+      key: 'expiring',
+      label: `HĐ hết / sắp hết hạn`,
+      value: hs?.expiring || 0,
+      tone: hs?.expiring ? 'warning' : 'neutral',
+      icon: <FileProtectOutlined />,
+      hint: `Trong ${expiringDays} ngày tới`,
+    },
+    {
+      key: 'incidents',
+      label: 'Có sự cố đang mở',
+      value: hs?.with_incidents || 0,
+      tone: hs?.with_incidents ? 'danger' : 'neutral',
+      icon: <WarningOutlined />,
+    },
+  ]
 
   const navColumns = (
     <>
@@ -674,6 +773,11 @@ const BuildingsPage = () => {
       canEdit={canEdit}
       canDelete={canDelete}
       isMobile={isMobile}
+      healthById={healthById}
+      healthFilter={healthFilter}
+      healthFilterLabel={healthFilter ? HEALTH_FILTERS[healthFilter].label : ''}
+      onClearHealthFilter={() => setHealthFilter(null)}
+      zoneNameOf={zoneNameOf}
     />
   )
 
@@ -687,6 +791,10 @@ const BuildingsPage = () => {
     onOpenDashboard: handleOpenDashboard,
     canEdit,
     canDelete,
+    health: selectedBuilding ? healthById[selectedBuilding.id] || null : null,
+    healthLoading,
+    onOpenPlans: (building) =>
+      navigate(`/maintenance/projects?tab=plan&all_dots=1&building=${building.id}`),
   }
 
   return (
@@ -741,8 +849,14 @@ const BuildingsPage = () => {
         </>
       }
     >
+      <StatCards
+        className="buildings-health-stats"
+        loading={healthLoading && !hs}
+        items={healthCards}
+        activeKey={healthFilter}
+        onItemClick={(key) => (key === 'all' ? setHealthFilter(null) : toggleHealth(key))}
+      />
       <div className="buildings-page__toolbar">
-        <StatsSummary buildings={buildings} />
         <Space wrap size={8} className="buildings-tab-actions">
           {hasSelection && !isMobile && (
             <>

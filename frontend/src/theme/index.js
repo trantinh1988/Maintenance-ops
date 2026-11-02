@@ -41,6 +41,19 @@ export const NODE_TYPE_COLOR = {
   building: '#722ed1',
 }
 
+/**
+ * Màu chuỗi trong biểu đồ (phân loại, không phải trạng thái).
+ * Cặp xanh dương / xanh ngọc đã kiểm tra phân biệt được với người mù màu (ΔE ≥ 18).
+ */
+export const CHART_SERIES = {
+  project: '#1677ff',
+  construction: '#08979c',
+  // Tổng quan Bảo trì & Sửa chữa: ba nguồn việc (xanh dương / xanh ngọc / tím — phân biệt được khi mù màu đỏ-lục)
+  incident: '#1677ff',
+  maintenance: '#08979c',
+  repair: '#722ed1',
+}
+
 const FONT_FAMILY =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
 

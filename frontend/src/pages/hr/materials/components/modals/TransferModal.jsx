@@ -21,14 +21,19 @@ const TransferModal = ({
   borrowerHint,
   setBorrowerHint,
   onFetchBorrowerContext,
+  submitting = false,
+  buildings = [],
 }) => {
   const transferDestType = Form.useWatch('destination_type', form)
+  const holderId = Form.useWatch('borrower_id', form)
+  const transferBuildingId = Form.useWatch('building_id', form)
+  const holderChanged = Boolean(holderId && asset?.current_holder && holderId !== asset.current_holder)
   const checkoutAt = asset?.checkout_at ? dayjs(asset.checkout_at) : null
 
   return (
     <Drawer
       rootClassName="materials-drawer"
-      title={`Chuyển — ${asset?.name || ''}`}
+      title={`Chuyển — ${asset?.name || ''}${asset?.current_holder_name ? ` (đang ở ${asset.current_holder_name})` : ''}`}
       open={open}
       onClose={onCancel}
       width="min(560px, 96vw)"
@@ -36,7 +41,7 @@ const TransferModal = ({
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onCancel}>Đóng</Button>
-          <Button type="primary" onClick={onOk}>
+          <Button type="primary" onClick={onOk} loading={submitting}>
             Xác nhận chuyển
           </Button>
         </Space>
@@ -51,6 +56,7 @@ const TransferModal = ({
             form.setFieldsValue({
               project_id: undefined,
               construction_work_id: undefined,
+              building_id: undefined,
               expected_return_at: undefined,
               purpose_label: changed.destination_type === 'personal' ? 'Điều động → Cá nhân' : undefined,
               location_locked: changed.destination_type === 'personal' ? false : all.location_locked,
@@ -172,7 +178,23 @@ const TransferModal = ({
           />
         )}
 
-        {(transferDestType === 'maintenance' || transferDestType === 'incident') && borrowerHint && (
+        {(transferDestType === 'maintenance' || transferDestType === 'incident') && (
+          <Form.Item
+            name="building_id"
+            label="Công trình"
+            extra="Để trống = lấy theo việc đang làm của người giữ trên Điều phối."
+          >
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Theo Điều phối"
+              options={buildings.map((b) => ({ value: b.id, label: b.region ? `${b.name} (${b.region})` : b.name }))}
+            />
+          </Form.Item>
+        )}
+
+        {(transferDestType === 'maintenance' || transferDestType === 'incident') && borrowerHint && !transferBuildingId && (
           <Alert
             type="info"
             showIcon
@@ -197,11 +219,29 @@ const TransferModal = ({
           </Form.Item>
         )}
 
-        <Form.Item name="borrower_id" label="Người giữ" rules={[{ required: true }]}>
+        <Form.Item
+          name="borrower_id"
+          label="Người giữ"
+          rules={[{ required: true, message: 'Chọn người giữ' }]}
+          extra={
+            holderChanged
+              ? 'Người giữ mới nhận tin Telegram bàn giao; người giữ cũ nhận tin đã chuyển.'
+              : 'Người giữ nhận tin Telegram báo nơi dùng mới.'
+          }
+        >
           <Select
             showSearch
             optionFilterProp="label"
-            options={borrowerUsers.map((u) => ({ value: u.id, label: u.full_name || u.username }))}
+            options={[
+              ...borrowerUsers.map((u) => ({
+                value: u.id,
+                label: `${u.full_name || u.username}${u.employee_code ? ` · ${u.employee_code}` : ''}`,
+              })),
+              // Người giữ hiện tại không còn trong danh sách mượn (đổi phòng ban…) vẫn hiện tên
+              ...(asset?.current_holder && !borrowerUsers.some((u) => u.id === asset.current_holder)
+                ? [{ value: asset.current_holder, label: asset.current_holder_name || `#${asset.current_holder}` }]
+                : []),
+            ]}
           />
         </Form.Item>
         <Form.Item

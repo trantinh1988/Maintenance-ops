@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Tabs } from 'antd'
 import { DollarOutlined, ToolOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
+import { TabLabel } from '../../components/ui'
 import { canViewModule } from '../../utils/permissions'
 import RepairsPage from './RepairsPage'
 import RepairRevenuePage from '../repairRevenue/RepairRevenuePage'
@@ -41,12 +42,13 @@ const RepairsHub = () => {
       const next = new URLSearchParams(prev)
       if (key === REVENUE_TAB) {
         next.set('tab', REVENUE_TAB)
-        ;['status', 'start_date', 'end_date', 'search', 'id', 'repair_location'].forEach((k) => {
+        ;['status', 'start_date', 'end_date', 'search', 'id', 'repair_location', 'attention'].forEach((k) => {
           next.delete(k)
         })
       } else {
         next.delete('tab')
         next.delete('building_name')
+        next.delete('month')
       }
       return next
     }, { replace: true })
@@ -55,21 +57,11 @@ const RepairsHub = () => {
   const tabBarItems = [
     canRepairs && {
       key: LIST_TAB,
-      label: (
-        <div className="equipment-tab-btn equipment-tab-btn-category btn-ripple">
-          <ToolOutlined />
-          <span>Sửa chữa</span>
-        </div>
-      ),
+      label: <TabLabel icon={<ToolOutlined />} label="Phiếu sửa chữa" />,
     },
     canRevenue && {
       key: REVENUE_TAB,
-      label: (
-        <div className="equipment-tab-btn equipment-tab-btn-system btn-ripple">
-          <DollarOutlined />
-          <span>Doanh thu</span>
-        </div>
-      ),
+      label: <TabLabel icon={<DollarOutlined />} label="Doanh thu" />,
     },
   ].filter(Boolean)
 

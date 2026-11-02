@@ -10,6 +10,14 @@ import {
   STAFF_STATS_SOURCES,
   STAFF_STATS_SOURCE_LABELS,
 } from './constants'
+import {
+  GRADE_LABEL,
+  KPI_PARTS,
+  LEAD_WEIGHTS,
+  WORKER_WEIGHTS,
+  fmtKpi,
+  kpiBreakdownLines,
+} from './kpiModel'
 
 const COLUMNS = [
   { key: 'stt', label: 'STT', align: 'center', width: 6 },
@@ -26,35 +34,28 @@ const COLUMNS = [
     align: 'center',
     width: 10,
   })),
-  { key: 'kpi_score', label: 'Điểm KPI', align: 'center', width: 10 },
+  { key: 'kpi_score', label: 'KPI', align: 'center', width: 8 },
+  { key: 'kpi_grade', label: 'Xếp loại', align: 'center', width: 8 },
+  { key: 'kpi_note', label: 'Chi tiết KPI', align: 'left', width: 48 },
 ]
 
-/** Mô tả công thức KPI — hiện trên In / PDF / Excel */
+/** Mô tả công thức KPI — hiện trên In / PDF / Excel (khớp backend services/staff_kpi.py) */
 const KPI_CALC_META = [
   {
-    label: 'Cách tính KPI',
-    value:
-      'Điểm = Σ [(điểm PT + điểm TH) × số ngày phân công]. Vừa PT vừa TH trên cùng CV thì cộng cả hai phần rồi nhân ngày. PT ×1.2, TH ×1.0.',
+    label: 'Cách tính KPI (0–100)',
+    value: KPI_PARTS.map((part) => `${part.label} ${part.max}đ: ${part.explain}`).join(' | '),
   },
   {
-    label: 'Số ngày phân công',
-    value:
-      'Có lưới «Phân công theo ngày»: chỉ ngày được tick (F/Sáng/Chiều); ngày trống (0/0) không tính. Người phụ trách của CV đang chạy trong kỳ vẫn được đếm CV Phụ trách (nếu chưa tick thì credit 1 ngày, không lấy cả span). Chưa lập lưới: số ngày lịch clip khoảng CV.',
+    label: 'Hệ số thực hiện',
+    value: WORKER_WEIGHTS.map(([label, w]) => `${label} ${w}`).join(' · '),
   },
   {
-    label: 'Hệ số nguồn — Phụ trách (theo giá trị gói)',
-    value:
-      'Dự án 2.0 (cao nhất) · Hạng mục nhỏ 1.5 · Sửa chữa 1.2 · Sự cố 0.85 (đã thu trong gói BT) · Bảo trì 0.7 (định kỳ theo gói)',
+    label: 'Hệ số phụ trách',
+    value: LEAD_WEIGHTS.map(([label, w]) => `${label} ${w}`).join(' · '),
   },
   {
-    label: 'Hệ số nguồn — Thực hiện (khối lượng / vận hành)',
-    value:
-      'Sự cố 1.3 · Sửa chữa 1.15 · Dự án 1.1 · Hạng mục nhỏ 1.0 · Bảo trì 0.85',
-  },
-  {
-    label: 'Riêng Dự án',
-    value:
-      'Quản lý dự án / Chỉ huy trưởng = Người phụ trách (kể cả tài khoản trùng tên NV). Phụ trách: (2.0 × 1.2) × ngày có phân công của dự án. Thực hiện: (1.1 × 1.0) × ngày có mặt. Cùng một ngày trên nhiều Công việc chỉ tính 1 lần (trần 1.0) — không nhân điểm theo số Công việc.',
+    label: 'Xếp loại',
+    value: Object.entries(GRADE_LABEL).map(([g, l]) => `${g} ${l}`).join(' · '),
   },
 ]
 
@@ -95,7 +96,9 @@ function buildSummaryRows(employees = []) {
     STAFF_STATS_SOURCES.forEach(({ value }) => {
       out[`src_${value}`] = Number(row.by_source?.[value] || 0)
     })
-    out.kpi_score = Number(row.kpi_score || 0).toFixed(2)
+    out.kpi_score = fmtKpi(row.kpi_score)
+    out.kpi_grade = row.kpi_grade || '—'
+    out.kpi_note = kpiBreakdownLines(row.kpi_detail).join(' · ')
     return out
   })
 }
@@ -124,7 +127,7 @@ function buildMeta({
         `Thực hiện: ${Number(metrics?.worker_count || 0)}`,
         `Site: ${Number(metrics?.distinct_sites || 0)}`,
         `Ngày PC: ${Number(metrics?.total_assigned_days || 0).toFixed(1)}`,
-        `KPI: ${Number(metrics?.total_kpi || 0).toFixed(2)}`,
+        `KPI trung bình: ${fmtKpi(metrics?.avg_kpi)}`,
       ].join(' · '),
     },
     ...KPI_CALC_META,

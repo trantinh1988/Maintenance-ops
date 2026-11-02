@@ -480,6 +480,7 @@ def bulk_set_task_daily_staffing(
             )
 
     dates_in_payload = {wd for wd, _ in parsed_days}
+    from app.services.dashboard_schedule_cache import mark_dashboard_changed
     from app.services.telegram_service import queue_staffing_delta, snapshot_staffing
     before_staffing = snapshot_staffing(ProjectTaskDailyStaffing.objects.filter(task_id=task.id))
 
@@ -516,6 +517,7 @@ def bulk_set_task_daily_staffing(
     else:
         sync_assignments_from_daily_staffing(task.id)
     queue_staffing_delta('project', task.id, before_staffing, getattr(created_by, 'pk', None))
+    mark_dashboard_changed()
     return get_task_daily_staffing(task, date_from=date_from, date_to=date_to)
 
 

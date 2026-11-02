@@ -187,8 +187,7 @@ import { hasPermission } from './permissions'
 
 export function canManageOvertime(user) {
   if (!user) return false
-  // Vai trò hr — luôn được đánh dấu / ghi chú ngoài giờ
-  if (user.role === 'hr') return true
+  // Khớp backend overtime_utils.user_can_manage_overtime — theo ma trận, không theo mã vai trò
   return (
     hasPermission(user, 'hr_schedule', 'edit') ||
     hasPermission(user, 'hr_attendance', 'edit') ||

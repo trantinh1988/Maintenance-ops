@@ -1,8 +1,11 @@
 """API Task nhân viên: timeline, trạng thái, bàn giao, nhật ký ảnh."""
+import logging
 import os
 from datetime import datetime
 
+from django.core.cache import cache
 from django.db.models import Q
+from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -13,6 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from app.models import Project, StaffTask, WorkDailyNote, WorkPhoto
+from app.overtime_views import OVERTIME_ACTIONS, OvertimeActionsMixin
 from app.permissions import HasModulePermission
 from app.services.staff_task_service import (
     PROJECT_STATUS_LABELS,
@@ -40,13 +44,42 @@ from app.services.staff_task_service import (
 )
 
 OPEN = StaffTask.OPEN_STATUSES
+VALID_STATUSES = {choice[0] for choice in StaffTask.STATUS_CHOICES}
+CLOSED_LIMIT = 300
+CLOSED_LIMIT_MAX = 1000
+# Tải lại nền sau mỗi thao tác (light=1) bỏ qua đồng bộ toàn bộ phiếu nguồn
+# nếu vừa đồng bộ trong khoảng này. Mở trang và nút Làm mới luôn đồng bộ.
+SYNC_INTERVAL_SECONDS = 30
+SYNC_CACHE_KEY = 'mo:staff_tasks:synced'
+
+
+
+logger = logging.getLogger(__name__)
+
+def _sync_sources(light=False):
+    try:
+        if light and cache.get(SYNC_CACHE_KEY):
+            return
+    except Exception:
+        pass
+    try:
+        sync_open_sources()
+    except Exception:
+        # Danh sách vẫn trả task đã có nếu đồng bộ gặp lỗi dữ liệu lẻ.
+        import logging
+        logging.getLogger(__name__).exception('staff task sync failed')
+        return
+    try:
+        cache.set(SYNC_CACHE_KEY, 1, timeout=SYNC_INTERVAL_SECONDS)
+    except Exception:
+        pass
 
 
 def _error(exc):
     return Response({'detail': exc.message}, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name='', viewer_role='lead'):
+def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, note_dates=None, last_note=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name='', viewer_role='lead'):
     assignee = task.assignee
     recipient = task.handed_over_to
     return {
@@ -83,6 +116,8 @@ def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=Non
         'photo_previews': photo_previews or [],
         'photo_dates': photo_dates or [],
         'done_dates': done_dates or [],
+        'note_dates': note_dates or [],
+        'last_note': last_note,
         'source_open_count': source_open_count,
         'updated_at': task.updated_at.isoformat() if task.updated_at else None,
     }
@@ -142,6 +177,8 @@ def _attach_photo_meta(tasks, executor_dates=None):
     grouped = {}
     photo_dates = {}
     done_dates = {}
+    note_dates = {}
+    last_notes = {}
     if photo_q:
         for photo in WorkPhoto.objects.filter(photo_q, deleted_at__isnull=True).order_by('-created_at'):
             key = (photo.source_type, photo.source_id)
@@ -152,12 +189,19 @@ def _attach_photo_meta(tasks, executor_dates=None):
                 iso = photo.work_date.isoformat()
                 if iso not in days:
                     days.append(iso)
-        for note in WorkDailyNote.objects.filter(photo_q, done_at__isnull=False).order_by('work_date'):
+        for note in WorkDailyNote.objects.filter(photo_q).order_by('work_date'):
             key = (note.source_type, note.source_id)
-            days = done_dates.setdefault(key, [])
             iso = note.work_date.isoformat()
-            if iso not in days:
-                days.append(iso)
+            if note.done_at is not None:
+                days = done_dates.setdefault(key, [])
+                if iso not in days:
+                    days.append(iso)
+            body = (note.body or '').strip()
+            if body:
+                days = note_dates.setdefault(key, [])
+                if iso not in days:
+                    days.append(iso)
+                last_notes[key] = {'work_date': iso, 'body': body[:200]}
     open_counts = {}
     if open_q:
         for row in StaffTask.objects.filter(open_q).values_list('source_type', 'source_id'):
@@ -191,12 +235,29 @@ def _attach_photo_meta(tasks, executor_dates=None):
             system_name=systems.get(key, ''),
             photo_dates=sorted(photo_dates.get(key, [])),
             done_dates=done_dates.get(key, []),
+            note_dates=note_dates.get(key, []),
+            last_note=last_notes.get(key),
             viewer_role=viewer_role,
         ))
+    _attach_ot_badges(payload, pairs)
     return payload
 
 
-class StaffTaskViewSet(viewsets.GenericViewSet):
+def _attach_ot_badges(payload, pairs):
+    """Badge + dòng tiến trình OT trên thẻ việc (đặc tả OT 8.2) — lỗi / chưa bật thì bỏ qua."""
+    from app.services.ot_flow import card_badges
+    from app.services.overtime_settings import get_ot_settings
+
+    try:
+        badges = card_badges(pairs) if get_ot_settings().enabled else {}
+    except Exception:
+        logger.warning('ot card badges failed', exc_info=True)
+        badges = {}
+    for item in payload:
+        item['ot'] = badges.get((item.get('source_type'), item.get('source_id')))
+
+
+class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated, HasModulePermission]
     module_key = 'tasks'
     pagination_class = None
@@ -214,6 +275,7 @@ class StaffTaskViewSet(viewsets.GenericViewSet):
         'handover': 'view',
         'upload_photo': 'view',
         'delete_photo': 'view',
+        **OVERTIME_ACTIONS,
     }
 
     def get_queryset(self):
@@ -224,12 +286,7 @@ class StaffTaskViewSet(viewsets.GenericViewSet):
         return qs
 
     def list(self, request):
-        try:
-            sync_open_sources()
-        except Exception:
-            # Danh sách vẫn trả task đã có nếu đồng bộ gặp lỗi dữ liệu lẻ.
-            import logging
-            logging.getLogger(__name__).exception('staff task sync failed')
+        _sync_sources(light=request.query_params.get('light') in ('1', 'true'))
 
         qs = self.get_queryset()
         source_type = (request.query_params.get('source_type') or '').strip()
@@ -237,13 +294,19 @@ class StaffTaskViewSet(viewsets.GenericViewSet):
             qs = qs.filter(source_type=source_type)
         source_id = request.query_params.get('source_id')
         if source_id:
+            try:
+                source_id = int(source_id)
+            except (TypeError, ValueError):
+                return Response({'detail': 'Phiếu nguồn không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
             qs = qs.filter(source_id=source_id)
         status_param = (request.query_params.get('status') or '').strip()
-        if status_param:
-            statuses = [part.strip() for part in status_param.split(',') if part.strip()]
-            qs = qs.filter(status__in=statuses)
-        else:
-            qs = qs.filter(status__in=OPEN)
+        statuses = [
+            part.strip() for part in status_param.split(',')
+            if part.strip() in VALID_STATUSES
+        ] if status_param else []
+        if not statuses:
+            statuses = list(OPEN)
+        qs = qs.filter(status__in=statuses)
         if user_oversees_tasks(request.user):
             assignee_id = request.query_params.get('assignee_id')
             if assignee_id:
@@ -257,10 +320,30 @@ class StaffTaskViewSet(viewsets.GenericViewSet):
                 Q(start_at__isnull=True) | Q(start_at__lte=end),
                 Q(due_at__isnull=True) | Q(due_at__gte=start),
             )
-        tasks = list(qs.order_by('due_at', 'start_at', '-id')[:500])
+        open_statuses = [item for item in statuses if item in OPEN]
+        closed_statuses = [item for item in statuses if item not in OPEN]
+        closed_from = parse_date(request.query_params.get('closed_from') or '')
+        closed_start = timezone.make_aware(
+            datetime.combine(closed_from, datetime.min.time()),
+        ) if closed_from else None
+        tasks = []
+        if open_statuses:
+            tasks.extend(qs.filter(status__in=open_statuses).order_by('due_at', 'start_at', '-id')[:500])
+        if closed_statuses:
+            # Việc đã kết thúc: mới nhất trước, để danh sách dài không đẩy việc vừa xong ra khỏi giới hạn.
+            closed = qs.filter(status__in=closed_statuses).annotate(
+                closed_at=Coalesce('completed_at', 'handed_over_at', 'updated_at'),
+            )
+            if closed_start:
+                closed = closed.filter(closed_at__gte=closed_start)
+            try:
+                limit = int(request.query_params.get('closed_limit') or CLOSED_LIMIT)
+            except (TypeError, ValueError):
+                limit = CLOSED_LIMIT
+            limit = max(1, min(limit, CLOSED_LIMIT_MAX))
+            tasks.extend(closed.order_by('-closed_at', '-id')[:limit])
         executor_dates = {}
         if not user_oversees_tasks(request.user):
-            statuses = [part.strip() for part in status_param.split(',') if part.strip()] if status_param else list(OPEN)
             owned = {(task.source_type, task.source_id) for task in tasks}
             for task in tasks_as_executor(
                 request.user,
@@ -274,6 +357,10 @@ class StaffTaskViewSet(viewsets.GenericViewSet):
                     if task.start_at and task.start_at > end:
                         continue
                     if task.due_at and task.due_at < start:
+                        continue
+                if closed_start and task.status not in OPEN:
+                    stamp = task.completed_at or task.handed_over_at or task.updated_at
+                    if stamp and stamp < closed_start:
                         continue
                 owned.add((task.source_type, task.source_id))
                 tasks.append(task)

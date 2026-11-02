@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Alert,
   Button,
@@ -13,7 +13,7 @@ import { useAuthStore } from '../../store/authStore'
 import { readToolDraft, sanitizeUpsDraft } from '../../utils/toolDraft'
 import { openToolReport } from './exportToolReport'
 import { useSaveToolDraft } from './useToolDraft'
-import { calcUps, formatDuration, formatNumber } from './upsMath'
+import { BATTERY_TYPES, OVERLOAD_RATIO, calcUps, formatDuration, formatNumber } from './upsMath'
 
 function readUpsInitial() {
   return sanitizeUpsDraft(readToolDraft(useAuthStore.getState().user?.id, 'ups'))
@@ -25,34 +25,35 @@ function nextRowId(rows) {
 
 const EMPTY_LOAD = { id: 1, name: '', qty: null, watts: null, pf: null, kind: '' }
 
+// pf: hệ số công suất (UPS chịu VA = W / pf). surge: dòng khởi động so với lúc chạy (motor).
 const DEVICE_GROUPS = [
   {
-    label: 'Đúng bằng số Watt',
+    label: 'Thiết bị điện tử có nguồn tốt — thêm khoảng 11%',
     types: [
-      { value: 'camera', pf: 1, label: 'Camera', note: 'UPS chịu đúng bằng số Watt trên adapter hoặc nhãn.' },
-      { value: 'light', pf: 1, label: 'Đèn', note: 'UPS chịu đúng bằng số Watt trên nhãn đèn.' },
-    ],
-  },
-  {
-    label: 'Tủ điện tử — thêm khoảng 11%',
-    types: [
-      { value: 'network', pf: 0.9, label: 'Switch, thiết bị mạng', note: 'UPS phải chịu thêm khoảng 11% so với số Watt.' },
+      { value: 'network', pf: 0.9, label: 'Switch, switch PoE, thiết bị mạng', note: 'Switch PoE: lấy công suất PoE đang cấp cho camera cộng công suất bản thân switch. UPS chịu thêm khoảng 11%.' },
       { value: 'nvr', pf: 0.9, label: 'Đầu ghi, màn hình', note: 'UPS phải chịu thêm khoảng 11% so với số Watt.' },
       { value: 'fire', pf: 0.9, label: 'Báo cháy', note: 'Tủ báo cháy và module. UPS phải chịu thêm khoảng 11% so với số Watt.' },
       { value: 'alarm', pf: 0.9, label: 'Báo động, chống đột nhập', note: 'Trung tâm báo động. UPS phải chịu thêm khoảng 11% so với số Watt.' },
       { value: 'access', pf: 0.9, label: 'Kiểm soát ra vào', note: 'Bộ điều khiển và đầu đọc. UPS phải chịu thêm khoảng 11% so với số Watt.' },
       { value: 'audio', pf: 0.9, label: 'Âm thanh', note: 'Lấy công suất tiêu thụ của ampli, không lấy công suất loa. UPS phải chịu thêm khoảng 11%.' },
       { value: 'eas', pf: 0.9, label: 'Cổng từ', note: 'Cổng từ, cổng dò kim loại. UPS phải chịu thêm khoảng 11% so với số Watt.' },
+      { value: 'light', pf: 0.9, label: 'Đèn LED', note: 'Driver LED có hệ số công suất khoảng 0,9. UPS phải chịu thêm khoảng 11%.' },
+      { value: 'server', pf: 0.9, label: 'Máy chủ, máy tính', note: 'Nguồn máy tính đạt chuẩn 80 PLUS có mạch PFC. Nguồn đời cũ không PFC thì chọn Hệ khác, nhập 50%.' },
     ],
   },
   {
-    label: 'Máy tính và motor — thêm 25%',
+    label: 'Adapter nhỏ — thêm khoảng 43%',
     types: [
-      { value: 'server', pf: 0.8, label: 'Máy chủ, máy tính', note: 'UPS phải chịu thêm 25% so với số Watt.' },
-      { value: 'door', pf: 0.8, label: 'Cổng, cửa tự động', note: 'Motor lúc mở cửa kéo dòng cao hơn số Watt trên nhãn. UPS phải chịu thêm 25%.' },
-      { value: 'barrier', pf: 0.8, label: 'Barrier, barie', note: 'Motor barie. UPS phải chịu thêm 25% so với số Watt trên nhãn.' },
-      { value: 'parking', pf: 0.8, label: 'Bãi xe', note: 'Máy giữ xe, barie bãi xe. UPS phải chịu thêm 25% so với số Watt.' },
-      { value: 'pump', pf: 0.8, label: 'PCCC, bơm', note: 'Motor bơm lúc khởi động kéo dòng mạnh. UPS phải chịu thêm 25%, và nên chừa thêm ở bước 2.' },
+      { value: 'camera', pf: 0.7, label: 'Camera dùng adapter rời', note: 'Adapter 12 V nhỏ không có mạch PFC nên dòng méo, UPS chịu thêm khoảng 43%. Camera PoE thì tính vào dòng switch PoE.' },
+    ],
+  },
+  {
+    label: 'Motor — thêm 25%, dòng khởi động lớn',
+    types: [
+      { value: 'door', pf: 0.8, surge: 3, label: 'Cổng, cửa tự động', note: 'Lúc khởi động motor kéo khoảng 3 lần dòng chạy. Cần UPS online; công cụ kiểm tra cả đỉnh khởi động.' },
+      { value: 'barrier', pf: 0.8, surge: 3, label: 'Barrier, barie', note: 'Lúc khởi động motor kéo khoảng 3 lần dòng chạy. Cần UPS online; công cụ kiểm tra cả đỉnh khởi động.' },
+      { value: 'parking', pf: 0.8, surge: 3, label: 'Bãi xe', note: 'Máy giữ xe, barie bãi xe. Motor khởi động kéo khoảng 3 lần dòng chạy.' },
+      { value: 'pump', pf: 0.8, surge: 5, label: 'Bơm', note: 'Bơm khởi động trực tiếp kéo 5–7 lần dòng chạy — UPS phải rất lớn. Nên dùng biến tần hoặc khởi động mềm.' },
     ],
   },
   {
@@ -67,9 +68,19 @@ const DEVICE_TYPES = DEVICE_GROUPS.flatMap((group) => group.types)
 
 const UPS_OUTPUTS = [
   { value: 1, label: 'Máy 1 kVA nuôi đủ 1.000 W' },
-  { value: 0.9, label: 'Máy 1 kVA nuôi khoảng 900 W' },
+  { value: 0.9, label: 'Máy 1 kVA nuôi khoảng 900 W (phổ biến)' },
   { value: 0.8, label: 'Máy 1 kVA nuôi khoảng 800 W' },
+  { value: 0.6, label: 'Máy 1 kVA nuôi khoảng 600 W (UPS offline nhỏ)' },
 ]
+
+/** Hệ số và dòng khởi động lấy theo loại đã chọn (bản nháp cũ có thể còn hệ số đời trước). */
+function loadsForCalc(loads) {
+  return loads.map((row) => {
+    const type = DEVICE_TYPES.find((item) => item.value === row.kind)
+    if (type && type.pf != null) return { ...row, pf: type.pf, surge: type.surge || 1 }
+    return { ...row, surge: 1 }
+  })
+}
 
 function typeOf(row) {
   if (row.kind && DEVICE_TYPES.some((item) => item.value === row.kind)) return row.kind
@@ -113,7 +124,6 @@ function sizingSummary(rows) {
 export default function UpsTool() {
   const preparedBy = useAuthStore((state) => state.user?.full_name || state.user?.username || '')
   const [initial] = useState(readUpsInitial)
-  const holdRuntime = useRef(initial?.runtimeMinutes != null)
   const [loads, setLoads] = useState(initial?.loads ?? [EMPTY_LOAD])
   const [marginPercent, setMarginPercent] = useState(initial?.marginPercent ?? null)
   const [upsKva, setUpsKva] = useState(initial?.upsKva ?? null)
@@ -124,6 +134,8 @@ export default function UpsTool() {
   const [seriesCount, setSeriesCount] = useState(initial?.seriesCount ?? null)
   const [parallelCount, setParallelCount] = useState(initial?.parallelCount ?? null)
   const [efficiencyPercent, setEfficiencyPercent] = useState(initial?.efficiencyPercent ?? null)
+  const [batteryType, setBatteryType] = useState(initial?.batteryType ?? 'vrla')
+  const [healthPercent, setHealthPercent] = useState(initial?.healthPercent ?? 100)
 
   useSaveToolDraft('ups', {
     loads,
@@ -136,15 +148,25 @@ export default function UpsTool() {
     seriesCount,
     parallelCount,
     efficiencyPercent,
+    batteryType,
+    healthPercent,
   })
 
   const result = useMemo(() => calcUps({
-    loads,
+    loads: loadsForCalc(loads),
     marginPercent,
     upsKva,
     upsPowerFactor,
     runtimeMinutes,
-    battery: { cellVoltage, cellAmpHours, seriesCount, parallelCount, efficiencyPercent },
+    battery: {
+      type: batteryType,
+      cellVoltage,
+      cellAmpHours,
+      seriesCount,
+      parallelCount,
+      efficiencyPercent,
+      healthPercent,
+    },
   }), [
     loads,
     marginPercent,
@@ -156,40 +178,37 @@ export default function UpsTool() {
     seriesCount,
     parallelCount,
     efficiencyPercent,
+    batteryType,
+    healthPercent,
   ])
 
   const updateLoad = (id, patch) => {
     setLoads((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)))
   }
 
-  const estimatedMinutes = result.ok && result.runtimeHours != null
-    ? Math.max(1, Math.round(result.runtimeHours * 60))
-    : null
-
-  useEffect(() => {
-    if (estimatedMinutes == null) return
-    if (holdRuntime.current) {
-      holdRuntime.current = false
-      return
+  const sizingLine = (() => {
+    if (!result.ok) return ''
+    if (result.sizingBy === 'surge') {
+      return `Lúc ${result.surgeRow?.name || 'motor'} khởi động, tải vọt lên khoảng ${formatNumber(result.peakVA, 0)} VA. UPS chỉ chịu quá tải ${formatNumber((OVERLOAD_RATIO - 1) * 100)}% trong vài giây, nên mốc chọn máy là ${formatNumber(result.surgeVA, 0)} VA.`
     }
-    setRuntimeMinutes(estimatedMinutes)
-  }, [estimatedMinutes])
+    if (result.sizingBy === 'watt') {
+      return `UPS loại này nuôi ít Watt hơn số kVA ghi ngoài máy, nên phải nâng mốc lên ${formatNumber(result.wattLimitedVA, 0)} VA.`
+    }
+    return `Số Watt vẫn nằm trong khả năng của UPS. Mốc để chọn máy là ${formatNumber(result.totalVA, 1)} VA.`
+  })()
 
   const exportPdf = () => {
     if (!result.ok) return
     const summary = [
       { label: 'Thiết bị tiêu thụ', value: `${formatNumber(result.totalW)} W` },
       { label: 'UPS phải chịu', value: `${formatNumber(result.totalVA, 1)} VA` },
+      ...(result.surgeRow ? [{ label: 'Đỉnh lúc motor khởi động', value: `${formatNumber(result.peakVA, 0)} VA` }] : []),
       { label: 'Chừa thêm', value: `${formatNumber(result.margin)}%` },
-      {
-        label: result.existingKva != null ? 'Tải chỉ cần máy từ' : 'Nên chọn UPS từ',
-        value: `${formatNumber(result.recommendedKVA, 2)} kVA`,
-      },
+      { label: 'Cỡ tối thiểu', value: `${formatNumber(result.recommendedKVA, 2)} kVA` },
+      { label: 'Nên chọn máy', value: result.standardKVA ? `${formatNumber(result.standardKVA, 1)} kVA` : 'Trên 200 kVA — ghép nhiều máy' },
     ]
     if (result.existingKva != null) {
-      summary.unshift(
-        { label: 'UPS đang lắp', value: `${formatNumber(result.existingKva, 2)} kVA` },
-      )
+      summary.unshift({ label: 'UPS đang lắp', value: `${formatNumber(result.existingKva, 2)} kVA` })
       summary.push(
         { label: 'Công suất thực', value: `${formatNumber(result.wattLimit, 0)} W và ${formatNumber(result.vaLimit, 0)} VA` },
         { label: 'Mức đang dùng', value: `${formatNumber(result.loadPercent, 1)}% (${formatNumber(result.totalW)} W)` },
@@ -197,7 +216,7 @@ export default function UpsTool() {
       )
     }
     if (result.runtimeHours != null) {
-      summary.push({ label: 'Chạy khi mất điện', value: formatDuration(result.runtimeHours) })
+      summary.push({ label: 'Chạy khi mất điện (ước tính)', value: formatDuration(result.runtimeHours) })
     }
     if (result.requiredAh != null) {
       summary.push({
@@ -207,12 +226,15 @@ export default function UpsTool() {
     }
 
     const batteryRows = [
+      { label: 'Loại bình', value: result.batteryType.label },
       { label: 'Điện áp mỗi bình', value: cellVoltage ? `${formatNumber(cellVoltage)} V` : '—' },
       { label: 'Dung lượng mỗi bình', value: cellAmpHours ? `${formatNumber(cellAmpHours)} Ah` : '—' },
       { label: 'Số bình nối tiếp trong một dãy', value: seriesCount ? formatNumber(seriesCount) : '—' },
       { label: 'Điện áp một dãy', value: result.bankVoltage ? `${formatNumber(result.bankVoltage)} V` : '—' },
       { label: 'Số dãy giống nhau', value: parallelCount ? formatNumber(parallelCount) : '—' },
       { label: 'Hiệu suất khi chạy ắc quy', value: efficiencyPercent == null ? '—' : `${formatNumber(efficiencyPercent)}%` },
+      { label: 'Dung lượng còn lại của bình', value: `${formatNumber(result.healthPercent)}%` },
+      { label: 'Dòng xả mỗi dãy', value: result.stringCurrent ? `${formatNumber(result.stringCurrent, 1)} A` : '—' },
     ]
 
     const printed = openToolReport({
@@ -221,6 +243,7 @@ export default function UpsTool() {
       sections: [
         { type: 'pairs', heading: 'Kết quả', rows: summary },
         result.verdict ? { type: 'note', text: result.verdict.detail } : null,
+        { type: 'note', text: sizingLine },
         {
           type: 'table',
           heading: 'Thiết bị UPS đang nuôi',
@@ -244,7 +267,7 @@ export default function UpsTool() {
         { type: 'pairs', heading: 'Ắc quy', rows: batteryRows },
         {
           type: 'note',
-          text: 'Mỗi hệ thống có mức UPS phải chịu thêm riêng, ghi cạnh loại thiết bị. Cộng mức đó vào số Watt để ra VA. Sau đó cộng phần trăm chừa thêm để ra cỡ máy nên chọn. Nếu UPS nuôi ít Watt hơn số kVA trên nhãn, lấy mức cao hơn. Giờ chạy = (điện áp một dãy × Ah mỗi bình × số dãy × hiệu suất) / tổng Watt. Nối tiếp cộng điện áp, không cộng Ah.',
+          text: `Giờ chạy tính theo định luật Peukert (hệ số ${formatNumber(result.batteryType.peukert, 2)}): Ah trên nhãn đo ở chế độ xả 20 giờ, xả nhanh thì bình cho ít Ah hơn. Kết quả là ước tính ở 25 °C; nên thử thực tế bằng cách cắt điện lưới khi nghiệm thu.`,
         },
       ].filter(Boolean),
     })
@@ -270,18 +293,21 @@ export default function UpsTool() {
     : 'Điền điện áp và số bình để thấy điện áp của cả dãy.'
 
   const goalLine = (() => {
-    if (!result.ok || result.requiredAh == null || estimatedMinutes == null) return null
-    if (Math.abs(result.minutes - estimatedMinutes) <= 1) return null
+    if (!result.ok || result.requiredAh == null) return null
     const need = `${formatNumber(result.requiredAh, 1)} Ah`
     const goal = `${formatNumber(result.minutes)} phút`
     if (!(cellAmpHours > 0)) {
       return `Để chạy đủ ${goal}, mỗi bình cần khoảng ${need}.`
     }
     if (cellAmpHours + 0.05 >= result.requiredAh) {
-      return `Để chạy đủ ${goal}, mỗi bình chỉ cần khoảng ${need}. Bình ${formatNumber(cellAmpHours)} Ah đang đáp ứng.`
+      return `Để chạy đủ ${goal}, mỗi bình cần khoảng ${need}. Bình ${formatNumber(cellAmpHours)} Ah đang đáp ứng.`
     }
-    return `Để chạy đủ ${goal}, mỗi bình cần khoảng ${need}. Bình ${formatNumber(cellAmpHours)} Ah chưa đủ — hãy dùng bình lớn hơn hoặc thêm một dãy giống hệt.`
+    return `Để chạy đủ ${goal}, mỗi bình cần khoảng ${need}. Bình ${formatNumber(cellAmpHours)} Ah chưa đủ — dùng bình lớn hơn hoặc thêm dãy giống hệt.`
   })()
+
+  const heroKva = result.ok
+    ? (result.standardKVA ? `${formatNumber(result.standardKVA, 1)} kVA` : 'Trên 200 kVA')
+    : 'Chưa có kết quả'
 
   return (
     <div className="tool-layout ups-layout">
@@ -289,18 +315,20 @@ export default function UpsTool() {
         <section className="tool-step">
           <h3>1. Thiết bị UPS đang nuôi</h3>
           <p className="tool-hint">
-            Lấy số Watt trên nhãn từng thiết bị, rồi chọn đúng hệ: camera, báo cháy, cổng cửa, âm thanh, barrier...
-            Dòng chữ dưới ô loại thiết bị cho biết UPS phải chịu thêm bao nhiêu.
+            Lấy số Watt trên nhãn từng thiết bị (hoặc adapter), rồi chọn đúng loại.
+            Dòng chữ dưới ô loại cho biết UPS phải chịu thêm bao nhiêu.
           </p>
           <div className="load-list">
             {loads.map((row) => {
               const kind = typeOf(row)
+              const type = DEVICE_TYPES.find((item) => item.value === kind)
+              const pf = type?.pf ?? row.pf
               const va = (() => {
                 const qty = Number(row.qty)
                 const watts = Number(row.watts)
-                const pf = Number(row.pf)
-                if (!(qty > 0) || !(watts > 0) || !(pf > 0) || pf > 1) return null
-                return (qty * watts) / pf
+                const factor = Number(pf)
+                if (!(qty > 0) || !(watts > 0) || !(factor > 0) || factor > 1) return null
+                return (qty * watts) / factor
               })()
               return (
                 <div className="load-card" key={row.id}>
@@ -356,9 +384,7 @@ export default function UpsTool() {
                         else updateLoad(row.id, { kind: 'custom', pf: row.pf > 0 && row.pf <= 1 ? row.pf : null })
                       }}
                     />
-                    {kind && kind !== 'custom' && (
-                      <p className="tool-help">{DEVICE_TYPES.find((item) => item.value === kind)?.note}</p>
-                    )}
+                    {type && kind !== 'custom' && <p className="tool-help">{type.note}</p>}
                   </label>
                   {kind === 'custom' && (
                     <label className="tool-field">
@@ -378,7 +404,7 @@ export default function UpsTool() {
                           updateLoad(row.id, { pf: 1 / (1 + percent / 100) })
                         }}
                       />
-                      <p className="tool-help">0% là lấy đúng số Watt. Không thấy hệ phù hợp thì nhập phần trăm UPS phải chịu thêm.</p>
+                      <p className="tool-help">0% là lấy đúng số Watt. Thiết bị có motor thì chọn nhóm Motor để tính dòng khởi động.</p>
                     </label>
                   )}
                   <p className="load-va-line">
@@ -389,7 +415,8 @@ export default function UpsTool() {
                       : (
                         <>
                           Dòng này cần UPS chịu <b>{formatNumber(va, 1)} VA</b>
-                          {' '}— {upliftPhrase(row.pf)}.
+                          {' '}— {upliftPhrase(pf)}
+                          {type?.surge ? `, khởi động gấp ${type.surge} lần` : ''}.
                         </>
                       )}
                   </p>
@@ -423,6 +450,7 @@ export default function UpsTool() {
                 max={100}
                 precision={0}
                 value={marginPercent}
+                placeholder="25"
                 onChange={setMarginPercent}
               />
             </label>
@@ -463,8 +491,8 @@ export default function UpsTool() {
               onChange={setUpsPowerFactor}
             />
             <p className="tool-help">
-              Xem trên nhãn: nếu máy 3 kVA chỉ ghi khoảng 2.400 W thì chọn 800 W mỗi kVA.
-              Không thấy số Watt thì chọn 1.000 W mỗi kVA.
+              Xem trên nhãn: máy 3 kVA ghi 2.700 W thì chọn 900 W mỗi kVA; ghi 2.400 W thì chọn 800 W.
+              Không thấy số Watt thì chọn 900 W mỗi kVA.
             </p>
           </label>
         </section>
@@ -475,14 +503,18 @@ export default function UpsTool() {
             Nhìn số in trên bình. Bình phổ biến là 12 V. Nối tiếp để đủ điện áp UPS
             (4 bình 12 V thành 48 V). Có một hàng bình thì số dãy là 1.
           </p>
+          <label className="tool-field">
+            <span>Loại bình</span>
+            <Select value={batteryType} options={BATTERY_TYPES} onChange={setBatteryType} />
+          </label>
           <div className="tool-pair">
             <label className="tool-field">
               <span>Điện áp mỗi bình (V)</span>
-              <InputNumber min={1} value={cellVoltage} onChange={setCellVoltage} />
+              <InputNumber min={1} value={cellVoltage} placeholder="12" onChange={setCellVoltage} />
             </label>
             <label className="tool-field">
               <span>Dung lượng mỗi bình (Ah)</span>
-              <InputNumber min={1} value={cellAmpHours} onChange={setCellAmpHours} />
+              <InputNumber min={1} value={cellAmpHours} placeholder="9" onChange={setCellAmpHours} />
             </label>
           </div>
           <div className="tool-pair">
@@ -494,7 +526,7 @@ export default function UpsTool() {
             <label className="tool-field">
               <span>Số dãy giống nhau</span>
               <InputNumber min={1} precision={0} value={parallelCount} onChange={setParallelCount} />
-              <p className="tool-help">Thêm một dãy giống hệt thì thời gian chạy tăng gần gấp đôi.</p>
+              <p className="tool-help">Thêm dãy song song thì dòng mỗi dãy giảm, giờ chạy tăng hơn gấp đôi.</p>
             </label>
           </div>
           <p className="load-va-line">{bankLine}</p>
@@ -506,52 +538,46 @@ export default function UpsTool() {
                 max={100}
                 precision={0}
                 value={efficiencyPercent}
+                placeholder="90"
                 onChange={setEfficiencyPercent}
               />
-              <p className="tool-help">Phần năng lượng bình thành điện 220 V. Phần còn lại mất nhiệt. Không rõ thì để 90.</p>
+              <p className="tool-help">Phần năng lượng bình thành điện 220 V. Không rõ thì để 90 (UPS offline nhỏ khoảng 80).</p>
             </label>
             <label className="tool-field">
-              <span>Thời gian backup (phút)</span>
+              <span>Dung lượng còn lại của bình (%)</span>
               <InputNumber
-                min={1}
+                min={10}
+                max={100}
                 precision={0}
-                value={runtimeMinutes}
-                onChange={(value) => setRuntimeMinutes(value == null ? null : Number(value))}
+                value={healthPercent}
+                onChange={(value) => setHealthPercent(value == null ? 100 : Number(value))}
               />
-              <p className="tool-help">
-                {result.ok && result.batteryReady
-                  ? `Theo tải và ắc quy hiện tại: ${formatDuration(result.runtimeHours)}. Đổi thiết bị, điện áp, Ah, số bình, số dãy hoặc hiệu suất thì số phút này cập nhật theo. Sửa tay nếu muốn tính bình cho một mục tiêu khác.`
-                  : 'Điền thiết bị và ắc quy để có thời gian backup.'}
-                {' '}Đổi kVA của UPS không đổi số phút này.
-              </p>
+              <p className="tool-help">Bình mới 100%. Khi thiết kế nên lấy 80% (bình cuối tuổi thọ 3–5 năm).</p>
             </label>
           </div>
+          <label className="tool-field">
+            <span>Cần chạy được bao lâu (phút)</span>
+            <InputNumber
+              min={1}
+              precision={0}
+              value={runtimeMinutes}
+              placeholder="Không bắt buộc"
+              onChange={(value) => setRuntimeMinutes(value == null ? null : Number(value))}
+            />
+            <p className="tool-help">Nhập mục tiêu để biết mỗi bình cần bao nhiêu Ah.</p>
+          </label>
         </section>
       </div>
 
       <div className="tool-result">
         <div className="tool-result-bar">
           <div>
-            <div className="tool-kicker">
-              {result.ok && result.existingKva != null ? 'UPS đang lắp' : 'Nên chọn UPS từ'}
-            </div>
-            <div className="tool-hero-value">
-              {!result.ok && 'Chưa có kết quả'}
-              {result.ok && result.existingKva != null && `${formatNumber(result.existingKva, 2)} kVA`}
-              {result.ok && result.existingKva == null && `${formatNumber(result.recommendedKVA, 2)} kVA`}
-            </div>
-            {result.ok && result.existingKva != null && (
+            <div className="tool-kicker">Nên chọn UPS</div>
+            <div className="tool-hero-value">{heroKva}</div>
+            {result.ok && (
               <div className="tool-sub">
-                Đang dùng {formatNumber(result.loadPercent, 1)}% công suất thực
-                ({formatNumber(result.totalW)} W / {formatNumber(result.wattLimit, 0)} W).
-                Tải này chỉ cần máy từ {formatNumber(result.recommendedKVA, 2)} kVA.
-              </div>
-            )}
-            {result.ok && result.existingKva == null && (
-              <div className="tool-sub">
-                Đã chừa thêm {formatNumber(result.margin)}%. Tải thực tế là {formatNumber(result.totalW)} W,
-                tương đương {formatNumber(result.totalVA, 1)} VA.
-                Điền kVA máy đang lắp nếu muốn so với UPS hiện có.
+                Tối thiểu {formatNumber(result.recommendedKVA, 2)} kVA (đã chừa {formatNumber(result.margin)}%),
+                làm tròn lên cỡ máy có bán. Tải thực tế {formatNumber(result.totalW)} W ≈ {formatNumber(result.totalVA, 0)} VA.
               </div>
             )}
           </div>
@@ -574,8 +600,24 @@ export default function UpsTool() {
           <Alert
             type={result.verdict.alert}
             showIcon
-            message={result.verdict.label}
-            description={result.verdict.detail}
+            message={`UPS đang lắp ${formatNumber(result.existingKva, 2)} kVA: ${result.verdict.label}`}
+            description={`${result.verdict.detail} Đang dùng ${formatNumber(result.loadPercent, 1)}% công suất thực.`}
+          />
+        )}
+        {result.ok && result.surgeOk === false && (
+          <Alert
+            type="error"
+            showIcon
+            message="UPS đang lắp không chịu nổi lúc motor khởi động"
+            description={`Đỉnh khởi động khoảng ${formatNumber(result.peakVA, 0)} VA, vượt mức quá tải ${formatNumber(OVERLOAD_RATIO * 100)}% của máy.`}
+          />
+        )}
+        {result.ok && result.cRate != null && result.cRate > 1 && (
+          <Alert
+            type="warning"
+            showIcon
+            message={`Dòng xả mỗi dãy ${formatNumber(result.stringCurrent, 1)} A — gấp ${formatNumber(result.cRate, 1)} lần dung lượng bình`}
+            description="Xả quá nhanh làm bình nóng, giảm tuổi thọ và thời gian chạy thực tế có thể ngắn hơn ước tính. Nên dùng bình lớn hơn hoặc thêm dãy."
           />
         )}
 
@@ -589,8 +631,14 @@ export default function UpsTool() {
               <em>UPS phải chịu</em>
               <b>{formatNumber(result.totalVA, 1)} VA</b>
             </div>
+            {result.surgeRow && (
+              <div className="tool-stat">
+                <em>Đỉnh khởi động</em>
+                <b>{formatNumber(result.peakVA, 0)} VA</b>
+              </div>
+            )}
             <div className="tool-stat">
-              <em>{result.existingKva != null ? 'Tải chỉ cần từ' : 'Nên chọn từ'}</em>
+              <em>Cỡ tối thiểu</em>
               <b>{formatNumber(result.recommendedKVA, 2)} kVA</b>
             </div>
             <div className="tool-stat">
@@ -598,16 +646,10 @@ export default function UpsTool() {
               <b>{result.batteryReady ? formatDuration(result.runtimeHours) : 'Điền bước 3'}</b>
             </div>
             {result.existingKva != null && (
-              <>
-                <div className="tool-stat">
-                  <em>Công suất thực</em>
-                  <b>{formatNumber(result.wattLimit, 0)} W</b>
-                </div>
-                <div className="tool-stat">
-                  <em>Đang dùng</em>
-                  <b>{formatNumber(result.loadPercent, 1)}%</b>
-                </div>
-              </>
+              <div className="tool-stat">
+                <em>UPS đang lắp dùng</em>
+                <b>{formatNumber(result.loadPercent, 1)}%</b>
+              </div>
             )}
           </div>
         )}
@@ -621,17 +663,12 @@ export default function UpsTool() {
                 Đổi sang đơn vị ghi trên UPS: <b>{formatNumber(result.totalVA, 1)} VA</b>.
                 {' '}{sizingSummary(result.rows)}.
               </li>
+              <li>{sizingLine}</li>
               <li>
-                {result.sizingBy === 'watt'
-                  ? `UPS loại này nuôi ít Watt hơn số kVA ghi ngoài máy, nên phải nâng mốc lên ${formatNumber(result.wattLimitedVA, 0)} VA trước khi chừa thêm.`
-                  : `Số Watt hiện tại vẫn nằm trong khả năng của UPS. Mốc để chọn máy là ${formatNumber(result.totalVA, 1)} VA.`}
-              </li>
-              <li>
-                Cộng {formatNumber(result.margin)}% chừa thêm, tải này chỉ cần máy từ{' '}
-                <b>{formatNumber(result.recommendedKVA, 2)} kVA</b>.
-                {result.existingKva != null && (
-                  <> Máy đang lắp là {formatNumber(result.existingKva, 2)} kVA, số này không bị thay bằng cỡ tối thiểu.</>
-                )}
+                Cộng {formatNumber(result.margin)}% chừa thêm ra <b>{formatNumber(result.recommendedKVA, 2)} kVA</b>,
+                {result.standardKVA
+                  ? <> làm tròn lên cỡ máy có bán: <b>{formatNumber(result.standardKVA, 1)} kVA</b>.</>
+                  : ' vượt 200 kVA — ghép nhiều UPS song song.'}
               </li>
             </ol>
 
@@ -655,14 +692,14 @@ export default function UpsTool() {
             <h3>Khi mất điện</h3>
             {result.batteryReady ? (
               <p>
-                {formatNumber(seriesCount)} bình {formatNumber(cellVoltage)} V nối tiếp thành một dãy {formatNumber(result.bankVoltage)} V,
-                mỗi bình {formatNumber(cellAmpHours)} Ah, {formatNumber(parallelCount)} dãy,
-                hiệu suất {formatNumber(efficiencyPercent)}%.
-                Năng lượng dùng được khoảng <b>{formatNumber(result.usableWh, 0)} Wh</b>,
-                nên tải {formatNumber(result.totalW)} W chạy khoảng <b>{formatDuration(result.runtimeHours)}</b>.
+                {formatNumber(seriesCount)} bình {formatNumber(cellVoltage)} V nối tiếp thành dãy {formatNumber(result.bankVoltage)} V,
+                {' '}{formatNumber(parallelCount)} dãy, mỗi dãy xả khoảng <b>{formatNumber(result.stringCurrent, 1)} A</b>.
+                {' '}Ah trên nhãn đo ở chế độ xả 20 giờ; xả nhanh thế này bình chỉ cho một phần dung lượng,
+                nên tải {formatNumber(result.totalW)} W chạy khoảng <b>{formatDuration(result.runtimeHours)}</b>
+                {' '}(chia thẳng Wh cho W sẽ ra {formatDuration(result.linearHours)} — quá lạc quan).
               </p>
             ) : (
-              <p>Điền đủ điện áp, dung lượng bình và số bình ở bước 3 để ước tính thời gian chạy.</p>
+              <p>Điền đủ điện áp, dung lượng bình, số bình, số dãy và hiệu suất ở bước 3 để ước tính thời gian chạy.</p>
             )}
             {goalLine && <p>{goalLine}</p>}
           </div>
@@ -675,10 +712,15 @@ export default function UpsTool() {
             label: 'Xem công thức',
             children: (
               <ol className="ups-formula">
-                <li>Mỗi hệ có mức cộng thêm riêng, hiện dưới ô Loại thiết bị. Cộng mức đó vào số Watt để ra VA ghi trên UPS.</li>
-                <li>Cỡ nên chọn = số VA đó, cộng thêm phần trăm chừa. Nếu UPS nuôi ít Watt hơn số kVA trên nhãn, lấy mức cao hơn rồi mới cộng phần chừa.</li>
-                <li>Nối tiếp bình thì cộng điện áp, dung lượng Ah giữ nguyên. Thêm một dãy giống hệt thì nhân Ah.</li>
-                <li>Giờ chạy ≈ (điện áp một dãy × Ah mỗi bình × số dãy × hiệu suất) / tổng Watt.</li>
+                <li>VA của thiết bị = W ÷ hệ số công suất (mức cộng thêm hiện dưới ô Loại thiết bị).</li>
+                <li>
+                  Mốc chọn máy = lớn nhất của: tổng VA · tổng W ÷ hệ số của UPS · đỉnh khởi động motor ÷ {formatNumber(OVERLOAD_RATIO, 1)}.
+                  Cộng % chừa thêm rồi làm tròn lên cỡ máy có bán.
+                </li>
+                <li>Đỉnh khởi động = tổng VA + nhóm motor lớn nhất × (hệ số khởi động − 1).</li>
+                <li>Dòng mỗi dãy I = W ÷ (điện áp dãy × hiệu suất × số dãy).</li>
+                <li>Giờ chạy (Peukert) = 20 × (Ah × % còn lại ÷ (I × 20))^k; k = 1,2 bình AGM · 1,15 GEL · 1,05 Lithium.</li>
+                <li>Kết quả là ước tính ở 25 °C. Nên thử thực tế bằng cách cắt điện lưới khi nghiệm thu.</li>
               </ol>
             ),
           }]}

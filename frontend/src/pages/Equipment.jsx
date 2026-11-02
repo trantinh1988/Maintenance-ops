@@ -30,13 +30,18 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   WarningOutlined,
+  AppstoreOutlined,
+  ApartmentOutlined,
+  HomeOutlined,
+  ExclamationCircleOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
-import { BulkBar, ExportMenu, ReloadButton, RowActions, StatusTag } from '../components/ui'
+import { BulkBar, ExportMenu, ReloadButton, RowActions, StatCards, StatusTag, TabLabel } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import { useAuthStore } from '../store/authStore'
-import { isAdminRole } from '../utils/permissions'
+import { hasPermission } from '../utils/permissions'
 import { getEquipmentStatusLabel } from './equipment/equipmentReportData'
 import { openEquipmentReportPrint } from './equipment/equipmentReportHtml'
 import { exportEquipmentExcel } from './equipment/equipmentReportExcel'
@@ -55,14 +60,18 @@ import useIsMobile from '../hooks/useIsMobile'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import EquipmentMobileList from './equipment/components/mobile/EquipmentMobileList'
 import SystemTypesMobileList from './equipment/components/mobile/SystemTypesMobileList'
+import EquipmentCoverageMatrix from './equipment/components/EquipmentCoverageMatrix'
+import useEquipmentCoverage from './equipment/useEquipmentCoverage'
 import './Maintenance/maintenance.css'
+import './equipment/equipment.css'
 
 const { TextArea } = Input
 
 const Equipment = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('equipment')
-  // Danh mục hệ thống kỹ thuật dùng chung toàn hệ thống — backend chỉ cho admin ghi (IsAdminOrReadOnly)
-  const canManageSystemTypes = isAdminRole(useAuthStore((state) => state.user))
+  // Danh mục hệ thống kỹ thuật dùng chung cho Công trình và Thiết bị — khớp backend write_modules
+  const authUser = useAuthStore((state) => state.user)
+  const canManageSystemTypes = canEdit || hasPermission(authUser, 'buildings', 'edit')
   const isMobile = useIsMobile()
   const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -85,13 +94,19 @@ const Equipment = () => {
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
   const [buildingSystemTypes, setBuildingSystemTypes] = useState([])
   const [maintenanceSystemTypes, setMaintenanceSystemTypes] = useState([]) // Hệ thống đang bảo trì theo công trình
-  const [filters, setFilters] = useState({
-    category: null,
-    zone: null,
-    building: [], // Cho phép chọn nhiều công trình
-    system_type: [], // Cho phép chọn nhiều hệ thống
-    status: null,
-    search: '',
+  // ?building=&system_type= (từ Dashboard công trình / Chi tiết hệ thống) → lọc sẵn
+  const [filters, setFilters] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const b = Number(params.get('building'))
+    const st = Number(params.get('system_type'))
+    return {
+      category: null,
+      zone: null,
+      building: Number.isFinite(b) && b > 0 ? [b] : [], // Cho phép chọn nhiều công trình
+      system_type: Number.isFinite(st) && st > 0 ? [st] : [], // Cho phép chọn nhiều hệ thống
+      status: null,
+      search: '',
+    }
   })
   const [form] = Form.useForm()
   const [systemTypeForm] = Form.useForm()
@@ -103,7 +118,9 @@ const Equipment = () => {
   const [totalCount, setTotalCount] = useState(0)
   const [statsData, setStatsData] = useState([])
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
-  const [filterVisible, setFilterVisible] = useState(false)
+  const [filterVisible, setFilterVisible] = useState(() => new URLSearchParams(window.location.search).has('building'))
+  const coverage = useEquipmentCoverage()
+  const [coverageView, setCoverageView] = useState('all')
 
   useEffect(() => {
     fetchEquipment(true)
@@ -112,13 +129,6 @@ const Equipment = () => {
     fetchAllBuildings()
     fetchSystemTypes()
   }, [])
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      fetchEquipment(false)
-    }, 30000)
-    return () => clearInterval(interval)
-  }, [filters])
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, current: 1 }))
@@ -451,12 +461,19 @@ const Equipment = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
+  // Sau thêm / sửa / xóa: danh sách, thống kê theo hệ thống và ma trận độ phủ cùng tải lại
+  const refreshAfterChange = () => {
+    fetchEquipment()
+    fetchStats()
+    coverage.reload()
+  }
+
   const handleDelete = async (id) => {
     try {
       await api.delete(`/equipment/${id}/`)
       message.success('Xóa thành công')
       setSelectedRowKeys(prev => prev.filter(key => key !== id))
-      fetchEquipment()
+      refreshAfterChange()
     } catch (error) {
       message.error('Lỗi khi xóa thiết bị')
     }
@@ -482,7 +499,7 @@ const Equipment = () => {
         message.warning(`Đã xóa ${deleted} thiết bị, ${failedIds.length} thiết bị xóa không thành công`)
       }
       setSelectedRowKeys(failedIds)
-      fetchEquipment()
+      refreshAfterChange()
     } finally {
       setLoading(false)
     }
@@ -573,12 +590,12 @@ const Equipment = () => {
         }
         form.resetFields()
         form.setFieldsValue(keepValues)
-        fetchEquipment()
+        refreshAfterChange()
         return
       }
 
       closeEquipmentDrawer()
-      fetchEquipment()
+      refreshAfterChange()
     } catch (error) {
       console.error('Error saving equipment:', error)
       const errorMsg = error.response?.data?.detail || 'Có lỗi xảy ra'
@@ -1092,7 +1109,7 @@ const Equipment = () => {
       ) : null,
     right: (
       <Space size="small">
-        <ReloadButton onClick={() => { fetchEquipment(true); fetchStats() }} />
+        <ReloadButton onClick={() => { fetchEquipment(true); fetchStats(); coverage.reload() }} />
         {activeTab === 'category' && (
           <ExportMenu
             loading={exportLoading}
@@ -1121,10 +1138,91 @@ const Equipment = () => {
   })
   const statsStripItems = buildStatsStripItems(statsByCategory)
 
+  const cov = coverage.data?.summary
+  const equipmentCards = [
+    {
+      key: 'qty',
+      label: 'Tổng thiết bị',
+      value: cov ? cov.qty.toLocaleString('vi-VN') : null,
+      tone: 'neutral',
+      icon: <ToolOutlined />,
+      hint: cov ? `${cov.rows.toLocaleString('vi-VN')} dòng khai báo` : null,
+    },
+    {
+      key: 'buildings',
+      label: 'Công trình đã khai báo',
+      value: cov ? `${cov.buildings_with_equipment}` : null,
+      tone: 'info',
+      icon: <HomeOutlined />,
+      hint: cov ? `${cov.buildings_tracked} công trình có HĐ bảo trì` : null,
+    },
+    {
+      key: 'missing',
+      label: 'Hệ thống có HĐ thiếu thiết bị',
+      value: cov?.missing_pairs,
+      tone: cov?.missing_pairs ? 'danger' : 'neutral',
+      icon: <ExclamationCircleOutlined />,
+      hint: cov ? `${cov.missing_buildings} công trình — bấm để xem` : null,
+    },
+    {
+      key: 'attention',
+      label: 'Lỗi / đang bảo trì',
+      value: cov?.attention_qty,
+      tone: cov?.attention_qty ? 'warning' : 'neutral',
+      icon: <WarningOutlined />,
+      hint: cov ? `Lỗi ${cov.by_status.error} · Bảo trì ${cov.by_status.maintenance}` : null,
+    },
+    {
+      key: 'warranty',
+      label: 'Còn bảo hành',
+      value: cov?.by_status?.warranty,
+      tone: 'neutral',
+      icon: <SafetyCertificateOutlined />,
+    },
+  ]
+
+  const handleEquipmentCardClick = (key) => {
+    if (key === 'missing') {
+      setCoverageView('missing')
+      setActiveTab('coverage')
+      return
+    }
+    if (key === 'buildings') {
+      setCoverageView('all')
+      setActiveTab('coverage')
+      return
+    }
+    const status = key === 'attention' ? 'error' : key === 'warranty' ? 'warranty' : null
+    setActiveTab('category')
+    setFilters((prev) => ({ ...prev, status }))
+    if (status) setFilterVisible(true)
+  }
+
+  // Bấm ô ma trận → danh sách thiết bị của công trình (+ hệ thống)
+  function openCoverageCell(row, system) {
+    setFilters((prev) => ({
+      ...prev,
+      category: row.category_id ?? null,
+      zone: row.zone_id ?? null,
+      building: [row.building_id],
+      system_type: system ? [system.id] : [],
+      status: null,
+      search: '',
+    }))
+    setFilterVisible(true)
+    setActiveTab('category')
+  }
+
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       {/* Tabs */}
       <Card className="fade-in">
+        <StatCards
+          className="eq-stats"
+          loading={coverage.loading && !coverage.data}
+          items={equipmentCards}
+          onItemClick={handleEquipmentCardClick}
+        />
         <Tabs
           className="equipment-tabs equipment-page-tabs"
           activeKey={activeTab}
@@ -1133,12 +1231,7 @@ const Equipment = () => {
           items={[
             {
               key: 'category',
-              label: (
-                <div className="equipment-tab-btn equipment-tab-btn-category btn-ripple">
-                  <ToolOutlined />
-                  <span>Danh mục thiết bị</span>
-                </div>
-              ),
+              label: <TabLabel icon={<AppstoreOutlined />} label="Danh sách thiết bị" count={totalCount} />,
               children: isMobile ? (
                 <div className="equipment-list-layout">
                   <div className="mnt-m-toolbar">
@@ -1403,13 +1496,28 @@ const Equipment = () => {
               ),
             },
             {
-              key: 'system',
+              key: 'coverage',
               label: (
-                <div className="equipment-tab-btn equipment-tab-btn-system btn-ripple">
-                  <ToolOutlined />
-                  <span>Hệ thống</span>
-                </div>
+                <TabLabel
+                  icon={<ApartmentOutlined />}
+                  label="Theo công trình"
+                  count={coverage.data?.summary?.missing_buildings || null}
+                  tone="danger"
+                />
               ),
+              children: (
+                <EquipmentCoverageMatrix
+                  key={coverageView}
+                  data={coverage.data}
+                  loading={coverage.loading}
+                  initialView={coverageView}
+                  onOpenCell={openCoverageCell}
+                />
+              ),
+            },
+            {
+              key: 'system',
+              label: <TabLabel icon={<ToolOutlined />} label="Hệ thống" count={systemTypes.length} />,
               children: isMobile ? (
                 <>
                   <div className="mnt-m-toolbar">

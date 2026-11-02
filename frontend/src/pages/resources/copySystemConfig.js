@@ -1,13 +1,22 @@
 import { createElement } from 'react'
 import { Modal, message } from 'antd'
 
+/** "host:port" hiển thị trong bảng / thẻ. */
+export function endpointLabel(record) {
+  const host = record?.host || ''
+  if (!host) return ''
+  if (record.port == null || record.port === '') return host
+  return `${host}:${record.port}`
+}
+
 function line(label, value) {
   const text = value == null ? '' : String(value).trim()
   if (!text) return ''
   return `${label}: ${text}`
 }
 
-export function systemConfigCopyText(record) {
+/** Nội dung chép một thiết bị. Mật khẩu không có trong danh sách — truyền vào sau khi lấy qua API `reveal/`. */
+export function systemConfigCopyText(record, password = '') {
   const port = record?.port == null || record.port === '' ? '' : String(record.port)
   return [
     line('Thiết bị', record?.device_name),
@@ -16,7 +25,7 @@ export function systemConfigCopyText(record) {
     line('IP / Tên miền', record?.host),
     line('Port', port),
     line('Tên đăng nhập', record?.username),
-    line('Mật khẩu', record?.password),
+    line('Mật khẩu', password),
     line('Ghi chú', record?.note),
   ].filter(Boolean).join('\n')
 }
@@ -66,8 +75,6 @@ export function copyTextToClipboard(text) {
   return Promise.reject(new Error('copy failed'))
 }
 
-let lastCopyAt = 0
-
 function openManualCopy(text) {
   Modal.info({
     title: 'Sao chép cấu hình',
@@ -102,12 +109,8 @@ function openManualCopy(text) {
   }, 30)
 }
 
-export async function copySystemConfig(record, event) {
-  event?.stopPropagation?.()
-  const now = Date.now()
-  if (now - lastCopyAt < 400) return
-  lastCopyAt = now
-  const text = systemConfigCopyText(record)
+export async function copySystemConfig(record, password = '') {
+  const text = systemConfigCopyText(record, password)
   if (!text) {
     message.warning('Không có nội dung để sao chép')
     return

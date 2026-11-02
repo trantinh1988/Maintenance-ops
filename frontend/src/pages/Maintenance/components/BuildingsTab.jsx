@@ -441,6 +441,7 @@ export default function BuildingsTab() {
               options={[
                 { value: 'all', label: 'Tất cả' },
                 { value: 'active', label: 'Đang hoạt động' },
+                { value: 'expiring', label: 'Sắp hết hạn (≤ 60 ngày)' },
                 { value: 'expired', label: 'Hết hạn HĐ' },
                 { value: 'renewed', label: 'Đã gia hạn' },
                 { value: 'inactive', label: 'Ngừng' },
@@ -711,6 +712,7 @@ export default function BuildingsTab() {
                         >
                           <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
                           <Select.Option value="active" label="Đang hoạt động">Đang hoạt động</Select.Option>
+                          <Select.Option value="expiring" label="Sắp hết hạn">Sắp hết hạn (≤ 60 ngày)</Select.Option>
                           <Select.Option value="expired" label="Hết hạn HĐ">Hết hạn HĐ</Select.Option>
                           <Select.Option value="renewed" label="Đã gia hạn">Đã gia hạn</Select.Option>
                           <Select.Option value="inactive" label="Ngừng">Ngừng</Select.Option>

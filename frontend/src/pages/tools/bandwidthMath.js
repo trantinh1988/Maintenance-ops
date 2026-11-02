@@ -1,6 +1,7 @@
 /**
- * Băng thông theo hệ thập phân của calculator.net:
- * 1 KB = 1.000 byte, 1 byte = 8 bit, một tháng = 365,25 / 12 ngày.
+ * Băng thông và dung lượng.
+ * Hệ thập phân (nhà mạng, hãng ổ cứng): 1 KB = 1.000 byte. Hệ nhị phân (Windows, đầu ghi): 1 KiB = 1.024 byte.
+ * 1 byte = 8 bit, một tháng = 365,25 / 12 ngày.
  */
 
 export const MONTH_SECONDS = (365.25 / 12) * 86400
@@ -17,7 +18,14 @@ const BIT_FACTOR = {
   MB: 8e6,
   GB: 8e9,
   TB: 8e12,
+  KiB: 8 * 1024,
+  MiB: 8 * 1024 ** 2,
+  GiB: 8 * 1024 ** 3,
+  TiB: 8 * 1024 ** 4,
 }
+
+// Đường truyền thật chỉ đạt khoảng 90% tốc độ danh định (TCP/IP, mã hóa, chia sẻ đường truyền).
+export const LINE_EFFICIENCY = 0.9
 
 export const DATA_UNITS = [
   { value: 'b', label: 'bit (b)' },
@@ -30,9 +38,13 @@ export const DATA_UNITS = [
   { value: 'MB', label: 'Megabyte (MB)' },
   { value: 'GB', label: 'Gigabyte (GB)' },
   { value: 'TB', label: 'Terabyte (TB)' },
+  { value: 'KiB', label: 'Kibibyte (KiB = 1.024 B)' },
+  { value: 'MiB', label: 'Mebibyte (MiB)' },
+  { value: 'GiB', label: 'Gibibyte (GiB — Windows ghi "GB")' },
+  { value: 'TiB', label: 'Tebibyte (TiB)' },
 ]
 
-export const BYTE_UNITS = DATA_UNITS.filter((unit) => ['B', 'KB', 'MB', 'GB', 'TB'].includes(unit.value))
+export const BYTE_UNITS = DATA_UNITS.filter((unit) => !['b', 'kb', 'mb', 'gb', 'tb'].includes(unit.value))
 
 export const RATE_UNITS = [
   { value: 'b', label: 'bit/s' },
@@ -135,11 +147,13 @@ export function calcDownload(size, sizeUnit, rate, rateUnit) {
   const bits = bitsOf(file.number, sizeUnit)
   const bitsPerSecond = bitsOf(speed.number, rateUnit)
   const seconds = bits / bitsPerSecond
+  const realSeconds = seconds / LINE_EFFICIENCY
   return {
     ok: true,
     kind: 'download',
     seconds,
     duration: formatDuration(seconds),
+    realDuration: formatDuration(realSeconds),
     file: `${formatQuantity(file.number)} ${unitLabel(BYTE_UNITS, sizeUnit)}`,
     rate: `${formatQuantity(speed.number)} ${unitLabel(RATE_UNITS, rateUnit)}`,
     bits,
@@ -209,5 +223,118 @@ export function calcHosting({ usage, usageUnit, rate, rateUnit, source }) {
     source: 'usage',
     headline: `${formatQuantity(speed)} ${unitLabel(RATE_UNITS, rateUnit)}`,
     detail: `${formatQuantity(amount.number)} ${unitLabel(BYTE_UNITS, usageUnit)} mỗi tháng tương đương ${formatQuantity(speed)} ${unitLabel(RATE_UNITS, rateUnit)}.`,
+  }
+}
+
+/**
+ * Camera: gợi ý bitrate luồng chính (Mbps) ở 25 khung/giây, cảnh bình thường.
+ * H.265 tiết kiệm khoảng một nửa so với H.264. Cảnh đông người / ban đêm nhiều nhiễu thì bitrate cao hơn.
+ *
+ * H.265+ (mã hóa thông minh — Hikvision H.265+, Dahua Smart H.265+…) là bitrate thay đổi:
+ *  - cảnh tĩnh nén rất sâu → bitrate TRUNG BÌNH chỉ khoảng một nửa H.265 → dùng để tính ổ cứng;
+ *  - khi cảnh chuyển động, bitrate vọt lên gần mức trần H.265 → dùng mức ĐỈNH này để tính mạng
+ *    (uplink, băng thông vào đầu ghi), nếu không sẽ rớt hình đúng lúc có sự việc.
+ */
+export const CAMERA_RESOLUTIONS = [
+  { value: '1mp', label: '1 MP (720p)', h264: 2, h265: 1, h265plus: 0.5 },
+  { value: '2mp', label: '2 MP (1080p)', h264: 4, h265: 2, h265plus: 1 },
+  { value: '4mp', label: '4 MP (2K)', h264: 6, h265: 3, h265plus: 1.5 },
+  { value: '5mp', label: '5 MP', h264: 8, h265: 4, h265plus: 2 },
+  { value: '8mp', label: '8 MP (4K)', h264: 12, h265: 6, h265plus: 3 },
+]
+
+export const CAMERA_CODECS = [
+  { value: 'h265plus', label: 'H.265+' },
+  { value: 'h265', label: 'H.265' },
+  { value: 'h264', label: 'H.264' },
+]
+
+export function codecLabel(codec) {
+  return CAMERA_CODECS.find((item) => item.value === codec)?.label || 'H.265'
+}
+
+export const DISK_SIZES_TB = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+// Chừa 10% cho hệ thống file của đầu ghi và để ghi đè vòng không bị hụt ngày.
+export const STORAGE_RESERVE = 0.1
+
+/** Bitrate trung bình gợi ý (Mbps) — với H.264 / H.265 cũng là mức đỉnh. */
+export function suggestedBitrate(resolution, codec) {
+  const preset = CAMERA_RESOLUTIONS.find((item) => item.value === resolution)
+  if (!preset) return null
+  if (codec === 'h264') return preset.h264
+  if (codec === 'h265plus') return preset.h265plus
+  return preset.h265
+}
+
+/** Bitrate đỉnh (Mbps) để tính mạng. H.265+ lấy trần H.265 của độ phân giải đó. */
+export function peakBitrate(resolution, codec, average) {
+  if (codec !== 'h265plus') return average
+  const preset = CAMERA_RESOLUTIONS.find((item) => item.value === resolution)
+  return Math.max(average, preset?.h265 ?? average)
+}
+
+export function calcCamera({ groups, days, hoursPerDay, motionPercent, diskTb }) {
+  const rows = []
+  for (const group of groups || []) {
+    const count = Number(group.count)
+    if (!Number.isFinite(count) || count <= 0) continue
+    const bitrate = Number(group.bitrate ?? suggestedBitrate(group.resolution, group.codec))
+    if (!Number.isFinite(bitrate) || bitrate <= 0) {
+      return { ok: false, error: 'Nhập bitrate (Mbps) cho từng nhóm camera.' }
+    }
+    const preset = CAMERA_RESOLUTIONS.find((item) => item.value === group.resolution)
+    const peak = peakBitrate(group.resolution, group.codec, bitrate)
+    rows.push({
+      name: String(group.name || '').trim() || `Nhóm ${rows.length + 1}`,
+      count,
+      bitrate,
+      peak,
+      resolution: preset?.label || '—',
+      codec: codecLabel(group.codec),
+      smart: group.codec === 'h265plus',
+      mbps: count * bitrate,
+      peakMbps: count * peak,
+    })
+  }
+  if (!rows.length) return { ok: false, error: 'Nhập số lượng camera cho ít nhất một nhóm.' }
+  const keepDays = Number(days)
+  if (!Number.isFinite(keepDays) || keepDays <= 0) return { ok: false, error: 'Nhập số ngày cần lưu.' }
+  const hours = hoursPerDay == null || hoursPerDay === '' ? 24 : Number(hoursPerDay)
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 24) return { ok: false, error: 'Số giờ ghi mỗi ngày từ 1 đến 24.' }
+  const motion = motionPercent == null || motionPercent === '' ? 100 : Number(motionPercent)
+  if (!Number.isFinite(motion) || motion <= 0 || motion > 100) {
+    return { ok: false, error: 'Tỉ lệ thời gian có ghi từ 1% đến 100% (ghi liên tục = 100%).' }
+  }
+
+  // Ổ cứng tính theo bitrate trung bình; mạng tính theo bitrate đỉnh.
+  const avgMbps = rows.reduce((sum, row) => sum + row.mbps, 0)
+  const totalMbps = rows.reduce((sum, row) => sum + row.peakMbps, 0)
+  const cameraCount = rows.reduce((sum, row) => sum + row.count, 0)
+  const dutyRatio = (hours / 24) * (motion / 100)
+  const bytesPerDay = ((avgMbps * 1e6) / 8) * 86400 * dutyRatio
+  const storageTb = (bytesPerDay * keepDays) / 1e12
+  const neededTb = storageTb * (1 + STORAGE_RESERVE)
+  const disk = Number(diskTb)
+  const diskCount = Number.isFinite(disk) && disk > 0 ? Math.ceil(neededTb / disk) : null
+  // Link 100 Mbps chỉ nên chạy tới khoảng 70% để không rớt hình.
+  const uplink = totalMbps <= 70 ? '100 Mbps là đủ' : (totalMbps <= 700 ? 'Cần cổng Gigabit (1 Gbps)' : 'Cần uplink 10 Gbps hoặc chia nhiều đầu ghi')
+
+  return {
+    ok: true,
+    kind: 'camera',
+    rows,
+    cameraCount,
+    avgMbps,
+    totalMbps,
+    hasSmart: rows.some((row) => row.smart),
+    perDayGb: bytesPerDay / 1e9,
+    storageTb,
+    neededTb,
+    diskTb: Number.isFinite(disk) && disk > 0 ? disk : null,
+    diskCount,
+    days: keepDays,
+    hours,
+    motion,
+    uplink,
   }
 }

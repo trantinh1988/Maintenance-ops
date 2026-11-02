@@ -1,12 +1,19 @@
-"""API quản lý cấu hình thiết bị theo công trình và hệ thống."""
+"""API tài khoản thiết bị (IP, port, tài khoản đăng nhập) theo công trình và hệ thống.
+
+Mật khẩu không bao giờ nằm trong danh sách: xem từng cái qua `reveal/` (ghi log),
+xuất kèm mật khẩu qua `?with_secrets=1` — chỉ người có quyền sửa.
+"""
+import logging
+
 from django.db.models import Case, IntegerField, Q, Value, When
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import SystemDeviceConfig, SystemType
-from .permissions import HasModulePermission
+from .permissions import HasModulePermission, user_has_module_action
 from .resource_views import build_resource_sites
 from .secret_box import decrypt_secret, encrypt_secret
 from .system_config_service import (
@@ -23,12 +30,19 @@ from .text_fold import fold_text
 
 MODULE_KEY = 'resources_system_config'
 
+logger = logging.getLogger(__name__)
+
+
+def _truthy(value):
+    return str(value or '').strip().lower() in ('1', 'true', 'yes')
+
 
 class SystemDeviceConfigSerializer(serializers.ModelSerializer):
     building_name = serializers.SerializerMethodField()
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
     site_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
     password = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    has_password = serializers.SerializerMethodField()
 
     class Meta:
         model = SystemDeviceConfig
@@ -45,6 +59,7 @@ class SystemDeviceConfigSerializer(serializers.ModelSerializer):
             'username',
             'note',
             'password',
+            'has_password',
             'created_at',
             'updated_at',
         ]
@@ -53,9 +68,13 @@ class SystemDeviceConfigSerializer(serializers.ModelSerializer):
     def get_building_name(self, obj):
         return obj.display_site() or None
 
+    def get_has_password(self, obj):
+        return bool(obj.password_encrypted)
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data['password'] = decrypt_secret(instance.password_encrypted)
+        if self.context.get('with_secrets'):
+            data['password'] = decrypt_secret(instance.password_encrypted)
         data['site_name'] = instance.display_site()
         return data
 
@@ -161,12 +180,23 @@ class SystemDeviceConfigViewSet(viewsets.ModelViewSet):
     module_key = MODULE_KEY
     module_action_map = {
         'sites': 'view',
+        'reveal': 'view',
     }
+
+    def _wants_secrets(self):
+        if self.action != 'list' or not _truthy(self.request.query_params.get('with_secrets')):
+            return False
+        if not user_has_module_action(self.request.user, MODULE_KEY, 'edit'):
+            raise PermissionDenied('Chỉ người có quyền sửa mới xuất được kèm mật khẩu.')
+        return True
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
         if self.action in ('create', 'update', 'partial_update'):
             context['catalog'] = load_catalog()
+        if self._wants_secrets():
+            context['with_secrets'] = True
+            logger.info('device-config export with secrets: user=%s', self.request.user.pk)
         return context
 
     def filter_queryset(self, queryset):
@@ -198,3 +228,10 @@ class SystemDeviceConfigViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def sites(self, request):
         return Response(build_resource_sites())
+
+    @action(detail=True, methods=['post'])
+    def reveal(self, request, pk=None):
+        """Mật khẩu của một thiết bị — POST để không bị cache, mỗi lần xem đều ghi log."""
+        item = self.get_object()
+        logger.info('device-config password reveal: config=%s user=%s', item.pk, request.user.pk)
+        return Response({'id': item.pk, 'password': decrypt_secret(item.password_encrypted)})

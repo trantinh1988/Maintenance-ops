@@ -19,6 +19,7 @@ class Command(BaseCommand):
             run['detail'] = (
                 f"Liên kết mới: {(result.get('poll') or {}).get('handled', 0)} · "
                 f"gửi việc: {digest.get('sent', 0)} ({digest.get('reason') or digest.get('work_date') or 'đã gửi'})"
+                f" · nhắc trả vật tư: {(result.get('reminders') or {}).get('sent', 0)}"
             )
             self.stdout.write(str(result))
             if result.get('errors'):

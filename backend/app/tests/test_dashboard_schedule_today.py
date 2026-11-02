@@ -15,6 +15,8 @@ from app.models import (
     PersonnelTask,
     User,
     UserBuildingAssignment,
+    WorkDailyNote,
+    WorkPhoto,
 )
 from app.services.dashboard_schedule_today import (
     _group_items,
@@ -147,3 +149,31 @@ class DashboardScheduleTodayTests(TestCase):
         )
         self.assertIsNotNone(worker_row)
         self.assertEqual(worker_row.get('shift'), 'am')
+
+    def test_field_marks_photos_and_day_done(self):
+        """Dấu hiện trường chỉ đọc: số ảnh ngày đó + giờ ảnh đầu + «Đã làm ngày này»; ảnh đã xóa / ngày khác không tính."""
+        for i in range(2):
+            WorkPhoto.objects.create(
+                source_type='maintenance', source_id=self.task.id, work_date=self.day,
+                file=f'work_photos/t{i}.jpg', uploaded_by=self.worker,
+            )
+        WorkPhoto.objects.create(
+            source_type='maintenance', source_id=self.task.id, work_date=self.day,
+            file='work_photos/gone.jpg', deleted_at=timezone.now(),
+        )
+        WorkPhoto.objects.create(
+            source_type='maintenance', source_id=self.task.id, work_date=date(2026, 7, 22),
+            file='work_photos/old.jpg',
+        )
+        payload = build_dashboard_schedule_today(user=self.admin, day=self.day)
+        row = next(i for i in payload['items'] if i.get('work_type') == 'maintenance')
+        self.assertEqual(row['field']['photos'], 2)
+        self.assertIsNotNone(row['field']['first_photo_at'])
+        self.assertFalse(row['field']['day_done'])
+
+        WorkDailyNote.objects.create(
+            source_type='maintenance', source_id=self.task.id, work_date=self.day, done_at=timezone.now(),
+        )
+        payload = build_dashboard_schedule_today(user=self.admin, day=self.day)
+        row = next(i for i in payload['items'] if i.get('work_type') == 'maintenance')
+        self.assertTrue(row['field']['day_done'])

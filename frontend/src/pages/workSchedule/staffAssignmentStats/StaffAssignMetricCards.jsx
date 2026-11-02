@@ -6,33 +6,45 @@ import {
   TeamOutlined,
 } from '@ant-design/icons'
 import { StatCard } from '../../../components/ui'
+import { fmtKpi } from './kpiModel'
 
-// Thẻ có `role` bấm được để lọc theo vai trò; còn lại chỉ hiển thị
-const METRIC_ITEMS = [
-  { key: 'total_assignments', label: 'Tổng lượt công việc', tone: 'info', icon: <CalendarOutlined /> },
-  { key: 'lead_count', label: 'Người phụ trách', tone: 'neutral', icon: <CrownOutlined />, role: 'lead' },
-  { key: 'worker_count', label: 'Nhân sự thực hiện', tone: 'neutral', icon: <TeamOutlined />, role: 'worker' },
-  { key: 'distinct_sites', label: 'Site / Công trình', tone: 'neutral', icon: <EnvironmentOutlined /> },
-  { key: 'total_kpi', label: 'Tổng điểm KPI', tone: 'info', icon: <RiseOutlined />, format: 'kpi' },
-]
+const gradeHint = (counts) => {
+  if (!counts) return null
+  return ['A', 'B', 'C', 'D'].map((g) => `${g}: ${counts[g] ?? 0}`).join(' · ')
+}
 
+/** Thẻ có `role` bấm được để lọc theo vai trò; còn lại chỉ hiển thị */
 export default function StaffAssignMetricCards({ metrics = {}, loading = false, onMetricClick }) {
+  const items = [
+    { key: 'total_assignments', label: 'Tổng việc', tone: 'info', icon: <CalendarOutlined />, hint: 'Cộng các dòng của bảng' },
+    { key: 'lead_count', label: 'Việc phụ trách', tone: 'neutral', icon: <CrownOutlined />, role: 'lead', hint: 'Bấm để xem danh sách' },
+    { key: 'worker_count', label: 'Việc thực hiện', tone: 'neutral', icon: <TeamOutlined />, role: 'worker', hint: 'Bấm để xem danh sách' },
+    { key: 'distinct_sites', label: 'Site / Công trình', tone: 'neutral', icon: <EnvironmentOutlined /> },
+    {
+      key: 'avg_kpi',
+      label: 'KPI trung bình',
+      tone: 'info',
+      icon: <RiseOutlined />,
+      format: fmtKpi,
+      suffix: '/100',
+      hint: gradeHint(metrics.grade_counts),
+    },
+  ]
   return (
     <div className="ui-stat-cards">
-      {METRIC_ITEMS.map(({ key, label, tone, icon, role, format }) => {
-        const raw = metrics[key] ?? 0
-        return (
-          <StatCard
-            key={key}
-            label={label}
-            tone={tone}
-            icon={icon}
-            loading={loading}
-            value={format === 'kpi' ? Number(raw || 0).toFixed(2) : raw}
-            onClick={role && typeof onMetricClick === 'function' ? () => onMetricClick(role) : undefined}
-          />
-        )
-      })}
+      {items.map(({ key, label, tone, icon, role, format, suffix, hint }) => (
+        <StatCard
+          key={key}
+          label={label}
+          tone={tone}
+          icon={icon}
+          loading={loading}
+          suffix={suffix}
+          hint={hint}
+          value={format ? format(metrics[key]) : (metrics[key] ?? 0)}
+          onClick={role && typeof onMetricClick === 'function' ? () => onMetricClick(role) : undefined}
+        />
+      ))}
     </div>
   )
 }

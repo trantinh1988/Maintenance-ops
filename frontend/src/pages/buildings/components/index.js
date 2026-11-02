@@ -1,4 +1,3 @@
-export { default as StatsSummary } from './StatsSummary'
 export { default as StatsChips } from './StatsChips'
 export { default as BuildingsPageShell } from './BuildingsPageShell'
 export { default as DrilldownToolbar } from './DrilldownToolbar'
@@ -11,5 +10,4 @@ export { default as CategoryColumn } from './CategoryColumn'
 export { default as ZoneColumn } from './ZoneColumn'
 export { default as BuildingDetailPanel } from './BuildingDetailPanel'
 export { default as BuildingsSplitPane } from './BuildingsSplitPane'
-export { default as BuildingDashboardPreview } from './BuildingDashboardPreview'
 

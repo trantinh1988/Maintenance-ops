@@ -476,6 +476,13 @@ class RoleSerializer(serializers.ModelSerializer):
         from app.services.role_permissions import normalize_permissions
         return normalize_permissions(value)
 
+    def to_representation(self, instance):
+        # Ô quyền mới (vd. tasks.view_all) hiện đúng giá trị đang áp dụng, kể cả khi vai trò chưa lưu lại
+        from app.services.role_permissions import apply_permission_defaults, normalize_permissions
+        data = super().to_representation(instance)
+        data['permissions'] = apply_permission_defaults(instance.code, normalize_permissions(data.get('permissions')))
+        return data
+
 
 class DepartmentSerializer(serializers.ModelSerializer):
     employee_count = serializers.SerializerMethodField()
@@ -1047,6 +1054,13 @@ class IncidentListSerializer(serializers.ModelSerializer):
     current_handler_name = serializers.CharField(read_only=True, required=False, allow_null=True)
     leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
     assignee_names = serializers.SerializerMethodField()
+    deadline = serializers.SerializerMethodField()
+
+    def get_deadline(self, obj):
+        """Hạn xử lý (giờ kết thúc đã hẹn, hoặc báo + SLA theo mức độ) — cùng luật thẻ Quá hạn."""
+        from app.services.incidents_repairs_kpi import incident_deadline
+        value = incident_deadline(obj)
+        return value.isoformat() if value else None
 
     def get_assignee_names(self, obj):
         names = getattr(obj, 'assignee_names_annot', None)
@@ -1076,7 +1090,7 @@ class IncidentListSerializer(serializers.ModelSerializer):
             'error_description', 'is_chargeable', 'urgent_work_status',
             'current_handler_name', 'leader', 'leader_name',
             'address', 'contact_person', 'contact_phone',
-            'execution_start', 'execution_end', 'assigned_user_ids', 'assignee_names',
+            'execution_start', 'execution_end', 'assigned_user_ids', 'assignee_names', 'deadline',
         ]
         read_only_fields = fields
 
@@ -1521,6 +1535,16 @@ class WorkLogSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+def _validate_date_range(attrs, instance, start_field, end_field, message):
+    """Chỉ kiểm tra khi request có đổi một trong hai ngày (không chặn sửa trường khác của dữ liệu cũ)."""
+    if start_field not in attrs and end_field not in attrs:
+        return
+    start = attrs.get(start_field, getattr(instance, start_field, None))
+    end = attrs.get(end_field, getattr(instance, end_field, None))
+    if start and end and end < start:
+        raise serializers.ValidationError({end_field: message})
+
+
 def _validate_schedule_constraint(attrs, instance=None):
     """Require constraint_date for hard date constraints (Sprint 2)."""
     ctype = attrs.get('constraint_type')
@@ -1560,6 +1584,10 @@ class ProjectItemSerializer(serializers.ModelSerializer):
             validated_data['weight'] = 0
 
     def validate(self, attrs):
+        _validate_date_range(
+            attrs, self.instance, 'start_date', 'planned_end_date',
+            'Ngày kết thúc không được nhỏ hơn ngày bắt đầu',
+        )
         return _validate_schedule_constraint(attrs, self.instance)
 
     def create(self, validated_data):
@@ -1594,6 +1622,10 @@ class ProjectPhaseSerializer(serializers.ModelSerializer):
             validated_data['weight'] = 0
 
     def validate(self, attrs):
+        _validate_date_range(
+            attrs, self.instance, 'start_date', 'planned_end_date',
+            'Ngày kết thúc không được nhỏ hơn ngày bắt đầu',
+        )
         return _validate_schedule_constraint(attrs, self.instance)
 
     def create(self, validated_data):
@@ -1615,6 +1647,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
     planned_end_date = serializers.SerializerMethodField()
     duration_days = serializers.SerializerMethodField()
     remaining_days = serializers.SerializerMethodField()
+    overdue_days = serializers.SerializerMethodField()
     schedule_status = serializers.SerializerMethodField()
     file_count = serializers.IntegerField(read_only=True, default=0)
     is_pinned = serializers.BooleanField(read_only=True, default=False)
@@ -1626,8 +1659,9 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'organization', 'organization_name', 'building',
             'building_name', 'address', 'contact_person', 'contact_phone',
             'start_date', 'planned_end_date', 'actual_end_date',
-            'overall_progress', 'duration_days', 'remaining_days', 'schedule_status',
-            'status',
+            'overall_progress', 'planned_progress',
+            'duration_days', 'remaining_days', 'overdue_days', 'schedule_status',
+            'status', 'acceptance_date', 'closed_date',
             'project_manager', 'project_manager_name',
             'created_by', 'created_by_name',
             'converted_to_maintenance', 'maintenance_schedule_id',
@@ -1691,6 +1725,21 @@ class ProjectListSerializer(serializers.ModelSerializer):
             progress_percent=obj.overall_progress,
         )
 
+    def get_overdue_days(self, obj):
+        """Số ngày trễ so với ngày kết thúc dự kiến (0 nếu chưa trễ hoặc đã xong)."""
+        from datetime import date
+
+        from app.services.project_lifecycle import PROJECT_ACTIVE_STATUSES
+
+        if obj.status not in PROJECT_ACTIVE_STATUSES:
+            return 0
+        if int(getattr(obj, 'overall_progress', 0) or 0) >= 100:
+            return 0
+        _, planned_end_date = self._resolved_schedule_dates(obj)
+        if not planned_end_date:
+            return 0
+        return max((date.today() - planned_end_date).days, 0)
+
     def get_schedule_status(self, obj):
         if obj.status == 'planning':
             return 'upcoming'
@@ -1738,7 +1787,36 @@ class ProjectSerializer(serializers.ModelSerializer):
     class Meta:
         model = Project
         fields = '__all__'
-        read_only_fields = ['id', 'created_at', 'updated_at', 'version']
+        # Tiến độ do rollup tính; người nghiệm thu/đóng và chuyển đổi do action ghi
+        read_only_fields = [
+            'id', 'created_at', 'updated_at', 'version',
+            'overall_progress', 'planned_progress',
+            'created_by', 'accepted_by', 'closed_by',
+            'converted_to_maintenance', 'maintenance_schedule_id',
+            'converted_to_warranty', 'warranty_project_id',
+        ]
+
+    def validate(self, attrs):
+        from app.services.project_lifecycle import apply_status_change, status_change_error
+
+        instance = self.instance
+        start = attrs.get('start_date', getattr(instance, 'start_date', None))
+        end = attrs.get('planned_end_date', getattr(instance, 'planned_end_date', None))
+        if start and end and end < start:
+            raise serializers.ValidationError({
+                'planned_end_date': 'Ngày kết thúc dự kiến không được nhỏ hơn ngày bắt đầu',
+            })
+
+        new_status = attrs.get('status')
+        if new_status is None and instance is None:
+            new_status = attrs['status'] = 'planning'
+        if new_status is not None:
+            error = status_change_error(instance, new_status)
+            if error:
+                raise serializers.ValidationError({'status': error})
+            request = self.context.get('request')
+            apply_status_change(instance, attrs, user=getattr(request, 'user', None))
+        return attrs
 
     def _sync_building_snapshot(self, data):
         """Đồng bộ tên/địa chỉ từ Building khi chọn công trình có sẵn."""
@@ -1938,7 +2016,48 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
             validated_data['status'] = 'completed'
 
     def validate(self, attrs):
+        _validate_date_range(
+            attrs, self.instance, 'start_date', 'due_date',
+            'Hạn hoàn thành không được nhỏ hơn ngày bắt đầu',
+        )
+        self._validate_structure(attrs)
         return _validate_schedule_constraint(attrs, self.instance)
+
+    def _validate_structure(self, attrs):
+        """
+        Giai đoạn / hạng mục / công việc cha phải cùng dự án và khớp nhau.
+        Chọn hạng mục mà chưa chọn giai đoạn → tự lấy giai đoạn của hạng mục.
+        Chỉ kiểm tra khi request đổi một trong các trường này.
+        """
+        keys = {'project', 'phase', 'item', 'parent_task'}
+        if not keys & set(attrs):
+            return
+        inst = self.instance
+
+        def current(field):
+            return attrs[field] if field in attrs else getattr(inst, field, None) if inst else None
+
+        project = current('project')
+        phase = current('phase')
+        item = current('item')
+        parent = current('parent_task')
+
+        if item is not None:
+            if phase is None:
+                attrs['phase'] = phase = item.phase
+            elif item.phase_id != phase.id:
+                raise serializers.ValidationError({'item': 'Hạng mục không thuộc giai đoạn đã chọn'})
+        if phase is not None and project is not None and phase.project_id != project.id:
+            raise serializers.ValidationError({'phase': 'Giai đoạn không thuộc dự án này'})
+        if parent is not None:
+            if inst is not None and parent.id == inst.id:
+                raise serializers.ValidationError({'parent_task': 'Công việc không thể là cha của chính nó'})
+            if project is not None and parent.project_id != project.id:
+                raise serializers.ValidationError({'parent_task': 'Công việc cha phải cùng dự án'})
+            if parent.parent_task_id:
+                raise serializers.ValidationError({'parent_task': 'Chỉ hỗ trợ 2 cấp: công việc cha phải là công việc chính'})
+            if inst is not None and inst.subtasks.exists():
+                raise serializers.ValidationError({'parent_task': 'Công việc đang có công việc con, không thể làm công việc con'})
 
     def create(self, validated_data):
         self._normalize_status_progress(None, validated_data)
@@ -2457,6 +2576,16 @@ class ConstructionWorkAssignmentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'assigned_at']
 
 
+# Bước chuyển trạng thái Hạng mục nhỏ — FE mirror: CONSTRUCTION_STATUS_TRANSITIONS (constructionWorkDisplayUtils.js)
+CONSTRUCTION_INITIAL_STATUSES = ('pending', 'in_progress')
+CONSTRUCTION_STATUS_TRANSITIONS = {
+    'pending': ('in_progress', 'completed', 'cancelled'),
+    'in_progress': ('pending', 'completed', 'cancelled'),
+    'completed': ('in_progress',),  # mở lại (chặn thêm nếu đã chuyển bảo hành)
+    'cancelled': ('pending',),
+}
+
+
 class ConstructionWorkSerializer(serializers.ModelSerializer):
     leader_name = serializers.SerializerMethodField()
     employee_name = serializers.SerializerMethodField()
@@ -2599,7 +2728,46 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         attrs = _normalize_schedule_json_fields(attrs)
+        from django.utils import timezone
+
         from app.services.terminate_assignment_cutover import assert_users_assignable
+
+        instance = self.instance
+        start = attrs.get('start_date', getattr(instance, 'start_date', None))
+        end = attrs.get('end_date', getattr(instance, 'end_date', None))
+        if start and end and end < start:
+            raise serializers.ValidationError({
+                'end_date': 'Thời gian kết thúc không được trước thời gian bắt đầu',
+            })
+
+        # Đổi trạng thái: chỉ theo bước hợp lệ, ghi mốc còn thiếu để báo cáo / quá hạn tính đúng
+        new_status = attrs.get('status')
+        old_status = getattr(instance, 'status', None)
+        if new_status and new_status != old_status:
+            allowed = CONSTRUCTION_STATUS_TRANSITIONS.get(old_status) if instance else CONSTRUCTION_INITIAL_STATUSES
+            if new_status not in (allowed or ()):
+                labels = dict(ConstructionWork.STATUS_CHOICES)
+                raise serializers.ValidationError({
+                    'status': (
+                        f'Không thể chuyển từ "{labels.get(old_status, old_status)}" sang '
+                        f'"{labels.get(new_status, new_status)}".'
+                        if instance else 'Hạng mục mới chỉ được ở trạng thái Chờ thực hiện hoặc Đang làm.'
+                    ),
+                })
+            now = timezone.now()
+            if new_status in ('in_progress', 'completed') and not start:
+                attrs['start_date'] = now
+                start = now
+            if new_status == 'completed' and not end:
+                attrs['end_date'] = max(now, start) if start else now
+            if (
+                old_status == 'completed'
+                and getattr(instance, 'converted_to_warranty', False)
+                and new_status != 'completed'
+            ):
+                raise serializers.ValidationError({
+                    'status': 'Hạng mục đã chuyển bảo hành — không thể mở lại.',
+                })
 
         employee_ids = attrs.get('employee_ids')
         if employee_ids is not None:
@@ -3081,6 +3249,38 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
         leave_type = attrs.get('leave_type', getattr(self.instance, 'leave_type', None))
         if leave_type in ('MORNING', 'AFTERNOON', 'FULL_DAY') and start and end and start != end:
             raise serializers.ValidationError({'end_date': 'Loại phép này chỉ áp dụng cho 1 ngày.'})
+        employee = attrs.get('employee', getattr(self.instance, 'employee', None))
+        if employee is not None and start and end:
+            if employee.is_terminated and employee.termination_date and end >= employee.termination_date:
+                raise serializers.ValidationError({
+                    'end_date': (
+                        f'Nhân viên đã nghỉ việc từ {employee.termination_date.strftime("%d/%m/%Y")} '
+                        '— không tạo đơn nghỉ từ ngày đó trở đi.'
+                    ),
+                })
+            from app.services.leave_utils import count_working_leave_days
+            if count_working_leave_days(start, end) == 0:
+                raise serializers.ValidationError({'start_date': 'Khoảng nghỉ chỉ có Chủ nhật — không cần tạo đơn.'})
+            # Không chồng lên đơn khác của cùng nhân viên (chờ duyệt / đã duyệt)
+            # Đơn tự sinh từ bảng công (TIMESHEET_SYNC) không chặn: lập đơn chính thức cho ngày đã đánh X là hợp lệ
+            overlap = LeaveRequest.objects.filter(
+                employee=employee,
+                status__in=[LeaveRequest.Status.PENDING, LeaveRequest.Status.APPROVED],
+                source=LeaveRequest.Source.MANUAL,
+                start_date__lte=end,
+                end_date__gte=start,
+            )
+            if self.instance is not None:
+                overlap = overlap.exclude(pk=self.instance.pk)
+            # Nghỉ sáng + nghỉ chiều cùng ngày = một ô bảng công → tạo đơn cả ngày thay vì 2 đơn
+            clash = overlap.order_by('start_date').first()
+            if clash is not None:
+                raise serializers.ValidationError({
+                    'start_date': (
+                        f'Trùng đơn nghỉ {clash.start_date.strftime("%d/%m/%Y")}'
+                        f'–{clash.end_date.strftime("%d/%m/%Y")} ({clash.get_status_display().lower()}).'
+                    ),
+                })
         return attrs
 
 
@@ -3248,7 +3448,7 @@ class EquipmentAssetCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = EquipmentAssetCategory
         fields = [
-            'id', 'name', 'code', 'description', 'sort_order', 'status',
+            'id', 'name', 'code', 'description', 'sort_order', 'status', 'stays_on_site',
             'asset_count', 'in_stock_count', 'exported_count', 'created_at', 'updated_at',
         ]
         read_only_fields = [
@@ -3303,8 +3503,9 @@ class EquipmentAssetSerializer(serializers.ModelSerializer):
     class Meta:
         model = EquipmentAsset
         fields = '__all__'
+        # Trạng thái kho / thanh lý chỉ đổi qua xuất–trả–xử lý, không sửa tay qua form
         read_only_fields = [
-            'id', 'lifecycle_status', 'current_project', 'current_building',
+            'id', 'lifecycle_status', 'status', 'current_project', 'current_building',
             'current_holder', 'current_movement', 'created_by', 'created_at', 'updated_at',
         ]
         extra_kwargs = {
@@ -3334,11 +3535,12 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source='project.name', read_only=True, default=None)
     building_name = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
+    attention = serializers.SerializerMethodField()
 
     class Meta:
         model = EquipmentMovement
         fields = [
-            'id', 'code', 'slip_code', 'return_slip_code', 'movement_type', 'status',
+            'id', 'code', 'slip_code', 'return_slip_code', 'movement_type', 'status', 'attention',
             'asset', 'asset_code', 'asset_name', 'asset_notes', 'category_id', 'category_name',
             'destination_type', 'project', 'project_name', 'building', 'building_name',
             'borrower', 'borrower_name',
@@ -3356,6 +3558,14 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
 
     def get_is_overdue(self, obj):
         return obj.is_overdue
+
+    def get_attention(self, obj):
+        """Phiếu đang mở cần thủ kho chú ý: overdue / work_done / holder_inactive."""
+        from app.services.warehouse_attention import attention_codes, incident_statuses
+        if obj.status != EquipmentMovement.STATUS_OPEN:
+            return []
+        incidents = incident_statuses([obj])
+        return attention_codes(obj, incident_status=incidents.get(obj.work_context_id))
 
 
 class EquipmentMovementSerializer(serializers.ModelSerializer):
@@ -3476,10 +3686,14 @@ class ResourceFileSerializer(serializers.ModelSerializer):
             return None
         return obj.brand.name
 
+    # Sau khi tải lên: không đổi loại tài liệu và file; được sửa tên, ghi chú và phân loại
+    # (hệ thống / hãng / công trình) để không phải xóa rồi tải lại khi chọn nhầm.
+    PLACEMENT_FIELDS = ('building', 'site_name', 'system_type', 'brand')
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance is not None:
-            for field_name in ('category', 'building', 'site_name', 'system_type', 'brand', 'file'):
+            for field_name in ('category', 'file'):
                 self.fields[field_name].read_only = True
 
     def validate_file(self, value):
@@ -3501,23 +3715,29 @@ class ResourceFileSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        if self.instance is not None:
-            return attrs
-        if not attrs.get('file'):
+        instance = self.instance
+        if instance is None and not attrs.get('file'):
             raise serializers.ValidationError({'file': 'Vui lòng chọn file.'})
-        category = attrs.get('category')
-        system_type = attrs.get('system_type')
+        if instance is not None and not any(key in attrs for key in self.PLACEMENT_FIELDS):
+            return attrs
+        category = attrs.get('category', getattr(instance, 'category', None))
+        system_type = attrs.get('system_type', getattr(instance, 'system_type', None))
         if category in ResourceFile.BRAND_CATEGORIES:
-            brand = attrs.get('brand')
+            brand = attrs.get('brand', getattr(instance, 'brand', None))
             if brand is None:
                 raise serializers.ValidationError({'brand': 'Vui lòng chọn hãng.'})
             if system_type is not None and brand.system_type_id != system_type.id:
                 raise serializers.ValidationError({
                     'brand': 'Hãng không thuộc hệ thống đã chọn.',
                 })
+            attrs['brand'] = brand
             attrs['building'] = None
             attrs['site_name'] = ''
             return attrs
+        if instance is not None and 'building' not in attrs and 'site_name' not in attrs:
+            # Chỉ đổi hệ thống: giữ công trình cũ.
+            attrs['building'] = instance.building
+            attrs['site_name'] = instance.site_name
         site_name = ' '.join(str(attrs.pop('site_name', '') or '').split())
         building = attrs.get('building')
         if building is None and site_name:
@@ -3535,6 +3755,7 @@ class ResourceFileSerializer(serializers.ModelSerializer):
         if building is None:
             if not site_name:
                 raise serializers.ValidationError({'building': 'Vui lòng chọn công trình.'})
+            attrs['building'] = None
             attrs['site_name'] = site_name[:255]
             attrs['brand'] = None
             return attrs
@@ -3566,3 +3787,13 @@ class ResourceFileSerializer(serializers.ModelSerializer):
         if request and getattr(request.user, 'is_authenticated', False):
             validated_data['uploaded_by'] = request.user
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        name = validated_data.get('name')
+        if name is not None:
+            name = name.strip()[:255]
+            if name:
+                validated_data['name'] = name
+            else:
+                validated_data.pop('name')
+        return super().update(instance, validated_data)

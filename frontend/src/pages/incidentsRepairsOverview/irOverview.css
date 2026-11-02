@@ -1,0 +1,345 @@
+/* Tổng quan Bảo trì & Sửa chữa (irov-*) — khung lưới và thẻ dùng chung cov-* của Tổng quan công trình */
+
+/* ---------- danh sách việc đang mở ---------- */
+.irov-open .ant-tabs-nav {
+  margin-bottom: 6px;
+}
+
+.irov-rows,
+.irov-rank {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.irov-row,
+.irov-rank-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--app-text);
+}
+
+.irov-row:hover,
+.irov-row:focus-visible,
+.irov-rank-row:not(:disabled):hover,
+.irov-rank-row:not(:disabled):focus-visible {
+  background: var(--app-bg-layout);
+}
+
+.irov-rank-row:disabled {
+  cursor: default;
+}
+
+.irov-row.is-danger {
+  border-left-color: var(--app-danger);
+}
+
+.irov-row-body,
+.irov-rank-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.irov-row-title,
+.irov-rank-label {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.irov-row-sub,
+.irov-rank-sub {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.irov-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.irov-due {
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 78px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.irov-row-go {
+  font-size: 11px;
+  color: var(--app-text-secondary);
+  flex-shrink: 0;
+}
+
+.irov-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid var(--app-border);
+  margin-top: 6px;
+  padding-top: 6px;
+  font-size: 12px;
+}
+
+/* ---------- biểu đồ cột nhóm ---------- */
+.irov-trend-col {
+  cursor: pointer;
+}
+
+.irov-trend-group {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+}
+
+.irov-trend-bar {
+  width: min(9px, 28%);
+  min-height: 0;
+  border-radius: 3px 3px 0 0;
+}
+
+.cov-bars-col.irov-trend-col.is-dim .irov-trend-bar {
+  opacity: 0.35;
+}
+
+/* ---------- kết quả kỳ ---------- */
+.irov-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.irov-results section + section {
+  border-top: 1px solid var(--app-border);
+  padding-top: 10px;
+}
+
+.irov-results h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.irov-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.irov-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 0;
+  background: var(--app-bg-layout);
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--app-text);
+}
+
+.irov-metric:disabled {
+  cursor: default;
+}
+
+.irov-metric:not(:disabled):hover {
+  background: color-mix(in srgb, var(--app-primary) 8%, var(--app-bg-layout));
+}
+
+.irov-metric-value {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.irov-metric-label,
+.irov-metric-hint {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.irov-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.irov-rate-label {
+  color: var(--app-text-secondary);
+  min-width: 58px;
+}
+
+/* ---------- xếp hạng ---------- */
+.irov-rank-no {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--app-bg-layout);
+  color: var(--app-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.irov-rank-track {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--app-bg-layout);
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+.irov-rank-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+.irov-rank-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.irov-note {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--app-border);
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* ---------- doanh thu ---------- */
+.irov-rev-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.irov-rev-total {
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.irov-rev-change {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.irov-rev-sub {
+  font-size: 12px;
+}
+
+.irov-spark {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 3px;
+  height: 84px;
+  margin: 10px 0 4px;
+}
+
+.irov-spark-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.irov-spark-col.is-dim .irov-spark-bar {
+  opacity: 0.35;
+}
+
+.irov-spark-bar {
+  width: 70%;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+}
+
+.irov-spark-label {
+  font-size: 10px;
+  color: var(--app-text-secondary);
+}
+
+.irov-rev-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--app-border);
+}
+
+.irov-rev-foot > div,
+.irov-rev-missing {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  gap: 2px;
+}
+
+.irov-rev-missing {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.irov-rev-missing:disabled {
+  cursor: default;
+}
+
+@media (max-width: 767px) {
+  .irov-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .irov-due {
+    min-width: 0;
+  }
+  .irov-row-right .ui-status-tag {
+    display: none;
+  }
+}

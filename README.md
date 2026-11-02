@@ -38,7 +38,7 @@ Giao diện web là SPA React. Cây menu sidebar là nguồn sự thật: `front
 | **Bảo hành** | Công trình bảo hành (menu cấp một, tách khỏi nhóm bảo trì) |
 | **Sự cố & sửa chữa** | Ghi nhận, phân công, chuyển giao, ảnh, doanh thu (tab trong Sửa chữa) |
 | **Nhân sự** | Nhân viên, chấm công, lịch công tác và thống kê phân công |
-| **Vật tư** | Danh mục tài sản, phiếu mượn/trả, cảnh báo quá hạn |
+| **Vật tư** | Kho thiết bị, xuất / nhận trả nhiều thiết bị một phiếu, đang mượn theo người, tin Telegram xác nhận |
 | **Tài nguyên** | Tài liệu vận hành, tài liệu hệ thống, tài liệu theo công trình, cấu hình thiết bị, công cụ tính |
 | **Hệ thống** | Người dùng & vai trò, backup, nhật ký, cấu hình máy chủ và tác vụ nền, bot Telegram (gửi việc + cảnh báo hệ thống) |
 
@@ -52,7 +52,7 @@ Giao diện web là SPA React. Cây menu sidebar là nguồn sự thật: `front
 | **Frontend** | React 18 + Vite 5 + Ant Design 5 + Zustand + React Router 6 |
 | **Hạ tầng** | Docker Compose (MySQL, Redis, backend, frontend/nginx, backup-cron, plan-cache-warmer, reverse proxy) |
 
-> **Lưu ý:** Trợ lý AI / Ollama đã được gỡ khỏi luồng sản phẩm. Tài liệu `docs/AI_*`, `docs/OLLAMA_*` chỉ còn tính lịch sử. Ô tìm kiếm trên header là **Bot Search** (chỉ mục nội bộ + tìm trực tiếp), không gọi mô hình ngoài.
+> **Lưu ý:** Trợ lý AI / Ollama đã được gỡ khỏi luồng sản phẩm. Tài liệu `docs/AI_*`, `docs/OLLAMA_*` chỉ còn tính lịch sử. Tra cứu trên header dùng **Trợ lý tra cứu** (Gemini, chỉ đọc); ô tìm kiếm Bot Search cũ đã gỡ (2026-10-29).
 
 ---
 
@@ -160,145 +160,160 @@ Sau đăng nhập, mọi trang nằm trong `AppLayout`:
 
 | Vùng | Hành vi |
 |------|---------|
-| **Sidebar (desktop)** | Menu tối, thu gọn được. Nhóm đang mở theo đường dẫn hiện tại. |
-| **Drawer (mobile, &lt; 768px)** | Nút hamburger mở menu trái; hiện tên và vai trò. |
-| **Lối tắt mobile** | Hàng chip dưới header: Dashboard, Sự cố, Sửa chữa, Bảo trì (`/maintenance/projects`), Công trình, Lịch CT, Thiết bị — tối đa 6 mục user được xem. Ẩn trên workspace dự án và trang hạng mục nhỏ. |
-| **Header** | Tiêu đề trang (gradient), chuông thông báo, Bot Search, menu tài khoản. |
-| **Nút tạo nhanh (FAB)** | Desktop: **Sự cố mới**, **Sửa chữa**, **Bảo trì**. Chỉ hiện khi có quyền `create` tương ứng và ô tìm kiếm đang đóng. Điều hướng `?create=1` để mở form. |
+| **Sidebar (desktop)** | Menu tối, thu gọn được, chia mục Hằng ngày · Tổng quan · Công trình & tài sản · Quản lý · Hệ thống. Mục Sự cố, Sửa chữa, Điều phối bảo trì, Hạng mục nhỏ, Dự án có số đếm (đỏ = có việc quá hạn), cùng số với trang Hôm nay. |
+| **Thanh dưới (mobile, &lt; 768px)** | Hôm nay · Lịch · **(+) Tạo nhanh** (người không có quyền tạo, vd. kỹ thuật phụ trách: nút **Hôm nay** = Bảng công việc, kéo việc hôm nay lên đầu) · Việc (bảng các nhóm việc hằng ngày kèm số) · Menu (menu đầy đủ). Nút (+) nổi của từng trang tự nâng lên trên thanh. |
+| **Header** | Tiêu đề trang, ô **Tìm nhanh (Ctrl+K)**, nút **+ Tạo nhanh**, Trợ lý tra cứu, chuông thông báo, menu tài khoản. |
+| **Tìm nhanh (Ctrl+K)** | Gõ không dấu cũng được: mã phiếu (sự cố, sửa chữa, hạng mục nhỏ, dự án — mở thẳng phiếu), công trình (một dòng kèm số việc đang mở theo loại → trang Tổng hợp công trình), nhân viên (→ Lịch công tác của người đó), trang trong menu, thao tác tạo mới, các danh sách cần xem (sự cố quá hạn, sửa chữa chờ trả khách…), và "Hỏi Trợ lý tra cứu" (điền sẵn câu hỏi). Chỉ hiện mục người dùng có quyền xem. |
+| **Tạo nhanh** | Ghi nhận sự cố, Nhận sửa chữa, Phân công bảo trì, Thêm hạng mục nhỏ, Tạo dự án — mở form có sẵn của trang (`?create=1`), theo quyền Tạo. |
 | **Phiên** | F5 giữ đăng nhập. Đóng tab kết thúc phiên trình duyệt. Backend hết hạn JWT sau 8 giờ. Tự đăng xuất khi không hoạt động. |
 
 **Chuông** nhóm sự kiện: cập nhật công việc, sự cố mới, sửa chữa mới, dự án mới, hạng mục nhỏ mới (`GET /api/bell-feed/`).
 
-**Bot Search** tìm dự án, hạng mục nhỏ, sự cố, sửa chữa, lịch công tác, lịch sử bảo trì. Chỉ mục lưu cục bộ (IndexedDB), làm mới định kỳ; có tìm trực tiếp qua `GET /api/search/`.
+**Trợ lý tra cứu** (nút robot trên header, quyền `data_assistant`): hỏi số liệu bằng tiếng Việt qua Gemini, vd. "Hôm nay có bao nhiêu công việc cần thực hiện?", "Thống kê công trình cần bảo trì tháng này", "Anh Hoàng Chí tuần này đã làm những việc gì?", "Công trình nào sắp hết bảo hành?", "Hôm nay ai nghỉ phép?", "Tháng này ai làm OT nhiều nhất?", "Thống kê số lượng camera Coopmart Trảng Bàng". Phạm vi: lịch công tác, bảo trì, thiết bị (đếm theo số lượng), sự cố, sửa chữa + doanh thu, dự án, hạng mục nhỏ, công trình bảo hành, chấm công, nghỉ phép, số ngày phép, OT. Câu trả lời ngắn (con số chính trước) + dải số liệu + bảng chi tiết sắp theo công trình (bỏ cột trống; Xuất Excel / PDF / In, nút mở bản ghi trên trang gốc). **Chỉ đọc**: Gemini chỉ gọi được 17 hàm xem / thống kê dựng sẵn (không có SQL tự do, không có hàm ghi), các hàm chạy qua kết nối CSDL chỉ đọc, và chỉ trả dữ liệu người hỏi có quyền xem. Tên người tìm có / không dấu, bỏ xưng hô; trùng nhiều người thì trợ lý hỏi lại. "Tuần này" tính từ Thứ Hai, giờ Việt Nam. Nhật ký câu hỏi ở trang Log → nút **Trợ lý tra cứu**. Cấu hình (bật / tắt, model, số câu / người / ngày, số lượt Gemini / ngày) ở Hệ thống → Cài đặt.
 
 **Tài khoản** (avatar): Thông tin cá nhân, Đăng xuất.
 
 ### Cây menu
 
-Thứ tự sidebar hiện tại. Mục đánh dấu *ẩn* vẫn có route và module quyền, không hiện trên menu.
+Thứ tự sidebar hiện tại (sắp lại 2026-10-30, route và quyền không đổi). Mục đánh dấu *ẩn* vẫn có route và module quyền, không hiện trên menu.
 
 ```
-Dashboard                                          /
-Bảng công việc                                     /tasks
-
-Quản lý công trình
-  Tổng quan                                        /construction-mgmt/overview
-  Dự án                                            /projects
-  Hạng mục nhỏ                                     /assignments/construction
-
-Quản lý bảo trì
-  Tổng quan                                        /maintenance/overview
-  Công Trình Bảo Trì                               /buildings/list
-  Thiết bị bảo trì                                 /equipment
-  Kế hoạch bảo trì                                 /maintenance/projects
-  Biên bản bảo trì                                 /maintenance/reports
-  Lịch Sử Bảo Trì                                  /maintenance/history
-
-Công Trình Bảo Hành                                /maintenance/warranty-projects
-
-Bảo trì & Sửa chữa
-  Tổng quan                                        /incidents-repairs/overview
-  Bảo trì                                          /assignments/add
+HẰNG NGÀY
+  Hôm nay                                          /
+  Lịch công tác            (admin / vai trò được cấp)  /reports/employee
+  Bảng công việc                                   /tasks
   Sự cố                                            /incidents
   Sửa chữa                                         /repairs
   Doanh thu *ẩn — tab trong Sửa chữa*              /repairs?tab=revenue
+  Điều phối bảo trì                                /assignments/add
+  Hạng mục nhỏ                                     /assignments/construction
+  Dự án                                            /projects
 
-Quản lý Nhân sự          (admin / vai trò được cấp)
-  Tổng quan                                        /hr/overview
-  Nhân viên                                        /hr?tab=employees
-  Chấm Công                                        /hr/attendance
-  Lịch Công Tác                                    /reports/employee
-  KPI *ẩn, chờ phát triển*                         /hr/kpi
+TỔNG QUAN
+  Dự án & Hạng mục nhỏ                             /construction-mgmt/overview
+  Bảo trì                                          /maintenance/overview
+  Sự cố & Sửa chữa                                 /incidents-repairs/overview
+  Nhân sự                  (admin / vai trò được cấp)  /hr/overview
 
-Quản lý vật tư                                     /materials
+CÔNG TRÌNH & TÀI SẢN
+  Công trình bảo trì                               /buildings/list
+  Thiết bị bảo trì                                 /equipment
+  Công trình bảo hành                              /maintenance/warranty-projects
+  Hồ sơ bảo trì
+    Kế hoạch bảo trì                               /maintenance/projects
+    Biên bản bảo trì                               /maintenance/reports
+    Lịch sử bảo trì                                /maintenance/history
 
-Tài Nguyên
-  Hướng dẫn vận hành                               /resources/operation
-  Tài liệu hệ thống                                /resources/system-info
-  Tài liệu theo công trình                         /resources/technical
-  Quản lý cấu hình hệ thống                        /resources/system-config
-  Công cụ                                          /resources/tools
+QUẢN LÝ
+  Nhân sự                  (admin / vai trò được cấp)
+    Nhân viên                                      /hr?tab=employees
+    Chấm công                                      /hr/attendance
+    Duyệt OT                                       /hr/ot-review
+    Cài đặt OT                                     /hr/ot-settings
+    KPI *ẩn, chờ phát triển*                       /hr/kpi
+  Vật tư                                           /materials
+  Tài nguyên
+    Hướng dẫn vận hành                             /resources/operation
+    Tài liệu kỹ thuật                              /resources/system-info
+    Hồ sơ công trình                               /resources/technical
+    Tài khoản thiết bị                             /resources/system-config
+    Công cụ kỹ thuật                               /resources/tools
 
-Hệ thống                 (admin)
+Hệ thống                   (admin)
   Quản trị viên                                    /users
   Backup                                           /backup
   Log                                              /log
   Cấu hình máy chủ                                 /system/host
   Telegram                                         /system/telegram
+  Cài đặt                                          /system/settings
 ```
 
-Workspace dự án nằm ở `/projects/:id`. Dashboard từng công trình: `/buildings/:buildingId/dashboard`. Chi tiết hệ thống: `/buildings/:buildingId/systems/:systemTypeId`.
+Workspace dự án nằm ở `/projects/:id`. Dashboard từng công trình: `/buildings/:buildingId/dashboard`. Tổng hợp công trình (mọi việc đang mở + dòng thời gian theo năm của sự cố, sửa chữa, bảo trì, hạng mục nhỏ, dự án): `/buildings/:buildingId/activity`. Chi tiết hệ thống: `/buildings/:buildingId/systems/:systemTypeId`.
 
 URL cũ được chuyển tiếp, ví dụ `/repairs/revenue` → `/repairs?tab=revenue`, `/hr/materials` → `/materials`, `/assignments/schedule` → `/reports/employee`, `/assignments/list` → Sự cố.
 
-### Dashboard — `/`
+### Hôm nay (Dashboard) — `/`
 
-Ba khối KPI bấm được:
+Trang cho người quản lý vận hành: toàn đội hôm nay đang làm gì, chỗ nào cần can thiệp. Mỗi con số chỉ hiện một lần, bấm vào mở đúng danh sách đã lọc.
 
-- **Quản lý công trình** — dự án đang thực hiện / lên kế hoạch, hạng mục nhỏ đang làm / chờ thực hiện
-- **Quản lý bảo trì** — tới hạn, quá hạn và các chỉ số kế hoạch
-- **Nhân sự** — chỉ số lực lượng (khi có quyền)
-
-Dưới KPI là ba cột: lịch hôm nay, sửa chữa gần đây, sự cố gần đây. Mỗi dòng mở modal chi tiết.
+1. **Tình hình & cần xử lý** — 5 thẻ Sự cố · Sửa chữa · Bảo trì · Hạng mục nhỏ · Dự án: số chính (đang mở / đang làm), các dòng đỏ / cam có nút hành động (quá hạn, chưa phân công, chờ trả khách, tới hạn…) kèm gợi ý (quá hạn lâu nhất bao nhiêu ngày, bao nhiêu chưa điều phối, tiến độ trung bình so kế hoạch).
+2. **Việc hôm nay** (lọc Chưa bắt đầu / Đang làm / Xong, theo loại việc, cảnh báo người trùng ca; mỗi dòng có 📷 số ảnh hiện trường và ✓ đã làm hôm nay) và **Hàng đợi sự cố & sửa chữa** (quá hạn lên đầu, nút Giao cho phiếu chưa có người).
+3. **Đội kỹ thuật hôm nay** — timeline theo người (Kỹ thuật / Đội ngoài, Theo người / Theo công trình): thanh màu theo loại việc, nét đứt = chờ, mờ = xong, cờ "Trùng giờ", vạch cam = OT, 📷 / ✓ / ! = ảnh hiện trường · đã làm hôm nay · quá giờ bắt đầu chưa có dấu hiện trường; chân thẻ = số người chưa có việc và nghỉ phép. Cần quyền Lịch công tác; không có thì hiện thẻ Nhân sự hôm nay. Trên điện thoại timeline thành danh sách theo người.
 
 ### Bảng công việc — `/tasks`
 
-Một bảng duy nhất gom việc từ năm nguồn: **Sự cố, Sửa chữa, Bảo trì, Hạng mục nhỏ, Dự án**.
+Một bảng duy nhất gom việc từ năm nguồn: **Sự cố, Sửa chữa, Bảo trì, Hạng mục nhỏ, Dự án**. Phiếu gốc tạo / xóa ở module nguồn; ở đây người phụ trách cập nhật tiến độ.
 
 | Vùng | Nội dung |
 |------|----------|
-| KPI | Đang giữ: quá hạn, hôm nay, đang làm, chờ thực hiện. Đã kết thúc: có ảnh, thiếu ảnh, hoàn thành hôm nay. Bấm KPI để thu hẹp. |
-| Chip nguồn | Lọc theo loại việc, kèm số lượng. |
-| Trạng thái | **Đang giữ** · **Đã xong** · **Đã bàn giao** · **Tất cả** |
-| Tuần | Tuần trước / tuần sau, chọn ngày, về tuần này. Cột: quá hạn, từng ngày, chưa phân công, chưa xếp ngày. |
-| Người hôm nay | Chip nhân sự đang có việc trong ngày. |
-| Đang giữ | Timeline theo **công trình** (lane). Mobile chuyển danh sách hẹp. |
-| Đã kết thúc | Cột theo nguồn: Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ, Dự án. |
-| Drawer | Chi tiết việc, trạng thái, bàn giao, ảnh theo giai đoạn (trước / đang làm / sau / phát sinh / bàn giao / hoàn thành). |
+| KPI (bấm để lọc) | Việc đang giữ: **Quá hạn**, **Lịch hôm nay**, **Chưa cập nhật** (lịch hôm nay chưa có ghi chú / ảnh / đánh dấu), **Thiếu người** (lịch hôm nay chưa có người thực hiện — quản lý), **Đang làm**, **Chờ thực hiện**. Đã kết thúc: hoàn thành, bàn giao, có ảnh, thiếu ảnh. |
+| Chế độ xem | **Hôm nay** (thẻ việc nhóm Quá hạn · Hôm nay · Sắp tới 7 ngày · Chưa có lịch gần) · **Theo tuần** (lưới công trình × ngày; mobile là danh sách theo ngày) · **Danh sách** (bảng sắp xếp được, lọc trạng thái) · **Đã kết thúc** (cột theo nguồn, lọc 7 / 30 / 90 ngày). Trang nhớ chế độ xem gần nhất. |
+| Thao tác nhanh trên thẻ | **Bắt đầu** (chờ → đang làm), **Đã làm hôm nay** (ngày làm cuối sẽ hỏi xác nhận vì hoàn thành phiếu). |
+| Người phụ trách hôm nay | Quản lý thấy số việc, số việc chưa cập nhật và quá hạn của từng người; bấm để lọc. |
+| Bộ lọc | Tìm (công trình, việc, nhân viên, ghi chú), loại việc, người phụ trách, trạng thái. Xuất Excel / PDF / In ở Danh sách và Đã kết thúc. |
+| Chi tiết (drawer) | Trạng thái (Hoàn thành hỏi xác nhận), bàn giao, **dải ngày** (đánh dấu đã làm / ghi chú / ảnh từng ngày), người làm theo ngày, ghi chú, ảnh theo giai đoạn (tải nhiều ảnh một lần), nhật ký các ngày khác. Cảnh báo khi đóng mà ghi chú chưa lưu. |
 
-Người điều phối lọc thêm theo nhân viên. Có thể mở đúng một phiếu qua query `source`. Quyền module `tasks`: xem và sửa (không tạo/xóa trên bảng này — phiếu gốc tạo ở module nguồn).
+Link: `?view=today|week|list|closed`, `?task=<id>`, `?source_type=&source_id=&day=` (tin Telegram: mở thẳng chi tiết đúng ngày). Admin / quản lý xem toàn bộ; cập nhật việc của người khác cần quyền `tasks.edit`. Người khác chỉ thấy việc mình phụ trách hoặc được phân công thực hiện (chỉ đọc).
 
 ### Quản lý công trình
 
-**Tổng quan** (`/construction-mgmt/overview`): thẻ và biểu đồ trạng thái dự án (kế hoạch, đang làm, chờ nghiệm thu, đã nghiệm thu, đã đóng) và hạng mục nhỏ (chờ, đang làm, hoàn thành, đã hủy, đã chuyển bảo hành). Danh sách cần chú ý, bấm để vào trang chi tiết.
+**Tổng quan** (`/construction-mgmt/overview`), chọn năm / tháng:
 
-**Dự án** (`/projects`): lưới thẻ, KPI theo trạng thái, thêm / sửa / xóa, xuất báo cáo. Trạng thái: Lập kế hoạch → Đang thực hiện → Chờ nghiệm thu → Đã nghiệm thu / Đã đóng / Đã hủy.
+- Thẻ số liệu: dự án đang chạy (% đã xong so với kế hoạch), chậm tiến độ, quá hạn kết thúc, chờ nghiệm thu, hạng mục đang mở / quá hạn, số người tại công trình hôm nay, ngày công trong năm.
+- **Sức khỏe dự án đang chạy**: mỗi dự án một dòng, thanh tiến độ có vạch kế hoạch, độ lệch, hạn kết thúc, công việc quá hạn và tình trạng (Quá hạn, Chậm tiến độ, Có rủi ro, Trễ khởi công, Cần nghiệm thu, Chờ nghiệm thu, Đúng tiến độ, Sắp triển khai). Lọc nhanh theo tình trạng.
+- **Cần xử lý**: gợi ý việc tồn đọng (dự án quá hạn / chậm, đủ 100% chưa gửi nghiệm thu, đã nghiệm thu chưa chuyển bảo hành, chưa có QL dự án, hạng mục quá hạn / trễ bắt đầu / chưa phân công / chưa có hạn…).
+- Ngày công theo tháng (Dự án / Hạng mục nhỏ), mốc kết thúc 14 ngày tới, phân bố trạng thái, nhân sự tại công trình hôm nay, tải việc theo người phụ trách.
+
+Mọi số bấm được và mở đúng danh sách đã lọc. Kỳ năm / tháng tính theo khoảng thực hiện: việc đang thi công từ kỳ trước vẫn được tính.
+
+**Dự án** (`/projects`): dạng bảng hoặc thẻ, KPI theo trạng thái + Chậm tiến độ / Quá hạn kết thúc, bộ lọc "Cần xử lý", thêm / sửa / xóa, ghim, xuất báo cáo. Cột Tiến độ có vạch kế hoạch; cột Còn lại hiện số ngày quá hạn.
+
+Trạng thái chỉ chuyển theo bước hợp lệ (bấm vào thẻ trạng thái): Lập kế hoạch → Đang thực hiện → Chờ nghiệm thu → Đã nghiệm thu → Đã đóng; Hủy từ các bước chưa nghiệm thu; mở lại Đã đóng → Đã nghiệm thu. Bắt đầu thực hiện tự ghi ngày bắt đầu nếu trống; nghiệm thu / đóng tự ghi ngày và người thực hiện. QL dự án không sửa được dự án đã nghiệm thu / đã đóng.
 
 **Workspace** (`/projects/:id`), các tab:
 
-- Bảng tiến độ — WBS + Gantt, phụ thuộc, baseline, đường găng, zoom
-- Phân công
-- Tổng quan
-- Nhân sự
-- Tài liệu
+- Dải tóm tắt luôn hiện ở đầu: đã xong so với kế hoạch, hạn kết thúc (hoặc số ngày quá hạn), công việc trễ, đến hạn 7 ngày, chưa phân công, số người tại công trình hôm nay. Bấm số để mở danh sách "Cần xử lý" và sửa công việc ngay.
+- Bảng tiến độ — WBS + Gantt, phụ thuộc, baseline, đường găng, zoom. Hạng mục phải thuộc giai đoạn đã chọn; công việc tối đa 2 cấp.
+- Phân công — lưới nhân sự theo ngày; ô viền cam là ngày người đó đã có việc khác cùng ca (sự cố, bảo trì, sửa chữa, hạng mục nhỏ, dự án khác), có danh sách chi tiết.
+- Tổng quan — thẻ số liệu, "Cần xử lý" (quá hạn / đến hạn / chưa phân công / thiếu ngày), tiến độ từng giai đoạn so với kế hoạch, đường cong tiến độ.
+- Nhân sự — đóng góp từng người, cột "Còn lịch tới". Xóa thành viên còn lịch phân công sẽ hỏi lại và có thể rút họ khỏi lưới.
+- Tài liệu — tải file cấp dự án hoặc gắn vào công việc, thêm liên kết / biên bản họp, lọc theo giai đoạn, xóa.
 
-Thanh công cụ: tải lại, xuất báo cáo (PDF / Excel), chuyển bảo hành, nghiệm thu, đóng dự án.
+Tiến độ kế hoạch và trạng thái quá hạn được tính lại tự động mỗi ngày (tác vụ nền "Tính lại tiến độ dự án đang chạy").
 
-**Hạng mục nhỏ** (`/assignments/construction`): danh sách công việc thi công ngắn. Lọc trạng thái (chờ thực hiện, đang làm, hoàn thành, đã hủy), người phụ trách, năm. Có nhật ký ngày công và xuất báo cáo. Hạng mục hoàn thành có thể chuyển sang công trình bảo hành.
+Thanh công cụ: tải lại, xuất báo cáo (PDF / Excel), bắt đầu thực hiện, gửi nghiệm thu, nghiệm thu, chuyển bảo hành, đóng dự án.
+
+**Hạng mục nhỏ** (`/assignments/construction`): danh sách công việc thi công ngắn. Lọc trạng thái (chờ thực hiện, đang làm, hoàn thành, đã hủy), Quá hạn / Trễ bắt đầu, người phụ trách, năm. Có nhật ký ngày công và xuất báo cáo. Hạng mục hoàn thành có thể chuyển sang công trình bảo hành. Thời gian kết thúc phải sau thời gian bắt đầu; chuyển Hoàn thành tự ghi thời gian kết thúc nếu trống. Hạng mục đã hoàn thành chỉ người có quyền Xóa (hoặc admin / quản lý) được sửa, mở lại, chuyển bảo hành. Trạng thái chỉ chuyển theo bước hợp lệ (tạo mới: Chờ thực hiện / Đang làm).
+
+- Form Thêm / Sửa: báo trùng mã ngay khi rời ô; chọn công trình đã từng làm thì điền sẵn địa chỉ, liên hệ, hệ thống, người phụ trách và cảnh báo nếu công trình còn hạng mục chưa xong; giờ mặc định 8:00 – 17:00, nút thời lượng nhanh (1 / 2 / 3 ngày, 1 tuần), tóm tắt số ngày / người / ngày công; lưới phân công đánh dấu người đã có việc khác cùng ngày (viền cam = trùng ca); lưu việc đang mở mà chưa phân công sẽ hỏi lại.
+- Chi tiết: khối tóm tắt (trạng thái, quá hạn / còn N ngày, thanh thời gian, người phụ trách, nhân sự, ngày công), cảnh báo (quá hạn, trễ bắt đầu, chưa có hạn, chưa phân công, trùng lịch các ngày tới), nút Bắt đầu / Hoàn thành / Chuyển bảo hành ngay trong chi tiết, gom xuất Excel / PDF / In vào một nút.
+- Danh sách: cột Trạng thái kèm nhãn Quá hạn / Trễ bắt đầu / Hết hạn hôm nay.
 
 ### Quản lý bảo trì
 
-**Tổng quan** (`/maintenance/overview`): danh mục / khu vực / công trình, hoạt động và ngừng; ưu tiên bảo trì tới hạn và quá hạn; danh sách cảnh báo dẫn sang tab kế hoạch.
+Mọi số tới hạn / quá hạn của menu (và của Dashboard) lấy **Ngày bắt đầu đợt trên kế hoạch làm ngày đến hạn** (đợt sau = ngày làm đợt trước + chu kỳ): *Quá hạn* = đã qua ngày đó mà đợt chưa làm; *Tới hạn* = còn ≤ 20 ngày; Quá hạn tách hai nhóm: *chưa điều phối* và *đã lên lịch* (có việc trên Điều phối nhưng ngày làm sau ngày đến hạn); *Đang làm* = việc đã bắt đầu, chưa xong. Hợp đồng *Sắp hết hạn* = còn ≤ 60 ngày. Các trang dùng chung một service nên số luôn khớp nhau.
 
-**Công Trình Bảo Trì** (`/buildings/list`): khung chia đôi. Cột trái là cây danh mục → khu vực → công trình. Cột phải là danh sách hoặc chi tiết công trình đang chọn. Từ một công trình mở dashboard riêng và từng hệ thống (camera, báo cháy, PCCC, access control…).
+**Tổng quan** (`/maintenance/overview`): thẻ Quá hạn / Tới hạn / Đang bảo trì / Hoàn thành kỳ (kèm tỉ lệ đúng hạn) / Đợt xong thiếu biên bản / HĐ cần gia hạn / Công trình; bảng "Công trình cần xử lý" (Quá hạn, Tới hạn, 30 ngày tới — có người phụ trách hoặc "Chưa điều phối"); gợi ý việc cần làm; biểu đồ lịch bảo trì theo tháng (bấm cột để xem tháng); phân bố trạng thái; bảng theo hệ thống và theo khu vực; hợp đồng sắp / đã hết hạn; đợt xong thiếu biên bản. Năm / tháng áp dụng cho số đợt và biểu đồ.
 
-**Thiết bị bảo trì** (`/equipment`): bộ lọc danh mục, khu vực, công trình, hệ thống, trạng thái (hoạt động, ngừng, lỗi, bảo trì, bảo hành). Bảng desktop và danh sách mobile, xuất báo cáo.
+**Công Trình Bảo Trì** (`/buildings/list`): khung chia đôi, cột trái là cây danh mục → khu vực. Thẻ tình trạng (Quá hạn, Tới hạn, Đang bảo trì, HĐ hết / sắp hết hạn, Có sự cố đang mở) bấm để lọc công trình trên mọi khu vực (`?health=`). Danh sách có cột Bảo trì (trạng thái + đợt cần chú ý), Hệ thống (số hệ thống, hệ thống chưa có HĐ), Hợp đồng đến. Chi tiết công trình: thiết bị, sự cố đang mở, biên bản trong năm, hợp đồng, và bảng bảo trì theo từng hệ thống (đợt hiện tại, khung đợt, làm gần nhất, người phụ trách); nút Kế hoạch mở tab Đợt bảo trì lọc theo công trình.
+
+**Thiết bị bảo trì** (`/equipment`): thẻ tổng thiết bị, công trình đã khai báo, hệ thống có HĐ nhưng chưa khai báo thiết bị, lỗi / đang bảo trì, còn bảo hành. Tab Danh sách thiết bị (bộ lọc, xuất báo cáo), tab **Theo công trình** (ma trận công trình × hệ thống: số lượng, ô "Thiếu" khi có HĐ mà chưa có thiết bị; bấm ô để mở danh sách đã lọc), tab Hệ thống.
 
 **Kế hoạch bảo trì** (`/maintenance` và `/maintenance/projects`), năm tab:
 
 | Tab | Việc làm |
 |-----|----------|
-| Thời hạn hợp đồng | Công trình theo hạn hợp đồng |
-| Đợt bảo trì | Các đợt trong năm đang chọn |
-| Bảo trì tới hạn | Việc sắp đến hạn |
-| Bảo trì quá hạn | Việc trễ hạn |
+| Thời hạn hợp đồng | Công trình theo hạn hợp đồng (Đang hoạt động / Sắp hết hạn / Hết hạn / Đã gia hạn / Ngừng), gia hạn HĐ |
+| Đợt bảo trì | Các đợt trong năm; đợt chưa làm hiện "Quá N ngày" / "Còn N ngày" so với Ngày bắt đầu đợt |
+| Bảo trì tới hạn | Đợt đến hạn trong ≤ 7 / 8–14 / 15–20 ngày; lên lịch điều phối, xem các đợt |
+| Bảo trì quá hạn | Đợt đã qua ngày bắt đầu mà chưa làm: Chưa điều phối / Đã lên lịch (trễ), ≤ 7 / 8–30 / > 30 ngày; cột Lịch / phụ trách |
 | Chu kỳ | Chu kỳ theo số tháng (ví dụ 3, 4, 6) |
 
-Drawer dùng để lập lịch, sửa đợt, xem chi tiết tới hạn / quá hạn. Cache Redis và service `plan-cache-warmer` giữ danh sách kế hoạch nóng.
+"Lên lịch điều phối" mở form Điều phối bảo trì đã chọn sẵn công trình, hệ thống, đợt (`/assignments/add?create=1&building=&system_type=&dot=`). Cache Redis và service `plan-cache-warmer` giữ danh sách kế hoạch nóng.
 
-**Biên bản bảo trì** (`/maintenance/reports`): danh sách biên bản, xem và xuất.
+**Biên bản bảo trì** (`/maintenance/reports`): thẻ biên bản đã tải, tỉ lệ đợt xong có biên bản, đợt xong thiếu biên bản. Hai chế độ: Biên bản đã tải (danh sách, xem, sửa, xuất) và **Đợt xong thiếu biên bản** (`?missing=1`) với nút "Tải biên bản" điền sẵn công trình / hệ thống / đợt.
 
-**Lịch sử bảo trì** (`/maintenance/history`, kèm `/:id`): nhật ký các lần đã thực hiện.
+**Lịch sử bảo trì** (`/maintenance/history`, kèm `/:id`): chưa chọn công trình thì hiện tổng hợp năm (đợt đã làm, tỉ lệ trong khung, làm trễ / sớm, theo công trình, theo người phụ trách). Chọn công trình → dòng thời gian từng hệ thống theo kỳ hợp đồng. Đúng hạn / Trễ / Sớm so ngày làm với khung đợt chuẩn của hợp đồng (bắt đầu HĐ + chu kỳ × số đợt).
 
 ### Công Trình Bảo Hành — `/maintenance/warranty-projects`
 
@@ -308,45 +323,55 @@ Bảng tiến độ bảo hành: còn bảo hành, sắp hết (30 ngày), hết
 
 ### Bảo trì & Sửa chữa
 
-**Tổng quan** (`/incidents-repairs/overview`): KPI và biểu đồ cho điều phối bảo trì, sự cố, sửa chữa, doanh thu. Lọc theo khoảng thời gian, bấm thẻ để vào trang con.
+**Tổng quan** (`/incidents-repairs/overview`): thẻ việc tồn đọng (bảo trì quá hạn chưa điều phối, sự cố đang mở / quá hạn, sửa chữa đang mở / quá hẹn, doanh thu kỳ), **Việc đang mở** (đợt cần điều phối, sự cố và phiếu sửa chữa đang mở, quá hạn lên đầu), **Cần xử lý**, khối lượng việc theo tháng, kết quả kỳ (thời gian xử lý, tỷ lệ đúng hạn), hệ thống lặp lại sự cố, công trình nhiều sự cố, doanh thu. Thẻ và "Cần xử lý" tính mọi việc đang tồn, không theo kỳ. Mọi số bấm được, mở đúng danh sách đã lọc.
 
-**Bảo trì** (`/assignments/add`): phân công việc bảo trì đột xuất / theo đợt, nhật ký, xuất báo cáo. FAB và `?create=1` mở form tạo.
+**Bảo trì** (`/assignments/add`): phân công việc bảo trì theo đợt, nhật ký, xuất báo cáo. Thẻ trên đầu trang: đợt Quá hạn / Tới hạn chưa điều phối (mở bảng **Cần điều phối**, nút **Điều phối** mở form đã điền sẵn công trình + hệ thống + đợt), việc làm hôm nay, sắp bắt đầu, đang thực hiện, quá ngày kết thúc, chưa có nhân sự. `?create=1` mở form tạo.
 
-**Sự cố** (`/incidents`): hai cách xem — **Theo công trình** (bảng việc) và **Danh sách**. Lọc mức độ, trạng thái. Có chuyển giao, timeline phân công, ảnh, PDF xác nhận. `?create=1` mở phiếu mới.
+**Sự cố** (`/incidents`): hai cách xem — **Theo công trình** (bảng việc) và **Danh sách**. Thẻ: Đang mở, Chưa phân công, Quá hạn (quá giờ hẹn, hoặc quá thời hạn theo mức độ: Khẩn cấp 4 · Cao 8 · Trung bình 24 · Thấp 72 giờ), Mức cao, Lặp lại 90 ngày, Phát sinh / Hoàn thành trong kỳ. Cột **Hạn xử lý**. Có chuyển giao, timeline phân công, ảnh, PDF xác nhận. `?create=1` mở phiếu mới.
 
 **Sửa chữa** (`/repairs`): hai tab trên cùng một trang.
 
-- **Sửa chữa** — phiếu, bảo hành, chi phí, ảnh trước/sau, in phiếu
-- **Doanh thu** — KPI và danh sách phiếu có thu. Module quyền `repairs_revenue` riêng, không có mục sidebar
+- **Phiếu sửa chữa** — thẻ Chờ thực hiện, Đang sửa, Quá ngày hẹn, Chưa giao người, Chờ trả khách, Thu phí chưa nhập giá; cột **Hẹn xong** và **Thu phí**; phiếu, bảo hành, chi phí, ảnh trước/sau, in phiếu
+- **Doanh thu** — tính theo ngày ghi nhận doanh thu (không theo ngày nhận phiếu). Lọc năm / tháng; thẻ doanh thu, số phiếu, so cùng kỳ năm trước, doanh thu sắp có, phiếu thu phí chưa nhập giá; biểu đồ 12 tháng, top công trình, theo nơi sửa. Module quyền `repairs_revenue` riêng, không có mục sidebar
 
 ### Quản lý Nhân sự
 
 Nhóm menu dành cho quản trị và vai trò được cấp (mặc định `admin`, `manager`, `hr`).
 
-**Tổng quan** (`/hr/overview`): chế độ ngày hoặc tháng. KPI lực lượng, panel kỹ thuật, danh sách nhanh, biểu đồ xu hướng theo ngày trong tháng.
+**Tổng quan** (`/hr/overview`): chế độ ngày hoặc tháng. Thẻ số liệu (đang làm việc, đi làm, nghỉ phép, kỹ thuật ngoài công trình / văn phòng, Đội ngoài, nghỉ việc trong tháng) bấm được để mở trang nguồn. Khối **Cần xử lý**: đơn nghỉ chờ duyệt, bảng công tháng chưa khởi tạo, hợp đồng hết hạn ≤ 30 ngày, thử việc sắp kết thúc, kỹ thuật chưa liên kết Telegram, nhân viên chưa có phòng ban. Phòng Kỹ thuật theo ngày (ngoài công trình / văn phòng / nghỉ phép), Đội ngoài, nhân sự theo phòng ban; chế độ tháng có biểu đồ từng ngày (bấm một cột để xem ngày đó). Trung bình tháng chỉ tính ngày làm việc đã qua (bỏ Chủ nhật, ngày lễ).
 
-**Nhân viên** (`/hr`): ba tab — **Nhân viên**, **Đội ngoài**, **Phòng ban**. Thêm, sửa, cho nghỉ việc.
+**Nhân viên** (`/hr`): ba tab — **Nhân viên**, **Đội ngoài**, **Phòng ban**. Thẻ số liệu là bộ lọc nhanh (đang làm, thử việc, hợp đồng sắp hết hạn, chưa liên kết Telegram, tạm ngưng, đã nghỉ việc); mặc định ẩn người đã nghỉ việc. Cột hợp đồng tô màu khi sắp / đã hết hạn. Thêm, sửa, xác nhận nghỉ việc, khôi phục.
 
-**Chấm công** (`/hr/attendance`), chọn tháng:
+**Quy trình OT** (đặc tả OT v1.0): mỗi lần tăng ca là một **phiếu OT** với nguồn — **A** lập trên lưới phân công (ô Tăng ca: 🌙 góc ô / chuột phải / giữ ngón tay; «Áp mẫu OT»; Đã duyệt trước), **B1** «⚡ Xử lý ngay» trên Sự cố / Sửa chữa lúc ngoài giờ (duyệt sau), **B2** «⏱ Cần ở lại» (bot nhắc 30 phút trước giờ tan cho việc đang làm có cập nhật hôm nay) hoặc người phụ trách «Xin tăng ca» (Sự cố duyệt sau, loại khác Chờ duyệt), **B3** quản lý «Yêu cầu tăng ca» (Đã duyệt trước). Thực hiện: một nút theo bước trên thẻ việc (bot + web) — 📍 Bắt đầu – gửi ảnh → 🏁 Xong việc – gửi ảnh → ✅ Xác nhận; chỉ bắt đầu được ngoài giờ hành chính và không sớm hơn giờ dự kiến − dung sai; ảnh phải chụp mới (bot từ chối ảnh chuyển tiếp / gửi dạng file); thành viên bấm 👍 Có mặt. Giờ = giờ máy chủ nhận ảnh; tính theo Cài đặt OT (ngưỡng B2, tối thiểu gọi ra, làm tròn, giờ đêm). Phiếu 0 phút ngoài giờ tự hủy. Quản lý nhận tin xin duyệt, tóm tắt 07:30 (Duyệt tất cả), nhắc duyệt / chuyển cấp trên; người duyệt liên kết Telegram ở hồ sơ nhân viên vẫn nhận tin.
+
+**Duyệt OT** (`/hr/ot-review`, quyền `ot_review` Xem · Duyệt — vai trò cũ theo quyền Chấm công): chọn tháng; lọc Quản lý xem lại / Xin OT chờ duyệt / Chưa duyệt / Tất cả; mỗi dòng có ảnh Bắt đầu / Kết thúc, nhật ký, Duyệt phiếu / Từ chối / Chỉnh giờ (bắt buộc lý do); **chọn nhiều → Duyệt đã chọn** (dòng không duyệt được báo lý do).
+
+**Cài đặt OT** (`/hr/ot-settings`): thẻ **Bật ghi nhận OT & phạm vi áp dụng** (bật / tắt, loại ngày được bắt đầu OT, người phụ trách áp dụng, nhắc trong phiên); giờ hành chính T2–T6 / T7, nghỉ trưa, giờ đêm, nhắc việc, ngưỡng và mức tối thiểu tính giờ, duyệt, kiểm soát; hệ số lương (quyền «Sửa hệ số lương» riêng, mặc định Nhân sự); lịch ngày lễ dùng chung với Chấm công (sao chép từ năm trước). Mỗi lần lưu là một bản có «Áp dụng từ ngày» — phiếu OT tính theo bản hiệu lực ở ngày bắt đầu; có lịch sử thay đổi. Giờ hành chính ở đây là nguồn duy nhất cho Lịch công tác.
+
+**Chấm công** (`/hr/attendance`): chọn tháng một lần cho cả trang; thẻ số liệu (NV chấm công, ngày công chuẩn, tổng công, ngày nghỉ phép, đơn chờ duyệt, giờ OT, nghỉ việc trong tháng) bấm để mở tab.
 
 | Tab | Nội dung |
 |-----|----------|
-| Bảng chấm công | Ma trận ngày: cả ngày (V), nửa sáng (S), nửa chiều (C), nghỉ phép (X) |
-| Ngày nghỉ - lễ | Lịch nghỉ lễ |
-| Nghỉ phép | Đơn, trạng thái chờ duyệt / đã duyệt / từ chối / đã hủy |
-| Nghỉ việc | Nhân sự đã nghỉ |
-| Ngoài giờ (OT) | Giờ tăng ca, gồm Chủ nhật |
+| Bảng chấm công | Ma trận ngày: đi làm (V), nghỉ sáng (S), nghỉ chiều (C), nghỉ phép cả ngày (X). Cảnh báo khi tháng chưa khởi tạo |
+| Nghỉ phép | Đơn có ngày nghỉ trong tháng; duyệt / từ chối / hủy đơn (ô công đồng bộ theo). Không cho trùng đơn |
+| Ngày lễ | Lịch nghỉ lễ; xóa ngày lễ ở tháng đã khởi tạo thì ô N được tạo lại |
+| Ngoài giờ (OT) | Bảng OT theo người: ngày thường / ngày nghỉ / ngày lễ / đêm / giờ bù tối thiểu, chờ duyệt; dòng từ phiếu OT và từ Lịch công tác (chỉnh tay có khóa); Xuất Excel / PDF. Nút sang Duyệt OT và Cài đặt OT |
+| Nghỉ việc | Nhân sự nghỉ trong tháng / tất cả |
+
+API tóm tắt tháng: `GET /api/hr/timesheets/summary/?year=&month=`.
 
 **Lịch công tác** (`/reports/employee` và các URL `/reports/*` còn lại): gom lịch từ bảo trì, sự cố, sửa chữa, hạng mục nhỏ và dự án.
 
-Ba chế độ xem: **Thẻ**, **Danh sách**, **Thống kê**.
+Hai tab: **Lịch công tác** (khoảng ngày nhanh Hôm nay / Ngày mai / 7 ngày tới / Tuần này / 7 ngày qua / Tháng này hoặc tự chọn; xem dạng **Thẻ** hoặc **Danh sách**) và **Thống kê KPI** (`?view=stats`).
 
-Thống kê phân công nhân sự:
+Thống kê KPI (cần quyền xem Lịch công tác):
 
-- Tab phòng ban: Kỹ thuật / Đội ngoài
+- Nhóm: Kỹ thuật / Đội ngoài
 - Nguồn: Dự án, Hạng mục nhỏ, Sửa chữa, Sự cố, Bảo trì
 - Vai trò: người phụ trách / nhân sự thực hiện
-- Metric: lượt việc, số người phụ trách, số người thực hiện, số site
+- Metric: lượt việc, số người phụ trách, số người thực hiện, số site, KPI trung bình (số người theo xếp loại)
+- KPI 0–100 mỗi người: ngày công (30) + khối lượng thực hiện (40: công TH = số ngày làm mỗi việc, tối thiểu 1 ca = nửa ngày, × hệ số loại việc) + trách nhiệm phụ trách (10: công điều phối đội; người chỉ thực hiện tối đa 90, vẫn loại A) + hoàn thành việc đến hạn (20: từng phiếu / Công việc có hạn trong kỳ, dự án theo hạn của từng Công việc nên việc dài chưa tới hạn không bị trừ, tỉ lệ theo ngày công); xếp loại A/B/C/D; di chuột vào điểm để xem chi tiết, nút **Cách tính KPI** giải thích công thức. Nghỉ phép không bị trừ điểm; lịch tương lai không cộng điểm. Người phụ trách chỉ được cộng điểm phụ trách khi điều phối người khác (tự làm một mình chỉ tính phần thực hiện). Kỳ dưới 5 ngày công không chấm điểm
+- Tài khoản đăng nhập tính theo hồ sơ nhân viên đã liên kết (không gộp theo họ tên)
 - Drawer chi tiết và timeline; xuất báo cáo
 
 API: `GET /api/work-schedule/staff-assignment-stats/` và `…/details/`.
@@ -355,43 +380,52 @@ API: `GET /api/work-schedule/staff-assignment-stats/` và `…/details/`.
 
 ### Quản lý vật tư — `/materials`
 
+Thanh công cụ: **Xuất kho**, **Nhận trả**, Thêm thiết bị / loại. Thẻ số liệu (bấm để lọc): Tổng, Sẵn trong kho, Đang cho mượn, Quá hạn trả, Cần xử lý (đang sửa / chờ thay).
+
 | Tab | Nội dung |
 |-----|----------|
-| Danh sách vật tư | Tài sản theo danh mục, vị trí, trạng thái tồn / đang cấp |
-| Lịch sử mượn / trả | Phiếu mượn và phiếu trả, xuất Excel / PDF |
-| Cảnh báo quá hạn | Phiếu quá ngày trả dự kiến |
+| Kho thiết bị | Cây loại → thiết bị, vị trí, người giữ. Chọn nhiều dòng để xuất chung một phiếu, nhận trả một lần, xóa |
+| Đang mượn | Thiết bị đang ở ngoài, gom theo người mượn; lọc Quá hạn; nhận trả theo người hoặc từng thiết bị, chuyển |
+| Phiếu mượn / trả | Phiếu mượn (PM) và phiếu trả (PT), mặc định 3 tháng gần nhất; in phiếu, nhận trả phần còn lại |
+
+Phiếu mượn là nguồn sự thật: nơi dùng và hạn trả chỉ đổi khi thủ kho **Chuyển** hoặc **Gia hạn** (có nhật ký phiếu). Khi việc trên phiếu đã xong mà chưa trả, thiết bị hiện trong nhóm **Cần thu hồi** (cùng quá hạn, người giữ đã nghỉ); nếu lịch hôm nay của người giữ ở nơi khác phiếu, bảng hiện "Theo lịch hôm nay: …". Loại vật tư có cờ **Để tại công trình** (thang, giàn giáo…) để phiếu tự cố định tại công trình.
+
+Khi nhận trả, mỗi thiết bị chọn một kết quả: Tốt · Khá · Hư hỏng (tự lập phiếu Sửa chữa) · Hỏng chờ thay thế. Thiết bị xuất cho phiếu sửa chữa có trạng thái riêng **Đang cấp sửa chữa** (không lẫn với thiết bị hỏng).
+
+Khi bot Telegram đang bật và công tắc **Mượn / trả vật tư** (trang Telegram, mục Tin tức thì) bật, người mượn nhận tin xác nhận lúc xuất kho, lúc trả (kèm thiết bị còn đang mượn) và lúc chuyển (người giữ mới và cũ).
 
 Thủ kho (`warehouse_keeper`) vào thẳng trang này sau đăng nhập.
 
-### Tài Nguyên
+### Tài nguyên
 
-Ba thư viện file dùng chung một màn hình (`ResourcesPage`), khác phạm vi lọc:
+Ba thư viện file dùng chung một màn hình (`ResourcesPage`), khác phạm vi lọc. Route và mã module giữ như cũ, chỉ đổi tên hiển thị:
 
-| Trang | Phạm vi | File |
-|-------|---------|------|
-| Hướng dẫn vận hành | Hệ thống + hãng | PDF, Word, Excel, ảnh |
-| Tài liệu hệ thống | Hệ thống + hãng | như trên |
-| Tài liệu theo công trình | Công trình + hệ thống | như trên |
+| Trang | Route | Nội dung | Xếp theo |
+|-------|-------|----------|----------|
+| Hướng dẫn vận hành | `/resources/operation` | Sách hướng dẫn cài đặt, sử dụng, vận hành thiết bị | Hệ thống + hãng |
+| Tài liệu kỹ thuật (trước là "Tài liệu hệ thống") | `/resources/system-info` | Datasheet, catalogue, chứng chỉ CO/CQ | Hệ thống + hãng |
+| Hồ sơ công trình (trước là "Tài liệu theo công trình") | `/resources/technical` | Bản vẽ, hồ sơ hoàn công, sơ đồ đấu nối | Công trình + hệ thống |
 
-Thanh lọc, tìm kiếm, phân trang, drawer thêm/sửa, xem và tải file. Mobile dùng danh sách thẻ. Hãng thêm ngay trên form khi đang lọc theo hệ thống.
+Thanh công cụ chuẩn (Thêm tài liệu, tìm kiếm · Bộ lọc, Làm mới), thao tác dòng Xem / Tải / Sửa / Xóa. File nhận PDF, Word, Excel, JPG, PNG (≤ 25 MB, kiểm tra chữ ký file). Khi sửa đổi được tên, ghi chú và **phân loại** (hệ thống / hãng / công trình — cùng luật lúc tải lên), không đổi được file. Mở form tạo qua `?create=1`; đang lọc theo hệ thống / hãng / công trình nào thì form điền sẵn.
 
-**Quản lý cấu hình hệ thống** (`/resources/system-config`): mật khẩu và thông số thiết bị theo công trình + hệ thống. Giá trị nhạy cảm che mặc định, bấm để hiện. Sao chép một dòng, xuất PDF / Excel.
+**Tài khoản thiết bị** (`/resources/system-config`, trước là "Quản lý cấu hình hệ thống"): IP / tên miền, port, tên đăng nhập và mật khẩu của đầu ghi, switch, tủ báo cháy… theo công trình + hệ thống. Mật khẩu lưu mã hóa (`secret_box`) và **không có trong API danh sách** (chỉ `has_password`): bấm con mắt gọi `POST system-device-configs/<id>/reveal/` (ghi log máy chủ), tự che lại sau 60 giây. Sao chép một dòng lấy mật khẩu qua cùng API. Xuất Excel / PDF mặc định không có mật khẩu; "Excel kèm mật khẩu" (`?with_secrets=1`) chỉ cho người có quyền sửa (403 nếu không).
 
-**Công cụ** (`/resources/tools`): tính trên trình duyệt, không ghi database. Mỗi kết quả xuất PDF. Tab đang chọn được nhớ theo user.
+**Công cụ kỹ thuật** (`/resources/tools`): tính trên trình duyệt, không ghi database. Thông số nhập giữ trong phiên đăng nhập.
 
 | Tab | Việc tính |
 |-----|-----------|
-| Chia subnet IP | Chia mạng |
-| Công suất UPS | Công suất nguồn lưu điện |
-| Tính thuế ngược | VAT |
-| Tính băng thông | Băng thông |
-| Tạo Password | Mật khẩu |
+| Mạng IP | IPv4 / IPv6, chia đều, VLSM. Lớp theo octet đầu; nhận diện riêng tư, APIPA 169.254, CGNAT 100.64, loopback, multicast. /31, /32 theo RFC 3021; khi chia mạng LAN nhỏ nhất /30, số host đã gồm gateway. IPv6 rút gọn theo RFC 5952 |
+| UPS & ắc quy | Cỡ UPS = lớn nhất của tổng VA, W ÷ hệ số UPS, đỉnh khởi động motor ÷ 1,3; cộng % chừa rồi làm tròn lên cỡ máy có bán. Giờ chạy theo Peukert (Ah ghi theo C20; AGM k = 1,2), có % dung lượng còn lại của bình, cảnh báo dòng xả > 1C |
+| Băng thông & lưu trữ | Camera (bitrate gợi ý theo độ phân giải / H.264 / H.265 / H.265+ — H.265+ tính ổ cứng theo bitrate trung bình ≈ ½ H.265, tính mạng theo đỉnh = trần H.265 → Mbps về đầu ghi, uplink, TB và số ổ cứng, +10% dự phòng), đổi đơn vị (thập phân và KiB/MiB/GiB), thời gian tải (lý thuyết và thực tế ≈ 90%), website, hosting |
+| Tính VAT | Xuôi và ngược, làm tròn về đồng, đọc số thành chữ. 8% theo NQ 204/2025/QH15 đến 31/12/2026 |
+| PDF sang Word / Excel | Một ô nhận **PDF, Word (.docx), Excel (.xlsx)**. PDF → Word (`pdf2docx`) hoặc Excel (`pdfplumber`; mỗi trang một sheet hoặc gộp). PDF scan / ảnh chụp: OCR **Gemini layout** (≤ 30 trang — giữ bảng có ô gộp, hàng tiêu đề, căn lề, chèn lại logo / chữ ký / con dấu; cần API key) hoặc **Tesseract** (≤ 60 trang, nhanh). Word / Excel có sẵn → **dịch** giữ định dạng (chữ đậm / nghiêng trong câu, bảng, header / footer; Excel giữ công thức, số, ô gộp). Tùy chọn trang (`1, 3, 5-10`) và dịch luôn khi chuyển PDF. ≤ 30 MB, ≤ 200 trang. Hai bước: `POST /api/tools/pdf-convert/upload/` (đọc thông tin file) → `POST …/<id>/start/` (chạy nền) → poll `GET …/<id>/` → `GET …/<id>/download/`. `GET /api/tools/pdf-convert/` = file của tôi trong 1 giờ (tab hiện "File gần đây", chuyển trang rồi quay lại vẫn tải được), `DELETE …/<id>/`. `GET …/options/` trả engine OCR sẵn sàng + ngôn ngữ. |
+| Tạo mật khẩu | `crypto.getRandomValues`, mẫu Tài khoản / Thiết bị / Wi-Fi, ký tự đặc biệt cơ bản cho thiết bị, tạo 1–20 mật khẩu. Không có xuất PDF (không in mật khẩu ra file) |
 
-Mục này không có module quyền riêng. Menu hiện khi user xem được ít nhất một trong: hướng dẫn vận hành, tài liệu theo công trình, tài liệu hệ thống.
+Mục này không có module quyền riêng. Menu hiện khi user xem được ít nhất một trong: Hướng dẫn vận hành, Tài liệu kỹ thuật, Hồ sơ công trình.
 
 ### Hệ thống
 
-Chỉ tài khoản quản trị (nhóm `adminOnly`).
+Mặc định chỉ Quản trị viên; vai trò khác vào được khi được cấp quyền trên tab Vai trò (Telegram: Xem / Sửa; Backup: tải và Google Drive cần Sửa).
 
 | Trang | Giao diện |
 |-------|-----------|
@@ -399,13 +433,17 @@ Chỉ tài khoản quản trị (nhóm `adminOnly`).
 | Backup (`/backup`) | Tạo, tải, khôi phục file `.zip`. Lịch theo thứ trong tuần, chạy bởi `backup-cron`. |
 | Log (`/log`) | Nhật ký: thời điểm, người, hành động, module, đối tượng, IP. Lọc module và hành động. Thẻ tổng sự kiện, đăng nhập, tạo, cập nhật, xóa. |
 | Cấu hình máy chủ (`/system/host`) | Hostname, OS, Python, Django, uptime. Bốn thẻ: CPU, RAM, dung lượng database, file đính kèm. Bảng dung lượng theo nhóm menu (bản ghi, database, file, % ổ đĩa). Nút làm mới gọi `GET /api/system/host/?refresh=1`. Khu **Tác vụ nền**: lần chạy cuối, số lần chạy và lỗi trong 24 giờ, lịch sử, nút **Chạy ngay**, và các cảnh báo hệ thống đang mở. |
-| Telegram (`/system/telegram`) | Cấu hình bot gửi việc trong ngày cho nhân viên theo lưới phân công (giờ gửi, loại việc, người nhận) và khu **Cảnh báo hệ thống** (bật/tắt, người nhận, ngưỡng ổ đĩa, gửi thử). Nhật ký gửi tin. |
+| Cài đặt (`/system/settings`) | Nhập / kiểm tra / xóa **Gemini API key** (lưu mã hóa, không bao giờ hiện lại đầy đủ) và chọn model theo việc — **dịch**, **OCR**, **Trợ lý tra cứu** (Tự động = theo hạn mức gói miễn phí: dịch và trợ lý dùng Flash-Lite 500 lượt / ngày, OCR dùng Flash 20 lượt / ngày; model bị ngừng / hết lượt / treo thì tự chuyển). Bảng hạn mức + lượt đã dùng hôm nay. Thẻ **Trợ lý tra cứu**: bật / tắt, số câu hỏi / người / ngày (mặc định 30), số lượt Gemini / ngày dành cho trợ lý (mặc định 300, chừa phần còn lại cho dịch). |
+| Telegram (`/system/telegram`) | 5 tab: **Giám sát** (kết nối, tin 7 ngày, lỗi gần đây kèm cách xử lý, nhân viên chưa liên kết) · **Gửi việc** (giờ gửi, bảng loại việc × gửi tin / gửi ngay khi lưu) · **Người nhận** (phụ trách / thực hiện, vật tư, cảnh báo hệ thống, **người nhận giám sát** — nhận tin tạo mới / cập nhật / hoàn thành mọi công việc) · **Kết nối bot** (token, địa chỉ, webhook) · **Nhật ký** (lọc loại tin, kết quả, ngày, tìm kiếm). |
 
 #### Bot Telegram
 
 - **Liên kết nhân viên**: trong form nhân viên bấm **Liên kết Telegram**, nhân viên mở link và bấm Start. Cột **Telegram** ở trang Nhân viên cho biết đã liên kết chưa.
 - **Gửi việc theo giờ**: đến giờ cài đặt, mỗi người nhận một tin gồm các việc hôm nay (hoặc ngày mai) của 5 nguồn: bảo trì, sự cố, sửa chữa, hạng mục nhỏ, dự án. Lịch không đổi thì không gửi lại.
-- **Gửi ngay khi đổi phân công**: sự cố mới, thêm/rút người, đổi ca trên lưới phân công.
+- **Gửi ngay khi đổi phân công**: thêm người / ngày vào lưới Bảo trì, Sửa chữa, Hạng mục nhỏ, Dự án (mỗi loại có công tắc «… gửi ngay khi lưu» riêng); rút người, đổi ca khi bật «Đổi ca hoặc rút khỏi lưới».
+- **Đã làm hôm nay / Ghi chú**: việc nhiều ngày có nút **🗓️ Đã làm hôm nay** (= «Đã làm ngày này» trên Bảng công việc; ngày cuối bấm Hoàn thành). Nút **📝 Ghi chú**: gửi nội dung vào chat → nối thêm vào ghi chú ngày hôm nay (mỗi dòng kèm giờ).
+- **Gửi ảnh hiện trường**: người phụ trách bấm **📷 Ảnh** trên tin việc rồi gửi ảnh (một hoặc nhiều, thường hoặc dạng File) trong 10 phút → ảnh vào Bảng công việc, ngày hôm nay, giai đoạn Đang làm; chú thích ảnh = ghi chú.
+- **Cập nhật việc ngay trên tin**: tin gửi người phụ trách có nút **▶️ Đang làm** → **✅ Hoàn thành** (hỏi xác nhận) cho từng việc trên Bảng công việc. **Dự án** theo tiến độ Công việc: QL dự án bấm Bắt đầu (25%) → 50% / 75% → Hoàn thành (100%), người thực hiện bấm **Đã làm hôm nay**; khi mọi Công việc xong, QL dự án được gợi ý chuyển dự án sang **Chờ nghiệm thu** (nghiệm thu vẫn trên web). Chưa bấm Đang làm thì không Hoàn thành được; việc đã Hoàn thành thì bấm lại không đổi gì. Chỉ đúng người được giao (theo chat đã liên kết) mới cập nhật được. Bật **Webhook** ở khu Kết nối bot để nút phản hồi ngay (cần địa chỉ https); khi tắt, bot nhận lượt bấm mỗi phút.
 - **Cảnh báo hệ thống** cho người được chọn:
   - backup lỗi, trễ lịch hoặc treo;
   - tác vụ nền ngừng chạy hoặc lỗi 3 lần liên tiếp;
@@ -434,6 +472,11 @@ Ma trận `view | create | edit | delete` theo module. Sidebar, route (`Permissi
 
 Quyền tinh chỉnh trên từng vai trò. Seed quyền cũ (key module đời trước) được thay bằng template hiện tại khi đăng nhập.
 
+- Ma trận áp cho **mọi** vai trò, kể cả Quản lý: chỉ được làm đúng những ô đã tích, ở cả giao diện lẫn API.
+- Có quyền Xem một mục = thấy toàn bộ dữ liệu mục đó. Riêng **Kỹ thuật viên** và **Quản lý dự án** chỉ thấy việc mình phụ trách hoặc được phân công.
+- **Bảng công việc** có thêm ô **Xem tất cả**: tích thì thấy việc của mọi người, không tích thì chỉ thấy việc của mình (dùng cho nhân viên hiện trường, Đội ngoài).
+- Ba việc luôn chỉ Quản trị viên làm được: sửa tài khoản đăng nhập (mật khẩu, vai trò), sửa quyền vai trò, khôi phục dữ liệu từ backup.
+
 ---
 
 ## Cấu trúc dự án
@@ -452,8 +495,6 @@ Maintenance-ops/
 │   └── src/
 │       ├── components/Layout/    # AppLayout, chuông, mobile nav
 │       ├── features/
-│       │   ├── botSearch/        # ô tìm trên header
-│       │   └── quickActionFab/   # nút tạo sự cố / sửa chữa / bảo trì
 │       ├── pages/
 │       │   ├── dashboard/
 │       │   ├── tasks/            # Bảng công việc
@@ -499,15 +540,28 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 | GET | `/api/users/me/` | User hiện tại |
 | GET | `/api/health/` | Health check |
 | GET | `/api/health/deep/` | Health sâu (DB/cache) |
-| GET | `/api/dashboard/` · `/dashboard/home/` · `/dashboard/schedule-today/` | Dashboard |
+| GET | `/api/dashboard/overview/` · `/dashboard/schedule-today/` | Dashboard (số liệu mọi khối theo quyền · lịch công tác hôm nay); `/dashboard/`, `/dashboard/home/` là API cũ |
 | GET | `/api/bell-feed/` | Chuông thông báo |
-| GET | `/api/search-index/` · `/api/search/` | Chỉ mục và tìm trực tiếp |
+| GET | `/api/quick-search/?q=` | Tìm nhanh Ctrl+K: mã phiếu, công trình (kèm số việc đang mở), nhân viên — theo quyền và phạm vi của người hỏi |
+| GET | `/api/buildings/<id>/activity/?year=` | Tổng hợp công trình: việc đang mở + dòng thời gian theo năm (`buildings` Xem) |
 | GET | `/api/system/host/` | CPU, RAM, dung lượng theo menu |
 | GET | `/api/system/jobs/` · `/api/system/jobs/<job>/runs/` | Tác vụ nền và cảnh báo đang mở · lịch sử chạy |
 | POST | `/api/system/jobs/<job>/run/` | Chạy tay một tác vụ (`telegram_tick`, `system_watch`, `plan_warm`) |
 | GET · PUT | `/api/system/telegram/` | Cài đặt bot Telegram |
 | POST | `/api/system/telegram/check/` · `send-now/` · `alert-test/` | Kiểm tra bot · gửi việc ngay · gửi thử cảnh báo |
-| GET | `/api/system/telegram/logs/` | Nhật ký gửi tin |
+| GET | `/api/system/telegram/logs/` | Nhật ký gửi tin (`?kind=&status=&q=&from=&to=`) |
+| GET | `/api/system/telegram/health/` | Tình trạng bot (tab Giám sát) |
+| GET · PUT | `/api/system/telegram/watchers/` · POST `…/test/` | Người nhận giám sát |
+| GET · POST | `/api/system/telegram/webhook/` | Trạng thái webhook · `{action: "set" \| "delete"}` |
+| POST | `/api/telegram/webhook/` | Telegram đẩy update (không JWT; chỉ nhận khi header `X-Telegram-Bot-Api-Secret-Token` đúng) |
+| GET · PUT | `/api/system/settings/` | Cài đặt Gemini (`gemini_api_key` trống = giữ, `clear_gemini_key`, `gemini_model` / `gemini_ocr_model` / `gemini_chat_model` = `auto` hoặc tên model, `assistant_enabled`, `assistant_user_daily_limit`, `assistant_daily_budget`) |
+| POST | `/api/system/settings/gemini-check/` | Kiểm tra Gemini API key |
+| GET | `/api/assistant/status/` | Trợ lý tra cứu: bật / sẵn sàng, model, số câu còn lại, câu hỏi gợi ý (`data_assistant` Xem) |
+| POST | `/api/assistant/ask/` | `{message, conversation_id?}` → 202 `{job_id, conversation_id}` (chạy nền; 6 câu / phút / người) |
+| GET · POST | `/api/assistant/jobs/<id>/` · `…/cancel/` | Tiến trình / câu trả lời (`state`, `step`, `message` gồm `text`, `tables`) · dừng |
+| GET · DELETE | `/api/assistant/conversation/?id=` | Tin nhắn của hội thoại (cache 24 giờ) · xóa |
+| GET | `/api/assistant/results/<id>/` | Bảng đầy đủ (≤ 2000 dòng) để xuất — chỉ của chính người hỏi |
+| GET | `/api/assistant/logs/` | Nhật ký trợ lý (`system_log` Xem; `?status=&q=&limit=&offset=`) |
 | GET · POST | `/api/users/:id/telegram/` | Trạng thái liên kết · `{action: "link" \| "test"}` |
 | GET · PUT | `/api/backup-drive/` | Cài đặt Google Drive (không trả khóa service account) |
 | POST | `/api/backup-drive/check/` · `sync/` · `upload/<backup_id>/` | Kiểm tra kết nối · đồng bộ ngay · đẩy một bản |
@@ -520,16 +574,20 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `incidents/`, `repairs/`
 - `projects/` + `project-phases|items|tasks|…|acceptances/` · `GET …/full-report/`
 - `personnel/assignments|tasks|work-logs/`, `construction-works/`
+- `GET construction-overview/?year=&month=` (Tổng quan công trình) · `projects/?due=` và `construction-works/?due=` (lọc cần xử lý: overdue, ending_soon, late_start, …)
+- `GET incidents-repairs-overview/?year=&month=` (Tổng quan Bảo trì & Sửa chữa) · `GET maintenance-overview/dispatch/` (trang Điều phối: đợt cần điều phối + tình trạng việc) · `?attention=` trên `incidents/`, `repairs/`, `personnel/tasks/` (thẻ cần xử lý, xem CLAUDE.md 3.7) · `repairs/revenue-summary/` (theo tháng, cùng kỳ, sắp có, chưa nhập giá)
+- `GET maintenance-overview/?year=&month=` (Tổng quan bảo trì) · `maintenance-overview/buildings/` (tình trạng từng công trình) · `maintenance-overview/states/` (tab Tới hạn / Quá hạn) · `maintenance-overview/equipment-coverage/` (ma trận thiết bị) · `maintenance-overview/reports-coverage/?year=&month=` (đợt xong thiếu biên bản)
 - `warranty-projects/`, `reports/`
-- `staff-tasks/` · `…/assignees/` · `…/status/` · `…/handover/` · `…/photos/`
+- `staff-tasks/` (`status`, `source_id`, `closed_from`, `closed_limit`, `light`) · `…/assignees/` · `…/status/` · `…/handover/` · `…/photos/` · `…/notes/` · `…/day-done/`
 - `resource-files/`, `resource-brands/`, `system-device-configs/`
 - `roles/`, `departments/`, `users/`
 - `backups/`, `backup-schedules/`, `login-history/`, `system-logs/`, `activity-logs/`
 
 ### Nhân sự · Vật tư · Lịch công tác
 
-- `hr/overview/`, `hr/timesheets/`, `hr/leave-requests/`, `hr/overtime/`, `hr/holidays/`, `hr/leave-balances/`, `hr/kpis/`
-- `equipment-asset-categories/`, `equipment-assets/`, `equipment-movements/`
+- `hr/overview/`, `hr/timesheets/` (+ `summary/`, `year-to-date/`), `hr/leave-requests/`, `hr/overtime/` (+ `board/`), `hr/holidays/`, `hr/leave-balances/`, `hr/kpis/`
+- OT: `hr/ot-settings/` (+ `policy/`, `pay/`), `hr/overtime-review/` (+ `<id>/approve|reject|adjust/`, `tickets/<id>/approve|reject/`, `bulk-approve/`, `settings/`, `schedule/`, `photos/<id>/`), `staff-tasks/overtime/` (+ `start/`, `stay/`, `request/`, `<id>/leave|end|cancel/`, `members/<id>/confirm/`), `ot-plan/` (+ `template/`)
+- `equipment-asset-categories/`, `equipment-assets/`, `equipment-movements/` (`checkout-batch/`, `checkin-batch/`, `extend/`, `form-options/`, `{id}/transfer/`, `slip/`)
 - `work-schedule/settings/`, `work-schedule/project-entries/`
 - `work-schedule/staff-assignment-stats/` · `…/details/`
 
@@ -597,7 +655,23 @@ MYSQL_DATABASE=maintenance_ops
 MYSQL_ROOT_PASSWORD=root123
 REDIS_URL=redis://localhost:6379/1
 DEFAULT_ADMIN_PASSWORD=Admin123
+# Trợ lý tra cứu (tùy chọn)
+MYSQL_RO_USER=maintenance_ro        # user MySQL chỉ SELECT; trống = user của app + phiên read-only
+MYSQL_RO_PASSWORD=...
+GEMINI_CHAT_MODEL=                  # ghi đè model trợ lý; trống = theo Hệ thống → Cài đặt
+ASSISTANT_THROTTLE_RATE=6/minute
 ```
+
+**User MySQL chỉ đọc cho Trợ lý tra cứu.** Volume MySQL mới: đặt `MYSQL_RO_USER` / `MYSQL_RO_PASSWORD` trong `.env` trước khi `docker-compose up` (script `docker/mysql/init/02-assistant-readonly-user.sh`). Máy chủ đang chạy: tạo bằng tay rồi thêm hai biến vào `.env` và tạo lại container backend:
+
+```bash
+docker exec -it maintenance_ops_mysql mysql -uroot -p
+CREATE USER 'maintenance_ro'@'%' IDENTIFIED BY '<mật khẩu mạnh>';
+GRANT SELECT, SHOW VIEW ON maintenance_ops.* TO 'maintenance_ro'@'%';
+FLUSH PRIVILEGES;
+```
+
+Chưa tạo user này trợ lý vẫn chỉ đọc (router + chặn câu lệnh ghi + phiên `transaction_read_only`), user riêng là thêm một lớp ở mức quyền MySQL.
 
 **Frontend:**
 
@@ -679,6 +753,12 @@ docker-compose up -d
 
 ## Changelog
 
+### Version 1.5 — Trợ lý tra cứu
+
+- **Trợ lý tra cứu** (Gemini function calling, nút trên header): hỏi đáp số liệu bằng tiếng Việt về lịch công tác, bảo trì, sự cố, sửa chữa, doanh thu, dự án, hạng mục nhỏ; bảng chi tiết xuất Excel / PDF
+- Chỉ đọc nhiều lớp: hàm đọc cố định, kết nối CSDL chỉ đọc + chặn câu lệnh ghi, phân quyền theo ma trận vai trò và phạm vi dữ liệu
+- Model theo việc thêm **Trợ lý tra cứu** (Tự động = Flash-Lite, Flash dự phòng); giới hạn câu / người / ngày và lượt Gemini / ngày; nhật ký câu hỏi ở trang Log
+
 ### Version 1.4 — backup ngoài máy chủ
 
 - **Backup lên Google Drive** (Shared Drive, service account): tự đẩy bản mới, giữ N bản, thử lại khi lỗi, tải bản trên Drive về để khôi phục
@@ -707,7 +787,7 @@ docker-compose up -d
 - **Công cụ** trên trình duyệt: subnet, UPS, thuế ngược, băng thông, mật khẩu
 - **Cấu hình máy chủ**: CPU, RAM, database, file, dung lượng theo nhóm menu
 - **Sửa chữa** gộp tab Doanh thu; mục doanh thu không còn trên sidebar
-- Khung app: chuông, Bot Search, FAB tạo nhanh, menu mobile
+- Khung app: chuông, Trợ lý tra cứu, menu mobile
 - Nhân sự: tab Đội ngoài; chấm công thêm nghỉ lễ, nghỉ việc, OT
 - KPI nhân sự tạm ẩn khỏi menu
 - Vai trò `hr` và ma trận quyền tách module theo từng trang

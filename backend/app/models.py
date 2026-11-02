@@ -356,6 +356,10 @@ class EquipmentAssetCategory(models.Model):
     description = models.TextField(blank=True, null=True)
     sort_order = models.PositiveIntegerField(default=0, db_index=True)
     status = models.CharField(max_length=20, default='active', db_index=True)
+    stays_on_site = models.BooleanField(
+        default=False,
+        help_text='Để tại công trình (thang, giàn giáo, máy lớn): phiếu xuất tự cố định tại công trình',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -379,6 +383,7 @@ class EquipmentAsset(models.Model):
     LIFECYCLE_ALLOCATED_INCIDENT = 'allocated_incident'
     LIFECYCLE_ALLOCATED_CONSTRUCTION = 'allocated_construction'
     LIFECYCLE_ALLOCATED_PERSONAL = 'allocated_personal'
+    LIFECYCLE_ALLOCATED_REPAIR = 'allocated_repair'
     LIFECYCLE_UNDER_REPAIR = 'under_repair'
     LIFECYCLE_PENDING_REPLACEMENT = 'pending_replacement'
     LIFECYCLE_STATUS_CHOICES = [
@@ -388,6 +393,7 @@ class EquipmentAsset(models.Model):
         (LIFECYCLE_ALLOCATED_INCIDENT, 'Đang cấp sự cố'),
         (LIFECYCLE_ALLOCATED_CONSTRUCTION, 'Đang cấp thi công'),
         (LIFECYCLE_ALLOCATED_PERSONAL, 'Đang cấp cá nhân'),
+        (LIFECYCLE_ALLOCATED_REPAIR, 'Đang cấp sửa chữa'),
         (LIFECYCLE_UNDER_REPAIR, 'Đang sửa chữa'),
         (LIFECYCLE_PENDING_REPLACEMENT, 'Chờ thay thế'),
     ]
@@ -2498,6 +2504,59 @@ class EquipmentMovement(models.Model):
         return timezone.now() > self.expected_return_at
 
 
+class EquipmentMovementEvent(models.Model):
+    """Nhật ký một phiếu mượn: xuất, chuyển, gia hạn, cố định, nhận trả — để tra soát và in phiếu."""
+
+    KIND_CHECKOUT = 'checkout'
+    KIND_TRANSFER = 'transfer'
+    KIND_EXTEND = 'extend'
+    KIND_LOCK = 'lock'
+    KIND_UNLOCK = 'unlock'
+    KIND_CHECKIN = 'checkin'
+    KIND_WORK_DONE = 'work_done'
+    KIND_CHOICES = [
+        (KIND_CHECKOUT, 'Xuất kho'),
+        (KIND_TRANSFER, 'Chuyển'),
+        (KIND_EXTEND, 'Gia hạn'),
+        (KIND_LOCK, 'Cố định tại công trình'),
+        (KIND_UNLOCK, 'Bỏ cố định'),
+        (KIND_CHECKIN, 'Nhận trả'),
+        (KIND_WORK_DONE, 'Việc đã xong'),
+    ]
+
+    movement = models.ForeignKey(EquipmentMovement, on_delete=models.CASCADE, related_name='events')
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, db_index=True)
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_movement_events',
+    )
+    note = models.TextField(blank=True, default='')
+    data = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'equipment_movement_events'
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f'{self.movement_id} {self.kind}'
+
+
+class WarehouseSettings(models.Model):
+    """Cài đặt kho (singleton pk=1). Nhắc trả chạy cùng giờ gửi việc của bot Telegram."""
+
+    reminder_enabled = models.BooleanField(
+        default=False,
+        help_text='Mỗi ngày nhắc qua Telegram người mượn có thiết bị quá hạn / việc đã xong',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'warehouse_settings'
+
+    def __str__(self):
+        return 'Cài đặt kho'
+
+
 # =====================================================
 # CONSTRUCTION WORK – Công việc thi công
 # =====================================================
@@ -3711,6 +3770,10 @@ class WorkPhoto(models.Model):
     PHASE_ISSUE = 'issue'
     PHASE_HANDOVER = 'handover'
     PHASE_COMPLETE = 'complete'
+    # Ảnh mở / đóng phiên ngoài giờ: chỉ tạo qua services OT (có in dấu giờ máy chủ), không tải lên tay.
+    PHASE_OT_START = 'ot_start'
+    PHASE_OT_END = 'ot_end'
+    OT_PHASES = frozenset({PHASE_OT_START, PHASE_OT_END})
     PHASE_CHOICES = [
         (PHASE_BEFORE, 'Trước'),
         (PHASE_DURING, 'Đang làm'),
@@ -3718,6 +3781,8 @@ class WorkPhoto(models.Model):
         (PHASE_ISSUE, 'Phát sinh'),
         (PHASE_HANDOVER, 'Bàn giao'),
         (PHASE_COMPLETE, 'Hoàn thành'),
+        (PHASE_OT_START, 'Bắt đầu OT'),
+        (PHASE_OT_END, 'Kết thúc OT'),
     ]
 
     source_type = models.CharField(max_length=20, choices=StaffTask.SOURCE_CHOICES, db_index=True)
@@ -3796,6 +3861,511 @@ class WorkDailyNote(models.Model):
 
 
 # =====================================================
+# OVERTIME SESSION – Phiên làm ngoài giờ (vào / ra ca kèm ảnh)
+# =====================================================
+class OvertimeSession(models.Model):
+    """
+    Một lần đội làm ngoài giờ trên một việc. Người phụ trách mở phiên cho cả đội.
+
+    Giờ bắt đầu / kết thúc = lúc máy chủ nhận ảnh bắt đầu / kết thúc (không ai gõ giờ).
+    Kết thúc có thể rơi vào ngày hôm sau; work_date = ngày bắt đầu (ngày công).
+    Phiên chỉ được tạo khi đã có ảnh bắt đầu.
+    """
+
+    # Trạng thái thực hiện (đặc tả 10.1): planned = Chưa bắt đầu, open = Đang OT, closed = Đã xong,
+    # auto_closed = Thiếu ảnh Xong việc quá hạn chót (không tự tính giờ), cancelled = Hủy.
+    STATUS_PLANNED = 'planned'
+    STATUS_OPEN = 'open'
+    STATUS_CLOSED = 'closed'
+    STATUS_AUTO_CLOSED = 'auto_closed'
+    STATUS_CANCELLED = 'cancelled'
+    STATUS_CHOICES = [
+        (STATUS_PLANNED, 'Chưa bắt đầu'),
+        (STATUS_OPEN, 'Đang OT'),
+        (STATUS_CLOSED, 'Đã xong'),
+        (STATUS_AUTO_CLOSED, 'Thiếu ảnh Xong việc'),
+        (STATUS_CANCELLED, 'Hủy'),
+    ]
+    # Nguồn kích hoạt (đặc tả mục 5) — quy tắc tính giờ khác nhau theo nguồn.
+    SOURCE_PLANNED = 'A'
+    SOURCE_URGENT = 'B1'
+    SOURCE_OVERRUN = 'B2'
+    SOURCE_REQUESTED = 'B3'
+    SOURCE_CHOICES_OT = [
+        (SOURCE_PLANNED, 'Có kế hoạch'),
+        (SOURCE_URGENT, 'Xử lý ngay ngoài giờ'),
+        (SOURCE_OVERRUN, 'Làm lố giờ'),
+        (SOURCE_REQUESTED, 'Quản lý yêu cầu'),
+    ]
+    # Trạng thái duyệt của phiếu (đặc tả 10.1).
+    APPROVAL_PRE = 'pre_approved'
+    APPROVAL_PENDING = 'pending'
+    APPROVAL_POST = 'post'
+    APPROVAL_APPROVED = 'approved'
+    APPROVAL_REJECTED = 'rejected'
+    APPROVAL_CHOICES = [
+        (APPROVAL_PRE, 'Đã duyệt trước'),
+        (APPROVAL_PENDING, 'Chờ duyệt'),
+        (APPROVAL_POST, 'Duyệt sau'),
+        (APPROVAL_APPROVED, 'Đã duyệt'),
+        (APPROVAL_REJECTED, 'Từ chối'),
+    ]
+
+    CHANNEL_TELEGRAM = 'telegram'
+    CHANNEL_WEB = 'web'
+    CHANNEL_CHOICES = [
+        (CHANNEL_TELEGRAM, 'Telegram'),
+        (CHANNEL_WEB, 'Web / Mobile'),
+    ]
+
+    source_type = models.CharField(max_length=20, choices=StaffTask.SOURCE_CHOICES, db_index=True)
+    source_id = models.PositiveIntegerField(db_index=True)
+    staff_task = models.ForeignKey(
+        StaffTask,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='overtime_sessions',
+    )
+    project_task = models.ForeignKey(
+        'ProjectTask',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='overtime_sessions',
+        help_text='Công việc dự án (source_type=project)',
+    )
+    lead = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name='overtime_sessions_led',
+        help_text='Người phụ trách mở phiên',
+    )
+    work_date = models.DateField(db_index=True, help_text='Ngày công = ngày bắt đầu phiên')
+    started_at = models.DateTimeField(null=True, blank=True, help_text='Giờ máy chủ nhận ảnh bắt đầu (trống = chưa bắt đầu)')
+    ended_at = models.DateTimeField(null=True, blank=True, help_text='Giờ máy chủ nhận ảnh kết thúc / tự đóng')
+    start_photo = models.ForeignKey(
+        WorkPhoto,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    end_photo = models.ForeignKey(
+        WorkPhoto,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    start_photo_hash = models.CharField(
+        max_length=16, blank=True, default='', db_index=True,
+        help_text='Mã băm hình ảnh (dHash) để phát hiện ảnh cũ gửi lại',
+    )
+    end_photo_hash = models.CharField(max_length=16, blank=True, default='', db_index=True)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_OPEN, db_index=True)
+    channel = models.CharField(max_length=16, choices=CHANNEL_CHOICES, default=CHANNEL_TELEGRAM)
+    closed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='overtime_sessions_closed',
+    )
+    last_activity_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text='Ảnh / ghi chú / thao tác gần nhất — mốc tự đóng khi quên kết thúc',
+    )
+    reminded_at = models.DateTimeField(null=True, blank=True, help_text='Lần nhắc kết thúc gần nhất')
+    note = models.TextField(blank=True, default='')
+    ot_source = models.CharField(max_length=4, choices=SOURCE_CHOICES_OT, default=SOURCE_OVERRUN, db_index=True)
+    approval = models.CharField(max_length=16, choices=APPROVAL_CHOICES, default=APPROVAL_POST, db_index=True)
+    planned_start = models.DateTimeField(null=True, blank=True, help_text='Giờ dự kiến bắt đầu (null = chưa rõ)')
+    planned_end = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=500, blank=True, default='', help_text='Lý do ở lại (B2)')
+    must_travel = models.BooleanField(default=False, help_text='B3: phải đến công trình khác → áp mức tối thiểu gọi ra')
+    cancel_reason = models.CharField(max_length=120, blank=True, default='')
+    policy = models.ForeignKey(
+        'OvertimePolicy',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        help_text='Bản Cài đặt OT đã dùng để tính giờ',
+    )
+    approved_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    review_reminded_at = models.DateTimeField(null=True, blank=True, help_text='Lần nhắc duyệt gần nhất')
+    escalated_at = models.DateTimeField(null=True, blank=True, help_text='Đã chuyển cấp trên')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'overtime_sessions'
+        ordering = ['-started_at', '-id']
+        indexes = [
+            models.Index(fields=['source_type', 'source_id', 'work_date'], name='ot_session_source_date_idx'),
+            models.Index(fields=['lead', 'work_date'], name='ot_session_lead_date_idx'),
+        ]
+
+    def __str__(self):
+        return f'OT {self.source_type}#{self.source_id} {self.work_date} ({self.status})'
+
+
+class OvertimeSessionMember(models.Model):
+    """Một người trong phiên ngoài giờ: giờ riêng (về sớm), tự xác nhận, cờ kiểm tra, duyệt, số phút đã tính."""
+
+    CONFIRM_PENDING = 'pending'
+    CONFIRM_AGREED = 'agreed'
+    CONFIRM_DISPUTED = 'disputed'
+    CONFIRM_AUTO = 'auto_agreed'
+    CONFIRM_CHOICES = [
+        (CONFIRM_PENDING, 'Chờ xác nhận'),
+        (CONFIRM_AGREED, 'Đúng'),
+        (CONFIRM_DISPUTED, 'Không đúng'),
+        (CONFIRM_AUTO, 'Tự đồng ý (quá hạn xác nhận)'),
+    ]
+
+    REVIEW_PENDING = 'pending'
+    REVIEW_APPROVED = 'approved'
+    REVIEW_AUTO_APPROVED = 'auto_approved'
+    REVIEW_REJECTED = 'rejected'
+    REVIEW_CHOICES = [
+        (REVIEW_PENDING, 'Chờ duyệt'),
+        (REVIEW_APPROVED, 'Đã duyệt'),
+        (REVIEW_AUTO_APPROVED, 'Tự duyệt'),
+        (REVIEW_REJECTED, 'Từ chối'),
+    ]
+
+    session = models.ForeignKey(OvertimeSession, on_delete=models.CASCADE, related_name='members')
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name='overtime_session_members')
+    started_at = models.DateTimeField(null=True, blank=True, help_text='Giờ bắt đầu của người này (= giờ mở phiên; trống khi phiếu chưa bắt đầu)')
+    left_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text='Giờ về sớm (bấm «Có người về»); trống = theo giờ kết thúc phiên',
+    )
+
+    confirm_status = models.CharField(
+        max_length=16, choices=CONFIRM_CHOICES, default=CONFIRM_PENDING, db_index=True,
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    dispute_note = models.CharField(max_length=500, blank=True, default='')
+
+    flags = models.JSONField(default=list, blank=True, help_text='Mã cờ cần quản lý xem, vd. ["disputed", "over_12h"]')
+
+    # Số phút đã tính khi đóng phiên (theo khung giờ HC, ngày nghỉ, ngày lễ; ban đêm 22:00–06:00 tách riêng).
+    gross_minutes = models.PositiveIntegerField(default=0, help_text='Tổng phút có mặt, chưa trừ nghỉ')
+    break_minutes = models.PositiveIntegerField(default=0)
+    ot_weekday_minutes = models.PositiveIntegerField(default=0, help_text='OT ngày thường')
+    ot_rest_day_minutes = models.PositiveIntegerField(default=0, help_text='OT ngày nghỉ hằng tuần')
+    ot_holiday_minutes = models.PositiveIntegerField(default=0, help_text='OT ngày lễ')
+    night_minutes = models.PositiveIntegerField(default=0, help_text='Phần OT rơi vào 22:00–06:00')
+    bonus_minutes = models.PositiveIntegerField(default=0, help_text='Phút bù cho đủ mức tối thiểu gọi ra')
+    presence_confirmed = models.BooleanField(default=False, help_text='Thành viên bấm 👍 có mặt')
+
+    review_status = models.CharField(
+        max_length=16, choices=REVIEW_CHOICES, default=REVIEW_PENDING, db_index=True,
+    )
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='overtime_members_reviewed',
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.CharField(max_length=500, blank=True, default='')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'overtime_session_members'
+        unique_together = [['session', 'user']]
+        ordering = ['session_id', 'id']
+        indexes = [
+            models.Index(fields=['user', 'review_status'], name='ot_member_user_review_idx'),
+        ]
+
+    @property
+    def actual_minutes(self) -> int:
+        return self.ot_weekday_minutes + self.ot_rest_day_minutes + self.ot_holiday_minutes
+
+    @property
+    def ot_minutes(self) -> int:
+        """Giờ ghi nhận = thực tế + phần bù tối thiểu gọi ra."""
+        return self.actual_minutes + self.bonus_minutes
+
+    def __str__(self):
+        return f'{self.user_id} @ {self.session_id} ({self.review_status})'
+
+
+class OvertimeSessionEvent(models.Model):
+    """Nhật ký phiên ngoài giờ — chỉ thêm, không sửa (giờ gốc luôn còn khi quản lý chỉnh)."""
+
+    KIND_OPEN = 'open'
+    KIND_MEMBER_LEFT = 'member_left'
+    KIND_CLOSE = 'close'
+    KIND_AUTO_CLOSE = 'auto_close'
+    KIND_REMIND = 'remind'
+    KIND_CONFIRM = 'confirm'
+    KIND_DISPUTE = 'dispute'
+    KIND_REVIEW = 'review'
+    KIND_ADJUST = 'adjust'
+    KIND_CANCEL = 'cancel'
+    KIND_PLAN = 'plan'
+    KIND_APPROVE = 'approve'
+    KIND_REVIEW_REMIND = 'review_remind'
+    KIND_ESCALATE = 'escalate'
+    KIND_REPLAN = 'replan'
+    KIND_CHOICES = [
+        (KIND_OPEN, 'Mở phiên'),
+        (KIND_MEMBER_LEFT, 'Có người về'),
+        (KIND_CLOSE, 'Kết thúc'),
+        (KIND_AUTO_CLOSE, 'Thiếu ảnh Xong việc'),
+        (KIND_REMIND, 'Nhắc kết thúc'),
+        (KIND_CONFIRM, 'Xác nhận đúng'),
+        (KIND_DISPUTE, 'Báo không đúng'),
+        (KIND_REVIEW, 'Duyệt / từ chối'),
+        (KIND_ADJUST, 'Chỉnh giờ'),
+        (KIND_CANCEL, 'Hủy phiên'),
+        (KIND_PLAN, 'Tạo phiếu'),
+        (KIND_APPROVE, 'Duyệt phiếu'),
+        (KIND_REVIEW_REMIND, 'Nhắc duyệt'),
+        (KIND_ESCALATE, 'Chuyển cấp trên'),
+        (KIND_REPLAN, 'Sửa kế hoạch'),
+    ]
+
+    session = models.ForeignKey(OvertimeSession, on_delete=models.CASCADE, related_name='events')
+    member = models.ForeignKey(
+        OvertimeSessionMember,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='events',
+    )
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='overtime_session_events',
+    )
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES, db_index=True)
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    data = models.JSONField(default=dict, blank=True, help_text='Giá trị trước / sau, lý do…')
+
+    class Meta:
+        db_table = 'overtime_session_events'
+        ordering = ['at', 'id']
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError('Nhật ký phiên ngoài giờ không được sửa.')
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'{self.kind} @ {self.session_id}'
+
+
+class OvertimePlanCell(models.Model):
+    """Ô Tăng ca trên lưới phân công (đặc tả OT 6 + 14.1): một người · một ngày · một phiếu việc.
+
+    Bảng riêng, không thêm cột vào 4 bảng lưới. Các ô cùng việc (dự án: cùng Công việc) cùng ngày gom thành
+    một phiếu OT nguồn A Đã duyệt trước (services.ot_plan). planned_start trống = «Chưa rõ giờ».
+    """
+
+    source_type = models.CharField(max_length=20, choices=StaffTask.SOURCE_CHOICES, db_index=True)
+    source_id = models.PositiveIntegerField(db_index=True)
+    project_task = models.ForeignKey('ProjectTask', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='overtime_plan_cells')
+    work_date = models.DateField(db_index=True)
+    planned_start = models.TimeField(null=True, blank=True)
+    planned_end = models.TimeField(null=True, blank=True)
+    note = models.CharField(max_length=255, blank=True, default='')
+    ticket = models.ForeignKey(OvertimeSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='plan_cells')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'overtime_plan_cells'
+        ordering = ['work_date', 'user_id']
+        indexes = [models.Index(fields=['source_type', 'source_id', 'work_date'])]
+
+    def __str__(self):
+        return f'OT {self.source_type}#{self.source_id} {self.user_id} {self.work_date}'
+
+
+def _ot_default_weekday_hours():
+    return [['08:00', '11:30'], ['13:00', '17:00']]
+
+
+def _ot_default_saturday_hours():
+    return [['08:00', '11:30'], ['13:00', '16:00']]
+
+
+def _ot_default_weekly_off():
+    return [6]
+
+
+def _ot_default_b2_kinds():
+    return ['incident', 'repair', 'construction']
+
+
+def _ot_default_quick_hours():
+    return [18, 19, 20, 21, 22]
+
+
+class OvertimePolicy(models.Model):
+    """Thông số OT theo phiên bản (đặc tả OT mục 11.1–11.6). Phiếu tính theo bản hiệu lực ở ngày bắt đầu.
+
+    Mỗi lần lưu = một bản có «Áp dụng từ ngày»; bản cũ giữ nguyên để phiếu cũ không bị tính lại.
+    Đọc qua services.ot_policy.policy_for(day). Giờ hành chính ở đây là nguồn duy nhất (Lịch công tác đọc lại).
+    """
+
+    effective_from = models.DateField(unique=True, db_index=True)
+    # 11.1 Khung giờ làm việc (giờ dạng "HH:MM"; T7 rỗng = nghỉ cả ngày)
+    weekday_hours = models.JSONField(default=_ot_default_weekday_hours)
+    saturday_hours = models.JSONField(default=_ot_default_saturday_hours)
+    weekly_off_days = models.JSONField(default=_ot_default_weekly_off, help_text='Thứ trong tuần nghỉ: 0 = Thứ Hai … 6 = Chủ nhật')
+    lunch_start = models.TimeField(default='11:30:00')
+    lunch_end = models.TimeField(default='13:00:00')
+    deduct_lunch_off_days = models.BooleanField(default=True, help_text='Trừ nghỉ trưa vào ngày nghỉ / lễ')
+    night_start = models.TimeField(default='22:00:00')
+    night_end = models.TimeField(default='06:00:00')
+    # 11.3 Nhắc việc
+    remind_planned_minutes = models.PositiveSmallIntegerField(default=30)
+    unknown_time_prompt = models.TimeField(null=True, blank=True, help_text='Trống = giờ kết thúc hành chính của ngày')
+    b2_remind_minutes = models.PositiveSmallIntegerField(default=30)
+    b2_kinds = models.JSONField(default=_ot_default_b2_kinds)
+    missing_end_photo_minutes = models.PositiveSmallIntegerField(default=60)
+    end_photo_deadline = models.TimeField(default='06:00:00')
+    quick_hours = models.JSONField(default=_ot_default_quick_hours)
+    # 11.4 Tính giờ
+    b2_threshold_minutes = models.PositiveSmallIntegerField(default=30)
+    callout_minimum_minutes = models.PositiveSmallIntegerField(default=120)
+    callout_merge_minutes = models.PositiveSmallIntegerField(default=120)
+    planned_tolerance_minutes = models.PositiveSmallIntegerField(default=30)
+    rounding_minutes = models.PositiveSmallIntegerField(default=15, help_text='0 = không làm tròn; làm tròn xuống')
+    # 11.5 Duyệt và xác nhận
+    pending_start_after_minutes = models.PositiveSmallIntegerField(default=30)
+    staff_auto_agree_hours = models.PositiveSmallIntegerField(default=24)
+    review_remind_hours = models.PositiveSmallIntegerField(default=24)
+    escalate_hours = models.PositiveSmallIntegerField(default=48)
+    auto_approve = models.BooleanField(default=False)
+    escalate_user_ids = models.JSONField(default=list, blank=True, help_text='Người nhận khi chuyển cấp trên')
+    # 11.6 Kiểm soát
+    gps_required = models.BooleanField(default=False)
+    gps_radius_m = models.PositiveIntegerField(default=300)
+    allow_gallery = models.BooleanField(default=False)
+    note = models.CharField(max_length=255, blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'overtime_policies'
+        ordering = ['-effective_from']
+
+    def __str__(self):
+        return f'OT policy từ {self.effective_from}'
+
+
+class OvertimePayRate(models.Model):
+    """Hệ số lương OT theo phiên bản (đặc tả 11.7). Chỉ quyền ot_settings.edit_pay sửa được."""
+
+    effective_from = models.DateField(unique=True, db_index=True)
+    weekday_rate = models.DecimalField(max_digits=4, decimal_places=2, default=1.5)
+    rest_day_rate = models.DecimalField(max_digits=4, decimal_places=2, default=2.0)
+    holiday_rate = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    night_allowance_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    note = models.CharField(max_length=255, blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'overtime_pay_rates'
+        ordering = ['-effective_from']
+
+    def __str__(self):
+        return f'OT pay từ {self.effective_from}'
+
+
+class OvertimePolicyChange(models.Model):
+    """Lịch sử sửa Cài đặt OT: ai, khi nào, áp dụng từ ngày nào, trường nào cũ → mới."""
+
+    KIND_POLICY = 'policy'
+    KIND_PAY = 'pay'
+    KIND_CHOICES = [(KIND_POLICY, 'Thông số OT'), (KIND_PAY, 'Hệ số lương')]
+
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    effective_from = models.DateField()
+    action = models.CharField(max_length=10, default='save', help_text='save / delete')
+    changes = models.JSONField(default=list, blank=True, help_text='[[trường, nhãn, cũ, mới], …]')
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    changed_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'overtime_policy_changes'
+        ordering = ['-changed_at', '-id']
+
+    def __str__(self):
+        return f'{self.kind} {self.effective_from} {self.action}'
+
+
+class OvertimeSettings(models.Model):
+    """Singleton pk=1: cài đặt ghi nhận OT bằng phiên (Chấm công → Ngoài giờ → Cài đặt OT).
+
+    Khung giờ hành chính / ngày nghỉ hằng tuần lấy từ WorkScheduleSettings (Lịch công tác), ngày lễ từ PublicHoliday.
+    Đọc qua services.overtime_settings.get_ot_settings() (có kiểm bảng: worker chạy code mới trước migrate không lỗi).
+    """
+
+    enabled = models.BooleanField(default=False, help_text='Bật ghi nhận OT bằng phiên (Telegram + web)')
+    allow_weekday = models.BooleanField(default=True, help_text='Ngày làm việc: trước / sau giờ hành chính')
+    allow_rest_day = models.BooleanField(default=True, help_text='Ngày nghỉ hằng tuần (Chủ nhật, Thứ Bảy nếu nghỉ)')
+    allow_holiday = models.BooleanField(default=True, help_text='Ngày lễ')
+    end_of_day_prompt = models.BooleanField(default=True, help_text='Hỏi người phụ trách «làm tiếp ngoài giờ?» sau giờ HC')
+    pilot_lead_ids = models.JSONField(
+        default=list, blank=True,
+        help_text='Chỉ những người phụ trách này dùng được (trống = tất cả)',
+    )
+    confirm_hours = models.PositiveSmallIntegerField(default=24, help_text='Không trả lời sau ngần này giờ = đồng ý')
+    auto_approve_days = models.PositiveSmallIntegerField(default=3, help_text='Phiên không cờ tự duyệt sau ngần này ngày')
+    remind_idle_hours = models.PositiveSmallIntegerField(default=3, help_text='Nhắc kết thúc khi phiên không hoạt động')
+    auto_close_time = models.TimeField(default='06:00:00', help_text='Quên kết thúc: tự đóng lúc này sáng hôm sau')
+    long_session_hours = models.PositiveSmallIntegerField(default=12, help_text='Gắn cờ phiên dài hơn ngần này giờ')
+    sessions_from = models.DateField(
+        null=True, blank=True,
+        help_text='Từ ngày này việc do phiên quản lý không tự tính OT từ Lịch công tác (đặt khi bật lần đầu)',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='overtime_settings_updates',
+    )
+
+    class Meta:
+        db_table = 'overtime_settings'
+        verbose_name = 'Cài đặt OT'
+        verbose_name_plural = 'Cài đặt OT'
+
+    def __str__(self):
+        return f'OT {"bật" if self.enabled else "tắt"}'
+
+
+# =====================================================
 # TELEGRAM – Cài đặt bot và nhật ký gửi việc
 # =====================================================
 class TelegramSettings(models.Model):
@@ -3820,7 +4390,12 @@ class TelegramSettings(models.Model):
     notify_lead = models.BooleanField(default=True)
     notify_executor = models.BooleanField(default=True)
     incident_immediate = models.BooleanField(default=True, help_text='Sự cố gửi ngay khi lưu lưới')
+    repair_immediate = models.BooleanField(default=True, help_text='Sửa chữa gửi ngay khi lưu lưới')
+    construction_immediate = models.BooleanField(default=True, help_text='Hạng mục nhỏ gửi ngay khi lưu lưới')
+    maintenance_immediate = models.BooleanField(default=True, help_text='Bảo trì gửi ngay khi lưu lưới')
+    project_immediate = models.BooleanField(default=True, help_text='Dự án gửi ngay khi lưu lưới')
     notify_on_change = models.BooleanField(default=True, help_text='Gửi khi rút khỏi lưới hoặc đổi ca')
+    notify_warehouse = models.BooleanField(default=True, help_text='Gửi tin xác nhận mượn / trả / chuyển vật tư')
     last_run = models.DateTimeField(null=True, blank=True)
     next_run = models.DateTimeField(null=True, blank=True)
     update_offset = models.BigIntegerField(default=0, help_text='Offset getUpdates của bot')
@@ -3861,6 +4436,9 @@ class TelegramMessageLog(models.Model):
     KIND_REMOVAL = 'removal'
     KIND_TEST = 'test'
     KIND_ALERT = 'alert'
+    KIND_WAREHOUSE = 'warehouse'
+    KIND_ACTION = 'action'
+    KIND_WATCH = 'watch'
     KIND_CHOICES = [
         (KIND_SCHEDULED, 'Theo giờ'),
         (KIND_IMMEDIATE, 'Gửi ngay'),
@@ -3868,6 +4446,9 @@ class TelegramMessageLog(models.Model):
         (KIND_REMOVAL, 'Rút phân công'),
         (KIND_TEST, 'Tin thử'),
         (KIND_ALERT, 'Cảnh báo hệ thống'),
+        (KIND_WAREHOUSE, 'Mượn / trả vật tư'),
+        (KIND_ACTION, 'Bấm nút trên tin'),
+        (KIND_WATCH, 'Giám sát'),
     ]
     STATUS_SENT = 'sent'
     STATUS_SKIPPED = 'skipped'
@@ -3896,6 +4477,47 @@ class TelegramMessageLog(models.Model):
 
     def __str__(self):
         return f'{self.kind} {self.status} {self.recipient_name}'
+
+class TelegramWatcher(models.Model):
+    """Người nhận giám sát: nhận tin tạo mới / cập nhật / hoàn thành của các loại việc đã chọn."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='telegram_watcher')
+    kinds = models.JSONField(default=list, blank=True, help_text='incident, repair, maintenance, construction, project')
+    events = models.JSONField(default=list, blank=True, help_text='created, updated, completed')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'telegram_watchers'
+
+    def __str__(self):
+        return f'watcher {self.user_id}'
+
+
+class TelegramWatchEvent(models.Model):
+    """Hàng đợi sự kiện cho người giám sát; gom theo phiếu rồi gửi (services/telegram_watch.py)."""
+
+    source_type = models.CharField(max_length=20)
+    source_id = models.PositiveIntegerField()
+    event = models.CharField(max_length=16)
+    label = models.CharField(max_length=255, blank=True, default='')
+    changes = models.JSONField(default=list, blank=True)
+    actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    actor_name = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'telegram_watch_events'
+        indexes = [
+            models.Index(fields=['dispatched_at', 'created_at'], name='tg_watch_pending_idx'),
+            models.Index(fields=['source_type', 'source_id'], name='tg_watch_source_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.event} {self.source_type}#{self.source_id}'
+
 
 # =====================================================
 # TÁC VỤ NỀN – Nhật ký chạy job và trạng thái cảnh báo hệ thống
@@ -3973,3 +4595,69 @@ class BackupDriveSettings(models.Model):
 
     def __str__(self):
         return 'Google Drive'
+
+
+class GeminiSettings(models.Model):
+    """Cài đặt Google Gemini (singleton pk=1) — dịch tài liệu ở công cụ PDF sang Word / Excel.
+
+    Đọc qua services/gemini_translate.get_settings (có kiểm tra bảng): worker nền chạy code mới
+    trước khi migrate không được lỗi.
+    """
+
+    api_key = models.CharField(max_length=512, blank=True, default='', help_text='API key đã mã hóa (secret_box)')
+    # 'auto' = chọn theo hạn mức gói miễn phí (services/gemini_models.py); hoặc tên model chọn tay.
+    model = models.CharField(max_length=64, blank=True, default='auto', help_text='Model dùng để dịch')
+    ocr_model = models.CharField(max_length=64, blank=True, default='auto', help_text='Model dùng để OCR PDF scan')
+    chat_model = models.CharField(max_length=64, blank=True, default='auto', help_text='Model dùng cho Trợ lý tra cứu')
+    # Trợ lý tra cứu (services/assistant/): một câu hỏi tốn 2–4 request Gemini.
+    chat_enabled = models.BooleanField(default=True, help_text='Bật Trợ lý tra cứu')
+    chat_user_daily_limit = models.PositiveIntegerField(default=30, help_text='Số câu hỏi / người / ngày')
+    chat_daily_budget = models.PositiveIntegerField(
+        default=300, help_text='Số request Gemini / ngày dành cho trợ lý (chừa phần còn lại cho dịch / OCR)',
+    )
+    key_ok = models.BooleanField(null=True, blank=True, help_text='Kết quả lần kiểm tra key gần nhất')
+    key_checked_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.CharField(max_length=150, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'gemini_settings'
+
+    def __str__(self):
+        return 'Cài đặt Gemini'
+
+
+class AssistantQueryLog(models.Model):
+    """Nhật ký Trợ lý tra cứu: câu hỏi, hàm đọc dữ liệu đã gọi, model, thời gian — không lưu câu trả lời.
+
+    Dữ liệu vận hành (không phải dữ liệu nghiệp vụ), ghi ngoài lớp chỉ đọc; giữ 90 ngày.
+    """
+
+    STATUS_CHOICES = [
+        ('ok', 'Đã trả lời'),
+        ('error', 'Lỗi'),
+        ('limited', 'Vượt giới hạn'),
+        ('cancelled', 'Đã dừng'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='assistant_queries')
+    user_name = models.CharField(max_length=255, blank=True, default='')
+    conversation_id = models.CharField(max_length=32, blank=True, default='', db_index=True)
+    question = models.TextField(blank=True, default='')
+    tools = models.JSONField(default=list, blank=True, help_text='[{name, args, rows, error, ms}]')
+    model = models.CharField(max_length=64, blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ok', db_index=True)
+    error = models.CharField(max_length=300, blank=True, default='')
+    requests = models.PositiveSmallIntegerField(default=0, help_text='Số request Gemini')
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    duration_ms = models.PositiveIntegerField(default=0)
+    blocked_writes = models.PositiveSmallIntegerField(default=0, help_text='Số lệnh ghi bị lớp chỉ đọc chặn')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'assistant_query_logs'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.user_name}: {self.question[:40]}'

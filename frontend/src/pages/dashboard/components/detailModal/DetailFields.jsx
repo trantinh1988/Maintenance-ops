@@ -42,7 +42,7 @@ export const DetailPeople = ({ names = [], emptyText = 'Chưa phân công' }) =>
       const base = u.user_name || u.name
       if (!base) return null
       if (!u.shift) return base
-      const badge = u.shift === 'am' ? 'S' : u.shift === 'pm' ? 'C' : u.shift === 'full' ? 'F' : null
+      const badge = u.shift === 'am' ? 'S' : u.shift === 'pm' ? 'C' : u.shift === 'full' ? 'N' : null
       return badge ? `${base} (${badge})` : base
     })
     .filter(Boolean)

@@ -11,7 +11,7 @@ from django.core.management import call_command
 
 from .models import BackupSchedule
 from .serializers import BackupScheduleSerializer, AutoBackupSettingsSerializer, BackupSerializer
-from .permissions import IsAdminUser
+from .permissions import HasModulePermission
 from .backup_schedule_utils import (
     get_auto_backup_schedule,
     calculate_next_run,
@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 class BackupScheduleViewSet(viewsets.ModelViewSet):
     queryset = BackupSchedule.objects.all()
     serializer_class = BackupScheduleSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
     
     def get_queryset(self):
         try:

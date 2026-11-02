@@ -28,7 +28,6 @@ import {
 import {
   ALLOCATED_STATUSES,
   EXCEPTION_STATUSES,
-  LIFECYCLE_GROUP_EXPORTED,
   LIFECYCLE_LABELS,
   getCategoryColor,
 } from '../../constants'
@@ -54,9 +53,10 @@ function AssetCard({
     color: 'default',
     text: row.lifecycle_status,
   }
-  const liveName = row.live_location_display
-  const stored = row.current_building_name || row.current_project_name
-  const place = liveName || stored || '—'
+  // Phiếu mượn là nguồn sự thật; lịch phân công chỉ là gợi ý khi khác phiếu
+  const place = row.lifecycle_status === 'in_stock'
+    ? 'Trong kho'
+    : row.slip_place || row.current_building_name || row.current_project_name || '—'
   const holder = row.current_holder_name
 
   const lifecycleMenuItems = (row.lifecycle_next_actions || [])
@@ -135,9 +135,19 @@ function AssetCard({
                   Cố định
                 </Tag>
               ) : null}
+              {row.is_overdue ? (
+                <Tag color="error" style={{ marginInlineStart: 6 }}>
+                  Quá hạn
+                </Tag>
+              ) : null}
               {holder ? <span className="materials-loc-sub"> · {holder}</span> : null}
             </span>
           </div>
+          {row.schedule_hint && (
+            <Text type="warning" style={{ fontSize: 12 }}>
+              Theo lịch hôm nay: {row.schedule_hint}
+            </Text>
+          )}
           {(notesText || (canEdit && onUpdateNotes)) && (
             <div className="materials-m-asset-notes">
               {canEdit && onUpdateNotes ? (
@@ -204,7 +214,7 @@ function AssetCard({
                 title="Chuyển"
                 aria-label="Chuyển"
               />
-              {row.lifecycle_status !== 'allocated_personal' && row.current_movement && (
+              {!['allocated_personal', 'allocated_repair'].includes(row.lifecycle_status) && row.current_movement && (
                 <Button
                   size="small"
                   icon={
@@ -220,15 +230,6 @@ function AssetCard({
                 />
               )}
             </>
-          )}
-          {row.lifecycle_status === 'under_repair' && row.current_movement && canEdit && (
-            <Button
-              size="small"
-              icon={<ImportOutlined />}
-              onClick={() => onOpenCheckin(row)}
-              title="Trả"
-              aria-label="Trả"
-            />
           )}
           <Button
             size="small"
@@ -249,12 +250,9 @@ const InventoryCardList = ({
   tableRows,
   selectedAssetKeys,
   setSelectedAssetKeys,
-  selectedAssets,
   canCreate,
   canEdit,
   canDelete,
-  onEditSelected,
-  onDeleteSelected,
   onAddAsset,
   onEditCategory,
   onDeleteCategory,
@@ -275,14 +273,14 @@ const InventoryCardList = ({
 
   useEffect(() => {
     const stockScoped =
-      filters?.lifecycle_status === 'in_stock' ||
-      filters?.lifecycle_group === LIFECYCLE_GROUP_EXPORTED
+      Boolean(filters?.lifecycle_status) || Boolean(filters?.lifecycle_group) || Boolean(filters?.search)
     if (!stockScoped || loading) return
     setOpenKeys(categories.map((c) => c.key))
   }, [
     filters?.lifecycle_status,
     filters?.lifecycle_group,
     filters?.category_id,
+    filters?.search,
     categories,
     loading,
   ])
@@ -331,9 +329,9 @@ const InventoryCardList = ({
             <Text strong style={{ color: color.ink }}>
               {cat.name}
             </Text>
-            <Tag color={color.tag}>{cat.asset_count ?? 0} TB</Tag>
-            <Tag color="green">{cat.in_stock_count ?? 0} kho</Tag>
-            <Tag color="blue">{cat.exported_count ?? 0} xuất</Tag>
+            <Tag>{cat.asset_count ?? 0} TB</Tag>
+            <Tag color="success">{cat.in_stock_count ?? 0} kho</Tag>
+            <Tag color="processing">{cat.exported_count ?? 0} mượn</Tag>
           </Space>
         </div>
       ),
@@ -399,48 +397,8 @@ const InventoryCardList = ({
     }
   })
 
-  const canDeleteSelected =
-    selectedAssets.length > 0 &&
-    selectedAssets.some((a) => a.lifecycle_status === 'in_stock')
-
   return (
     <div className="materials-m-inventory">
-      {(canEdit || canDelete) && selectedAssets.length > 0 && (
-        <div className="materials-m-bulk-bar">
-          <span>Đã chọn {selectedAssets.length}</span>
-          <Space size={8}>
-            {canEdit && (
-              <Button
-                size="small"
-                icon={<EditOutlined />}
-                disabled={selectedAssets.length !== 1}
-                onClick={onEditSelected}
-              >
-                Sửa
-              </Button>
-            )}
-            {canDelete && (
-              <Popconfirm
-                title={
-                  selectedAssets.length > 1
-                    ? `Xóa ${selectedAssets.filter((a) => a.lifecycle_status === 'in_stock').length} thiết bị trong kho?`
-                    : 'Xóa thiết bị này?'
-                }
-                onConfirm={onDeleteSelected}
-                disabled={!canDeleteSelected}
-              >
-                <Button size="small" danger icon={<DeleteOutlined />} disabled={!canDeleteSelected}>
-                  Xóa
-                </Button>
-              </Popconfirm>
-            )}
-            <Button size="small" type="link" onClick={() => setSelectedAssetKeys([])}>
-              Bỏ chọn
-            </Button>
-          </Space>
-        </div>
-      )}
-
       <Collapse
         className="materials-m-collapse"
         activeKey={openKeys}

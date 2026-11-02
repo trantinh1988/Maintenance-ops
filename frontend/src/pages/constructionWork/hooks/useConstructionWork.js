@@ -2,7 +2,12 @@ import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Form, message } from 'antd'
 import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
-import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
+import api, {
+  getApiErrorMessage,
+  getResponseData,
+  getResponseObject,
+  getAllPaginatedData,
+} from '../../../utils/api'
 import { filterLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
 import { isProjectManagerRole, isTechnicianRole, hasPermission } from '../../../utils/permissions'
 import { useAuthStore } from '../../../store/authStore'
@@ -13,6 +18,7 @@ import {
   OPERATING_YEAR_STORAGE_KEY,
 } from '../../Maintenance/hooks'
 import {
+  CONSTRUCTION_DUE_LABELS,
   countByStatus,
   getConstructionStatusAdvanceMeta,
   sortConstructionWorks,
@@ -33,20 +39,20 @@ import {
   inferShiftForWorkDate,
 } from '../../assignments/staffingUtils'
 
-function formatConstructionWorkApiError(error, fallback = 'Lỗi không xác định') {
-  const data = error?.response?.data
-  if (!data) return fallback
-  if (typeof data === 'string') return data
-  if (data.name) {
-    const msg = Array.isArray(data.name) ? data.name[0] : data.name
-    if (msg) return msg
-  }
-  if (data.detail) return data.detail
-  try {
-    return JSON.stringify(data)
-  } catch {
-    return fallback
-  }
+/** Đếm theo trạng thái + nhóm cần chú ý (quá hạn, trễ bắt đầu) — khớp backend ?due= */
+function countWorks(items) {
+  const counts = countByStatus(items)
+  const today = dayjs().startOf('day')
+  let overdue = 0
+  let lateStart = 0
+  ;(items || []).forEach((w) => {
+    const open = w.status === 'pending' || w.status === 'in_progress'
+    if (open && w.end_date && dayjs(w.end_date).startOf('day').isBefore(today)) overdue += 1
+    if (w.status === 'pending' && w.start_date && dayjs(w.start_date).startOf('day').isBefore(today)) lateStart += 1
+  })
+  counts.overdue = overdue
+  counts.late_start = lateStart
+  return counts
 }
 
 const getInitialOperatingYear = () => {
@@ -67,6 +73,7 @@ const getInitialFilters = () => {
     const overviewMonth =
       Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null
     const search = params.get('search')
+    const dueRaw = params.get('due')
     const convertedRaw = params.get('converted_to_warranty')
     const convertedToWarranty =
       convertedRaw != null && ['1', 'true', 'yes'].includes(String(convertedRaw).toLowerCase())
@@ -74,6 +81,7 @@ const getInitialFilters = () => {
       ...INITIAL_FILTERS,
       status: convertedToWarranty ? null : (status || null),
       converted_to_warranty: convertedToWarranty || null,
+      due: dueRaw && CONSTRUCTION_DUE_LABELS[dueRaw] ? dueRaw : null,
       overviewMonth,
       keyword: search || null,
     }
@@ -89,6 +97,7 @@ const INITIAL_FILTERS = {
   keyword: null,
   status: null,
   converted_to_warranty: null,
+  due: null,
   leader: null,
   overviewMonth: null,
 }
@@ -105,6 +114,7 @@ function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
   if (filters.keyword) params.search = filters.keyword
   if (filters.status) params.status = filters.status
   if (filters.converted_to_warranty) params.converted_to_warranty = 'true'
+  if (filters.due) params.due = filters.due
   if (filters.leader) params.leader = filters.leader
 
   const hasDayFilter = filters.dateMode === 'day' && filters.filterDate
@@ -275,7 +285,8 @@ export function useConstructionWork() {
     [constructionWorks]
   )
 
-  const fetchConstructionWorks = useCallback(async () => {
+  /** keepPage: tải lại sau thao tác (giữ trang đang xem); mặc định về trang 1 khi đổi bộ lọc */
+  const fetchConstructionWorks = useCallback(async ({ keepPage = false } = {}) => {
     try {
       setLoading(true)
       const params = buildConstructionWorkQueryParams(filters, activeOperatingYear)
@@ -284,18 +295,18 @@ export function useConstructionWork() {
       data = sortConstructionWorks(data)
 
       setConstructionWorks(data)
-      setPagination((prev) => ({ ...prev, current: 1 }))
+      if (!keepPage) setPagination((prev) => ({ ...prev, current: 1 }))
 
-      // Đếm theo status trên cùng bộ lọc (trừ status / chuyển BH) để card thống kê không về 0 khi đang lọc
-      if (filters.status || filters.converted_to_warranty) {
+      // Đếm trên cùng bộ lọc nhưng bỏ trạng thái / chuyển BH / cần xử lý, để thẻ thống kê không về 0 khi đang lọc
+      if (filters.status || filters.converted_to_warranty || filters.due) {
         const countParams = buildConstructionWorkQueryParams(
-          { ...filters, status: null, converted_to_warranty: null },
+          { ...filters, status: null, converted_to_warranty: null, due: null },
           activeOperatingYear
         )
         const countData = await getAllPaginatedData('/construction-works/', countParams)
-        setStatusCounts(countByStatus(countData))
+        setStatusCounts(countWorks(countData))
       } else {
-        setStatusCounts(countByStatus(data))
+        setStatusCounts(countWorks(data))
       }
     } catch (error) {
       console.error('[ConstructionWork] Error fetching construction works:', error)
@@ -328,18 +339,11 @@ export function useConstructionWork() {
     fetchConstructionWorks()
   }, [fetchConstructionWorks])
 
-  const refreshAfterMutation = useCallback(async () => {
-    try {
-      setLoading(true)
-      const params = buildConstructionWorkQueryParams(filters, activeOperatingYear)
-      const data = sortConstructionWorks(await getAllPaginatedData('/construction-works/', params))
-      setConstructionWorks(data)
-    } catch (error) {
-      console.error('[ConstructionWork] Error fetching after mutation:', error)
-    } finally {
-      setLoading(false)
-    }
-  }, [filters, activeOperatingYear])
+  // Sau thao tác: tải lại cả danh sách lẫn số đếm, giữ trang đang xem
+  const refreshAfterMutation = useCallback(
+    () => fetchConstructionWorks({ keepPage: true }),
+    [fetchConstructionWorks],
+  )
 
   const resetFileState = () => {
     setPendingFiles([])
@@ -501,10 +505,9 @@ export function useConstructionWork() {
     try {
       await api.delete(`/construction-works/${id}/`)
       message.success('Xóa công việc thi công thành công')
-      fetchConstructionWorks()
+      refreshAfterMutation()
     } catch (error) {
-      message.error('Lỗi khi xóa công việc thi công')
-      console.error(error)
+      message.error(getApiErrorMessage(error, 'Lỗi khi xóa công việc thi công'))
     }
   }
 
@@ -517,14 +520,7 @@ export function useConstructionWork() {
       message.success(meta.successMessage)
       await refreshAfterMutation()
     } catch (error) {
-      console.error('[ConstructionWork] Error advancing status:', error)
-      const errorDetail =
-        error.response?.data?.detail ||
-        (typeof error.response?.data === 'string'
-          ? error.response.data
-          : JSON.stringify(error.response?.data)) ||
-        'Lỗi không xác định'
-      message.error(`Lỗi khi chuyển trạng thái: ${errorDetail}`)
+      message.error(`Lỗi khi chuyển trạng thái: ${getApiErrorMessage(error, 'Lỗi không xác định')}`)
     }
   }
 
@@ -588,8 +584,7 @@ export function useConstructionWork() {
       warrantyForm.resetFields()
       await refreshAfterMutation()
     } catch (error) {
-      console.error('[ConstructionWork] Error converting to warranty:', error)
-      message.error(error.response?.data?.detail || 'Không thể chuyển sang bảo hành')
+      message.error(getApiErrorMessage(error, 'Không thể chuyển sang bảo hành'))
     } finally {
       setWarrantySubmitting(false)
     }
@@ -634,6 +629,7 @@ export function useConstructionWork() {
   useEffect(() => {
     const searchQ = searchParams.get('search')
     const statusQ = searchParams.get('status')
+    const dueQ = searchParams.get('due')
     const convertedRaw = searchParams.get('converted_to_warranty')
     const convertedToWarranty =
       convertedRaw != null && ['1', 'true', 'yes'].includes(String(convertedRaw).toLowerCase())
@@ -644,6 +640,7 @@ export function useConstructionWork() {
     const hasListFilters =
       searchQ != null ||
       statusQ != null ||
+      dueQ != null ||
       convertedRaw != null ||
       overviewMonth !== undefined
 
@@ -662,6 +659,10 @@ export function useConstructionWork() {
         } else if (!convertedToWarranty && statusQ != null && prev.status !== statusQ) {
           next.status = statusQ
           next.converted_to_warranty = null
+          changed = true
+        }
+        if (dueQ != null && CONSTRUCTION_DUE_LABELS[dueQ] && prev.due !== dueQ) {
+          next.due = dueQ
           changed = true
         }
         if (overviewMonth !== undefined && prev.overviewMonth !== overviewMonth) {
@@ -690,6 +691,7 @@ export function useConstructionWork() {
       filterMonth: null,
       status: null,
       converted_to_warranty: null,
+      due: null,
     }))
     handleView({ id })
     const next = new URLSearchParams(searchParams)
@@ -771,15 +773,13 @@ export function useConstructionWork() {
             message.success('Đã cập nhật công việc thi công thành công')
           }
         } catch (error) {
-          console.error('[ConstructionWork] Error updating record:', error)
           message.error(
-            `Lỗi khi cập nhật công việc thi công: ${formatConstructionWorkApiError(error)}`
+            `Lỗi khi cập nhật công việc thi công: ${getApiErrorMessage(error, 'Lỗi không xác định')}`
           )
           return
         }
 
         closeFormModal()
-        await new Promise((resolve) => setTimeout(resolve, 500))
         await refreshAfterMutation()
         return
       }
@@ -806,15 +806,13 @@ export function useConstructionWork() {
             message.success('Đã tạo công việc thi công thành công')
           }
         } catch (error) {
-          console.error('[ConstructionWork] Error creating record:', error)
           message.error(
-            `Lỗi khi tạo công việc thi công: ${formatConstructionWorkApiError(error)}`
+            `Lỗi khi tạo công việc thi công: ${getApiErrorMessage(error, 'Lỗi không xác định')}`
           )
           return
         }
 
         closeFormModal()
-        await new Promise((resolve) => setTimeout(resolve, 500))
         await refreshAfterMutation()
       }
     } catch (error) {
@@ -837,6 +835,10 @@ export function useConstructionWork() {
       if (key === 'status') {
         next.converted_to_warranty = null
       }
+      // Bỏ lọc tháng từ Tổng quan khi người dùng tự chọn ngày / tháng
+      if (key === 'filterDate' || key === 'filterMonth') {
+        next.overviewMonth = null
+      }
       // Đổi bộ lọc thủ công → bỏ pin FAB
       if (key !== 'focus_id' && prev.focus_id != null) {
         next.focus_id = null
@@ -845,14 +847,18 @@ export function useConstructionWork() {
     })
   }
 
-  /** Click card thống kê → lọc theo status (bấm lại để bỏ lọc) */
+  /** Click card thống kê → lọc theo status hoặc nhóm cần xử lý (bấm lại để bỏ lọc) */
   const handleStatusCardClick = (statusKey) => {
     setFilters((prev) => {
-      const next = {
-        ...prev,
-        status: prev.status === statusKey ? null : statusKey,
-        converted_to_warranty: null,
-      }
+      const isDue = Boolean(CONSTRUCTION_DUE_LABELS[statusKey])
+      const next = isDue
+        ? { ...prev, due: prev.due === statusKey ? null : statusKey, status: null, converted_to_warranty: null }
+        : {
+            ...prev,
+            status: prev.status === statusKey ? null : statusKey,
+            converted_to_warranty: null,
+            due: null,
+          }
       if (prev.focus_id != null) next.focus_id = null
       return next
     })

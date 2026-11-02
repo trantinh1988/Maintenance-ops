@@ -123,6 +123,11 @@ const HistoryMarker = ({ item, showConnector, canDelete, onView, onDelete }) => 
             {status ? <span className={`history-tl-status history-tl-status--${tone}`}>{status.label}</span> : null}
           </div>
           <div className="history-tl-card-date">{dateRange(item)}</div>
+          {item.han_dot_den ? (
+            <div className="history-tl-card-window" title="Khung đợt chuẩn theo hợp đồng">
+              Khung đợt {formatDate(item.han_dot_tu)} – {formatDate(item.han_dot_den)}
+            </div>
+          ) : null}
           {item.leader_name ? (
             <div className="history-tl-card-leader">
               <UserOutlined />

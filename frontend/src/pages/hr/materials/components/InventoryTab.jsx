@@ -2,20 +2,26 @@ import { useEffect, useMemo, useState } from 'react'
 import { Badge, Button, Input, Select, Table } from 'antd'
 import { FilterOutlined } from '@ant-design/icons'
 import {
+  LIFECYCLE_GROUP_EXCEPTION,
   LIFECYCLE_GROUP_EXPORTED,
   LIFECYCLE_LABELS,
   UNCATEGORIZED_CATEGORY_ID,
 } from '../constants'
 import { useIsMobile } from '../../../../hooks/useIsMobile'
 import { buildInventoryColumns } from './inventoryColumns'
+import InventoryBulkBar from './InventoryBulkBar'
+import MaterialsStats from './MaterialsStats'
 import FilterDrawer from './mobile/FilterDrawer'
 import InventoryCardList from './mobile/InventoryCardList'
 
-/** Lọc Trong kho / Đã xuất → tự sổ danh sách thiết bị trong loại */
+const LIFECYCLE_GROUPS = [LIFECYCLE_GROUP_EXPORTED, LIFECYCLE_GROUP_EXCEPTION]
+
+/** Đang lọc theo trạng thái / tìm kiếm → tự sổ danh sách thiết bị trong loại */
 function isStockScopeFilter(filters) {
   return (
-    filters?.lifecycle_status === 'in_stock' ||
-    filters?.lifecycle_group === LIFECYCLE_GROUP_EXPORTED
+    Boolean(filters?.lifecycle_status) ||
+    LIFECYCLE_GROUPS.includes(filters?.lifecycle_group) ||
+    Boolean(filters?.search)
   )
 }
 
@@ -27,14 +33,14 @@ function countInventoryFilters(filters) {
 }
 
 function lifecycleSelectValue(filters) {
-  if (filters.lifecycle_group === LIFECYCLE_GROUP_EXPORTED) return LIFECYCLE_GROUP_EXPORTED
+  if (LIFECYCLE_GROUPS.includes(filters.lifecycle_group)) return filters.lifecycle_group
   return filters.lifecycle_status
 }
 
 function applyLifecycleSelect(setFilters, value) {
   setFilters((f) => {
-    if (value === LIFECYCLE_GROUP_EXPORTED) {
-      return { ...f, lifecycle_group: LIFECYCLE_GROUP_EXPORTED, lifecycle_status: undefined }
+    if (LIFECYCLE_GROUPS.includes(value)) {
+      return { ...f, lifecycle_group: value, lifecycle_status: undefined }
     }
     if (!value) {
       return { ...f, lifecycle_group: undefined, lifecycle_status: undefined }
@@ -56,14 +62,18 @@ const InventoryTab = ({
   canCreate,
   canEdit,
   canDelete,
-  onEditSelected,
-  onDeleteSelected,
+  onBulkCheckout,
+  onBulkCheckin,
+  onDeleteAssets,
+  onEditAsset,
+  onCategoryStatClick,
   onAddAsset,
   onEditCategory,
   onDeleteCategory,
   onOpenCheckout,
   onOpenCheckin,
   onOpenTransfer,
+  onOpenExtend,
   onLifecycleAction,
   onOpenAssetHistory,
   onToggleLocationLock,
@@ -85,6 +95,7 @@ const InventoryTab = ({
     filters.lifecycle_status,
     filters.lifecycle_group,
     filters.category_id,
+    filters.search,
     tableRows,
     loading,
   ])
@@ -95,15 +106,14 @@ const InventoryTab = ({
         canCreate,
         canEdit,
         canDelete,
-        selectedAssets,
-        onEditSelected,
-        onDeleteSelected,
         onAddAsset,
+        onEditAsset,
         onEditCategory,
         onDeleteCategory,
         onOpenCheckout,
         onOpenCheckin,
         onOpenTransfer,
+        onOpenExtend,
         onLifecycleAction,
         onOpenAssetHistory,
         onToggleLocationLock,
@@ -113,15 +123,14 @@ const InventoryTab = ({
       canCreate,
       canEdit,
       canDelete,
-      selectedAssets,
-      onEditSelected,
-      onDeleteSelected,
       onAddAsset,
+      onEditAsset,
       onEditCategory,
       onDeleteCategory,
       onOpenCheckout,
       onOpenCheckin,
       onOpenTransfer,
+      onOpenExtend,
       onLifecycleAction,
       onOpenAssetHistory,
       onToggleLocationLock,
@@ -141,13 +150,31 @@ const InventoryTab = ({
 
   const lifecycleOptions = useMemo(
     () => [
-      { value: LIFECYCLE_GROUP_EXPORTED, label: 'Đã xuất' },
+      { value: LIFECYCLE_GROUP_EXPORTED, label: 'Đang cho mượn (mọi loại xuất)' },
+      { value: LIFECYCLE_GROUP_EXCEPTION, label: 'Cần xử lý (sửa chữa / chờ thay)' },
       ...Object.entries(LIFECYCLE_LABELS).map(([k, v]) => ({
         value: k,
         label: v.text,
       })),
     ],
     []
+  )
+
+  const bulkBar = (
+    <InventoryBulkBar
+      selectedAssets={selectedAssets}
+      canEdit={canEdit}
+      canDelete={canDelete}
+      onClear={() => setSelectedAssetKeys([])}
+      onCheckout={onBulkCheckout}
+      onCheckin={onBulkCheckin}
+      onEdit={onEditAsset}
+      onDelete={onDeleteAssets}
+    />
+  )
+
+  const categoryStats = (
+    <MaterialsStats categories={categories} stats={stats} filters={filters} onFilterChange={onCategoryStatClick} />
   )
 
   const clearInventoryFilters = () =>
@@ -161,6 +188,7 @@ const InventoryTab = ({
   if (isMobile) {
     return (
       <>
+        {categoryStats}
         <div className="materials-toolbar materials-toolbar--mobile">
           <Input.Search
             allowClear
@@ -206,18 +234,16 @@ const InventoryTab = ({
           </div>
         </FilterDrawer>
 
+        {bulkBar}
         <InventoryCardList
           loading={loading}
           filters={filters}
           tableRows={tableRows}
           selectedAssetKeys={selectedAssetKeys}
           setSelectedAssetKeys={setSelectedAssetKeys}
-          selectedAssets={selectedAssets}
           canCreate={canCreate}
           canEdit={canEdit}
           canDelete={canDelete}
-          onEditSelected={onEditSelected}
-          onDeleteSelected={onDeleteSelected}
           onAddAsset={onAddAsset}
           onEditCategory={onEditCategory}
           onDeleteCategory={onDeleteCategory}
@@ -235,6 +261,7 @@ const InventoryTab = ({
 
   return (
     <>
+      {categoryStats}
       <div className="materials-toolbar">
         <Select
           allowClear
@@ -259,6 +286,7 @@ const InventoryTab = ({
           onSearch={(v) => setFilters((f) => ({ ...f, search: v }))}
         />
       </div>
+      {bulkBar}
       <Table
         className="materials-table"
         rowKey="key"

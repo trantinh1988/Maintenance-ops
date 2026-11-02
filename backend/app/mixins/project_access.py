@@ -25,8 +25,34 @@ def project_edit_required(view_func):
     return wrapper
 
 
+def scope_to_visible_projects(queryset, user, project_lookup):
+    """
+    Chỉ giữ bản ghi thuộc dự án người dùng được xem (cùng luật danh sách Dự án):
+    QL dự án chỉ thấy dự án mình quản lý. Vai trò không bị giới hạn thì trả nguyên queryset.
+    """
+    from app.models import Project
+    from app.services.project_access import filter_projects_queryset_for_user, is_elevated_project_role
+
+    if not user or not getattr(user, 'is_authenticated', False):
+        return queryset.none()
+    if is_elevated_project_role(user):
+        return queryset
+    if not (is_project_manager_role(user) or is_technician_role(user)):
+        return queryset
+    visible = filter_projects_queryset_for_user(Project.objects.all(), user).values('id')
+    return queryset.filter(**{f'{project_lookup}__in': visible})
+
+
 class ProjectRelatedAccessMixin:
-    """Mixin for viewsets whose objects belong to a Project."""
+    """
+    Mixin for viewsets whose objects belong to a Project.
+    `project_lookup`: đường từ bản ghi tới dự án (vd. 'phase__project') để lọc phần xem.
+    """
+
+    project_lookup = 'project'
+
+    def get_queryset(self):
+        return scope_to_visible_projects(super().get_queryset(), self.request.user, self.project_lookup)
 
     def perform_create(self, serializer):
         project = resolve_project_for_write(validated_data=serializer.validated_data)

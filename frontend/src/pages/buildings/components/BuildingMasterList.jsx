@@ -22,6 +22,65 @@ import {
   SearchOutlined,
 } from '@ant-design/icons'
 import BuildingsMasterMobileList from './mobile/BuildingsMasterMobileList'
+import { CONTRACT_META, STATE_META, contractLine, maintenanceLine, toneColor } from '../utils/healthModel'
+
+/** Ô "Bảo trì": trạng thái + việc cần chú ý nhất */
+const MaintenanceCell = ({ health }) => {
+  const meta = health && STATE_META[health.state]
+  if (!meta) return <span className="buildings-muted">Chưa theo dõi</span>
+  const line = maintenanceLine(health)
+  return (
+    <>
+      <span className="buildings-state" style={{ '--tone': toneColor(meta.tone) }}>
+        {meta.label}
+      </span>
+      {line && (
+        <span
+          className="buildings-master-row__sub"
+          style={line.tone === 'neutral' ? undefined : { color: toneColor(line.tone) }}
+        >
+          {line.text}
+        </span>
+      )}
+    </>
+  )
+}
+
+/** Ô "Hệ thống": số hệ thống khai báo + cảnh báo hệ thống chưa có HĐ */
+const SystemsCell = ({ building, health }) => {
+  const total = Array.isArray(building.system_types) ? building.system_types.length : 0
+  const missing = health?.uncovered_systems?.length || 0
+  return (
+    <>
+      <span>{total ? `${total} hệ thống` : <span className="buildings-muted">Chưa khai báo</span>}</span>
+      {missing > 0 && health.contracts > 0 ? (
+        <Tooltip title={`Chưa có HĐ bảo trì: ${health.uncovered_systems.join(', ')}`}>
+          <span className="buildings-master-row__sub" style={{ color: toneColor('warning') }}>
+            {missing} chưa có HĐ
+          </span>
+        </Tooltip>
+      ) : health?.equipment_qty ? (
+        <span className="buildings-master-row__sub">
+          {health.equipment_qty.toLocaleString('vi-VN')} thiết bị
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+/** Ô "Hợp đồng đến" */
+const ContractCell = ({ health }) => {
+  const meta = health && CONTRACT_META[health.contract_state]
+  if (!meta) return <span className="buildings-muted">—</span>
+  const line = contractLine(health)
+  if (!line) return <span className="buildings-muted">{meta.label}</span>
+  return (
+    <>
+      <span style={line.tone === 'neutral' ? undefined : { color: toneColor(line.tone) }}>{line.text}</span>
+      {health.contract_state !== 'active' && <span className="buildings-master-row__sub">{meta.label}</span>}
+    </>
+  )
+}
 
 const PAGE_SIZE_OPTIONS = ['10', '20', '50']
 
@@ -54,15 +113,23 @@ const BuildingMasterList = ({
   canEdit = false,
   canDelete = false,
   isMobile = false,
+  healthById = {},
+  healthFilter = null,
+  healthFilterLabel = '',
+  onClearHealthFilter,
+  zoneNameOf,
 }) => {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
+  // Lọc theo tình trạng (thẻ thống kê): danh sách lấy từ mọi khu vực, không cần chọn khu vực
+  const crossZone = Boolean(healthFilter)
+  const listReady = hasZone || crossZone
 
   useEffect(() => {
     setSearch('')
     setPage(1)
-  }, [zoneId])
+  }, [zoneId, healthFilter])
 
   useEffect(() => {
     setPage(1)
@@ -108,8 +175,20 @@ const BuildingMasterList = ({
   } else if (isMobile && hasCategory && !hasZone) {
     emptyDescription = 'Chọn khu vực bên trên để xem công trình'
   }
+  if (crossZone && filtered.length === 0) emptyDescription = 'Không có công trình nào khớp bộ lọc'
 
-  const showEmpty = !hasZone || filtered.length === 0
+  const showEmpty = !listReady || filtered.length === 0
+
+  const filterBanner = crossZone ? (
+    <div className="buildings-health-banner">
+      <span>
+        Đang lọc <strong>{healthFilterLabel}</strong> trên mọi khu vực · {filtered.length} công trình
+      </span>
+      <Button size="small" type="link" onClick={onClearHealthFilter}>
+        Bỏ lọc
+      </Button>
+    </div>
+  ) : null
 
   const createMenuItems = [
     {
@@ -194,7 +273,8 @@ const BuildingMasterList = ({
             </div>
           )}
 
-          {hasZone && buildings.length > 0 && (
+          {filterBanner}
+          {listReady && buildings.length > 0 && (
             <div className="mnt-m-toolbar-row">
               <Input
                 allowClear
@@ -240,11 +320,13 @@ const BuildingMasterList = ({
               onShowModal={onShowModal}
               onDelete={onDelete}
               onOpenDashboard={onOpenDashboard}
+              healthById={healthById}
+              zoneNameOf={crossZone ? zoneNameOf : null}
             />
           )}
         </div>
 
-        {hasZone && filtered.length > 0 && (
+        {listReady && filtered.length > 0 && (
           <div className="buildings-master-list__footer">
             <Pagination
               size="small"
@@ -277,25 +359,27 @@ const BuildingMasterList = ({
           <Space wrap>
             <HomeOutlined style={{ color: '#722ed1' }} />
             <span className="buildings-master-list__title">Công trình & Thao tác</span>
-            {hasZone && (
-              <Tag color="purple" style={{ marginInlineStart: 0 }}>
+            {listReady && (
+              <Tag style={{ marginInlineStart: 0 }}>
                 {filtered.length}
                 {filtered.length !== buildings.length ? ` / ${buildings.length}` : ''}
               </Tag>
             )}
           </Space>
-          {selectionLabel && (
+          {selectionLabel && !crossZone && (
             <span className="buildings-master-list__breadcrumb">{selectionLabel}</span>
           )}
         </div>
-        {canCreate && hasZone && (
+        {canCreate && hasZone && !crossZone && (
           <Button type="primary" icon={<PlusOutlined />} onClick={onAddBuilding}>
             Thêm Công trình
           </Button>
         )}
       </div>
 
-      {hasZone && buildings.length > 0 && (
+      {filterBanner}
+
+      {listReady && buildings.length > 0 && (
         <div className="buildings-master-list__toolbar">
           <Input
             allowClear
@@ -313,7 +397,7 @@ const BuildingMasterList = ({
         {showEmpty ? (
           <div className="buildings-master-list__empty">
             <Empty description={emptyDescription} image={Empty.PRESENTED_IMAGE_SIMPLE}>
-              {canCreate && hasZone && buildings.length === 0 && (
+              {canCreate && hasZone && !crossZone && buildings.length === 0 && (
                 <Button type="primary" icon={<PlusOutlined />} onClick={onAddBuilding}>
                   Thêm công trình đầu tiên
                 </Button>
@@ -323,10 +407,10 @@ const BuildingMasterList = ({
         ) : (
           <div className="buildings-master-table">
             <div className="buildings-master-table__head">
-              <span>Tên công trình</span>
-              <span>Địa chỉ</span>
-              <span>Loại</span>
-              <span>Trạng thái</span>
+              <span>Công trình</span>
+              <span>Bảo trì</span>
+              <span>Hệ thống</span>
+              <span>Hợp đồng đến</span>
               <span>Thao tác</span>
             </div>
             <ul className="buildings-master-table__body">
@@ -346,21 +430,24 @@ const BuildingMasterList = ({
                         }
                       }}
                     >
-                      <span className="buildings-master-row__name" title={building.name}>
-                        {building.name}
+                      <span className="buildings-master-row__cell">
+                        <span className="buildings-master-row__name" title={building.name}>
+                          {building.name}
+                          {building.status !== 'active' && <Tag style={{ marginInlineStart: 6 }}>Ngừng</Tag>}
+                        </span>
+                        <span className="buildings-master-row__sub" title={building.address || ''}>
+                          {crossZone && zoneNameOf ? `${zoneNameOf(building)} · ` : ''}
+                          {building.address || 'Chưa có địa chỉ'}
+                        </span>
                       </span>
-                      <span className="buildings-master-row__addr" title={building.address || ''}>
-                        {building.address || '-'}
+                      <span className="buildings-master-row__cell">
+                        <MaintenanceCell health={healthById[building.id]} />
                       </span>
-                      <span>
-                        <Tag color="purple" style={{ margin: 0 }}>
-                          Công trình
-                        </Tag>
+                      <span className="buildings-master-row__cell">
+                        <SystemsCell building={building} health={healthById[building.id]} />
                       </span>
-                      <span>
-                        <Tag color={building.status === 'active' ? 'success' : 'default'}>
-                          {building.status === 'active' ? 'Hoạt động' : 'Ngừng'}
-                        </Tag>
+                      <span className="buildings-master-row__cell">
+                        <ContractCell health={healthById[building.id]} />
                       </span>
                       <span
                         className="buildings-master-row__actions"
@@ -421,7 +508,7 @@ const BuildingMasterList = ({
         )}
       </div>
 
-      {hasZone && filtered.length > 0 && (
+      {listReady && filtered.length > 0 && (
         <div className="buildings-master-list__footer">
           <Pagination
             size="small"

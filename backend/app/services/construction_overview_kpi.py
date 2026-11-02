@@ -12,7 +12,150 @@ ATTENTION_LIMIT = 8
 PROJECT_ENDING_SOON_DAYS = 14
 CW_ENDING_SOON_DAYS = 7
 PROJECT_ACTIVE_STATUSES = ('planning', 'in_progress', 'pending_acceptance')
+PROJECT_RUNNING_STATUSES = ('in_progress', 'pending_acceptance')
 CW_OPEN_STATUSES = ('pending', 'in_progress')
+
+
+# ---------------------------------------------------------------------------
+# Kỳ báo cáo (năm / tháng)
+# Một dự án / hạng mục thuộc kỳ khi khoảng thực hiện giao với kỳ, không chỉ khi
+# bắt đầu trong kỳ: dự án khởi công 12/2025 đang thi công vẫn phải hiện ở năm 2026.
+# Việc đang thi công (chưa xong) được tính vào mọi kỳ từ khi bắt đầu tới nay.
+# ---------------------------------------------------------------------------
+
+def period_bounds(year: int, month: Optional[int] = None):
+    if month:
+        start = date(year, month, 1)
+        end = (date(year + (month // 12), month % 12 + 1, 1) - timedelta(days=1))
+        return start, end
+    return date(year, 1, 1), date(year, 12, 31)
+
+
+def project_period_q(year: int, month: Optional[int] = None) -> Q:
+    return project_range_q(*period_bounds(year, month))
+
+
+def project_range_q(start: date, end: date) -> Q:
+    """Dự án có khoảng thực hiện giao [start, end] (dự án đang chạy từ trước vẫn tính)."""
+    return (
+        Q(start_date__isnull=True, created_at__date__gte=start, created_at__date__lte=end)
+        | (
+            Q(start_date__isnull=False, start_date__lte=end)
+            & (
+                Q(start_date__gte=start)
+                | Q(actual_end_date__gte=start)
+                | Q(actual_end_date__isnull=True, planned_end_date__gte=start)
+                | Q(status__in=PROJECT_RUNNING_STATUSES)
+            )
+        )
+    )
+
+
+def construction_period_q(year: int, month: Optional[int] = None) -> Q:
+    return construction_range_q(*period_bounds(year, month))
+
+
+def construction_range_q(start: date, end: date) -> Q:
+    """Hạng mục nhỏ có khoảng thực hiện giao [start, end] (đang làm từ trước vẫn tính)."""
+    return (
+        Q(start_date__isnull=True, created_at__date__gte=start, created_at__date__lte=end)
+        | (
+            Q(start_date__isnull=False, start_date__date__lte=end)
+            & (
+                Q(start_date__date__gte=start)
+                | Q(end_date__date__gte=start)
+                | Q(status='in_progress')
+            )
+        )
+    )
+
+
+def parse_year_month(params, year_keys=('year',)):
+    """Đọc ?year=&month= an toàn; trả (year|None, month|None)."""
+    year = None
+    for key in year_keys:
+        raw = params.get(key)
+        if raw not in (None, ''):
+            try:
+                year = int(raw)
+            except (TypeError, ValueError):
+                year = None
+            break
+    month = None
+    raw_month = params.get('month')
+    if raw_month not in (None, ''):
+        try:
+            month = int(raw_month)
+        except (TypeError, ValueError):
+            month = None
+        if month is not None and not 1 <= month <= 12:
+            month = None
+    return year, month
+
+
+# ---------------------------------------------------------------------------
+# Bộ lọc "cần xử lý" (?due=) — dùng chung cho Tổng quan và trang danh sách,
+# để số trên Tổng quan khớp đúng danh sách mở ra khi bấm vào.
+# ---------------------------------------------------------------------------
+
+PROJECT_DUE_FILTERS = (
+    'overdue', 'ending_soon', 'late_start', 'overdue_tasks',
+    'ready_for_acceptance', 'no_warranty', 'no_manager',
+)
+CW_DUE_FILTERS = ('overdue', 'ending_soon', 'late_start', 'no_end', 'unstaffed', 'no_warranty')
+
+
+def filter_projects_due(qs, due: str, today: Optional[date] = None):
+    today = today or date.today()
+    if due == 'overdue':
+        return qs.filter(
+            status__in=PROJECT_ACTIVE_STATUSES,
+            overall_progress__lt=100,
+            planned_end_date__lt=today,
+        )
+    if due == 'ending_soon':
+        return ending_soon_project_qs(qs, today)
+    if due == 'late_start':
+        return qs.filter(status='planning', start_date__lt=today)
+    if due == 'overdue_tasks':
+        from app.models import ProjectTask
+
+        project_ids = ProjectTask.objects.filter(
+            Q(status='overdue') | (Q(due_date__lt=today) & ~Q(status='completed')),
+        ).values('project_id')
+        return qs.filter(status__in=PROJECT_ACTIVE_STATUSES, id__in=project_ids)
+    if due == 'ready_for_acceptance':
+        return qs.filter(status='in_progress', overall_progress__gte=100)
+    if due == 'no_warranty':
+        return qs.filter(status__in=('accepted', 'closed'), converted_to_warranty=False)
+    if due == 'no_manager':
+        return qs.filter(status__in=PROJECT_ACTIVE_STATUSES, project_manager__isnull=True)
+    return qs
+
+
+def filter_construction_due(qs, due: str, today: Optional[date] = None):
+    today = today or date.today()
+    open_qs = qs.filter(status__in=CW_OPEN_STATUSES)
+    if due == 'overdue':
+        return open_qs.filter(end_date__isnull=False, end_date__date__lt=today)
+    if due == 'ending_soon':
+        return open_qs.filter(
+            end_date__isnull=False,
+            end_date__date__gte=today,
+            end_date__date__lte=today + timedelta(days=CW_ENDING_SOON_DAYS),
+        )
+    if due == 'late_start':
+        return qs.filter(status='pending', start_date__isnull=False, start_date__date__lt=today)
+    if due == 'no_end':
+        return open_qs.filter(end_date__isnull=True)
+    if due == 'unstaffed':
+        from app.models import ConstructionWorkDailyStaffing
+
+        staffed = ConstructionWorkDailyStaffing.objects.values('construction_work_id')
+        return open_qs.exclude(id__in=staffed)
+    if due == 'no_warranty':
+        return qs.filter(status='completed', converted_to_warranty=False)
+    return qs
 
 
 def _shift_weight_expression():

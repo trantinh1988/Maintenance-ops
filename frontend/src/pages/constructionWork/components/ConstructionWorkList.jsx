@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Table, Button, Tag, Tooltip, Progress } from 'antd'
-import { RowActions } from '../../../components/ui'
+import { RowActions, StatusTag } from '../../../components/ui'
 import {
   EditOutlined,
   DeleteOutlined,
@@ -21,6 +21,7 @@ import {
   formatEmployeeCountLabel,
   canAdvanceConstructionStatus,
   canMutateConstructionWork,
+  getConstructionDueInfo,
   getConstructionStatusAdvanceMeta,
   getConstructionStatusColor,
   getConstructionStatusLabel,
@@ -263,11 +264,18 @@ const ConstructionWorkList = ({
         dataIndex: 'status',
         key: 'status',
         width: 118,
-        render: (status) => (
-          <Tag color={getConstructionStatusColor(status)} style={{ margin: 0 }}>
-            {getConstructionStatusLabel(status)}
-          </Tag>
-        ),
+        render: (status, record) => {
+          const due = getConstructionDueInfo(record)
+          const showDue = due && ['overdue', 'late_start', 'due_today'].includes(due.kind)
+          return (
+            <div className="cw-status-cell">
+              <Tag color={getConstructionStatusColor(status)} style={{ margin: 0 }}>
+                {getConstructionStatusLabel(status)}
+              </Tag>
+              {showDue && <StatusTag tone={due.tone}>{due.label}</StatusTag>}
+            </div>
+          )
+        },
       },
       {
         title: 'Thao tác',

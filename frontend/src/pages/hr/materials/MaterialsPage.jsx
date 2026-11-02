@@ -1,28 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Badge, Button, Card, Form, Space, Tabs, message } from 'antd'
+import { Card, Form, Tabs, message } from 'antd'
 import {
-  FileExcelOutlined,
-  FilePdfOutlined,
+  AlertOutlined,
+  AppstoreOutlined,
+  ClockCircleOutlined,
   FolderOutlined,
   HistoryOutlined,
-  WarningOutlined,
+  InboxOutlined,
+  ToolOutlined,
+  UserSwitchOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api, { getResponseData } from '../../../utils/api'
+import api, { getApiErrorMessage, getResponseData } from '../../../utils/api'
 import useModulePermission from '../../../hooks/useModulePermission'
-import { useIsMobile } from '../../../hooks/useIsMobile'
+import { StatCards, TabLabel } from '../../../components/ui'
 import useMaterialsData from './hooks/useMaterialsData'
 import MaterialsHero from './components/MaterialsHero'
-import MaterialsStats from './components/MaterialsStats'
 import InventoryTab from './components/InventoryTab'
+import LoansTab from './components/LoansTab'
 import HistoryTab from './components/HistoryTab'
-import OverdueTab from './components/OverdueTab'
 import CategoryFormModal from './components/modals/CategoryFormModal'
 import AssetFormModal from './components/modals/AssetFormModal'
 import CheckoutModal from './components/modals/CheckoutModal'
 import TransferModal from './components/modals/TransferModal'
 import CheckinModal from './components/modals/CheckinModal'
+import ExtendModal from './components/modals/ExtendModal'
 import SlipModal from './components/modals/SlipModal'
 import AssetHistoryModal from './components/modals/AssetHistoryModal'
 import {
@@ -33,35 +36,44 @@ import {
 } from './utils/exportMaterials'
 import { groupHistoryTasks } from './utils/groupHistoryTasks'
 import { clampExpectedReturn } from './utils/expectedReturnRules'
-import { compareAssetsByActionPriority } from './constants'
+import { assetToReturnItem, movementToReturnItem, movementToTransferAsset } from './utils/returnItems'
+import { LIFECYCLE_GROUP_EXCEPTION, compareAssetsByActionPriority } from './constants'
 import './materialsPage.css'
 
-const MATERIALS_TABS = new Set(['assets', 'history', 'overdue'])
+/** Tab theo luồng nghiệp vụ: kho → đang cho mượn → phiếu đã lập. `overdue` là link cũ → Đang mượn + lọc quá hạn. */
+const MATERIALS_TABS = new Set(['assets', 'loans', 'history'])
+
+const errorText = (err, fallback) => getApiErrorMessage(err, fallback)
+
+const LOAN_FILTERS = new Set(['all', 'attention', 'overdue'])
 
 const MaterialsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('materials')
-  const isMobile = useIsMobile()
   const [searchParams, setSearchParams] = useSearchParams()
-  const initialTab = MATERIALS_TABS.has(searchParams.get('tab'))
-    ? searchParams.get('tab')
-    : 'assets'
-  const [activeTab, setActiveTab] = useState(initialTab)
+  const rawTab = searchParams.get('tab')
+  const [activeTab, setActiveTab] = useState(
+    rawTab === 'overdue' ? 'loans' : MATERIALS_TABS.has(rawTab) ? rawTab : 'assets',
+  )
+  // Tab Đang mượn: all | attention | overdue (link cũ ?tab=overdue → lọc quá hạn; Dashboard ?loan=attention)
+  const [loanFilter, setLoanFilter] = useState(
+    rawTab === 'overdue' ? 'overdue' : LOAN_FILTERS.has(searchParams.get('loan')) ? searchParams.get('loan') : 'all',
+  )
   const [historySubTab, setHistorySubTab] = useState('borrow')
   const {
     stats,
     treeData,
     categories,
-    overdue,
-    overdueTotal,
     loading,
     filters,
     setFilters,
     applyCategoryStatFilter,
+    loans,
+    loansLoading,
+    overdueLoans,
     movementHistory,
     historyLoading,
     historyFilters,
     setHistoryFilters,
-    ensureOverdueLoaded,
     ensureHistoryLoaded,
     ensureLookups,
     refreshInventory,
@@ -72,22 +84,24 @@ const MaterialsPage = () => {
     repairs,
     incidents,
     borrowerUsers,
+    buildings,
   } = useMaterialsData()
 
   const [categoryModal, setCategoryModal] = useState({ open: false, editing: null })
   const [assetModal, setAssetModal] = useState({ open: false, categoryId: null, editing: null })
-  const [checkoutModal, setCheckoutModal] = useState({ open: false, asset: null })
-  const [checkinModal, setCheckinModal] = useState({ open: false, asset: null })
+  const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [checkinModal, setCheckinModal] = useState({ open: false, items: [] })
+  const [extendModal, setExtendModal] = useState({ open: false, items: [] })
   const [transferModal, setTransferModal] = useState({ open: false, asset: null })
   const [historyModal, setHistoryModal] = useState({ open: false, asset: null, rows: [], loading: false })
   const [slipModal, setSlipModal] = useState({ open: false, loading: false, data: null })
   const [borrowerHint, setBorrowerHint] = useState(null)
   const [selectedAssetKeys, setSelectedAssetKeys] = useState([])
+  const [submitting, setSubmitting] = useState(false)
 
   const [categoryForm] = Form.useForm()
   const [assetForm] = Form.useForm()
   const [checkoutForm] = Form.useForm()
-  const [checkinForm] = Form.useForm()
   const [transferForm] = Form.useForm()
 
   const tableRows = useMemo(
@@ -97,28 +111,57 @@ const MaterialsPage = () => {
         key: cat.key || cat.id,
         children: [...(cat.children || [])]
           .sort(compareAssetsByActionPriority)
-          .map((a) => ({
-            ...a,
-            key: `asset-${a.id}`,
-            is_category: false,
-          })),
+          .map((a) => ({ ...a, key: `asset-${a.id}`, is_category: false })),
       })),
-    [treeData]
+    [treeData],
   )
 
   const flatAssets = useMemo(() => tableRows.flatMap((cat) => cat.children || []), [tableRows])
-
   const selectedAssets = useMemo(
     () => flatAssets.filter((a) => selectedAssetKeys.includes(a.key)),
-    [flatAssets, selectedAssetKeys]
+    [flatAssets, selectedAssetKeys],
   )
 
-  const fetchBorrowerContext = async (
-    borrowerId,
-    destinationType,
-    targetForm = checkoutForm,
-    minCheckoutAt = null,
-  ) => {
+  // Thiết bị chọn được trong drawer Xuất kho: cây đang hiện có thể đang lọc, nên lấy riêng danh sách trong kho
+  const [inStockAssets, setInStockAssets] = useState([])
+  const loadInStockAssets = async () => {
+    try {
+      const res = await api.get('/equipment-assets/', { params: { lifecycle_status: 'in_stock', status: 'active' } })
+      const data = getResponseData(res)
+      setInStockAssets(Array.isArray(data) ? data : data?.results || [])
+    } catch {
+      setInStockAssets(flatAssets.filter((a) => a.lifecycle_status === 'in_stock'))
+    }
+  }
+
+  const goTab = (key) => {
+    setActiveTab(key)
+    if (key === 'history') ensureHistoryLoaded()
+    const next = new URLSearchParams(searchParams)
+    if (key === 'assets') next.delete('tab')
+    else next.set('tab', key)
+    setSearchParams(next, { replace: true })
+  }
+
+  useEffect(() => {
+    const tab = searchParams.get('tab')
+    const loan = searchParams.get('loan')
+    if (tab === 'overdue') {
+      setActiveTab('loans')
+      setLoanFilter('overdue')
+    } else if (MATERIALS_TABS.has(tab) && tab !== activeTab) {
+      setActiveTab(tab)
+    }
+    if (tab === 'loans' && LOAN_FILTERS.has(loan)) setLoanFilter(loan)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
+
+  useEffect(() => {
+    if (activeTab === 'history') ensureHistoryLoaded()
+  }, [activeTab, ensureHistoryLoaded])
+
+  // ---------- Xuất kho ----------
+  const fetchBorrowerContext = async (borrowerId, destinationType, targetForm = checkoutForm, minCheckoutAt = null) => {
     if (!borrowerId || !['maintenance', 'incident', 'construction'].includes(destinationType)) {
       setBorrowerHint(null)
       return null
@@ -150,23 +193,235 @@ const MaterialsPage = () => {
           patch.repair_id = undefined
         }
       }
-      if (Object.keys(patch).length) {
-        targetForm.setFieldsValue(patch)
-      }
+      if (Object.keys(patch).length) targetForm.setFieldsValue(patch)
       setBorrowerHint(res.data)
       return res.data
     } catch (err) {
       setBorrowerHint(null)
-      const data = err?.response?.data
-      const msg = data?.borrower_id
-        ? Array.isArray(data.borrower_id)
-          ? data.borrower_id[0]
-          : data.borrower_id
-        : null
-      if (msg) message.warning(msg)
+      const msg = err?.response?.data?.borrower_id
+      if (msg) message.warning(Array.isArray(msg) ? msg[0] : msg)
+      return null
     }
   }
 
+  /** assets: một dòng, nhiều dòng, hoặc không có (chọn trong drawer). */
+  const openCheckout = (assets = []) => {
+    const list = (Array.isArray(assets) ? assets : [assets]).filter((a) => a?.lifecycle_status === 'in_stock')
+    checkoutForm.resetFields()
+    setBorrowerHint(null)
+    checkoutForm.setFieldsValue({
+      asset_ids: list.map((a) => a.id),
+      destination_type: 'construction_site',
+      condition_out: 'good',
+      checkout_at: dayjs(),
+      location_mode: 'auto',
+    })
+    setInStockAssets(flatAssets.filter((a) => a.lifecycle_status === 'in_stock'))
+    loadInStockAssets()
+    setCheckoutOpen(true)
+    ensureLookups()
+  }
+
+  const resolveCheckoutTarget = (values) => {
+    const siteRef = typeof values.site_ref === 'string' ? values.site_ref : ''
+    const [kind, idStr] = siteRef.split(':')
+    const refId = Number(idStr) || undefined
+    const target = { destination_type: values.destination_type }
+    if (values.destination_type === 'construction_site') {
+      if (kind === 'project' || (!kind && values.project_id)) {
+        return { destination_type: 'project', project_id: refId || values.project_id }
+      }
+      if (kind === 'construction' || (!kind && values.construction_work_id)) {
+        return { destination_type: 'construction', construction_work_id: refId || values.construction_work_id }
+      }
+      return null
+    }
+    if (values.destination_type === 'incident_repair') {
+      if (kind === 'repair' || (!kind && values.repair_id)) {
+        return { destination_type: 'repair', repair_id: refId || values.repair_id }
+      }
+      if (kind === 'incident') return { destination_type: 'incident', incident_id: refId }
+      return null
+    }
+    return target
+  }
+
+  const handleCheckout = async () => {
+    let values
+    try {
+      values = await checkoutForm.validateFields()
+    } catch {
+      return
+    }
+    const target = resolveCheckoutTarget(values)
+    if (!target) {
+      message.warning('Chọn công trình')
+      return
+    }
+    setSubmitting(true)
+    try {
+      const res = await api.post('/equipment-movements/checkout-batch/', {
+        ...target,
+        asset_ids: values.asset_ids,
+        borrower_id: values.borrower_id,
+        checkout_at: values.checkout_at ? values.checkout_at.toISOString() : undefined,
+        expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
+        condition_out: values.condition_out || 'good',
+        handover_notes_out: values.handover_notes_out || '',
+        purpose_label: values.purpose_label || '',
+        building_id: target.destination_type === 'maintenance' ? values.building_id || undefined : undefined,
+        location_mode: target.destination_type === 'personal' ? 'follow' : values.location_mode || 'auto',
+      })
+      message.success(`Đã xuất ${res.data?.count || values.asset_ids.length} thiết bị — phiếu ${res.data?.slip_code || ''}`)
+      setCheckoutOpen(false)
+      setBorrowerHint(null)
+      setSelectedAssetKeys([])
+      refreshAfterMovement()
+    } catch (err) {
+      message.error(errorText(err, 'Xuất kho thất bại'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  // ---------- Nhận trả ----------
+  const openCheckin = (items = []) => {
+    setCheckinModal({ open: true, items: items.filter((i) => i?.movement_id) })
+  }
+
+  const handleCheckin = async (payload) => {
+    setSubmitting(true)
+    try {
+      const res = await api.post('/equipment-movements/checkin-batch/', payload)
+      const repairIds = res.data?.created_repair_ids || []
+      const slips = (res.data?.return_slip_codes || []).join(', ')
+      message.success(
+        `Đã nhận ${res.data?.count || payload.movement_ids.length} thiết bị${slips ? ` — phiếu ${slips}` : ''}${
+          repairIds.length ? ` · lập phiếu sửa chữa #${repairIds.join(', #')}` : ''
+        }`,
+      )
+      setCheckinModal({ open: false, items: [] })
+      setSlipModal({ open: false, loading: false, data: null })
+      setSelectedAssetKeys([])
+      refreshAfterMovement()
+    } catch (err) {
+      message.error(errorText(err, 'Nhận trả thất bại'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  // ---------- Gia hạn ----------
+  const openExtend = (items = []) => {
+    const list = items.filter((i) => i?.movement_id)
+    if (!list.length) return
+    setExtendModal({ open: true, items: list })
+  }
+
+  const handleExtend = async (payload) => {
+    setSubmitting(true)
+    try {
+      const res = await api.post('/equipment-movements/extend/', payload)
+      message.success(`Đã gia hạn ${res.data?.count || payload.movement_ids.length} thiết bị`)
+      setExtendModal({ open: false, items: [] })
+      refreshAfterMovement()
+    } catch (err) {
+      message.error(errorText(err, 'Gia hạn thất bại'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  // ---------- Chuyển ----------
+  const openTransfer = (row) => {
+    transferForm.resetFields()
+    setBorrowerHint(null)
+    transferForm.setFieldsValue({
+      destination_type: 'maintenance',
+      borrower_id: row.current_holder,
+      location_locked: Boolean(row.location_locked),
+    })
+    setTransferModal({ open: true, asset: row })
+    ensureLookups()
+    if (row.current_holder) fetchBorrowerContext(row.current_holder, 'maintenance', transferForm, row.checkout_at)
+  }
+
+  const handleTransfer = async () => {
+    let values
+    try {
+      values = await transferForm.validateFields()
+    } catch {
+      return
+    }
+    const movementId = transferModal.asset?.current_movement
+    if (!movementId) {
+      message.error('Không tìm thấy phiếu mượn đang mở')
+      return
+    }
+    setSubmitting(true)
+    try {
+      await api.post(`/equipment-movements/${movementId}/transfer/`, {
+        destination_type: values.destination_type,
+        borrower_id: values.borrower_id,
+        project_id: values.project_id || undefined,
+        construction_work_id: values.construction_work_id || undefined,
+        building_id: ['maintenance', 'incident'].includes(values.destination_type)
+          ? values.building_id || undefined
+          : undefined,
+        expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
+        purpose_label: values.purpose_label || '',
+        handover_notes: values.handover_notes || '',
+        location_locked: Boolean(values.location_locked) && values.destination_type !== 'personal',
+      })
+      message.success('Đã chuyển thiết bị')
+      setTransferModal({ open: false, asset: null })
+      setBorrowerHint(null)
+      refreshAfterMovement()
+    } catch (err) {
+      message.error(errorText(err, 'Chuyển thất bại'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleToggleLocationLock = async (asset) => {
+    if (!asset?.current_movement) {
+      message.error('Không tìm thấy phiếu mượn đang mở')
+      return
+    }
+    const next = !asset.location_locked
+    try {
+      await api.post(`/equipment-movements/${asset.current_movement}/location-lock/`, { location_locked: next })
+      message.success(
+        next
+          ? 'Đã cố định thiết bị tại công trình trên phiếu'
+          : 'Đã bỏ cố định. Thiết bị đi theo người giữ giữa các công trình cùng loại.',
+      )
+      refreshAfterMovement()
+    } catch (err) {
+      message.error(errorText(err, 'Không cập nhật được'))
+    }
+  }
+
+  const handleLifecycleAction = async (asset, action) => {
+    try {
+      const res = await api.post(`/equipment-assets/${asset.id}/lifecycle-action/`, { action })
+      const repairId = res.data?.created_repair_id
+      const labels = {
+        repair_done: 'Đã đưa về kho (sửa xong)',
+        repair_failed: 'Đã chuyển sang Chờ thay thế',
+        cancel_replacement: 'Đã hủy chờ thay — về kho',
+        send_to_repair: repairId ? `Đã chuyển sang sửa chữa — phiếu #${repairId}` : 'Đã chuyển sang sửa chữa',
+        dispose: 'Đã thanh lý / ghi nhận thay thế',
+      }
+      message.success(labels[action] || 'Đã cập nhật trạng thái')
+      refreshAfterMovement()
+    } catch (err) {
+      message.error(errorText(err, 'Cập nhật thất bại'))
+    }
+  }
+
+  // ---------- Phiếu, lịch sử ----------
   const openSlipModal = async (slipCode, slipType = 'borrow') => {
     if (!slipCode) {
       message.warning('Không có số phiếu')
@@ -174,9 +429,7 @@ const MaterialsPage = () => {
     }
     setSlipModal({ open: true, loading: true, data: null })
     try {
-      const res = await api.get('/equipment-movements/slip/', {
-        params: { slip_code: slipCode, slip_type: slipType },
-      })
+      const res = await api.get('/equipment-movements/slip/', { params: { slip_code: slipCode, slip_type: slipType } })
       setSlipModal({ open: true, loading: false, data: res.data })
     } catch {
       message.error(slipType === 'return' ? 'Không tải được phiếu trả' : 'Không tải được phiếu mượn')
@@ -190,12 +443,7 @@ const MaterialsPage = () => {
       const res = await api.get(`/equipment-assets/${asset.id}/movements/`, { params: { page_size: 50 } })
       const data = getResponseData(res)
       const rows = Array.isArray(data) ? data : data?.results || []
-      const sorted = [...rows].sort((a, b) => {
-        const ta = a.checkout_at ? dayjs(a.checkout_at).valueOf() : a.id || 0
-        const tb = b.checkout_at ? dayjs(b.checkout_at).valueOf() : b.id || 0
-        return tb - ta
-      })
-      setHistoryModal({ open: true, asset, rows: sorted, loading: false })
+      setHistoryModal({ open: true, asset, rows, loading: false })
     } catch {
       message.error('Không tải được lịch sử')
       setHistoryModal({ open: true, asset, rows: [], loading: false })
@@ -212,19 +460,15 @@ const MaterialsPage = () => {
       message.success(
         task.task_type === 'return'
           ? `Đã xóa phiếu trả ${task.slip_code} — thiết bị mở lại trạng thái đang mượn`
-          : `Đã xóa phiếu mượn ${task.slip_code} — thiết bị về kho`
+          : `Đã xóa phiếu mượn ${task.slip_code} — thiết bị về kho`,
       )
       refreshAfterMovement()
     } catch (err) {
-      const data = err?.response?.data
-      const msg =
-        data?.detail ||
-        (typeof data === 'object' ? Object.values(data).flat().join(' ') : null) ||
-        'Xóa task thất bại'
-      message.error(msg)
+      message.error(errorText(err, 'Xóa phiếu thất bại'))
     }
   }
 
+  // ---------- Loại / thiết bị ----------
   const handleSaveCategory = async () => {
     try {
       const values = await categoryForm.validateFields()
@@ -232,6 +476,7 @@ const MaterialsPage = () => {
         name: values.name.trim(),
         code: values.code?.trim() || null,
         description: values.description || '',
+        stays_on_site: Boolean(values.stays_on_site),
       }
       if (categoryModal.editing) {
         await api.patch(`/equipment-asset-categories/${categoryModal.editing.id}/`, payload)
@@ -245,8 +490,7 @@ const MaterialsPage = () => {
       refreshInventory()
     } catch (err) {
       if (err?.errorFields) return
-      const data = err?.response?.data
-      message.error(data?.name?.[0] || data?.detail || 'Không lưu được loại')
+      message.error(errorText(err, 'Không lưu được loại'))
     }
   }
 
@@ -256,7 +500,7 @@ const MaterialsPage = () => {
       message.success('Đã xóa loại')
       refreshInventory()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không xóa được loại')
+      message.error(errorText(err, 'Không xóa được loại'))
     }
   }
 
@@ -282,197 +526,7 @@ const MaterialsPage = () => {
       refreshInventory()
     } catch (err) {
       if (err?.errorFields) return
-      const data = err?.response?.data
-      const msg =
-        typeof data === 'object' && data
-          ? Object.values(data).flat().join(' ')
-          : data?.detail || 'Không lưu được thiết bị'
-      message.error(msg)
-    }
-  }
-
-  const handleCheckout = async () => {
-    try {
-      const values = await checkoutForm.validateFields()
-      const uiDest = values.destination_type
-      const siteRef = values.site_ref
-
-      let destinationType = uiDest
-      let projectId = values.project_id || undefined
-      let constructionWorkId = values.construction_work_id || undefined
-      let repairId = values.repair_id || undefined
-
-      if (uiDest === 'construction_site') {
-        if (typeof siteRef === 'string' && siteRef.startsWith('project:')) {
-          destinationType = 'project'
-          projectId = Number(siteRef.split(':')[1]) || projectId
-          constructionWorkId = undefined
-          repairId = undefined
-        } else if (typeof siteRef === 'string' && siteRef.startsWith('construction:')) {
-          destinationType = 'construction'
-          constructionWorkId = Number(siteRef.split(':')[1]) || constructionWorkId
-          projectId = undefined
-          repairId = undefined
-        } else if (projectId) {
-          destinationType = 'project'
-          constructionWorkId = undefined
-          repairId = undefined
-        } else if (constructionWorkId) {
-          destinationType = 'construction'
-          projectId = undefined
-          repairId = undefined
-        } else {
-          message.warning('Chọn công trình')
-          return
-        }
-      } else if (uiDest === 'incident_repair') {
-        if (typeof siteRef === 'string' && siteRef.startsWith('repair:')) {
-          destinationType = 'repair'
-          repairId = Number(siteRef.split(':')[1]) || repairId
-          projectId = undefined
-          constructionWorkId = undefined
-        } else if (typeof siteRef === 'string' && siteRef.startsWith('incident:')) {
-          destinationType = 'incident'
-          repairId = undefined
-          projectId = undefined
-          constructionWorkId = undefined
-        } else if (repairId) {
-          destinationType = 'repair'
-          projectId = undefined
-          constructionWorkId = undefined
-        } else {
-          message.warning('Chọn công trình')
-          return
-        }
-      } else if (uiDest === 'maintenance' || uiDest === 'personal') {
-        destinationType = uiDest
-        projectId = undefined
-        constructionWorkId = undefined
-        repairId = undefined
-      }
-
-      const payload = {
-        asset_id: checkoutModal.asset.id,
-        destination_type: destinationType,
-        borrower_id: values.borrower_id,
-        project_id: projectId,
-        construction_work_id: constructionWorkId,
-        repair_id: repairId,
-        checkout_at: values.checkout_at ? values.checkout_at.toISOString() : undefined,
-        expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
-        condition_out: values.condition_out || 'good',
-        handover_notes_out: values.handover_notes_out || '',
-        purpose_label: values.purpose_label || '',
-        location_locked: Boolean(values.location_locked) && destinationType !== 'personal',
-      }
-      await api.post('/equipment-movements/checkout/', payload)
-      message.success('Đã xuất kho')
-      setCheckoutModal({ open: false, asset: null })
-      setBorrowerHint(null)
-      checkoutForm.resetFields()
-      refreshAfterMovement()
-    } catch (err) {
-      if (err?.errorFields) return
-      const data = err?.response?.data
-      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Xuất kho thất bại')
-    }
-  }
-
-  const handleCheckin = async () => {
-    try {
-      const values = await checkinForm.validateFields()
-      const movementId = checkinModal.asset?.current_movement
-      if (!movementId) {
-        message.error('Không tìm thấy phiếu mượn đang mở')
-        return
-      }
-      const res = await api.post(`/equipment-movements/${movementId}/checkin/`, {
-        condition_in: values.condition_in || 'good',
-        damage_flag: Boolean(values.damage_flag),
-        replace_flag: Boolean(values.replace_flag),
-        handover_notes_in: values.handover_notes_in || '',
-      })
-      const repairId = res.data?.created_repair_id
-      message.success(repairId ? `Đã trả kho — tạo phiếu sửa chữa #${repairId}` : 'Đã trả kho')
-      setCheckinModal({ open: false, asset: null })
-      checkinForm.resetFields()
-      refreshAfterMovement()
-    } catch (err) {
-      if (err?.errorFields) return
-      const data = err?.response?.data
-      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Trả kho thất bại')
-    }
-  }
-
-  const handleTransfer = async () => {
-    try {
-      const values = await transferForm.validateFields()
-      const movementId = transferModal.asset?.current_movement
-      if (!movementId) {
-        message.error('Không tìm thấy phiếu mượn đang mở')
-        return
-      }
-      await api.post(`/equipment-movements/${movementId}/transfer/`, {
-        destination_type: values.destination_type,
-        borrower_id: values.borrower_id,
-        project_id: values.project_id || undefined,
-        construction_work_id: values.construction_work_id || undefined,
-        expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
-        purpose_label: values.purpose_label || '',
-        handover_notes: values.handover_notes || '',
-        location_locked: Boolean(values.location_locked) && values.destination_type !== 'personal',
-      })
-      message.success('Đã chuyển thiết bị')
-      setTransferModal({ open: false, asset: null })
-      setBorrowerHint(null)
-      transferForm.resetFields()
-      refreshAfterMovement()
-    } catch (err) {
-      if (err?.errorFields) return
-      const data = err?.response?.data
-      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Chuyển thất bại')
-    }
-  }
-
-  const handleToggleLocationLock = async (asset) => {
-    const movementId = asset?.current_movement
-    if (!movementId) {
-      message.error('Không tìm thấy phiếu mượn đang mở')
-      return
-    }
-    const next = !asset.location_locked
-    try {
-      await api.post(`/equipment-movements/${movementId}/location-lock/`, {
-        location_locked: next,
-      })
-      message.success(
-        next
-          ? 'Đã cố định thiết bị tại công trình trên phiếu'
-          : 'Đã bỏ cố định. Thiết bị đi theo người giữ giữa các công trình cùng loại.',
-      )
-      refreshAfterMovement()
-    } catch (err) {
-      const data = err?.response?.data
-      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Không cập nhật được')
-    }
-  }
-
-  const handleLifecycleAction = async (asset, action) => {
-    try {
-      const res = await api.post(`/equipment-assets/${asset.id}/lifecycle-action/`, { action })
-      const repairId = res.data?.created_repair_id
-      const labels = {
-        repair_done: 'Đã đưa về kho (sửa xong)',
-        repair_failed: 'Đã chuyển sang Chờ thay thế',
-        cancel_replacement: 'Đã hủy chờ thay — về kho',
-        send_to_repair: repairId ? `Đã chuyển sang sửa chữa — phiếu #${repairId}` : 'Đã chuyển sang sửa chữa',
-        dispose: 'Đã thanh lý / ghi nhận thay thế',
-      }
-      message.success(labels[action] || 'Đã cập nhật trạng thái')
-      refreshAfterMovement()
-    } catch (err) {
-      const data = err?.response?.data
-      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Cập nhật thất bại')
+      message.error(errorText(err, 'Không lưu được thiết bị'))
     }
   }
 
@@ -492,13 +546,52 @@ const MaterialsPage = () => {
     setAssetModal({ open: true, categoryId: asset.category, editing: asset })
   }
 
-  // Deep-link: /materials?id=
-  useEffect(() => {
-    const raw = searchParams.get('id')
-    if (!raw) return
-    const id = Number(raw)
-    if (!Number.isFinite(id) || id <= 0) return
+  const openEditCategory = (row) => {
+    const cat = categories.find((c) => c.id === row.category_id)
+    categoryForm.setFieldsValue({
+      name: row.name,
+      code: row.code || cat?.code,
+      description: cat?.description,
+      stays_on_site: Boolean(cat?.stays_on_site),
+    })
+    setCategoryModal({ open: true, editing: { id: row.category_id, name: row.name } })
+  }
 
+  const handleUpdateNotes = async (asset, notes) => {
+    const next = (notes || '').trim()
+    const normalized = next === '—' ? '' : next
+    if ((asset.notes || '') === normalized) return
+    try {
+      await api.patch(`/equipment-assets/${asset.id}/`, { notes: normalized })
+      message.success('Đã cập nhật ghi chú')
+      refreshInventory()
+    } catch (err) {
+      message.error(errorText(err, 'Không cập nhật được ghi chú'))
+    }
+  }
+
+  /** Xóa lần lượt để biết chính xác cái nào lỗi (không dừng cả loạt khi một cái hỏng). */
+  const handleDeleteAssets = async (assets) => {
+    let ok = 0
+    const failed = []
+    for (const a of assets) {
+      try {
+        await api.delete(`/equipment-assets/${a.id}/`)
+        ok += 1
+      } catch (err) {
+        failed.push(`${a.asset_code || a.name}: ${errorText(err, 'lỗi')}`)
+      }
+    }
+    if (ok) message.success(ok === 1 ? 'Đã xóa thiết bị' : `Đã xóa ${ok} thiết bị`)
+    if (failed.length) message.error(failed.join(' · '))
+    setSelectedAssetKeys([])
+    refreshInventory()
+  }
+
+  // Deep-link: /materials?id=<asset>
+  useEffect(() => {
+    const id = Number(searchParams.get('id'))
+    if (!Number.isFinite(id) || id <= 0) return
     let cancelled = false
     ;(async () => {
       try {
@@ -516,171 +609,118 @@ const MaterialsPage = () => {
         }
       }
     })()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  const handleUpdateNotes = async (asset, notes) => {
-    const next = (notes || '').trim()
-    const normalized = next === '—' ? '' : next
-    if ((asset.notes || '') === normalized) return
-    try {
-      await api.patch(`/equipment-assets/${asset.id}/`, { notes: normalized })
-      message.success('Đã cập nhật ghi chú')
-      refreshInventory()
-    } catch (err) {
-      const data = err?.response?.data
-      message.error(
-        typeof data === 'object' && data
-          ? Object.values(data).flat().join(' ')
-          : data?.detail || 'Không cập nhật được ghi chú',
-      )
-    }
-  }
+  // ---------- Thẻ số liệu ----------
+  const statKey =
+    activeTab === 'loans'
+      ? loanFilter === 'all'
+        ? 'loans'
+        : 'attention'
+      : activeTab === 'assets'
+        ? filters.lifecycle_status === 'in_stock'
+          ? 'in_stock'
+          : filters.lifecycle_group === LIFECYCLE_GROUP_EXCEPTION
+            ? 'exception'
+            : null
+        : null
 
-  const handleSelectedEdit = () => {
-    if (selectedAssets.length !== 1) {
-      message.warning('Chọn đúng 1 thiết bị để sửa')
+  const onStatClick = (key) => {
+    if (key === 'loans' || key === 'attention') {
+      setLoanFilter(key === 'attention' ? 'attention' : 'all')
+      goTab('loans')
       return
     }
-    openEditAsset(selectedAssets[0])
+    const sameAgain = statKey === key
+    setFilters((f) => ({
+      ...f,
+      category_id: undefined,
+      lifecycle_status: !sameAgain && key === 'in_stock' ? 'in_stock' : undefined,
+      lifecycle_group: !sameAgain && key === 'exception' ? LIFECYCLE_GROUP_EXCEPTION : undefined,
+    }))
+    goTab('assets')
   }
 
-  const handleSelectedDelete = async () => {
-    const deletable = selectedAssets.filter((a) => a.lifecycle_status === 'in_stock')
-    if (!deletable.length) {
-      message.warning('Chỉ xóa được thiết bị đang trong kho')
-      return
-    }
-    if (deletable.length < selectedAssets.length) {
-      message.warning('Bỏ qua thiết bị không ở trạng thái trong kho')
-    }
-    try {
-      await Promise.all(deletable.map((a) => api.delete(`/equipment-assets/${a.id}/`)))
-      message.success(deletable.length === 1 ? 'Đã xóa thiết bị' : `Đã xóa ${deletable.length} thiết bị`)
-      setSelectedAssetKeys([])
-      refreshInventory()
-    } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không xóa được thiết bị')
-    }
-  }
+  const statItems = [
+    { key: 'total', label: 'Tổng thiết bị', value: stats?.total_active, tone: 'neutral', icon: <AppstoreOutlined /> },
+    { key: 'in_stock', label: 'Sẵn trong kho', value: stats?.in_stock, tone: 'success', icon: <InboxOutlined /> },
+    {
+      key: 'loans',
+      label: 'Đang cho mượn',
+      value: stats?.exported,
+      tone: 'info',
+      icon: <UserSwitchOutlined />,
+      hint: stats?.borrower_count ? `${stats.borrower_count} người đang giữ` : undefined,
+    },
+    {
+      key: 'attention',
+      label: 'Cần thu hồi',
+      value: stats?.attention?.any,
+      tone: 'danger',
+      icon: <ClockCircleOutlined />,
+      hint: stats?.attention
+        ? `${stats.attention.overdue} quá hạn · ${stats.attention.work_done} việc đã xong`
+        : undefined,
+    },
+    {
+      key: 'exception',
+      label: 'Cần xử lý',
+      value: stats?.exception,
+      tone: 'warning',
+      icon: <ToolOutlined />,
+      hint: 'Đang sửa / chờ thay',
+    },
+  ]
 
-  const openEditCategory = (row) => {
-    const cat = categories.find((c) => c.id === row.category_id)
-    categoryForm.setFieldsValue({
-      name: row.name,
-      code: row.code || cat?.code,
-      description: cat?.description,
-    })
-    setCategoryModal({ open: true, editing: { id: row.category_id, name: row.name } })
-  }
+  // ---------- Xuất file theo tab ----------
+  const historyRows = useMemo(
+    () => groupHistoryTasks(movementHistory, historySubTab).flatMap((t) => t.items || []),
+    [movementHistory, historySubTab],
+  )
+  const loansForExport =
+    loanFilter === 'overdue'
+      ? overdueLoans
+      : loanFilter === 'attention'
+        ? loans.filter((m) => (m.attention || []).length)
+        : loans
+  const exportItems =
+    activeTab === 'loans'
+      ? [
+          { key: 'excel', label: 'Excel — đang mượn', onClick: () => exportMovementsExcel(loansForExport, loanFilter === 'all' ? 'VatTu_DangMuon' : 'VatTu_CanThuHoi') },
+          { key: 'pdf', label: 'PDF — đang mượn', onClick: () => exportMovementsPdf(loansForExport, loanFilter === 'all' ? 'VẬT TƯ ĐANG CHO MƯỢN' : 'VẬT TƯ CẦN THU HỒI') },
+        ]
+      : activeTab === 'history'
+        ? [
+            {
+              key: 'excel',
+              label: 'Excel — lịch sử phiếu',
+              onClick: () => exportMovementsExcel(historyRows, historySubTab === 'borrow' ? 'VatTu_PhieuMuon' : 'VatTu_PhieuTra'),
+            },
+            {
+              key: 'pdf',
+              label: 'PDF — lịch sử phiếu',
+              onClick: () =>
+                exportMovementsPdf(
+                  historyRows,
+                  historySubTab === 'borrow' ? 'LỊCH SỬ PHIẾU MƯỢN VẬT TƯ' : 'LỊCH SỬ PHIẾU TRẢ VẬT TƯ',
+                ),
+            },
+          ]
+        : [
+            { key: 'excel', label: 'Excel — danh sách vật tư', onClick: () => exportAssetListExcel(tableRows) },
+            { key: 'pdf', label: 'PDF — danh sách vật tư', onClick: () => exportAssetListPdf(tableRows) },
+          ]
 
-  const openCheckoutModal = (row) => {
-    checkoutForm.resetFields()
-    setBorrowerHint(null)
-    checkoutForm.setFieldsValue({
-      destination_type: 'construction_site',
-      condition_out: 'good',
-      checkout_at: dayjs(),
-      location_locked: false,
-    })
-    setCheckoutModal({ open: true, asset: row })
-    ensureLookups()
-  }
-
-  const openCheckinModal = (row) => {
-    checkinForm.resetFields()
-    checkinForm.setFieldsValue({
-      condition_in: 'good',
-      damage_flag: false,
-      replace_flag: false,
-    })
-    setCheckinModal({ open: true, asset: row })
-  }
-
-  /** Mở modal trả từ dòng movement trên tab Lịch sử (id = movement đang open). */
-  const openCheckinFromMovement = (mov) => {
-    openCheckinModal({
-      name: mov.asset_name,
-      code: mov.asset_code,
-      current_movement: mov.id,
-    })
-  }
-
-  const openTransferModal = (row) => {
-    transferForm.resetFields()
-    setBorrowerHint(null)
-    transferForm.setFieldsValue({
-      destination_type: 'maintenance',
-      borrower_id: row.current_holder,
-      location_locked: Boolean(row.location_locked),
-    })
-    setTransferModal({ open: true, asset: row })
-    ensureLookups()
-    if (row.current_holder) {
-      fetchBorrowerContext(row.current_holder, 'maintenance', transferForm, row.checkout_at)
-    }
-  }
-
-  useEffect(() => {
-    const tab = searchParams.get('tab')
-    if (MATERIALS_TABS.has(tab) && tab !== activeTab) {
-      setActiveTab(tab)
-    }
-  }, [searchParams, activeTab])
-
-  useEffect(() => {
-    if (activeTab === 'overdue') ensureOverdueLoaded()
-    if (activeTab === 'history') ensureHistoryLoaded()
-  }, [activeTab, ensureOverdueLoaded, ensureHistoryLoaded])
-
-  const handleTabChange = (key) => {
-    setActiveTab(key)
-    if (key === 'overdue') ensureOverdueLoaded()
-    if (key === 'history') ensureHistoryLoaded()
-    const next = new URLSearchParams(searchParams)
-    if (key === 'assets') next.delete('tab')
-    else next.set('tab', key)
-    setSearchParams(next, { replace: true })
-  }
-
-  const historyExportRows = useMemo(() => {
-    const tasks = groupHistoryTasks(movementHistory, historySubTab)
-    return tasks.flatMap((t) => t.items || [])
-  }, [movementHistory, historySubTab])
-
-  const isBorrowHistory = historySubTab === 'borrow'
-  const historyExportPrefix = isBorrowHistory ? 'VatTu_PhieuMuon' : 'VatTu_PhieuTra'
-  const historyExportTitle = isBorrowHistory
-    ? 'LỊCH SỬ PHIẾU MƯỢN VẬT TƯ'
-    : 'LỊCH SỬ PHIẾU TRẢ VẬT TƯ'
-
-  const historyTabExtra = !isMobile && activeTab === 'history' ? (
-    <Space size={8} className="materials-tabs-extra">
-      <Button
-        icon={<FileExcelOutlined />}
-        onClick={() => exportMovementsExcel(historyExportRows, historyExportPrefix)}
-      >
-        Xuất Excel
-      </Button>
-      <Button
-        icon={<FilePdfOutlined />}
-        onClick={() => exportMovementsPdf(historyExportRows, historyExportTitle)}
-      >
-        Xuất PDF
-      </Button>
-    </Space>
-  ) : null
+  const attentionCount = loans.filter((m) => (m.attention || []).length).length
 
   const tabItems = [
     {
       key: 'assets',
-      label: (
-        <span>
-          <FolderOutlined style={{ marginRight: 6 }} />
-          Danh sách vật tư
-        </span>
-      ),
+      label: <TabLabel icon={<FolderOutlined />} label="Kho thiết bị" count={stats?.total_active} />,
       children: (
         <InventoryTab
           filters={filters}
@@ -695,14 +735,18 @@ const MaterialsPage = () => {
           canCreate={canCreate}
           canEdit={canEdit}
           canDelete={canDelete}
-          onEditSelected={handleSelectedEdit}
-          onDeleteSelected={handleSelectedDelete}
+          onBulkCheckout={openCheckout}
+          onBulkCheckin={(assets) => openCheckin(assets.map(assetToReturnItem))}
+          onDeleteAssets={handleDeleteAssets}
+          onEditAsset={openEditAsset}
+          onCategoryStatClick={applyCategoryStatFilter}
           onAddAsset={openAddAsset}
           onEditCategory={openEditCategory}
           onDeleteCategory={handleDeleteCategory}
-          onOpenCheckout={openCheckoutModal}
-          onOpenCheckin={openCheckinModal}
-          onOpenTransfer={openTransferModal}
+          onOpenCheckout={(row) => openCheckout([row])}
+          onOpenCheckin={(row) => openCheckin([assetToReturnItem(row)])}
+          onOpenTransfer={openTransfer}
+          onOpenExtend={(row) => openExtend([assetToReturnItem(row)])}
           onLifecycleAction={handleLifecycleAction}
           onOpenAssetHistory={openAssetHistory}
           onToggleLocationLock={handleToggleLocationLock}
@@ -711,13 +755,32 @@ const MaterialsPage = () => {
       ),
     },
     {
-      key: 'history',
+      key: 'loans',
       label: (
-        <span>
-          <HistoryOutlined style={{ marginRight: 6 }} />
-          Lịch sử mượn / trả
-        </span>
+        <TabLabel
+          icon={attentionCount ? <AlertOutlined /> : <UserSwitchOutlined />}
+          label="Đang mượn"
+          count={attentionCount ? `${loans.length} · ${attentionCount} cần thu hồi` : loans.length}
+          tone={attentionCount ? 'danger' : 'neutral'}
+        />
       ),
+      children: (
+        <LoansTab
+          loans={loans}
+          loading={loansLoading}
+          canEdit={canEdit}
+          filterMode={loanFilter}
+          setFilterMode={setLoanFilter}
+          onCheckin={(rows) => openCheckin(rows.map(movementToReturnItem))}
+          onExtend={(rows) => openExtend(rows.map(movementToReturnItem))}
+          onTransfer={(row) => openTransfer(movementToTransferAsset(row))}
+          onOpenSlip={openSlipModal}
+        />
+      ),
+    },
+    {
+      key: 'history',
+      label: <TabLabel icon={<HistoryOutlined />} label="Phiếu mượn / trả" />,
       children: (
         <HistoryTab
           historyFilters={historyFilters}
@@ -730,24 +793,11 @@ const MaterialsPage = () => {
           canDelete={canDelete}
           onOpenSlip={openSlipModal}
           onDeleteTask={handleDeleteTask}
-          onOpenCheckin={openCheckinFromMovement}
+          onOpenCheckin={(mov) => openCheckin([movementToReturnItem(mov)])}
           historySubTab={historySubTab}
           setHistorySubTab={setHistorySubTab}
         />
       ),
-    },
-    {
-      key: 'overdue',
-      label: (
-        <span>
-          <WarningOutlined style={{ marginRight: 6 }} />
-          Cảnh báo quá hạn{' '}
-          {(stats?.overdue ?? overdueTotal) > 0 && (
-            <Badge count={stats?.overdue ?? overdueTotal} size="small" overflowCount={999} />
-          )}
-        </span>
-      ),
-      children: <OverdueTab overdue={overdue} overdueTotal={overdueTotal} />,
     },
   ]
 
@@ -755,50 +805,33 @@ const MaterialsPage = () => {
     <div className="materials-page">
       <MaterialsHero
         canCreate={canCreate}
-        onExportExcel={() => exportAssetListExcel(tableRows)}
-        onExportPdf={() => exportAssetListPdf(tableRows)}
-        onRefresh={refreshAll}
+        canEdit={canEdit}
+        onCheckout={() => openCheckout([])}
+        onCheckin={() => {
+          openCheckin([])
+          if (!loans.length) message.info('Hiện không có thiết bị nào đang cho mượn')
+        }}
+        onAddAsset={() => openAddAsset(null)}
         onAddCategory={() => {
           categoryForm.resetFields()
           setCategoryModal({ open: true, editing: null })
         }}
-        onAddAsset={() => openAddAsset(null)}
+        onRefresh={refreshAll}
+        exportItems={exportItems}
       />
 
-      <MaterialsStats
-        categories={categories}
-        stats={stats}
-        filters={filters}
-        onFilterChange={(categoryId, stockScope) => {
-          applyCategoryStatFilter(categoryId, stockScope)
-          if (activeTab !== 'assets') {
-            setActiveTab('assets')
-            setSearchParams(
-              (prev) => {
-                const next = new URLSearchParams(prev)
-                next.set('tab', 'assets')
-                return next
-              },
-              { replace: true },
-            )
-          }
-        }}
-      />
+      <StatCards items={statItems} activeKey={statKey} onItemClick={onStatClick} loading={!stats} />
 
       <Card className="materials-panel">
-        <Tabs
-          className="materials-tabs"
-          activeKey={activeTab}
-          items={tabItems}
-          onChange={handleTabChange}
-          tabBarExtraContent={historyTabExtra}
-        />
+        <Tabs className="materials-tabs" activeKey={activeTab} items={tabItems} onChange={goTab} />
       </Card>
 
       <SlipModal
         open={slipModal.open}
         loading={slipModal.loading}
         data={slipModal.data}
+        canEdit={canEdit}
+        onReturnOpen={(rows) => openCheckin(rows.map(movementToReturnItem))}
         onCancel={() => setSlipModal({ open: false, loading: false, data: null })}
       />
 
@@ -828,8 +861,11 @@ const MaterialsPage = () => {
       />
 
       <CheckoutModal
-        open={checkoutModal.open}
-        asset={checkoutModal.asset}
+        open={checkoutOpen}
+        inStockAssets={inStockAssets}
+        categories={categories}
+        buildings={buildings}
+        submitting={submitting}
         form={checkoutForm}
         projects={projects}
         constructionWorks={constructionWorks}
@@ -841,7 +877,7 @@ const MaterialsPage = () => {
         onFetchBorrowerContext={(id, type) => fetchBorrowerContext(id, type, checkoutForm)}
         onOk={handleCheckout}
         onCancel={() => {
-          setCheckoutModal({ open: false, asset: null })
+          setCheckoutOpen(false)
           setBorrowerHint(null)
         }}
       />
@@ -850,14 +886,14 @@ const MaterialsPage = () => {
         open={transferModal.open}
         asset={transferModal.asset}
         form={transferForm}
+        submitting={submitting}
+        buildings={buildings}
         projects={projects}
         constructionWorks={constructionWorks}
         borrowerUsers={borrowerUsers}
         borrowerHint={borrowerHint}
         setBorrowerHint={setBorrowerHint}
-        onFetchBorrowerContext={(id, type) =>
-          fetchBorrowerContext(id, type, transferForm, transferModal.asset?.checkout_at)
-        }
+        onFetchBorrowerContext={(id, type) => fetchBorrowerContext(id, type, transferForm, transferModal.asset?.checkout_at)}
         onOk={handleTransfer}
         onCancel={() => {
           setTransferModal({ open: false, asset: null })
@@ -865,12 +901,21 @@ const MaterialsPage = () => {
         }}
       />
 
+      <ExtendModal
+        open={extendModal.open}
+        items={extendModal.items}
+        submitting={submitting}
+        onOk={handleExtend}
+        onCancel={() => setExtendModal({ open: false, items: [] })}
+      />
+
       <CheckinModal
         open={checkinModal.open}
-        asset={checkinModal.asset}
-        form={checkinForm}
+        items={checkinModal.items}
+        loans={loans}
+        submitting={submitting}
         onOk={handleCheckin}
-        onCancel={() => setCheckinModal({ open: false, asset: null })}
+        onCancel={() => setCheckinModal({ open: false, items: [] })}
       />
     </div>
   )

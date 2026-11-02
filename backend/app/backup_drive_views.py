@@ -1,4 +1,4 @@
-"""API Google Drive cho trang Backup. Chỉ quản trị viên, giống API backup."""
+"""API Google Drive cho trang Backup. Quyền system_backup: xem = Xem, cấu hình / đẩy / tải về = Sửa."""
 import logging
 import os
 
@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Backup
-from .permissions import IsAdminUser
+from .permissions import HasModulePermission
 from .serializers import BackupSerializer
 from .services import gdrive_backup, job_runs
 
@@ -19,7 +19,8 @@ def _bad_request(exc):
 
 
 class DriveSettingsView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
 
     def get(self, request):
         return Response(gdrive_backup.settings_payload(gdrive_backup.get_settings()))
@@ -36,7 +37,8 @@ class DriveSettingsView(APIView):
 
 
 class DriveCheckView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
 
     def post(self, request):
         try:
@@ -48,7 +50,8 @@ class DriveCheckView(APIView):
 
 
 class DriveSyncView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
 
     def post(self, request):
         if not job_runs.start_manual_run('drive_sync'):
@@ -57,7 +60,8 @@ class DriveSyncView(APIView):
 
 
 class DriveUploadView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
 
     def post(self, request, backup_id):
         backup = Backup.objects.filter(pk=backup_id).first()
@@ -76,7 +80,8 @@ class DriveUploadView(APIView):
 
 
 class DriveFilesView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
 
     def get(self, request):
         try:
@@ -102,7 +107,8 @@ class DriveFilesView(APIView):
 
 
 class DriveDownloadView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
 
     def post(self, request, file_id):
         try:

@@ -481,6 +481,7 @@ const ConstructionWorkFormModal = ({
             onChange={onDailyStaffingChange}
             busyMap={busyMap}
             canEdit
+            otSource={editingWork?.id ? { sourceType: 'construction', sourceId: editingWork.id } : null}
           />
 
         </FormSection>

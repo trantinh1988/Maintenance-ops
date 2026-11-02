@@ -1,34 +1,25 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
+import { Button, Card, Dropdown, Empty, Input, Modal, Select, Space, Spin, Table, Tag, message } from 'antd'
 import {
-  Card,
-  Table,
-  Tag,
-  Button,
-  Descriptions,
-  message,
-  Spin,
-  Empty,
-  Row,
-  Col,
-  Timeline,
-  Badge,
-  Space,
-  Select,
-  Input,
-  Modal,
-} from 'antd'
-import {
-  CheckCircleOutlined,
-  ClockCircleOutlined,
-  UserOutlined,
-  ToolOutlined,
   CalendarOutlined,
-  SaveOutlined,
+  ClockCircleOutlined,
   DeleteOutlined,
+  DownOutlined,
+  EditOutlined,
+  FileDoneOutlined,
+  FileProtectOutlined,
+  HistoryOutlined,
+  RightOutlined,
+  SaveOutlined,
+  SendOutlined,
+  ToolOutlined,
+  WarningOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
+import { StatCards } from '../components/ui'
+import { useModulePermission } from '../hooks/useModulePermission'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import { formatMaintenanceContractPeriod, isMaintenanceContractExpired } from './Maintenance/utils'
 import ExportMenuButton from './Maintenance/components/ExportMenuButton'
@@ -36,10 +27,24 @@ import { exportSystemDetailExcel } from './Maintenance/export/systemDetailReport
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import BuildingsPageShell from './buildings/components/BuildingsPageShell'
 import DrilldownToolbar from './buildings/components/DrilldownToolbar'
-import StatsChips from './buildings/components/StatsChips'
 import { loadSelection } from './buildings/utils/selectionStorage'
 import { resolveBuildingsReturnLocation } from './buildings/utils/urlSelection'
+import useBuildingDetail from './buildings/drilldown/useBuildingDetail'
+import RoundTrack from './buildings/drilldown/RoundTrack'
+import RecentCard from './buildings/drilldown/RecentCard'
+import {
+  INCIDENT_STATUS,
+  ROUND_META,
+  STATE_META,
+  paths,
+  systemStateText,
+  toneColor,
+} from './buildings/drilldown/drilldownModel'
+import './constructionOverview/overviewBoard.css'
+import './maintenanceOverview/maintenanceOverview.css'
+import './Maintenance/maintenance.css'
 import './buildings/buildings.css'
+import './buildings/drilldown/drilldown.css'
 
 const formatContractPeriodFromSchedule = (s) => {
   if (!s) return '—'
@@ -59,6 +64,12 @@ const SystemDetails = () => {
   const [contractSchedules, setContractSchedules] = useState([])
   const [contractNotes, setContractNotes] = useState('')
   const [notesSaving, setNotesSaving] = useState(false)
+  const { canCreate: canDispatch } = useModulePermission('assignments_maintenance')
+  // Tình trạng / đợt / sự cố theo cùng luật với Tổng quan (GET /maintenance-overview/buildings/:id/)
+  const { data: detail, loading: detailLoading } = useBuildingDetail(buildingId, {
+    systemTypeId: Number(systemTypeId) || null,
+    scheduleId: scheduleIdParam ? Number(scheduleIdParam) : null,
+  })
 
   const fetchContractSchedules = useCallback(async () => {
     try {
@@ -123,12 +134,6 @@ const SystemDetails = () => {
 
   useEffect(() => {
     fetchSystemDetails()
-    
-    const interval = setInterval(() => {
-      fetchSystemDetails(true)
-    }, 30000)
-
-    return () => clearInterval(interval)
   }, [fetchSystemDetails])
 
   const notesDirty = (contractNotes ?? '') !== (systemDetail?.notes ?? '')
@@ -218,15 +223,6 @@ const SystemDetails = () => {
         }
       },
     })
-  }
-
-  const getStatusColor = (statusColor) => {
-    const colors = {
-      green: '#52c41a',
-      yellow: '#faad14',
-      red: '#ff4d4f',
-    }
-    return colors[statusColor] || '#d9d9d9'
   }
 
   const getStatusText = (status) => {
@@ -583,136 +579,195 @@ const SystemDetails = () => {
       title: 'Tên thiết bị',
       dataIndex: 'name',
       key: 'name',
-      width: 200,
+      render: (text, r) => (
+        <div className="mnt-round-name">
+          <strong>{text}</strong>
+          {r.notes && <span>{r.notes}</span>}
+        </div>
+      ),
     },
+    { title: 'Model', dataIndex: 'model', key: 'model', width: 160, render: (text) => text || '—' },
+    { title: 'Số lượng', dataIndex: 'quantity', key: 'quantity', align: 'right', width: 90 },
     {
-      title: 'Model',
-      dataIndex: 'model',
-      key: 'model',
-      render: (text) => text || '-',
-    },
-    {
-      title: 'Số lượng',
-      dataIndex: 'quantity',
-      key: 'quantity',
-      align: 'center',
-      width: 100,
-    },
-    {
-      title: 'Trạng thái',
+      title: 'Tình trạng',
       dataIndex: 'status',
       key: 'status',
       width: 120,
       render: (status) => {
-        const colors = {
-          active: 'green',
-          inactive: 'default',
-          error: 'red',
-          maintenance: 'orange',
-        }
-        const labels = {
-          active: 'Hoạt động',
-          inactive: 'Ngừng hoạt động',
-          error: 'Lỗi',
-          maintenance: 'Bảo trì',
-        }
-        return <Tag color={colors[status]}>{labels[status] || status}</Tag>
+        const meta = {
+          active: ['success', 'Hoạt động'],
+          inactive: ['default', 'Ngừng'],
+          error: ['error', 'Lỗi'],
+          maintenance: ['warning', 'Bảo trì'],
+          warranty: ['processing', 'Bảo hành'],
+        }[status] || ['default', status]
+        return <Tag color={meta[0]}>{meta[1]}</Tag>
       },
     },
   ]
 
-  const handleBackToDashboard = () => {
-    navigate(`/buildings/${buildingId}/dashboard`, {
-      state: location.state,
+  const go = (path) => navigate(path, { state: location.state })
+  const handleBackToDashboard = () => go(paths.dashboard(buildingId))
+  const handleBackToBuildings = () => navigate(resolveBuildingsReturnLocation(location.state, loadSelection()))
+
+  const activeContractId = scheduleIdParam ? Number(scheduleIdParam) : systemDetail?.schedule_id
+  const selectedContract = contractSchedules.find((s) => s.id === activeContractId)
+  const selectedContractExpired = selectedContract ? isMaintenanceContractExpired(selectedContract) : false
+
+  // Tình trạng + các đợt theo cùng luật với Tổng quan / tab Quá hạn (services/maintenance_overview.py)
+  const sys = detail?.systems?.[0] || null
+  const row = sys?.status_row || null
+  const rounds = sys?.rounds || []
+  const stateMeta = sys?.state ? STATE_META[sys.state] : null
+  const line = sys ? systemStateText(sys) : null
+  const doneQty = rounds.filter((r) => r.status === 'done').length
+  const equipmentQty = (systemDetail?.equipment || []).reduce((sum, eq) => sum + (Number(eq.quantity) || 1), 0)
+
+  const uniqueHistory = (() => {
+    const seen = new Set()
+    return (systemDetail?.maintenance_history || []).filter((hItem) => {
+      const key = hItem.id ? `id_${hItem.id}` : `combo_${hItem.so_thu_tu_dot}_${hItem.start_date}_${hItem.completion_date || ''}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
     })
-  }
+  })()
 
-  const handleBackToBuildings = () => {
-    const returnTo = resolveBuildingsReturnLocation(location.state, loadSelection())
-    navigate(returnTo)
-  }
-
-  const nextMaintenanceValue = systemDetail
-    ? systemDetail.is_expired && systemDetail.plan_end_date
-      ? `Hết hạn ${formatDate(systemDetail.plan_end_date)}`
-      : systemDetail.contract_batches_completed
-        ? 'Đã hoàn thành'
-        : formatDate(systemDetail.next_maintenance_date)
-    : '—'
-
-  const nextMaintenanceColor = systemDetail
-    ? systemDetail.is_expired
-      ? '#ff4d4f'
-      : systemDetail.contract_batches_completed
-        ? '#52c41a'
-        : getStatusColor(systemDetail.status_color)
-    : '#faad14'
-
-  const kpiItems = systemDetail
+  const cards = systemDetail
     ? [
         {
-          key: 'equipment',
-          value: systemDetail.total_equipment ?? 0,
-          label: 'Thiết bị',
-          color: '#1677ff',
-          icon: <ToolOutlined />,
-        },
-        {
-          key: 'cycle',
-          value: systemDetail.maintenance_cycle_months || 0,
-          label: 'Chu kỳ',
-          color: '#722ed1',
+          key: 'state',
+          label: 'Tình trạng bảo trì',
+          value: selectedContractExpired ? 'HĐ đã hết hạn' : stateMeta?.label || (sys?.contract ? 'Chưa có đợt' : 'Chưa có HĐ'),
+          tone: selectedContractExpired ? 'neutral' : stateMeta?.tone || 'neutral',
           icon: <ClockCircleOutlined />,
-          suffix: ' tháng',
+          hint: !selectedContractExpired && line ? line.text : null,
+          go: () => go(sys?.state === 'overdue' ? paths.overdue(buildingId) : paths.plan(buildingId, systemTypeId)),
         },
         {
-          key: 'last',
-          value: formatDate(systemDetail.last_maintenance_date),
-          label: 'Gần nhất',
-          color: '#52c41a',
-          icon: <CheckCircleOutlined />,
-          wide: true,
-        },
-        {
-          key: 'next',
-          value: nextMaintenanceValue,
-          label: 'Kế tiếp',
-          color: nextMaintenanceColor,
+          key: 'rounds',
+          label: 'Tiến độ hợp đồng',
+          value: rounds.length ? `${doneQty}/${rounds.length} đợt` : '—',
+          tone: 'info',
           icon: <CalendarOutlined />,
-          wide: true,
-          title: systemDetail.is_expired
-            ? 'Đã hết hạn'
-            : getStatusText(systemDetail.maintenance_status),
+          hint: systemDetail.maintenance_cycle_months ? `Chu kỳ ${systemDetail.maintenance_cycle_months} tháng` : 'Chưa thiết lập chu kỳ',
+          go: () => go(paths.plan(buildingId, systemTypeId)),
+        },
+        {
+          key: 'equipment',
+          label: 'Thiết bị',
+          value: equipmentQty.toLocaleString('vi-VN'),
+          tone: systemDetail.error_equipment ? 'warning' : 'neutral',
+          icon: <ToolOutlined />,
+          hint: systemDetail.error_equipment ? `${systemDetail.error_equipment} thiết bị lỗi` : `${systemDetail.equipment?.length || 0} dòng khai báo`,
+          go: () => go(paths.equipment(buildingId, systemTypeId)),
+        },
+        {
+          key: 'reports',
+          label: `Biên bản ${new Date().getFullYear()}`,
+          value: sys?.reports_year ?? 0,
+          tone: sys?.missing_reports ? 'warning' : 'neutral',
+          icon: <FileDoneOutlined />,
+          hint: sys?.missing_reports ? `${sys.missing_reports} đợt xong chưa có biên bản` : 'Đợt xong đều có biên bản',
+          go: () => go(sys?.missing_reports ? paths.missingReports(buildingId) : paths.reports(buildingId, systemTypeId)),
+        },
+        {
+          key: 'contract',
+          label: 'Kỳ hợp đồng',
+          value: systemDetail.contract_end_date ? `đến ${formatDate(systemDetail.contract_end_date)}` : '—',
+          tone: selectedContractExpired ? 'danger' : sys?.contract?.state === 'expiring' ? 'warning' : 'neutral',
+          icon: <FileProtectOutlined />,
+          hint: systemDetail.contract_start_date ? `Từ ${formatDate(systemDetail.contract_start_date)}` : null,
+          go: () => go(paths.contracts()),
         },
       ]
     : []
+  const cardByKey = Object.fromEntries(cards.map((c) => [c.key, c]))
 
-  const activeContractId = scheduleIdParam
-    ? Number(scheduleIdParam)
-    : systemDetail?.schedule_id
-  const selectedContract = contractSchedules.find((s) => s.id === activeContractId)
-  const selectedContractExpired = selectedContract
-    ? isMaintenanceContractExpired(selectedContract)
-    : false
+  const roundColumns = [
+    { title: 'Đợt', dataIndex: 'dot', key: 'dot', width: 64, align: 'center' },
+    { title: 'Đến hạn', key: 'due', width: 110, render: (_, r) => formatDate(r.due_date) },
+    {
+      title: 'Ngày làm / lịch',
+      key: 'start',
+      width: 130,
+      render: (_, r) =>
+        r.status === 'done'
+          ? formatDate(r.done_date || r.start)
+          : ['scheduled', 'scheduled_late', 'in_progress'].includes(r.status)
+            ? formatDate(r.start)
+            : <span className="mnt-muted">—</span>,
+    },
+    {
+      title: 'Trạng thái',
+      key: 'status',
+      width: 170,
+      render: (_, r) => {
+        const meta = ROUND_META[r.status] || ROUND_META.planned
+        return (
+          <span className="buildings-state" style={{ '--tone': toneColor(meta.tone) }}>
+            {meta.label}
+            {r.status === 'overdue' && r.days != null ? ` ${Math.abs(r.days)} ngày` : ''}
+            {r.status === 'due' && r.days != null ? ` · còn ${r.days} ngày` : ''}
+          </span>
+        )
+      },
+    },
+    { title: 'Phụ trách', dataIndex: 'leader', key: 'leader', render: (v) => v || <span className="mnt-muted">—</span> },
+    {
+      title: 'Biên bản',
+      key: 'report',
+      width: 120,
+      render: (_, r) =>
+        r.status !== 'done' ? (
+          <span className="mnt-muted">—</span>
+        ) : r.has_report ? (
+          <Tag color="success">Đã có</Tag>
+        ) : (
+          <Button size="small" type="link" style={{ padding: 0 }} onClick={() => go(paths.missingReports(buildingId))}>
+            Thiếu — tải lên
+          </Button>
+        ),
+    },
+    {
+      title: '',
+      key: 'action',
+      width: 120,
+      align: 'right',
+      render: (_, r) =>
+        r.task_id ? (
+          <Button size="small" type="link" icon={<SendOutlined />} onClick={() => go(paths.task(r.task_id))}>
+            Mở việc
+          </Button>
+        ) : ['overdue', 'due'].includes(r.status) && canDispatch ? (
+          <Button size="small" type="link" icon={<SendOutlined />} onClick={() => go(paths.dispatch(buildingId, systemTypeId, r.dot))}>
+            Lên lịch
+          </Button>
+        ) : null,
+    },
+  ]
+
+  const linkMenu = {
+    items: [
+      { key: 'plan', icon: <CalendarOutlined />, label: 'Đợt bảo trì (Kế hoạch)', onClick: () => go(paths.plan(buildingId, systemTypeId)) },
+      { key: 'history', icon: <HistoryOutlined />, label: 'Lịch sử bảo trì', onClick: () => go(paths.history(buildingId)) },
+      { key: 'reports', icon: <FileDoneOutlined />, label: 'Biên bản bảo trì', onClick: () => go(paths.reports(buildingId, systemTypeId)) },
+      { key: 'equipment', icon: <ToolOutlined />, label: 'Quản lý thiết bị', onClick: () => go(paths.equipment(buildingId, systemTypeId)) },
+      { key: 'incident', icon: <WarningOutlined />, label: 'Ghi nhận sự cố mới', onClick: () => go(paths.newIncident()) },
+    ],
+  }
 
   const toolbarActions = (
     <Space size="small" wrap>
       {contractSchedules.length > 0 && (
         <>
-          <span style={{ fontSize: 12, color: '#8c8c8c', fontWeight: 600 }}>Kỳ HĐ:</span>
+          <span className="dd-label">Kỳ HĐ</span>
           <Select
             size="small"
             style={{ minWidth: 220 }}
-            value={
-              scheduleIdParam
-                ? Number(scheduleIdParam)
-                : systemDetail?.schedule_id ?? undefined
-            }
+            value={activeContractId ?? undefined}
             onChange={handleContractChange}
-            options={contractSchedules.map((s) => ({
-              value: s.id,
-              label: formatContractPeriodFromSchedule(s),
-            }))}
+            options={contractSchedules.map((s) => ({ value: s.id, label: formatContractPeriodFromSchedule(s) }))}
           />
           {selectedContract && (
             <Tag color={selectedContractExpired ? 'error' : 'success'}>
@@ -721,13 +776,22 @@ const SystemDetails = () => {
           )}
         </>
       )}
-      <ExportMenuButton
-        size="small"
-        disabled={!systemDetail}
-        onPrint={handlePrint}
-        onExcel={handleExportExcel}
-        onPdf={handleExportPDF}
-      />
+      <Dropdown menu={linkMenu} trigger={['click']}>
+        <Button size="small">
+          Mở trang <DownOutlined />
+        </Button>
+      </Dropdown>
+      {row?.state === 'overdue' && !row.scheduled && canDispatch && !selectedContractExpired && (
+        <Button
+          size="small"
+          type="primary"
+          icon={<SendOutlined />}
+          onClick={() => go(paths.dispatch(buildingId, systemTypeId, row.dot))}
+        >
+          Lên lịch điều phối
+        </Button>
+      )}
+      <ExportMenuButton size="small" disabled={!systemDetail} onPrint={handlePrint} onExcel={handleExportExcel} onPdf={handleExportPDF} />
     </Space>
   )
 
@@ -737,44 +801,19 @@ const SystemDetails = () => {
         backLabel="Quay lại Dashboard"
         onBack={handleBackToDashboard}
         breadcrumb={[
-          {
-            label: 'Công trình bảo trì',
-            onClick: handleBackToBuildings,
-          },
-          {
-            label: systemDetail?.building_name || 'Dashboard',
-            onClick: handleBackToDashboard,
-          },
+          { label: 'Công trình bảo trì', onClick: handleBackToBuildings },
+          { label: systemDetail?.building_name || 'Dashboard', onClick: handleBackToDashboard },
           { label: systemDetail?.system_name || 'Hệ thống' },
         ]}
-        title={
-          systemDetail
-            ? `Chi tiết Hệ thống: ${systemDetail.system_name}`
-            : 'Chi tiết Hệ thống'
-        }
+        title={systemDetail ? `${systemDetail.system_name} · ${systemDetail.building_name}` : 'Chi tiết hệ thống'}
         subtitle={
-          systemDetail ? (
+          detail?.building ? (
             <>
-              Siêu thị: {systemDetail.building_name}
-              {systemDetail.is_expired ? (
-                <Tag color="error" style={{ marginInlineStart: 4 }}>
-                  Đã hết hạn
-                </Tag>
-              ) : (
-                <Tag
-                  color={
-                    systemDetail.contract_batches_completed || systemDetail.status_color === 'green'
-                      ? 'success'
-                      : systemDetail.status_color === 'yellow'
-                        ? 'warning'
-                        : 'error'
-                  }
-                  style={{ marginInlineStart: 4 }}
-                >
-                  {systemDetail.contract_batches_completed
-                    ? 'Đã hoàn thành'
-                    : getStatusText(systemDetail.maintenance_status)}
-                </Tag>
+              {[detail.building.zone_name, detail.building.address].filter(Boolean).join(' · ')}
+              {stateMeta && !selectedContractExpired && (
+                <span className="buildings-state" style={{ '--tone': toneColor(stateMeta.tone), marginInlineStart: 8 }}>
+                  {stateMeta.label}
+                </span>
               )}
             </>
           ) : null
@@ -782,7 +821,7 @@ const SystemDetails = () => {
         actions={toolbarActions}
       />
 
-      {loading ? (
+      {loading && !systemDetail ? (
         <div className="buildings-drilldown__empty">
           <Spin size="large" />
         </div>
@@ -791,120 +830,105 @@ const SystemDetails = () => {
           <Empty description="Không tìm thấy dữ liệu" />
         </div>
       ) : (
-        <div className="buildings-drilldown__body">
-          <div className="buildings-drilldown__stats-row">
-            <StatsChips items={kpiItems} aria-label="Thống kê hệ thống" />
-          </div>
+        <div className="dd-body">
+          <StatCards loading={detailLoading && !detail} items={cards} onItemClick={(key) => cardByKey[key]?.go?.()} />
 
-          <div className="buildings-drilldown__section">
-            <Card className="buildings-tint-card buildings-tint-card--info">
-              <Descriptions title="Thông tin hệ thống" bordered column={{ xs: 1, sm: 2, md: 3 }}>
-                <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Tên hệ thống</span>}>
-                  <span style={{ fontWeight: 600 }}>{systemDetail.system_name}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Mã hệ thống</span>}>
-                  <span style={{ fontWeight: 600 }}>{systemDetail.system_code}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Chu kỳ bảo trì</span>}>
-                  <span style={{ fontWeight: 600 }}>
-                    {systemDetail.maintenance_cycle_months
-                      ? `${systemDetail.maintenance_cycle_months} tháng`
-                      : 'Chưa thiết lập'}
-                  </span>
-                </Descriptions.Item>
-                <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Bảo trì gần nhất</span>}>
-                  <span style={{ fontWeight: 600 }}>{formatDate(systemDetail.last_maintenance_date)}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Bảo trì kế tiếp</span>}>
-                  {systemDetail.is_expired && systemDetail.plan_end_date ? (
-                    <span style={{ color: '#ff4d4f', fontWeight: 600 }}>
-                      Hết hạn từ ngày {formatDate(systemDetail.plan_end_date)}
-                    </span>
-                  ) : systemDetail.contract_batches_completed ? (
-                    <span style={{ color: '#52c41a', fontWeight: 600 }}>Đã hoàn thành</span>
-                  ) : (
-                    <span style={{ color: getStatusColor(systemDetail.status_color), fontWeight: 600 }}>
-                      {formatDate(systemDetail.next_maintenance_date)}
-                    </span>
-                  )}
-                </Descriptions.Item>
-                <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Kỳ hợp đồng</span>}>
-                  <span style={{ fontWeight: 600 }}>
-                    {systemDetail.contract_start_date && systemDetail.contract_end_date
-                      ? `${formatDate(systemDetail.contract_start_date)} – ${formatDate(systemDetail.contract_end_date)}`
-                      : systemDetail.plan_end_date
-                        ? `– ${formatDate(systemDetail.plan_end_date)}`
-                        : 'Chưa thiết lập'}
-                  </span>
-                </Descriptions.Item>
-                <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Trạng thái bảo trì</span>}>
-                  <Tag color={systemDetail.status_color} style={{ fontWeight: 600 }}>
-                    {getStatusText(systemDetail.maintenance_status)}
-                  </Tag>
-                </Descriptions.Item>
-              </Descriptions>
-            </Card>
-          </div>
-
-          <Row gutter={[16, 16]} className="buildings-drilldown__section buildings-drilldown__pair">
-            <Col xs={24} lg={12}>
+          <div className="cov-grid">
+            <div className="cov-span-8">
               <Card
-                className="buildings-tint-card buildings-tint-card--batches"
-                title="Danh sách đợt bảo trì"
+                size="small"
+                className="cov-card dd-card"
+                title={
+                  <span className="cov-card-title">
+                    <CalendarOutlined /> Tiến độ các đợt của hợp đồng
+                  </span>
+                }
                 extra={
-                  systemDetail.maintenance_batches?.length > 0 ? (
-                    <Tag color="orange">{systemDetail.maintenance_batches.length} đợt</Tag>
-                  ) : null
+                  <Button type="link" size="small" onClick={() => go(paths.plan(buildingId, systemTypeId))}>
+                    Mở trên Kế hoạch <RightOutlined />
+                  </Button>
                 }
               >
-                {systemDetail.maintenance_batches && systemDetail.maintenance_batches.length > 0 ? (
-                  <ul style={{ margin: 0, paddingLeft: 20, listStyle: 'none' }}>
-                    {systemDetail.maintenance_batches.map((batch, index) => (
-                      <li
-                        key={index}
-                        style={{
-                          marginBottom: 10,
-                          paddingLeft: 0,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span style={{ fontSize: 14 }}>
-                          Bảo trì đợt {batch.so_thu_tu_dot}
-                          {batch.start_date != null
-                            ? ` – Ngày bắt đầu ${formatDate(batch.start_date)}`
-                            : ' – Chưa có ngày'}
-                        </span>
-                        <Tag color={batch.is_completed ? 'success' : 'default'}>
-                          {batch.is_completed ? 'Đã thực hiện' : 'Chưa thực hiện'}
-                        </Tag>
-                      </li>
-                    ))}
-                  </ul>
+                {rounds.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có đợt bảo trì cho kỳ hợp đồng này" />
                 ) : (
-                  <Empty description="Chưa có đợt bảo trì" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                  <>
+                    <div className="dd-track-wrap">
+                      <RoundTrack
+                        size="large"
+                        rounds={rounds}
+                        onSelect={(r) => (r.task_id ? go(paths.task(r.task_id)) : null)}
+                      />
+                    </div>
+                    <Table
+                      size="small"
+                      rowKey="dot"
+                      columns={roundColumns}
+                      dataSource={rounds}
+                      pagination={false}
+                      scroll={{ x: 820 }}
+                      rowClassName={(r) => (['overdue', 'scheduled_late'].includes(r.status) ? 'dd-row-alert' : '')}
+                    />
+                  </>
                 )}
               </Card>
-            </Col>
-            <Col xs={24} lg={12}>
+            </div>
+
+            <div className="cov-span-4 dd-stack">
               <Card
-                className="buildings-tint-card buildings-tint-card--notes"
-                title="Ghi chú"
+                size="small"
+                className="cov-card dd-card"
+                title={
+                  <span className="cov-card-title">
+                    <FileProtectOutlined /> Hợp đồng
+                  </span>
+                }
+                extra={
+                  <Button type="link" size="small" onClick={() => go(paths.contracts())}>
+                    Thời hạn HĐ <RightOutlined />
+                  </Button>
+                }
+              >
+                <dl className="dd-facts">
+                  <dt>Kỳ hợp đồng</dt>
+                  <dd>
+                    {systemDetail.contract_start_date && systemDetail.contract_end_date
+                      ? `${formatDate(systemDetail.contract_start_date)} – ${formatDate(systemDetail.contract_end_date)}`
+                      : 'Chưa thiết lập'}
+                  </dd>
+                  <dt>Chu kỳ</dt>
+                  <dd>{systemDetail.maintenance_cycle_months ? `${systemDetail.maintenance_cycle_months} tháng / đợt` : '—'}</dd>
+                  <dt>Làm gần nhất</dt>
+                  <dd>{formatDate(row?.last_done_date || systemDetail.last_maintenance_date)}</dd>
+                  <dt>Đợt cần theo dõi</dt>
+                  <dd style={line && line.tone !== 'neutral' ? { color: toneColor(line.tone) } : undefined}>
+                    {selectedContractExpired ? 'HĐ đã hết hạn' : line?.text || '—'}
+                  </dd>
+                  {sys?.contracts?.length > 1 && (
+                    <>
+                      <dt>Các kỳ HĐ</dt>
+                      <dd>{sys.contracts.length} kỳ — đổi ở ô "Kỳ HĐ" phía trên</dd>
+                    </>
+                  )}
+                </dl>
+              </Card>
+
+              <Card
+                size="small"
+                className="cov-card dd-card"
+                title={
+                  <span className="cov-card-title">
+                    <EditOutlined /> Ghi chú kỳ hợp đồng
+                  </span>
+                }
                 extra={
                   systemDetail.notes_updated_at ? (
-                    <span style={{ fontSize: 12, color: '#888' }}>
-                      Cập nhật: {formatDateTime(systemDetail.notes_updated_at)}
-                    </span>
+                    <span className="cov-muted">Cập nhật {formatDateTime(systemDetail.notes_updated_at)}</span>
                   ) : null
                 }
               >
                 {!systemDetail.schedule_id ? (
-                  <Empty
-                    description="Chưa có kỳ hợp đồng — không thể ghi chú"
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  />
+                  <Empty description="Chưa có kỳ hợp đồng — không thể ghi chú" image={Empty.PRESENTED_IMAGE_SIMPLE} />
                 ) : canEditNotes ? (
                   <>
                     <TextArea
@@ -918,184 +942,90 @@ const SystemDetails = () => {
                       style={{ marginBottom: 12 }}
                     />
                     <Space>
-                      <Button
-                        type="primary"
-                        icon={<SaveOutlined />}
-                        onClick={handleSaveNotes}
-                        loading={notesSaving}
-                        disabled={!notesDirty}
-                      >
+                      <Button type="primary" size="small" icon={<SaveOutlined />} onClick={handleSaveNotes} loading={notesSaving} disabled={!notesDirty}>
                         Lưu
                       </Button>
-                      <Button
-                        danger
-                        icon={<DeleteOutlined />}
-                        onClick={handleDeleteNotes}
-                        loading={notesSaving}
-                        disabled={!contractNotes?.trim()}
-                      >
+                      <Button danger size="small" icon={<DeleteOutlined />} onClick={handleDeleteNotes} loading={notesSaving} disabled={!contractNotes?.trim()}>
                         Xóa
                       </Button>
                     </Space>
                   </>
                 ) : contractNotes?.trim() ? (
-                  <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.6 }}>
-                    {contractNotes}
-                  </div>
+                  <div className="dd-notes">{contractNotes}</div>
                 ) : (
                   <Empty description="Chưa có ghi chú" image={Empty.PRESENTED_IMAGE_SIMPLE} />
                 )}
               </Card>
-            </Col>
-          </Row>
+            </div>
 
-          <Row gutter={[16, 16]} className="buildings-drilldown__section">
-            <Col span={24}>
+            <div className="cov-span-8">
               <Card
-                className="buildings-tint-card buildings-tint-card--history"
-                title="Lịch sử bảo trì"
+                size="small"
+                className="cov-card dd-card"
+                title={
+                  <span className="cov-card-title">
+                    <ToolOutlined /> Thiết bị
+                    <span className="cov-card-count">{equipmentQty.toLocaleString('vi-VN')}</span>
+                  </span>
+                }
                 extra={
-                  <Badge
-                    count={(() => {
-                      if (!systemDetail.maintenance_history || systemDetail.maintenance_history.length === 0) {
-                        return 0
-                      }
-                      const seen = new Set()
-                      return systemDetail.maintenance_history.filter((history) => {
-                        const key = history.id
-                          ? `id_${history.id}`
-                          : `combo_${history.so_thu_tu_dot}_${history.start_date}_${history.completion_date || ''}`
-                        if (seen.has(key)) {
-                          return false
-                        }
-                        seen.add(key)
-                        return true
-                      }).length
-                    })()}
-                    showZero
-                    style={{ backgroundColor: '#52c41a' }}
-                  />
+                  <Button type="link" size="small" onClick={() => go(paths.equipment(buildingId, systemTypeId))}>
+                    Quản lý thiết bị <RightOutlined />
+                  </Button>
                 }
               >
-                {systemDetail.maintenance_history && systemDetail.maintenance_history.length > 0 ? (
-                  <Timeline
-                    items={(() => {
-                      const seen = new Set()
-                      const uniqueHistory = systemDetail.maintenance_history.filter((history) => {
-                        const key = history.id
-                          ? `id_${history.id}`
-                          : `combo_${history.so_thu_tu_dot}_${history.start_date}_${history.completion_date || ''}`
-                        if (seen.has(key)) {
-                          return false
-                        }
-                        seen.add(key)
-                        return true
-                      })
-
-                      return uniqueHistory.map((history, index) => {
-                        let statusColor = 'gray'
-                        let statusText = getStatusLabel(history.status)
-
-                        if (history.status === 'done' || history.status === 'completed') {
-                          statusColor = 'green'
-                          if (history.trang_thai === 'late') {
-                            statusText = 'Hoàn thành (Trễ)'
-                          } else if (history.trang_thai === 'early') {
-                            statusText = 'Hoàn thành (Sớm)'
-                          } else if (history.trang_thai === 'on_time') {
-                            statusText = 'Hoàn thành (Đúng hạn)'
-                          }
-                        } else if (history.status === 'in_progress') {
-                          statusColor = 'blue'
-                        }
-
-                        return {
-                          key: history.id ? `id_${history.id}` : `history_${index}`,
-                          color: statusColor,
-                          children: (
-                            <div>
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  marginBottom: 4,
-                                }}
-                              >
-                                <strong>
-                                  {history.so_thu_tu_dot ? `Đợt ${history.so_thu_tu_dot} — ` : ''}
-                                  {formatDate(history.start_date)}
-                                </strong>
-                                <Tag color={statusColor}>{statusText}</Tag>
-                              </div>
-                              {history.completion_date && (
-                                <div style={{ fontSize: 12, color: '#666', marginBottom: 4 }}>
-                                  Hoàn thành: {formatDate(history.completion_date)}
-                                </div>
-                              )}
-                              {history.personnel_list && history.personnel_list.length > 0 ? (
-                                <div style={{ marginBottom: 4 }}>
-                                  <div
-                                    style={{
-                                      fontSize: 12,
-                                      color: '#666',
-                                      marginBottom: 4,
-                                      fontWeight: 500,
-                                    }}
-                                  >
-                                    Nhân viên thực hiện:
-                                  </div>
-                                  {history.personnel_list.map((person, idx) => (
-                                    <Tag key={idx} style={{ marginBottom: 4 }}>
-                                      <UserOutlined style={{ marginRight: 4 }} />
-                                      {person.user_name}
-                                    </Tag>
-                                  ))}
-                                </div>
-                              ) : null}
-                              {history.work_description && (
-                                <div
-                                  style={{
-                                    fontSize: 12,
-                                    color: '#666',
-                                    marginTop: 4,
-                                    fontStyle: 'italic',
-                                  }}
-                                >
-                                  {history.work_description}
-                                </div>
-                              )}
-                            </div>
-                          ),
-                        }
-                      })
-                    })()}
+                {systemDetail.equipment?.length ? (
+                  <Table
+                    columns={columns}
+                    dataSource={systemDetail.equipment}
+                    rowKey="id"
+                    size="small"
+                    pagination={{ pageSize: 10, showSizeChanger: true, showTotal: (total) => `${total} dòng thiết bị` }}
                   />
                 ) : (
-                  <Empty description="Chưa có lịch sử bảo trì" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa khai báo thiết bị cho hệ thống này">
+                    <Button size="small" onClick={() => go(paths.equipment(buildingId, systemTypeId))}>
+                      Khai báo thiết bị
+                    </Button>
+                  </Empty>
                 )}
               </Card>
-            </Col>
-          </Row>
+            </div>
 
-          <div className="buildings-drilldown__section">
-            <Card
-              className="buildings-tint-card buildings-tint-card--equipment"
-              title="Danh sách thiết bị"
-              extra={<Tag color="blue">{systemDetail.equipment.length} thiết bị</Tag>}
-            >
-              <Table
-                columns={columns}
-                dataSource={systemDetail.equipment}
-                rowKey="id"
-                pagination={{
-                  pageSize: 10,
-                  showSizeChanger: true,
-                  showTotal: (total) => `Tổng ${total} thiết bị`,
-                }}
-                size="middle"
+            <div className="cov-span-4 dd-stack">
+              <RecentCard
+                title="Lịch sử bảo trì"
+                icon={<HistoryOutlined />}
+                empty="Chưa có lần bảo trì nào"
+                onViewAll={() => go(paths.history(buildingId))}
+                items={uniqueHistory.slice(0, 8).map((hItem, idx) => ({
+                  key: hItem.id || idx,
+                  title: `${hItem.so_thu_tu_dot ? `Đợt ${hItem.so_thu_tu_dot} · ` : ''}${formatDate(hItem.start_date)}`,
+                  sub:
+                    (hItem.personnel_list || []).map((pp) => pp.user_name).join(', ') ||
+                    hItem.user_name ||
+                    'Chưa có nhân sự',
+                  side: getStatusLabel(hItem.status),
+                  sideTone: ['done', 'completed'].includes(String(hItem.status)) ? 'success' : 'info',
+                  sideSub: hItem.completion_date ? `Xong ${formatDate(hItem.completion_date)}` : null,
+                  onClick: hItem.id ? () => go(paths.task(hItem.id)) : undefined,
+                }))}
               />
-            </Card>
+              <RecentCard
+                title="Sự cố của hệ thống"
+                icon={<WarningOutlined />}
+                empty="Chưa có sự cố"
+                items={(detail?.incidents || []).map((i) => ({
+                  key: i.id,
+                  title: i.title,
+                  sub: i.leader_name || '',
+                  side: INCIDENT_STATUS[i.status]?.label || i.status,
+                  sideTone: INCIDENT_STATUS[i.status]?.tone,
+                  sideSub: formatDate(i.created_at),
+                  onClick: () => go(paths.incident(i.id)),
+                }))}
+              />
+            </div>
           </div>
         </div>
       )}

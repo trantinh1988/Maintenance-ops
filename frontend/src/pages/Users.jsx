@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Card, Tabs, message } from 'antd'
+import { Alert, Card, Tabs, message } from 'antd'
 import { SafetyOutlined, SettingOutlined } from '@ant-design/icons'
 import api, { getApiErrorMessage, getResponseData } from '../utils/api'
 import {
@@ -21,6 +21,7 @@ import RoleTab from './users/tabs/RoleTab'
 import UserFormModal from './users/modals/UserFormModal'
 import RoleFormModal from './users/modals/RoleFormModal'
 import { useModulePermission } from '../hooks/useModulePermission'
+import { isAdminRole } from '../utils/permissions'
 
 const EMPTY_ROLE_FILTERS = {
   query: '',
@@ -32,7 +33,13 @@ const EMPTY_ROLE_FILTERS = {
 
 const Users = () => {
   const currentUser = useAuthStore((state) => state.user)
-  const { canCreate, canEdit, canDelete } = useModulePermission('users_admin')
+  const modulePerms = useModulePermission('users_admin')
+  // Tài khoản đăng nhập và ma trận vai trò chỉ Quản trị viên được ghi (backend chặn leo quyền);
+  // vai trò khác có quyền users_admin chỉ xem.
+  const isAdmin = isAdminRole(currentUser)
+  const canCreate = modulePerms.canCreate && isAdmin
+  const canEdit = modulePerms.canEdit && isAdmin
+  const canDelete = modulePerms.canDelete && isAdmin
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(false)
   const [roles, setRoles] = useState([])
@@ -283,6 +290,15 @@ const Users = () => {
   return (
     <div style={{ minHeight: '100%' }}>
       <Card>
+        {!isAdmin && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Chế độ chỉ xem"
+            description="Chỉ Quản trị viên được tạo, sửa tài khoản đăng nhập và thay đổi quyền của vai trò."
+          />
+        )}
         <Tabs
           className="users-tabs users-page-tabs"
           activeKey={activeTab}

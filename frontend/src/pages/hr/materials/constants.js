@@ -1,12 +1,17 @@
+/**
+ * Trạng thái vòng đời thiết bị — màu theo ý nghĩa (constants/statusTones):
+ * xanh lá = sẵn trong kho, xanh = đang ở chỗ người mượn, cam = hỏng đang sửa, đỏ = chờ thay.
+ */
 export const LIFECYCLE_LABELS = {
-  in_stock: { color: 'green', text: 'Trong kho' },
-  allocated_project: { color: 'blue', text: 'Đang cấp dự án' },
-  allocated_maintenance: { color: 'cyan', text: 'Đang cấp bảo trì' },
-  allocated_incident: { color: 'purple', text: 'Đang cấp sự cố' },
-  allocated_construction: { color: 'geekblue', text: 'Đang cấp thi công' },
-  allocated_personal: { color: 'lime', text: 'Đang cấp cá nhân' },
-  under_repair: { color: 'orange', text: 'Đang sửa chữa' },
-  pending_replacement: { color: 'magenta', text: 'Chờ thay thế' },
+  in_stock: { color: 'success', text: 'Trong kho' },
+  allocated_project: { color: 'processing', text: 'Đang cấp dự án' },
+  allocated_maintenance: { color: 'processing', text: 'Đang cấp bảo trì' },
+  allocated_incident: { color: 'processing', text: 'Đang cấp sự cố' },
+  allocated_construction: { color: 'processing', text: 'Đang cấp thi công' },
+  allocated_personal: { color: 'processing', text: 'Đang cấp cá nhân' },
+  allocated_repair: { color: 'processing', text: 'Đang cấp sửa chữa' },
+  under_repair: { color: 'warning', text: 'Đang sửa chữa' },
+  pending_replacement: { color: 'error', text: 'Chờ thay thế' },
 }
 
 export const DEST_OPTIONS = [
@@ -39,6 +44,7 @@ export const ALLOCATED_STATUSES = [
   'allocated_incident',
   'allocated_construction',
   'allocated_personal',
+  'allocated_repair',
 ]
 
 /** Filter đặc biệt: thiết bị chưa gắn loại */
@@ -46,6 +52,9 @@ export const UNCATEGORIZED_CATEGORY_ID = 'uncategorized'
 
 /** Filter nhóm lifecycle: mọi trạng thái đang xuất kho (allocated_*) */
 export const LIFECYCLE_GROUP_EXPORTED = 'exported'
+
+/** Filter nhóm lifecycle: thiết bị hỏng cần xử lý (đang sửa / chờ thay) */
+export const LIFECYCLE_GROUP_EXCEPTION = 'exception'
 
 export const EXCEPTION_STATUSES = ['under_repair', 'pending_replacement']
 
@@ -88,6 +97,45 @@ export const CONDITION_LABELS = {
   good: 'Tốt',
   fair: 'Khá',
   damaged: 'Hư hỏng',
+}
+
+export const CONDITION_OPTIONS = Object.entries(CONDITION_LABELS).map(([value, label]) => ({ value, label }))
+
+/** Kết quả kiểm tra khi nhận trả — một lựa chọn thay cho tình trạng + 2 ô tích cũ */
+export const RETURN_OUTCOMES = [
+  { value: 'good', label: 'Tốt', tone: 'success', payload: { condition_in: 'good' } },
+  { value: 'fair', label: 'Khá (hao mòn)', tone: 'neutral', payload: { condition_in: 'fair' } },
+  {
+    value: 'repair',
+    label: 'Hư hỏng — lập phiếu sửa chữa',
+    tone: 'warning',
+    payload: { condition_in: 'damaged', damage_flag: true },
+  },
+  {
+    value: 'replace',
+    label: 'Hỏng — chờ thay thế',
+    tone: 'danger',
+    payload: { condition_in: 'damaged', replace_flag: true },
+  },
+]
+
+/** Lý do phiếu đang mở cần thủ kho chú ý (backend warehouse_attention.py) */
+export const ATTENTION_LABELS = {
+  overdue: 'Quá hạn trả',
+  work_done: 'Việc đã xong, chưa trả',
+  holder_inactive: 'Người giữ đã nghỉ / ngừng',
+}
+
+/** Thiết bị xuất ra: cố định tại công trình hay đi theo người mượn */
+export const LOCATION_MODE_OPTIONS = [
+  { value: 'auto', label: 'Theo loại vật tư' },
+  { value: 'lock', label: 'Cố định tại công trình' },
+  { value: 'follow', label: 'Đi theo người mượn' },
+]
+
+export const REPAIR_STATUS_LABELS = {
+  received: 'Chờ thực hiện',
+  in_progress: 'Đang làm',
 }
 
 /** Bảng màu cố định cho loại vật tư — lặp theo index/id để dễ nhận diện. */

@@ -34,7 +34,16 @@ import {
   getConstructionTimelineColor,
   getConstructionTimelineProgress,
   getConstructionTimelineTooltip,
+  getConstructionDueInfo,
 } from '../../../utils/constructionWorkDisplayUtils'
+import { StatusTag } from '../../../components/ui'
+
+/** Nhãn quá hạn / trễ bắt đầu / hết hạn hôm nay cho hạng mục đang mở */
+const DueBadge = ({ work }) => {
+  const due = getConstructionDueInfo(work)
+  if (!due || !['overdue', 'late_start', 'due_today'].includes(due.kind)) return null
+  return <StatusTag tone={due.tone}>{due.label}</StatusTag>
+}
 import { useModulePermission } from '../../../hooks/useModulePermission'
 import { isProjectManagerRole } from '../../../utils/permissions'
 import ListPaginationBar from '../../../components/incidentsRepairs/ListPaginationBar'
@@ -204,6 +213,7 @@ const MobileConstructionWorkCard = ({
         >
           {getConstructionStatusLabel(work.status)}
         </Tag>
+        <DueBadge work={work} />
       </div>
 
       <Tooltip
@@ -312,6 +322,7 @@ const MobileConstructionWorkListRow = ({
           >
             {getConstructionStatusLabel(work.status)}
           </Tag>
+          <DueBadge work={work} />
         </div>
         <div className="cw-mobile-row-title" onClick={() => onView(work)}>
           <HomeOutlined style={{ color: '#1677ff', marginRight: 4, fontSize: 12 }} />

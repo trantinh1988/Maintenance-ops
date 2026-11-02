@@ -44,7 +44,7 @@ const formatTime = (value) => (value ? dayjs(value).format('HH:mm DD/MM/YYYY') :
  * Cấu hình đẩy bản backup lên Google Drive (Shared Drive của Google Workspace).
  * Khóa service account chỉ gửi lên khi chọn file mới; máy chủ không bao giờ trả lại khóa.
  */
-const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange }) => {
+const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange, canEdit = true }) => {
   const [form] = Form.useForm()
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -172,7 +172,7 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange }) => {
       {settings?.last_error ? (
         <Alert type="error" showIcon style={{ marginBottom: 12 }} message={settings.last_error} />
       ) : null}
-      <Form form={form} layout="vertical" className="bk-compact-form">
+      <Form form={form} layout="vertical" className="bk-compact-form" disabled={!canEdit}>
         <Row gutter={12}>
           <Col span={12}>
             <Form.Item name="is_active" label="Tự đẩy bản mới" valuePropName="checked">
@@ -191,7 +191,7 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange }) => {
         </Row>
         <Form.Item label="Khóa service account (JSON)">
           <div className="bk-key-row">
-            <Upload accept=".json,application/json" beforeUpload={readKeyFile} showUploadList={false} maxCount={1}>
+            <Upload accept=".json,application/json" beforeUpload={readKeyFile} showUploadList={false} maxCount={1} disabled={!canEdit}>
               <Button icon={<KeyOutlined />}>{settings?.credentials_set ? 'Thay khóa' : 'Chọn file khóa'}</Button>
             </Upload>
             <Text type="secondary" ellipsis={{ tooltip: true }} className="bk-key-name">
@@ -235,18 +235,20 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange }) => {
       <div className="bk-card-footer">
         <Space size={[8, 8]} wrap>
           <Tooltip title="Kiểm tra kết nối">
-            <Button icon={<ApiOutlined />} loading={checking} onClick={check} disabled={!settings?.credentials_set} aria-label="Kiểm tra kết nối" />
+            <Button icon={<ApiOutlined />} loading={checking} onClick={check} disabled={!canEdit || !settings?.credentials_set} aria-label="Kiểm tra kết nối" />
           </Tooltip>
           <Tooltip title="Đồng bộ ngay">
-            <Button icon={<CloudSyncOutlined />} loading={syncing} onClick={syncNow} disabled={!ready} aria-label="Đồng bộ ngay" />
+            <Button icon={<CloudSyncOutlined />} loading={syncing} onClick={syncNow} disabled={!canEdit || !ready} aria-label="Đồng bộ ngay" />
           </Tooltip>
           <Button icon={<FolderOpenOutlined />} onClick={onOpenFiles} disabled={!connected}>
             Bản trên Drive
           </Button>
         </Space>
-        <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>
-          Lưu
-        </Button>
+        {canEdit && (
+          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>
+            Lưu
+          </Button>
+        )}
       </div>
     </Card>
   )

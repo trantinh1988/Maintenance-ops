@@ -1,68 +1,80 @@
-import { Table, Space, Tag, Avatar, Typography, Empty } from 'antd'
-import { UserOutlined } from '@ant-design/icons'
+import { useMemo, useState } from 'react'
+import { Empty, Segmented, Table, Typography } from 'antd'
 import dayjs from 'dayjs'
 import useIsMobile from '../../../../hooks/useIsMobile'
+import { PageToolbar } from '../../../../components/ui'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import '../../../Maintenance/maintenance.css'
 
 const { Text } = Typography
 
-const TerminatedTab = ({ employees }) => {
+/**
+ * Nhân viên đã nghỉ việc — chỉ xem (xác nhận / khôi phục ở trang Nhân viên).
+ * Mặc định lọc người nghỉ trong tháng đang xem; từ ngày nghỉ, bảng công để trống.
+ */
+const TerminatedTab = ({ employees, year, month }) => {
   const isMobile = useIsMobile()
-  const terminated = employees.filter(e => e.is_terminated)
+  const [scope, setScope] = useState('month')
+
+  const terminated = useMemo(() => (employees || [])
+    .filter((e) => e.is_terminated)
+    .sort((a, b) => (b.termination_date || '').localeCompare(a.termination_date || '')), [employees])
+  const inMonth = terminated.filter((e) => {
+    const d = e.termination_date ? dayjs(e.termination_date) : null
+    return d && d.year() === year && d.month() + 1 === month
+  })
+  const rows = scope === 'month' ? inMonth : terminated
+
   const columns = [
-    { title: 'STT', key: 'stt', width: 52, align: 'center', render: (_, __, i) => i + 1 },
     {
-      title: 'Nhân viên', key: 'emp', width: 220,
+      title: 'Nhân viên',
+      key: 'emp',
       render: (_, r) => (
-        <Space>
-          <Avatar icon={<UserOutlined />} style={{ background: '#ff7875' }} size="small" />
-          <div>
-            <div style={{ fontWeight: 600 }}>{r.full_name}</div>
-            <Text type="secondary" style={{ fontSize: 11 }}>{r.employee_code || r.username}</Text>
-          </div>
-        </Space>
+        <div>
+          <b>{r.full_name}</b>
+          <div><Text type="secondary" style={{ fontSize: 12 }}>{r.employee_code || r.username}</Text></div>
+        </div>
       ),
     },
-    { title: 'Phòng ban', dataIndex: 'department', key: 'dept', render: t => t ? <Tag color="blue">{t}</Tag> : '-' },
+    { title: 'Phòng ban', dataIndex: 'department', key: 'dept', width: 160, render: (t) => t || '—' },
     {
-      title: 'Ngày nghỉ việc', dataIndex: 'termination_date', key: 'term_date', width: 130,
-      render: d => d ? dayjs(d).format('DD/MM/YYYY') : '-',
+      title: 'Ngày nghỉ việc',
+      dataIndex: 'termination_date',
+      key: 'term_date',
+      width: 140,
+      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—'),
     },
-    {
-      title: 'Lý do', dataIndex: 'termination_reason', key: 'reason',
-      render: t => <Text ellipsis style={{ maxWidth: 280 }}>{t || '-'}</Text>,
-    },
+    { title: 'Lý do', dataIndex: 'termination_reason', key: 'reason', ellipsis: true, render: (t) => t || '—' },
   ]
 
   return (
-    <div>
-      <div style={{ marginBottom: 8 }}>
-        <Text type="secondary">Danh sách nhân viên đã nghỉ việc — chỉ xem, không thêm mới tại đây.</Text>
-      </div>
+    <>
+      <PageToolbar
+        left={(
+          <Segmented
+            value={scope}
+            onChange={setScope}
+            options={[
+              { label: `Tháng ${month}/${year} (${inMonth.length})`, value: 'month' },
+              { label: `Tất cả (${terminated.length})`, value: 'all' },
+            ]}
+          />
+        )}
+        right={!isMobile && <Text type="secondary">Xác nhận / khôi phục nghỉ việc ở trang Nhân viên</Text>}
+      />
       {isMobile ? (
-        terminated.length === 0 ? (
+        rows.length === 0 ? (
           <Empty description="Không có nhân viên nghỉ việc" image={Empty.PRESENTED_IMAGE_SIMPLE} />
         ) : (
           <div className="mnt-m-card-list">
-            {terminated.map((r) => (
-              <MaintenanceMobileCard key={r.id} borderColor="#ff7875">
+            {rows.map((r) => (
+              <MaintenanceMobileCard key={r.id}>
                 <div className="mnt-m-card-header">
-                  <span className="mnt-m-card-title">
-                    <Avatar icon={<UserOutlined />} style={{ background: '#ff7875', marginRight: 6 }} size="small" />
-                    {r.full_name}
-                  </span>
-                  {r.department ? <Tag color="blue" style={{ margin: 0 }}>{r.department}</Tag> : null}
+                  <span className="mnt-m-card-title">{r.full_name}</span>
+                  <Text type="secondary">{r.termination_date ? dayjs(r.termination_date).format('DD/MM/YYYY') : '—'}</Text>
                 </div>
-                <div className="mnt-m-card-subtitle">
-                  {r.employee_code || r.username || '—'}
-                </div>
-                <div className="mnt-m-card-meta">
-                  <span>
-                    Nghỉ: {r.termination_date ? dayjs(r.termination_date).format('DD/MM/YYYY') : '—'}
-                  </span>
-                  {r.termination_reason ? <span>{r.termination_reason}</span> : null}
-                </div>
+                <div className="mnt-m-card-subtitle">{r.employee_code || r.username || '—'} · {r.department || '—'}</div>
+                {r.termination_reason ? <div className="mnt-m-card-meta"><span>{r.termination_reason}</span></div> : null}
               </MaintenanceMobileCard>
             ))}
           </div>
@@ -70,13 +82,14 @@ const TerminatedTab = ({ employees }) => {
       ) : (
         <Table
           rowKey="id"
-          dataSource={terminated}
+          dataSource={rows}
           columns={columns}
           size="small"
-          pagination={{ pageSize: 20, showTotal: t => `${t} nhân viên` }}
+          pagination={{ pageSize: 20, showTotal: (t) => `${t} người`, hideOnSinglePage: true }}
+          locale={{ emptyText: <Empty description="Không có nhân viên nghỉ việc" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
         />
       )}
-    </div>
+    </>
   )
 }
 

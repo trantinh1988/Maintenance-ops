@@ -21,6 +21,7 @@ import {
   Statistic,
   Tabs,
   Segmented,
+  Checkbox,
 } from 'antd'
 import {
   ToolOutlined,
@@ -262,7 +263,10 @@ export default function PlanBatchesTab() {
     tabFromUrl,
     totalBatchesCount,
     uniqueBuildingsCount,
-    uniqueBuildingsCountByDot
+    uniqueBuildingsCountByDot,
+    showOldContracts,
+    setShowOldContracts,
+    oldContractBatchCount,
   } = useMaintenancePage()
 
   const activeFilterCount = useMemo(() => {
@@ -611,6 +615,15 @@ export default function PlanBatchesTab() {
 
                   {/* Bộ lọc + Actions - Tab Đợt bảo trì */}
                   <TabToolbar
+                    left={
+                      oldContractBatchCount > 0 ? (
+                        <Tooltip title="Đợt của hợp đồng đã được gia hạn bằng hợp đồng mới cùng công trình và hệ thống">
+                          <Checkbox checked={showOldContracts} onChange={(e) => setShowOldContracts(e.target.checked)}>
+                            Gồm đợt HĐ cũ ({oldContractBatchCount})
+                          </Checkbox>
+                        </Tooltip>
+                      ) : null
+                    }
                     right={
                       <>
                         <span className="mnt-year-group">

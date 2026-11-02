@@ -1,190 +1,42 @@
-import { Card, Select, Space, Spin, Typography, Button } from 'antd'
+import { Alert, Card, Select, Typography } from 'antd'
 import {
-  ProjectOutlined,
   ApartmentOutlined,
-  SyncOutlined,
-  CheckCircleOutlined,
   ClockCircleOutlined,
-  CloseCircleOutlined,
-  FundProjectionScreenOutlined,
-  ArrowRightOutlined,
-  SafetyCertificateOutlined,
+  FieldTimeOutlined,
+  ProjectOutlined,
+  ScheduleOutlined,
+  TeamOutlined,
+  WarningOutlined,
+  FileDoneOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
-import { PROJECT_STATUS_OPTIONS } from '../projects/constants'
-import { CONSTRUCTION_STATUS_STATS } from '../../utils/constructionWorkDisplayUtils'
+import { PageToolbar, ReloadButton, StatCards } from '../../components/ui'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import StatusDonutChart from './components/StatusDonutChart'
-import StatusBarChart from './components/StatusBarChart'
-import OverviewStatCard from './components/OverviewStatCard'
-import {
-  ConstructionAttentionLists,
-  ProjectAttentionLists,
-} from './components/AttentionLists'
 import { useConstructionOverview } from './hooks/useConstructionOverview'
-import './constructionOverview.css'
-import { TONE } from '../../theme'
+import ProjectHealthBoard from './components/ProjectHealthBoard'
+import InsightList from './components/InsightList'
+import WorkloadChart from './components/WorkloadChart'
+import DeadlineList from './components/DeadlineList'
+import StatusDistribution from './components/StatusDistribution'
+import OwnerLoad from './components/OwnerLoad'
+import OnSiteToday from './components/OnSiteToday'
+import {
+  CONSTRUCTION_STATUS_SEGMENTS,
+  PROJECT_STATUS_SEGMENTS,
+  buildListPath,
+  deadlinePath,
+  formatPersonDays,
+  sitePath,
+} from './overviewModel'
+import './overviewBoard.css'
 
 const { Text } = Typography
 
-const PROJECT_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: ProjectOutlined, status: null },
-  { key: 'planning', title: 'Kế hoạch', color: TONE.neutral.color, icon: FundProjectionScreenOutlined, status: 'planning' },
-  { key: 'in_progress', title: 'Đang làm', color: TONE.info.color, icon: SyncOutlined, status: 'in_progress' },
-  { key: 'pending_acceptance', title: 'Chờ NT', color: TONE.warning.color, icon: ClockCircleOutlined, status: 'pending_acceptance' },
-  { key: 'accepted', title: 'Đã NT', color: TONE.success.color, icon: CheckCircleOutlined, status: 'accepted' },
-  { key: 'closed', title: 'Đã đóng', color: TONE.neutral.color, icon: CloseCircleOutlined, status: 'closed' },
-]
-
-const CONSTRUCTION_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: ApartmentOutlined, status: null },
-  ...CONSTRUCTION_STATUS_STATS.map((s) => ({
-    key: s.key,
-    title: s.label,
-    color: s.color,
-    icon:
-      s.key === 'pending'
-        ? ClockCircleOutlined
-        : s.key === 'in_progress'
-          ? SyncOutlined
-          : s.key === 'completed'
-            ? CheckCircleOutlined
-            : CloseCircleOutlined,
-    status: s.key,
-  })),
-  {
-    key: 'converted_to_warranty',
-    title: 'Chuyển BH',
-    color: TONE.info.color,
-    icon: SafetyCertificateOutlined,
-    status: null,
-    valueKey: 'converted_to_warranty',
-    filter: 'converted_to_warranty',
-  },
-]
-
-const PROJECT_CHART_COLORS = {
-  planning: '#722ed1',
-  in_progress: '#1677ff',
-  pending_acceptance: '#faad14',
-  accepted: '#52c41a',
-  closed: '#8c8c8c',
-  behind_schedule: '#ff4d4f',
-}
-
-function buildProjectChartItems(kpi) {
-  return PROJECT_STATUS_OPTIONS.filter((o) => o.value !== 'cancelled').map((o) => ({
-    key: o.value,
-    label: o.label,
-    value: kpi?.by_status?.[o.value] ?? 0,
-    color: PROJECT_CHART_COLORS[o.value] || '#bfbfbf',
-  })).concat({
-    key: 'behind_schedule',
-    label: 'Chậm tiến độ',
-    value: kpi?.behind_schedule_count ?? 0,
-    color: PROJECT_CHART_COLORS.behind_schedule,
-  })
-}
-
-function buildConstructionChartItems(kpi) {
-  return CONSTRUCTION_STATUS_STATS.map((s) => ({
-    key: s.key,
-    label: s.label,
-    value: kpi?.by_status?.[s.key] ?? 0,
-    color: s.color,
-  }))
-}
-
-function OverviewPanel({
-  title,
-  icon: Icon,
-  cards,
-  opsCards,
-  chartItems,
-  centerLabel,
-  centerValue,
-  loading,
-  onOpenList,
-  onCardClick,
-  attention,
-  statsCols,
-  opsCols,
-  isMobile = false,
-}) {
-  return (
-    <Card
-      size="small"
-      className={`construction-overview-section glass is-scrollable${isMobile ? ' is-mobile' : ''}`}
-      title={
-        <Space size={6}>
-          <Icon />
-          <span>{title}</span>
-        </Space>
-      }
-      extra={
-        <Button type="link" size="small" onClick={onOpenList} icon={<ArrowRightOutlined />}>
-          {isMobile ? 'Xem' : 'Danh sách'}
-        </Button>
-      }
-    >
-      <Spin spinning={loading}>
-        <div className="construction-overview-panel-body is-scrollable">
-          <div
-            className={`construction-overview-stats${statsCols ? ` is-row-${statsCols}` : ''}${isMobile ? ' is-mobile' : ''}`}
-          >
-            {cards.map((card) => (
-              <OverviewStatCard
-                key={card.key}
-                title={card.title}
-                value={card.value}
-                color={card.color}
-                icon={card.icon}
-                compact={isMobile}
-                onClick={() => onCardClick?.(card)}
-              />
-            ))}
-          </div>
-
-          {opsCards?.length > 0 && (
-            <div
-              className={`construction-overview-stats is-ops${opsCols ? ` is-row-${opsCols}` : ''}${isMobile ? ' is-mobile' : ''}`}
-            >
-              {opsCards.map((card) => (
-                <OverviewStatCard
-                  key={card.key}
-                  title={card.title}
-                  value={card.value}
-                  color={card.color}
-                  icon={card.icon}
-                  compact
-                  onClick={card.onClick}
-                />
-              ))}
-            </div>
-          )}
-
-          <div className="construction-overview-charts is-fixed">
-            <div className={`construction-overview-chart-box is-combined${isMobile ? ' is-mobile' : ''}`}>
-              <StatusDonutChart
-                items={chartItems}
-                size={isMobile ? 120 : 160}
-                thickness={isMobile ? 14 : 18}
-                centerLabel={centerLabel}
-                centerValue={centerValue}
-                fillHeight={false}
-                stackedLegend={isMobile}
-              />
-              <StatusBarChart items={chartItems} fillHeight={false} />
-            </div>
-          </div>
-
-          {attention}
-        </div>
-      </Spin>
-    </Card>
-  )
-}
-
+/**
+ * Tổng quan Quản lý công trình — một màn hình trả lời 4 câu hỏi của người quản lý:
+ * đang có bao nhiêu việc / việc nào đang có vấn đề / sắp tới hạn gì / người đang ở đâu.
+ * Mọi số đều bấm được và mở đúng danh sách đã lọc (cùng bộ lọc kỳ + ?due= ở backend).
+ */
 const ConstructionOverviewPage = () => {
   const navigate = useNavigate()
   const isMobile = useIsMobile()
@@ -196,175 +48,228 @@ const ConstructionOverviewPage = () => {
     yearOptions,
     monthOptions,
     loading,
-    projectKpi,
-    constructionKpi,
+    error,
+    data,
     canViewProjects,
     canViewConstruction,
     refresh,
   } = useConstructionOverview()
 
-  const goProjects = (status) => {
-    const params = new URLSearchParams()
-    if (year) params.set('year', String(year))
-    if (month) params.set('month', String(month))
-    if (status === 'behind_schedule') {
-      params.set('behind_schedule', 'true')
-    } else if (status) {
-      params.set('status', status)
-    }
-    const qs = params.toString()
-    navigate(qs ? `/projects?${qs}` : '/projects')
+  const period = { year, month }
+  const proj = data?.projects
+  const cw = data?.construction
+  const today = data?.workload?.today
+  const goList = (target, query) => navigate(buildListPath(target, query, period))
+
+  if (!canViewProjects && !canViewConstruction) {
+    return (
+      <Card size="small">
+        <Text type="secondary">Bạn chưa có quyền xem Dự án hoặc Hạng mục nhỏ.</Text>
+      </Card>
+    )
   }
 
-  const goProjectDetail = (projectId) => {
-    if (!projectId) return
-    navigate(`/projects/${projectId}`)
-  }
-
-  const goConstruction = ({ status = null, id = null, convertedToWarranty = false } = {}) => {
-    const params = new URLSearchParams()
-    if (year) params.set('operating_year', String(year))
-    if (month) params.set('month', String(month))
-    if (convertedToWarranty) {
-      params.set('converted_to_warranty', 'true')
-    } else if (status) {
-      params.set('status', status)
-    }
-    if (id) params.set('id', String(id))
-    const qs = params.toString()
-    navigate(qs ? `/assignments/construction?${qs}` : '/assignments/construction')
-  }
-
-  const projectCards = [
-    ...PROJECT_CARD_DEFS.map((def) => ({
-      ...def,
-      value:
-        def.key === 'all'
-          ? (projectKpi?.total_projects ?? 0)
-          : (projectKpi?.by_status?.[def.key] ?? 0),
-    })),
-    {
-      key: 'behind_schedule',
-      title: 'Chậm TĐ',
-      color: TONE.danger.color,
-      icon: ClockCircleOutlined,
-      status: 'behind_schedule',
-      value: projectKpi?.behind_schedule_count ?? 0,
+  const kpis = [
+    canViewProjects && {
+      key: 'p_active',
+      label: 'Dự án đang chạy',
+      value: proj?.active,
+      tone: 'info',
+      icon: <ProjectOutlined />,
+      hint: proj ? `TB đã xong ${proj.avg_progress}% · KH ${proj.avg_planned_progress}%` : null,
+      go: () => goList('projects', { status: 'in_progress' }),
     },
-  ]
+    canViewProjects && {
+      key: 'p_behind',
+      label: 'Chậm tiến độ',
+      value: proj?.behind,
+      tone: proj?.behind ? 'danger' : 'neutral',
+      icon: <WarningOutlined />,
+      hint: proj ? `${proj.overdue_tasks} công việc quá hạn` : null,
+      go: () => goList('projects', { behind_schedule: 'true' }),
+    },
+    canViewProjects && {
+      key: 'p_overdue',
+      label: 'Quá hạn kết thúc',
+      value: proj?.overdue,
+      tone: proj?.overdue ? 'danger' : 'neutral',
+      icon: <ClockCircleOutlined />,
+      hint: proj ? `${proj.ending_soon} sắp hết hạn (14 ngày)` : null,
+      go: () => goList('projects', { due: 'overdue' }),
+    },
+    canViewProjects && {
+      key: 'p_accept',
+      label: 'Chờ nghiệm thu',
+      value: (proj?.by_status?.pending_acceptance || 0) + (proj?.ready_for_acceptance || 0),
+      tone: 'warning',
+      icon: <FileDoneOutlined />,
+      hint: proj?.ready_for_acceptance ? `${proj.ready_for_acceptance} đủ 100% chưa gửi` : 'Đã gửi chờ chủ đầu tư',
+      go: () => goList('projects', { status: 'pending_acceptance' }),
+    },
+    canViewConstruction && {
+      key: 'c_open',
+      label: 'Hạng mục đang mở',
+      value: cw?.open,
+      tone: 'info',
+      icon: <ApartmentOutlined />,
+      hint: cw ? `Hoàn thành ${cw.completion_rate}% trong kỳ` : null,
+      go: () => goList('construction', { status: 'in_progress' }),
+    },
+    canViewConstruction && {
+      key: 'c_overdue',
+      label: 'Hạng mục quá hạn',
+      value: cw?.overdue,
+      tone: cw?.overdue ? 'danger' : 'neutral',
+      icon: <FieldTimeOutlined />,
+      hint: cw ? `${cw.ending_soon} sắp hết hạn (7 ngày)` : null,
+      go: () => goList('construction', { due: 'overdue' }),
+    },
+    {
+      key: 'onsite',
+      label: 'Tại công trình hôm nay',
+      value: today?.headcount,
+      suffix: 'người',
+      tone: 'neutral',
+      icon: <TeamOutlined />,
+      hint: today ? `${today.sites?.length || 0} công trình có người` : null,
+    },
+    {
+      key: 'days',
+      label: `Ngày công ${year}`,
+      value: data
+        ? formatPersonDays((data.workload?.total_project_days || 0) + (data.workload?.total_construction_days || 0))
+        : null,
+      tone: 'neutral',
+      icon: <ScheduleOutlined />,
+      hint: data
+        ? [
+            canViewProjects && `DA ${formatPersonDays(data.workload.total_project_days)}`,
+            canViewConstruction && `HM ${formatPersonDays(data.workload.total_construction_days)}`,
+          ].filter(Boolean).join(' · ')
+        : null,
+    },
+  ].filter(Boolean)
 
-  const constructionCards = CONSTRUCTION_CARD_DEFS.map((def) => ({
-    ...def,
-    value:
-      def.valueKey === 'converted_to_warranty'
-        ? (constructionKpi?.converted_to_warranty ?? 0)
-        : def.key === 'all'
-          ? (constructionKpi?.total ?? 0)
-          : (constructionKpi?.by_status?.[def.key] ?? 0),
-  }))
-
-  const bothPanels = canViewProjects && canViewConstruction
+  const kpiByKey = Object.fromEntries(kpis.map((k) => [k.key, k]))
+  const workloadSeries = [
+    canViewProjects && 'project_days',
+    canViewConstruction && 'construction_days',
+  ].filter(Boolean)
 
   return (
-    <div className={`construction-overview-page fade-in is-scrollable${isMobile ? ' is-mobile' : ''}`}>
-      <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
-        <div className="construction-overview-toolbar-filters">
-          <Select
-            size="small"
-            value={year}
-            onChange={setYear}
-            options={yearOptions}
-            style={{ width: isMobile ? '100%' : 100 }}
-            placeholder="Năm"
-          />
-          <Select
-            size="small"
-            value={month ?? undefined}
-            onChange={(v) => setMonth(v ?? null)}
-            options={monthOptions}
-            style={{ width: isMobile ? '100%' : 130 }}
-            placeholder="Tất cả tháng"
-            allowClear
-          />
-          <Button
-            size="small"
-            icon={<SyncOutlined />}
-            onClick={refresh}
+    <div className={`cov-page${isMobile ? ' is-mobile' : ''}`}>
+      <PageToolbar
+        left={
+          <>
+            <Select
+              value={year}
+              onChange={setYear}
+              options={yearOptions}
+              style={{ width: 96 }}
+              aria-label="Năm"
+            />
+            <Select
+              value={month ?? undefined}
+              onChange={(v) => setMonth(v ?? null)}
+              options={monthOptions}
+              style={{ width: 130 }}
+              placeholder="Cả năm"
+              allowClear
+              aria-label="Tháng"
+            />
+            {!isMobile && (
+              <Text type="secondary" className="cov-scope-note">
+                Tính cả việc đang thi công từ kỳ trước
+              </Text>
+            )}
+          </>
+        }
+        right={<ReloadButton onClick={refresh} loading={loading} />}
+      />
+
+      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
+
+      <StatCards
+        loading={loading && !data}
+        items={kpis}
+        onItemClick={(key) => kpiByKey[key]?.go?.()}
+      />
+
+      <div className="cov-grid">
+        {canViewProjects ? (
+          <div className="cov-span-8">
+            <ProjectHealthBoard
+              rows={data?.health}
+              counts={proj?.health_counts}
+              total={proj?.health_total || 0}
+              loading={loading}
+              onOpenProject={(row) => navigate(`/projects/${row.id}`)}
+              onOpenList={() => goList('projects')}
+            />
+          </div>
+        ) : (
+          <div className="cov-span-8">
+            <OnSiteToday today={today} loading={loading} onOpen={(s) => navigate(sitePath(s))} />
+          </div>
+        )}
+        <div className="cov-span-4">
+          <InsightList
+            items={data?.insights}
             loading={loading}
-            title="Làm mới"
-            aria-label="Làm mới"
-            className={isMobile ? 'construction-overview-refresh-btn' : undefined}
-          >
-            {isMobile ? null : 'Làm mới'}
-          </Button>
+            onOpen={(item) => goList(item.target, item.query)}
+          />
         </div>
-      </div>
 
-      {!canViewProjects && !canViewConstruction && (
-        <Card size="small">
-          <Text type="secondary">Bạn chưa có quyền xem Dự án hoặc Hạng mục nhỏ.</Text>
-        </Card>
-      )}
+        <div className="cov-span-8">
+          <WorkloadChart
+            workload={data?.workload}
+            visibleSeries={workloadSeries}
+            loading={loading}
+            selectedMonth={month}
+          />
+        </div>
+        <div className="cov-span-4">
+          <DeadlineList
+            items={data?.deadlines}
+            days={data?.thresholds?.deadline_days || 14}
+            loading={loading}
+            onOpen={(item) => navigate(deadlinePath(item))}
+          />
+        </div>
 
-      <div className={`construction-overview-panels is-scrollable${bothPanels ? ' is-stacked' : ''}${isMobile ? ' is-mobile' : ''}`}>
+        <div className="cov-span-4">
+          <Card size="small" className="cov-card" title={<span className="cov-card-title">Phân bố trạng thái</span>}>
+            {canViewProjects && (
+              <StatusDistribution
+                title="Dự án"
+                segments={PROJECT_STATUS_SEGMENTS}
+                counts={proj?.by_status}
+                onSelect={(status) => goList('projects', { status })}
+              />
+            )}
+            {canViewConstruction && (
+              <StatusDistribution
+                title="Hạng mục nhỏ"
+                segments={CONSTRUCTION_STATUS_SEGMENTS}
+                counts={cw?.by_status}
+                onSelect={(status) => goList('construction', { status })}
+              />
+            )}
+          </Card>
+        </div>
         {canViewProjects && (
-          <OverviewPanel
-            title="Dự án"
-            icon={ProjectOutlined}
-            cards={projectCards}
-            chartItems={buildProjectChartItems(projectKpi)}
-            centerLabel="Dự án"
-            centerValue={projectKpi?.total_projects ?? 0}
-            loading={loading}
-            onOpenList={() => goProjects(null)}
-            onCardClick={(card) => goProjects(card.status)}
-            statsCols={7}
-            isMobile={isMobile}
-            attention={(
-              <ProjectAttentionLists
-                attention={projectKpi?.attention}
-                isMobile={isMobile}
-                onViewBehind={() => goProjects('behind_schedule')}
-                onViewEndingSoon={() => goProjects('in_progress')}
-                onViewOverdueTasks={() => goProjects('behind_schedule')}
-                onProjectClick={(item) => goProjectDetail(item.id)}
-                onOverdueTaskClick={(item) => goProjectDetail(item.project_id)}
-              />
-            )}
-          />
+          <div className="cov-span-4">
+            <OnSiteToday today={today} loading={loading} onOpen={(s) => navigate(sitePath(s))} />
+          </div>
         )}
-
-        {canViewConstruction && (
-          <OverviewPanel
-            title="Hạng mục nhỏ"
-            icon={ApartmentOutlined}
-            cards={constructionCards}
-            chartItems={buildConstructionChartItems(constructionKpi)}
-            centerLabel="Hạng mục"
-            centerValue={constructionKpi?.total ?? 0}
+        <div className={canViewProjects ? 'cov-span-4' : 'cov-span-8'}>
+          <OwnerLoad
+            rows={data?.owners}
+            showProjects={canViewProjects}
+            showConstruction={canViewConstruction}
             loading={loading}
-            onOpenList={() => goConstruction()}
-            onCardClick={(card) => {
-              if (card.filter === 'converted_to_warranty' || card.key === 'converted_to_warranty') {
-                goConstruction({ convertedToWarranty: true })
-                return
-              }
-              goConstruction({ status: card.status })
-            }}
-            statsCols={6}
-            isMobile={isMobile}
-            attention={(
-              <ConstructionAttentionLists
-                attention={constructionKpi?.attention}
-                isMobile={isMobile}
-                onViewOverdue={() => goConstruction({ status: 'in_progress' })}
-                onViewEndingSoon={() => goConstruction({ status: 'in_progress' })}
-                onViewNoEnd={() => goConstruction({ status: 'in_progress' })}
-                onItemClick={(item) => goConstruction({ status: item.status, id: item.id })}
-              />
-            )}
           />
-        )}
+        </div>
       </div>
     </div>
   )

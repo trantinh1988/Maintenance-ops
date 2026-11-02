@@ -1,0 +1,159 @@
+/* Trang Thiết bị — ma trận độ phủ (eq-cov-*) và thẻ thống kê */
+
+.eq-stats {
+  margin-bottom: 12px;
+}
+
+.eq-cov-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.eq-cov-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.eq-cov-legend .eq-cov-cell + * {
+  margin-right: 8px;
+}
+
+.eq-cov-scroll {
+  overflow: auto;
+  max-height: calc(100vh - 340px);
+  min-height: 240px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+
+.eq-cov-grid {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+.eq-cov-row {
+  display: grid;
+  align-items: center;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.eq-cov-row:last-child {
+  border-bottom: 0;
+}
+
+.eq-cov-row:not(.is-head):hover {
+  background: var(--app-bg-layout);
+}
+
+.eq-cov-row.is-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--app-surface);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+}
+
+.eq-cov-row > span {
+  padding: 6px 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eq-cov-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: inherit;
+  display: flex;
+  flex-direction: column;
+}
+
+.eq-cov-row:not(.is-head) .eq-cov-name {
+  background: var(--app-surface);
+}
+
+.eq-cov-row:not(.is-head):hover .eq-cov-name {
+  background: var(--app-bg-layout);
+}
+
+.eq-cov-name strong {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eq-cov-name em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+.eq-cov-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.eq-cov-total {
+  font-weight: 600;
+}
+
+.eq-cov-cell {
+  display: inline-block;
+  min-width: 36px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: right;
+  color: inherit;
+}
+
+.eq-cov-cell.is-qty {
+  cursor: pointer;
+  color: var(--app-primary);
+}
+
+.eq-cov-cell.is-qty:hover,
+.eq-cov-cell.is-qty:focus-visible {
+  background: var(--app-primary-soft);
+  outline: none;
+}
+
+.eq-cov-cell.is-no-contract {
+  color: var(--app-text-secondary);
+}
+
+.eq-cov-cell.is-missing {
+  color: var(--app-danger);
+  background: color-mix(in srgb, var(--app-danger) 8%, transparent);
+  font-size: 12px;
+  text-align: center;
+}
+
+.eq-cov-cell.is-none {
+  color: var(--app-text-secondary);
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .eq-cov-legend {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+  .eq-cov-scroll {
+    max-height: none;
+  }
+}

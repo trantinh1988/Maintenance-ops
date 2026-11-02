@@ -43,29 +43,29 @@ export function openToolReport({ title, preparedBy, sections }) {
   <style>
     @page { size: A4 portrait; margin: 14mm 12mm; }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #1f1a33; font-size: 12px; }
-    header { border-bottom: 3px solid #5b4bdb; padding-bottom: 10px; margin-bottom: 16px; }
-    .brand { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #6b6280; font-weight: 700; }
-    h1 { margin: 4px 0 0; font-size: 20px; color: #2a2150; }
-    .meta { margin-top: 4px; color: #6b6280; font-size: 11px; }
-    h3 { margin: 0 0 8px; font-size: 13px; color: #3d348b; }
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #1f2937; font-size: 12px; }
+    header { border-bottom: 3px solid #1677ff; padding-bottom: 10px; margin-bottom: 16px; }
+    .brand { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    h1 { margin: 4px 0 0; font-size: 20px; color: #0f1e3c; }
+    .meta { margin-top: 4px; color: #64748b; font-size: 11px; }
+    h3 { margin: 0 0 8px; font-size: 13px; color: #0f1e3c; }
     section { margin-bottom: 16px; }
     .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
-    .pair { border-bottom: 1px solid #ece8f5; padding: 4px 0; }
-    .k { font-size: 10px; color: #6b6280; text-transform: uppercase; letter-spacing: 0.03em; }
+    .pair { border-bottom: 1px solid #e5e9f0; padding: 4px 0; }
+    .k { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.03em; }
     .v { font-weight: 650; margin-top: 1px; }
     table { width: 100%; border-collapse: collapse; }
-    th { background: #3d348b; color: #fff; text-align: left; font-size: 10px; padding: 6px 7px; }
-    td { border-bottom: 1px solid #ece8f5; padding: 5px 7px; vertical-align: top; }
-    tr:nth-child(even) td { background: #f7f5fc; }
+    th { background: #0f1e3c; color: #fff; text-align: left; font-size: 10px; padding: 6px 7px; }
+    td { border-bottom: 1px solid #e5e9f0; padding: 5px 7px; vertical-align: top; }
+    tr:nth-child(even) td { background: #f7f9fc; }
     thead { display: table-header-group; }
-    .note { color: #4d4660; background: #f6f4fb; border-left: 3px solid #5b4bdb; padding: 8px 10px; font-size: 11px; }
-    footer { margin-top: 18px; font-size: 10px; color: #8a8498; text-align: right; }
+    .note { color: #334155; background: #f1f5f9; border-left: 3px solid #1677ff; padding: 8px 10px; font-size: 11px; }
+    footer { margin-top: 18px; font-size: 10px; color: #94a3b8; text-align: right; }
   </style>
 </head>
 <body>
   <header>
-    <div class="brand">${esc(APP_BRAND_SHORT)} · Tài nguyên · Công cụ</div>
+    <div class="brand">${esc(APP_BRAND_SHORT)} · Tài nguyên · Công cụ kỹ thuật</div>
     <h1>${esc(title)}</h1>
     <div class="meta">${who}Xuất lúc ${esc(now)}</div>
   </header>

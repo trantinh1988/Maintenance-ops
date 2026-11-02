@@ -492,6 +492,7 @@ def bulk_set_task_daily_staffing(
             assert_users_assignable(day_ids, on_date=work_date, field='user_ids')
 
     dates_in_payload = {wd for wd, _ in parsed_days}
+    from app.services.dashboard_schedule_cache import mark_dashboard_changed
     from app.services.telegram_service import queue_staffing_delta, snapshot_staffing
     before_staffing = snapshot_staffing(
         PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task.id)
@@ -533,6 +534,7 @@ def bulk_set_task_daily_staffing(
         queue_staffing_delta('incident', task.incident_id, before_staffing, getattr(created_by, 'pk', None))
     elif task.work_type == 'maintenance':
         queue_staffing_delta('maintenance', task.id, before_staffing, getattr(created_by, 'pk', None))
+    mark_dashboard_changed()
     return get_task_daily_staffing(task, date_from=date_from, date_to=date_to)
 
 

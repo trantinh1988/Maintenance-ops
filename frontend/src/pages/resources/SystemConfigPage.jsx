@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Button,
-  Dropdown,
+  Card,
   Form,
   Input,
   Pagination,
-  Popconfirm,
   Select,
-  Space,
   Spin,
   Table,
   Tag,
@@ -15,34 +14,35 @@ import {
   message,
 } from 'antd'
 import {
+  ClearOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
-  ExportOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
-  KeyOutlined,
+  LockOutlined,
   PlusOutlined,
-  ReloadOutlined,
+  SearchOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../../utils/api'
 import useIsMobile from '../../hooks/useIsMobile'
 import useModulePermission from '../../hooks/useModulePermission'
+import { ExportMenu, FilterButton, PageToolbar, ReloadButton, RowActions } from '../../components/ui'
+import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import { apiErrorMessage, foldSearch } from './constants'
-import { copySystemConfig } from './copySystemConfig'
+import { copySystemConfig, endpointLabel } from './copySystemConfig'
 import ConfigSecret from './components/ConfigSecret'
 import SystemConfigDrawer from './components/SystemConfigDrawer'
 import SystemConfigMobileList from './components/mobile/SystemConfigMobileList'
-import {
-  exportSystemConfigExcel,
-  exportSystemConfigPdf,
-} from './systemConfigExcel'
+import { exportSystemConfigExcel, exportSystemConfigPdf } from './systemConfigExcel'
+import '../Maintenance/maintenance.css'
 import './systemConfig.css'
 
 const MODULE = 'resources_system_config'
+// Mật khẩu đã hiện tự che lại sau 60 giây, tránh để lộ trên màn hình bỏ quên.
+const REVEAL_MS = 60_000
 
 export default function SystemConfigPage() {
   const isMobile = useIsMobile()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { canCreate, canEdit, canDelete } = useModulePermission(MODULE)
   const [form] = Form.useForm()
   const [buildings, setBuildings] = useState([])
@@ -53,15 +53,24 @@ export default function SystemConfigPage() {
   const [pageSize, setPageSize] = useState(20)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [exporting, setExporting] = useState('')
+  const [exporting, setExporting] = useState(false)
   const [siteName, setSiteName] = useState()
   const [systemTypeId, setSystemTypeId] = useState()
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const searchRef = useRef('')
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [revealed, setRevealed] = useState(() => new Set())
+  // id → mật khẩu đang hiện; id đang gọi API
+  const [secrets, setSecrets] = useState({})
+  const [revealing, setRevealing] = useState(null)
+  const hideTimers = useRef({})
+
+  useEffect(() => () => {
+    Object.values(hideTimers.current).forEach(clearTimeout)
+  }, [])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -114,7 +123,7 @@ export default function SystemConfigPage() {
       setItems(Array.isArray(data?.results) ? data.results : [])
       setTotal(Number(data?.count) || 0)
     } catch (error) {
-      message.error(apiErrorMessage(error, 'Không tải được danh sách cấu hình'))
+      message.error(apiErrorMessage(error, 'Không tải được danh sách tài khoản thiết bị'))
       setItems([])
       setTotal(0)
     } finally {
@@ -126,20 +135,60 @@ export default function SystemConfigPage() {
     loadItems()
   }, [loadItems])
 
-  const systemFilterOptions = useMemo(
-    () => systems.map((item) => ({ value: item.id, label: item.name })),
-    [systems],
-  )
+  const hideSecret = useCallback((id) => {
+    clearTimeout(hideTimers.current[id])
+    delete hideTimers.current[id]
+    setSecrets((current) => {
+      if (!(id in current)) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+  }, [])
+
+  /** Lấy mật khẩu một thiết bị qua API (ghi log phía máy chủ). Trả '' nếu không lấy được. */
+  const fetchSecret = useCallback(async (id) => {
+    if (id in secrets) return secrets[id]
+    setRevealing(id)
+    try {
+      const response = await api.post(`/system-device-configs/${id}/reveal/`)
+      return String(response.data?.password || '')
+    } catch (error) {
+      message.error(apiErrorMessage(error, 'Không lấy được mật khẩu'))
+      return null
+    } finally {
+      setRevealing(null)
+    }
+  }, [secrets])
+
+  const toggleSecret = async (id) => {
+    if (id in secrets) {
+      hideSecret(id)
+      return
+    }
+    const password = await fetchSecret(id)
+    if (password == null) return
+    setSecrets((current) => ({ ...current, [id]: password }))
+    clearTimeout(hideTimers.current[id])
+    hideTimers.current[id] = setTimeout(() => hideSecret(id), REVEAL_MS)
+  }
+
+  const handleCopy = async (record) => {
+    let password = ''
+    if (record.has_password) {
+      password = await fetchSecret(record.id)
+      if (password == null) return
+    }
+    copySystemConfig(record, password)
+  }
 
   const filterLabels = {
     site: siteName || '',
     system: systems.find((item) => item.id === systemTypeId)?.name || '',
     search,
   }
-  const filtering = Boolean(siteName || systemTypeId || searchInput.trim())
-  const summary = filtering
-    ? `${total.toLocaleString('vi-VN')} cấu hình phù hợp bộ lọc`
-    : `${total.toLocaleString('vi-VN')} cấu hình`
+  const filterCount = [siteName, systemTypeId].filter((value) => value != null).length
+  const filtering = filterCount > 0 || Boolean(search)
 
   const clearFilters = () => {
     searchRef.current = ''
@@ -150,20 +199,20 @@ export default function SystemConfigPage() {
     setPage(1)
   }
 
-  const toggleSecret = (id) => {
-    setRevealed((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setEditing(null)
     form.resetFields()
+    form.setFieldsValue({ site_name: siteName, system_type: systemTypeId })
     setFormOpen(true)
-  }
+  }, [form, siteName, systemTypeId])
+
+  useEffect(() => {
+    if (searchParams.get('create') !== '1') return
+    if (canCreate) openCreate()
+    const next = new URLSearchParams(searchParams)
+    next.delete('create')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, canCreate, openCreate])
 
   const openEdit = (record) => {
     setEditing(record)
@@ -206,19 +255,21 @@ export default function SystemConfigPage() {
     try {
       if (editing) {
         await api.patch(`/system-device-configs/${editing.id}/`, payload)
-        message.success('Đã cập nhật cấu hình')
+        if (payload.password) hideSecret(editing.id)
+        message.success('Đã cập nhật tài khoản thiết bị')
       } else {
         await api.post('/system-device-configs/', payload)
-        message.success('Đã thêm cấu hình')
+        message.success('Đã thêm tài khoản thiết bị')
       }
       if (keepOpen && !editing) {
+        // Thêm tiếp thiết bị khác cùng công trình + hệ thống.
         form.resetFields(['device_name', 'host', 'port', 'username', 'password', 'note'])
       } else {
         closeForm()
       }
       loadItems()
     } catch (error) {
-      message.error(apiErrorMessage(error, 'Không lưu được cấu hình'))
+      message.error(apiErrorMessage(error, 'Không lưu được tài khoản thiết bị'))
     } finally {
       setSaving(false)
     }
@@ -227,91 +278,106 @@ export default function SystemConfigPage() {
   const handleDelete = async (record) => {
     try {
       await api.delete(`/system-device-configs/${record.id}/`)
-      message.success('Đã xóa cấu hình')
+      hideSecret(record.id)
+      message.success('Đã xóa tài khoản thiết bị')
       if (items.length === 1 && page > 1) setPage((current) => current - 1)
       else loadItems()
     } catch (error) {
-      message.error(apiErrorMessage(error, 'Không xóa được cấu hình'))
+      message.error(apiErrorMessage(error, 'Không xóa được tài khoản thiết bị'))
     }
   }
 
-  const runExport = async (kind) => {
-    setExporting(kind)
+  const runExport = async (kind, withSecrets = false) => {
+    setExporting(true)
     try {
-      if (kind === 'pdf') await exportSystemConfigPdf(listParams, filterLabels)
-      else await exportSystemConfigExcel(listParams, filterLabels)
+      if (kind === 'pdf') await exportSystemConfigPdf(listParams, filterLabels, { withSecrets })
+      else await exportSystemConfigExcel(listParams, filterLabels, { withSecrets })
     } catch (error) {
       message.error(apiErrorMessage(error, 'Không xuất được file'))
     } finally {
-      setExporting('')
+      setExporting(false)
     }
   }
 
+  const exportItems = [
+    { key: 'excel', label: 'Excel (không mật khẩu)', disabled: !total, onClick: () => runExport('excel') },
+    { key: 'pdf', label: 'PDF (không mật khẩu)', disabled: !total, onClick: () => runExport('pdf') },
+    canEdit && {
+      key: 'excel-secret',
+      label: 'Excel kèm mật khẩu',
+      icon: <LockOutlined />,
+      disabled: !total,
+      onClick: () => runExport('excel', true),
+    },
+  ]
+
+  const rowActions = (record) => [
+    { key: 'copy', label: 'Sao chép thông tin', icon: <CopyOutlined />, onClick: () => handleCopy(record) },
+    { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => openEdit(record) },
+    {
+      key: 'delete',
+      label: 'Xóa',
+      icon: <DeleteOutlined />,
+      danger: true,
+      hidden: !canDelete,
+      confirm: 'Xóa tài khoản thiết bị này?',
+      onClick: () => handleDelete(record),
+    },
+  ]
+
+  const secretProps = (record) => ({
+    hasPassword: Boolean(record.has_password),
+    value: secrets[record.id] || '',
+    revealed: record.id in secrets,
+    loading: revealing === record.id,
+    onToggle: () => toggleSecret(record.id),
+  })
+
   const columns = [
-    {
-      title: 'Công trình',
-      dataIndex: 'building_name',
-      ellipsis: { showTitle: false },
-      render: (value) => <CellText value={value} />,
-    },
-    {
-      title: 'Hệ thống',
-      dataIndex: 'system_type_name',
-      ellipsis: { showTitle: false },
-      render: (value) => (
-        value ? (
-          <Tooltip title={value}>
-            <span>
-              <Tag className="sc-system-tag"><span className="sc-system-tag-text">{value}</span></Tag>
-            </span>
-          </Tooltip>
-        ) : <span className="sc-muted">—</span>
-      ),
-    },
     {
       title: 'Thiết bị',
       dataIndex: 'device_name',
       ellipsis: { showTitle: false },
-      render: (value) => <CellText value={value} strong />,
+      render: (value, record) => (
+        <div className="sc-device-cell">
+          <CellText value={value} strong />
+          {record.system_type_name ? <Tag className="sc-system-tag">{record.system_type_name}</Tag> : null}
+        </div>
+      ),
     },
     {
-      title: 'IP / Tên miền',
-      dataIndex: 'host',
+      title: 'Công trình',
+      dataIndex: 'building_name',
+      width: 220,
       ellipsis: { showTitle: false },
-      render: (value) => (
-        value ? (
-          <Tooltip title={value}>
-            <span className="sc-host">{value}</span>
+      render: (value) => <CellText value={value} />,
+    },
+    {
+      title: 'Địa chỉ truy cập',
+      key: 'endpoint',
+      width: 200,
+      ellipsis: { showTitle: false },
+      render: (_, record) => {
+        const text = endpointLabel(record)
+        return text ? (
+          <Tooltip title={text}>
+            <span className="sc-mono">{text}</span>
           </Tooltip>
         ) : <span className="sc-muted">—</span>
-      ),
-    },
-    {
-      title: 'Port',
-      dataIndex: 'port',
-      width: 64,
-      align: 'center',
-      render: (value) => (
-        value == null || value === '' ? <span className="sc-muted">—</span> : <span className="sc-port">{value}</span>
-      ),
+      },
     },
     {
       title: 'Tên đăng nhập',
       dataIndex: 'username',
+      width: 150,
       ellipsis: { showTitle: false },
       render: (value) => <CellText value={value} />,
     },
     {
       title: 'Mật khẩu',
-      dataIndex: 'password',
-      width: 160,
-      render: (value, record) => (
-        <ConfigSecret
-          value={value}
-          revealed={revealed.has(record.id)}
-          onToggle={() => toggleSecret(record.id)}
-        />
-      ),
+      key: 'password',
+      width: 170,
+      render: (_, record) => <ConfigSecret {...secretProps(record)} />,
     },
     {
       title: 'Ghi chú',
@@ -320,217 +386,207 @@ export default function SystemConfigPage() {
     },
     {
       title: '',
-      width: 108,
-      render: (_, record) => (
-        <Space size={0}>
-          <Tooltip title="Sao chép">
-            <Button
-              type="text"
-              icon={<CopyOutlined />}
-              aria-label="Sao chép"
-              onMouseDown={(event) => copySystemConfig(record, event)}
-              onClick={(event) => copySystemConfig(record, event)}
-            />
-          </Tooltip>
-          {canEdit && (
-            <Tooltip title="Sửa">
-              <Button type="text" icon={<EditOutlined />} aria-label="Sửa" onClick={() => openEdit(record)} />
-            </Tooltip>
-          )}
-          {canDelete && (
-            <Popconfirm
-              title="Xóa cấu hình này?"
-              onConfirm={() => handleDelete(record)}
-              okText="Xóa"
-              cancelText="Hủy"
-              okType="danger"
-            >
-              <Tooltip title="Xóa">
-                <Button type="text" danger icon={<DeleteOutlined />} aria-label="Xóa" />
-              </Tooltip>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+      key: 'actions',
+      width: 104,
+      align: 'right',
+      render: (_, record) => <RowActions actions={rowActions(record)} />,
     },
   ]
 
-  const exportMenu = {
-    items: [
-      {
-        key: 'pdf',
-        icon: <FilePdfOutlined />,
-        label: 'Xuất PDF',
-        disabled: !total || Boolean(exporting),
-      },
-      {
-        key: 'excel',
-        icon: <FileExcelOutlined />,
-        label: 'Xuất Excel',
-        disabled: !total || Boolean(exporting),
-      },
-    ],
-    onClick: ({ key }) => runExport(key),
+  const searchBox = (
+    <Input
+      allowClear
+      prefix={<SearchOutlined />}
+      placeholder={isMobile ? 'Tìm thiết bị, IP, tài khoản…' : 'Tìm thiết bị, công trình, IP, tài khoản, ghi chú…'}
+      value={searchInput}
+      onChange={(event) => setSearchInput(event.target.value)}
+      style={{ width: isMobile ? '100%' : 300 }}
+    />
+  )
+
+  const siteSelect = (
+    <Select
+      allowClear
+      showSearch
+      placeholder="Công trình"
+      value={siteName}
+      options={buildings.map((item) => ({ value: item.name, label: item.name }))}
+      filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
+      popupMatchSelectWidth={false}
+      onChange={(value) => {
+        setSiteName(value)
+        setPage(1)
+      }}
+      style={{ width: isMobile ? '100%' : 260 }}
+    />
+  )
+
+  const systemSelect = (
+    <Select
+      allowClear
+      showSearch
+      optionFilterProp="label"
+      placeholder="Hệ thống"
+      value={systemTypeId}
+      options={systems.map((item) => ({ value: item.id, label: item.name }))}
+      popupMatchSelectWidth={false}
+      onChange={(value) => {
+        setSystemTypeId(value)
+        setPage(1)
+      }}
+      style={{ width: isMobile ? '100%' : 220 }}
+    />
+  )
+
+  const countLabel = (
+    <span className="ui-toolbar-count">
+      {total.toLocaleString('vi-VN')} thiết bị{filtering ? ' phù hợp' : ''}
+    </span>
+  )
+
+  const addButton = canCreate ? (
+    <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+      {isMobile ? 'Thêm' : 'Thêm thiết bị'}
+    </Button>
+  ) : null
+
+  const drawer = (
+    <SystemConfigDrawer
+      open={formOpen}
+      editing={editing}
+      buildings={buildings}
+      systems={systems}
+      form={form}
+      saving={saving}
+      isMobile={isMobile}
+      onClose={closeForm}
+      onSubmit={handleSubmit}
+    />
+  )
+
+  if (isMobile) {
+    return (
+      <div className="sc-page sc-page--mobile">
+        <PageToolbar
+          left={searchBox}
+          right={(
+            <>
+              <FilterButton iconOnly count={filterCount} onClick={() => setFilterDrawerOpen(true)} />
+              <ReloadButton onClick={loadItems} loading={loading} />
+              <ExportMenu iconOnly loading={exporting} items={exportItems} />
+              {addButton}
+            </>
+          )}
+        />
+        <MaintenanceFilterDrawer
+          open={filterDrawerOpen}
+          onClose={() => setFilterDrawerOpen(false)}
+          activeCount={filterCount}
+          onClear={() => {
+            clearFilters()
+            setFilterDrawerOpen(false)
+          }}
+        >
+          <div className="mnt-m-filter-field">{siteSelect}</div>
+          <div className="mnt-m-filter-field">{systemSelect}</div>
+        </MaintenanceFilterDrawer>
+        <div className="sc-mobile-count">{countLabel}</div>
+        <Spin spinning={loading}>
+          <SystemConfigMobileList
+            items={items}
+            loading={loading}
+            filtering={filtering}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            secretProps={secretProps}
+            onCopy={handleCopy}
+            onEdit={openEdit}
+            onDelete={handleDelete}
+          />
+        </Spin>
+        {total > pageSize && (
+          <div className="sc-pager">
+            <Pagination
+              size="small"
+              current={page}
+              pageSize={pageSize}
+              total={total}
+              showSizeChanger={false}
+              onChange={setPage}
+            />
+          </div>
+        )}
+        {drawer}
+      </div>
+    )
   }
 
   return (
-    <div className={`sc-page${isMobile ? ' sc-page--mobile' : ''}`}>
-      <header className="sc-header">
-        <div className="sc-title-block">
-          <span className="sc-mark" aria-hidden="true"><KeyOutlined /></span>
-          <div>
-            <h2 className="sc-title">Quản lý cấu hình hệ thống</h2>
-            <p className="sc-subtitle">{summary}</p>
-          </div>
-        </div>
-        <div className="sc-actions">
-          <Button
-            icon={<ReloadOutlined />}
-            aria-label="Tải lại"
-            onClick={loadItems}
-          >
-            {isMobile ? null : 'Tải lại'}
-          </Button>
-          {isMobile ? (
-            <Dropdown menu={exportMenu} trigger={['click']}>
-              <Button icon={<ExportOutlined />} loading={Boolean(exporting)}>Xuất</Button>
-            </Dropdown>
-          ) : (
+    <div className="sc-page">
+      <Card>
+        <PageToolbar
+          left={(
             <>
-              <Button
-                icon={<FilePdfOutlined />}
-                loading={exporting === 'pdf'}
-                disabled={!total || Boolean(exporting)}
-                onClick={() => runExport('pdf')}
-              >
-                Xuất PDF
-              </Button>
-              <Button
-                icon={<FileExcelOutlined />}
-                loading={exporting === 'excel'}
-                disabled={!total || Boolean(exporting)}
-                onClick={() => runExport('excel')}
-              >
-                Xuất Excel
-              </Button>
+              {addButton}
+              {searchBox}
+              {countLabel}
             </>
           )}
-          {canCreate && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              {isMobile ? 'Thêm' : 'Thêm cấu hình'}
-            </Button>
+          right={(
+            <>
+              <FilterButton active={filterOpen} count={filterCount} onClick={() => setFilterOpen((open) => !open)} />
+              <ReloadButton onClick={loadItems} loading={loading} />
+              <ExportMenu loading={exporting} items={exportItems} />
+            </>
           )}
-        </div>
-      </header>
+        />
 
-      <section className="sc-panel">
-        <div className="sc-filters">
-          <Select
-            allowClear
-            showSearch
-            placeholder="Công trình"
-            value={siteName}
-            options={buildings.map((item) => ({ value: item.name, label: item.name }))}
-            filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
-            popupMatchSelectWidth={false}
-            onChange={(value) => {
-              setSiteName(value)
-              setPage(1)
-            }}
-          />
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="Hệ thống"
-            value={systemTypeId}
-            options={systemFilterOptions}
-            popupMatchSelectWidth={false}
-            onChange={(value) => {
-              setSystemTypeId(value)
-              setPage(1)
-            }}
-          />
-          <Input.Search
-            allowClear
-            placeholder={isMobile ? 'Tìm thiết bị, IP, tài khoản…' : 'Tìm công trình, hệ thống, thiết bị, IP, tài khoản, ghi chú'}
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            onSearch={(value) => setSearchInput(value)}
-          />
-          {filtering && (
-            <Button type="link" className="sc-clear" onClick={clearFilters}>
-              Xóa bộ lọc
+        {filterOpen && (
+          <div className="ui-filter-panel">
+            {siteSelect}
+            {systemSelect}
+            <Button
+              className="ui-filter-clear"
+              icon={<ClearOutlined />}
+              disabled={!filtering && !searchInput}
+              onClick={clearFilters}
+            >
+              Xóa lọc
             </Button>
-          )}
-        </div>
-
-        {isMobile ? (
-          <div className="sc-panel-body">
-            <Spin spinning={loading}>
-              <SystemConfigMobileList
-                items={items}
-                loading={loading}
-                filtering={filtering}
-                canEdit={canEdit}
-                canDelete={canDelete}
-                revealed={revealed}
-                onToggleSecret={toggleSecret}
-                onEdit={openEdit}
-                onDelete={handleDelete}
-              />
-            </Spin>
-            {total > pageSize && (
-              <div className="sc-pager">
-                <Pagination
-                  size="small"
-                  current={page}
-                  pageSize={pageSize}
-                  total={total}
-                  showSizeChanger={false}
-                  onChange={(nextPage, nextSize) => {
-                    setPage(nextPage)
-                    setPageSize(nextSize)
-                  }}
-                />
-              </div>
-            )}
           </div>
-        ) : (
-          <Table
-            className="sc-table"
-            rowKey="id"
-            size="middle"
-            loading={loading}
-            columns={columns}
-            dataSource={items}
-            tableLayout="auto"
-            pagination={{
-              current: page,
-              pageSize,
-              total,
-              showSizeChanger: true,
-              showTotal: (count) => `${count.toLocaleString('vi-VN')} cấu hình`,
-              onChange: (nextPage, nextSize) => {
-                setPage(nextPage)
-                setPageSize(nextSize)
-              },
-            }}
-          />
         )}
-      </section>
 
-      <SystemConfigDrawer
-        open={formOpen}
-        editing={editing}
-        buildings={buildings}
-        systems={systems}
-        form={form}
-        saving={saving}
-        isMobile={isMobile}
-        onClose={closeForm}
-        onSubmit={handleSubmit}
-      />
+        <Table
+          className="sc-table"
+          rowKey="id"
+          size="middle"
+          loading={loading}
+          columns={columns}
+          dataSource={items}
+          scroll={{ x: 1100 }}
+          locale={{
+            emptyText: filtering
+              ? 'Không có thiết bị phù hợp bộ lọc'
+              : 'Chưa có tài khoản thiết bị. Lưu IP, port, tài khoản đăng nhập của đầu ghi, switch, tủ báo cháy… theo công trình.',
+          }}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            showTotal: (count, [from, to]) => `${from}–${to} / ${count.toLocaleString('vi-VN')} thiết bị`,
+            onChange: (nextPage, nextSize) => {
+              if (nextSize !== pageSize) {
+                setPageSize(nextSize)
+                setPage(1)
+              } else {
+                setPage(nextPage)
+              }
+            },
+          }}
+        />
+      </Card>
+      {drawer}
     </div>
   )
 }

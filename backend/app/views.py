@@ -15,7 +15,7 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.pagination import PageNumberPagination
 from django.core.cache import cache
 from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery, ExpressionWrapper, DateTimeField as DjangoDateTimeField, Case, When, Value, CharField, DateField, IntegerField
-from django.db.models.functions import Coalesce, TruncDate
+from django.db.models.functions import Coalesce, ExtractMonth, TruncDate
 from django.conf import settings
 from django.http import Http404
 from django.utils import timezone
@@ -338,35 +338,62 @@ def _parse_created_after_param(raw):
         return None
 
 
-def _filter_construction_works_by_operating_year(qs, year):
+def _filter_construction_works_by_operating_year(qs, year, month=None):
     """
-    Lọc theo năm vận hành.
-    Bản ghi không có start_date vẫn hiện nếu created_at thuộc năm đó
-    (tránh mất task mới tạo khi để trống ngày bắt đầu/kết thúc).
+    Lọc hạng mục nhỏ theo kỳ (năm, hoặc tháng trong năm): khoảng thực hiện giao với kỳ;
+    hạng mục đang làm từ kỳ trước vẫn hiện. Không có start_date thì dùng ngày tạo.
     """
-    return qs.filter(
-        Q(start_date__year=year)
-        | Q(start_date__isnull=True, created_at__year=year)
-    )
+    from app.services.construction_overview_kpi import construction_period_q
+
+    return qs.filter(construction_period_q(year, month))
 
 
-def _filter_projects_by_year(qs, year):
-    """
-    Lọc dự án theo năm.
-    Không có start_date thì dùng năm tạo (created_at) — tránh bỏ sót dự án mới tạo.
-    """
-    return qs.filter(
-        Q(start_date__year=year)
-        | Q(start_date__isnull=True, created_at__year=year)
-    )
-
-
-def _filter_projects_by_month(qs, month):
-    """Lọc dự án theo tháng; không có start_date thì dùng tháng tạo."""
+def _filter_construction_works_by_month_only(qs, month):
+    """Chỉ có tháng (không chọn năm): theo tháng bắt đầu / tháng tạo."""
     return qs.filter(
         Q(start_date__month=month)
         | Q(start_date__isnull=True, created_at__month=month)
     )
+
+
+def _filter_projects_by_year(qs, year, month=None):
+    """
+    Lọc dự án theo kỳ (năm, hoặc tháng trong năm): khoảng thực hiện giao với kỳ;
+    dự án đang thi công từ năm trước vẫn hiện. Không có start_date thì dùng ngày tạo.
+    """
+    from app.services.construction_overview_kpi import project_period_q
+
+    return qs.filter(project_period_q(year, month))
+
+
+def _filter_projects_by_month(qs, month):
+    """Chỉ có tháng (không chọn năm): theo tháng bắt đầu; không có start_date thì dùng tháng tạo."""
+    return qs.filter(
+        Q(start_date__month=month)
+        | Q(start_date__isnull=True, created_at__month=month)
+    )
+
+
+def _apply_project_period(qs, params):
+    from app.services.construction_overview_kpi import parse_year_month
+
+    year, month = parse_year_month(params)
+    if year:
+        return _filter_projects_by_year(qs, year, month)
+    if month:
+        return _filter_projects_by_month(qs, month)
+    return qs
+
+
+def _apply_construction_period(qs, params):
+    from app.services.construction_overview_kpi import parse_year_month
+
+    year, month = parse_year_month(params, year_keys=('operating_year', 'year'))
+    if year:
+        return _filter_construction_works_by_operating_year(qs, year, month)
+    if month:
+        return _filter_construction_works_by_month_only(qs, month)
+    return qs
 
 
 def _construction_work_list_queryset():
@@ -1596,7 +1623,7 @@ from .mixins.project_access import (
     ProjectViewSetAccessMixin,
     project_edit_required,
 )
-from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly, IsAdminOrManagerOrHREmployees, IsAdminOrRolesReadForHR, user_can_manage_hr_employees, ModuleWritePermission, CanViewSystemLog
+from .permissions import IsAdminUser, IsAdminOrManagerOrHREmployees, IsAdminOrRolesReadForHR, user_can_manage_hr_employees, user_has_module_action, ModuleWritePermission, CanViewSystemLog
 
 # Kế hoạch bảo trì được ghi từ trang Kế hoạch, Biên bản và Điều phối bảo trì
 MAINTENANCE_PLAN_WRITE_MODULES = ('maintenance_plans', 'maintenance_reports', 'assignments_maintenance')
@@ -1749,7 +1776,7 @@ class UserViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get', 'post'], url_path='telegram')
     def telegram(self, request, pk=None):
         """Liên kết bot và gửi tin thử cho một nhân viên."""
-        from app.services.telegram_service import link_status, prepare_link, send_test
+        from app.services.telegram_service import link_status, prepare_link, send_test, unlink_user
 
         user = self.get_object()
         if request.method.lower() == 'get':
@@ -1760,9 +1787,11 @@ class UserViewSet(viewsets.ModelViewSet):
                 return Response(send_test(user))
             if action_name == 'link':
                 return Response(prepare_link(user))
+            if action_name == 'unlink':
+                return Response(unlink_user(user))
         except RuntimeError as exc:
             return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
-        return Response({'detail': 'action phải là link hoặc test'}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': 'action phải là link, test hoặc unlink'}, status=http_status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['post'], url_path='me/change-password', permission_classes=[IsAuthenticated])
     def change_password(self, request):
@@ -2002,7 +2031,9 @@ class UserViewSet(viewsets.ModelViewSet):
 class OrganizationViewSet(viewsets.ModelViewSet):
     queryset = Organization.objects.all()
     serializer_class = OrganizationSerializer
-    permission_classes = [IsAdminOrReadOnly]  # Admin có quyền đầy đủ, user khác chỉ xem
+    # Chuỗi / tổ chức là gốc cây Công trình bảo trì → ghi theo quyền module buildings
+    permission_classes = [ModuleWritePermission]
+    write_modules = ('buildings',)
     filterset_fields = ['status']
     search_fields = ['name', 'code']
     pagination_class = None  # Disable pagination for small datasets
@@ -2812,7 +2843,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                 'status_color': status_color,
                 'notes': (maintenance.notes or '') if maintenance else '',
                 'notes_updated_at': maintenance.updated_at if maintenance else None,
-                'can_edit_notes': request.user.role in ('admin', 'manager'),
+                'can_edit_notes': user_has_module_action(request.user, 'buildings', 'edit'),
                 'equipment': EquipmentSerializer(equipment, many=True).data,
                 'maintenance_history': maintenance_history_data,
                 'maintenance_batches': maintenance_batches,
@@ -2826,10 +2857,10 @@ class BuildingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['patch'], url_path='systems/(?P<system_type_id>[^/.]+)/notes')
     def system_notes(self, request, pk=None, system_type_id=None):
-        """Cập nhật ghi chú theo kỳ hợp đồng (MaintenanceSchedule.notes). Chỉ admin/manager."""
-        if request.user.role not in ('admin', 'manager'):
+        """Cập nhật ghi chú theo kỳ hợp đồng (MaintenanceSchedule.notes). Cần quyền Sửa Công trình."""
+        if not user_has_module_action(request.user, 'buildings', 'edit'):
             return Response(
-                {'detail': 'Chỉ quản trị viên và quản lý mới được sửa ghi chú.'},
+                {'detail': 'Bạn cần quyền Sửa trên Công trình bảo trì để sửa ghi chú.'},
                 status=http_status.HTTP_403_FORBIDDEN,
             )
 
@@ -2887,7 +2918,9 @@ class BuildingViewSet(viewsets.ModelViewSet):
 class SystemTypeViewSet(viewsets.ModelViewSet):
     queryset = SystemType.objects.all()
     serializer_class = SystemTypeSerializer
-    permission_classes = [IsAdminOrReadOnly]  # Admin có quyền đầy đủ, user khác chỉ xem
+    # Loại hệ thống dùng chung cho Công trình và Thiết bị → ghi khi có quyền trên một trong hai
+    permission_classes = [ModuleWritePermission]
+    write_modules = ('buildings', 'equipment')
     search_fields = ['name', 'code']
     pagination_class = None  # Disable pagination for small datasets
 
@@ -3352,6 +3385,12 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         if end_date:
             qs = qs.filter(reported_at__date__lte=end_date)
 
+        # Thẻ "cần xử lý" (Quá hạn, Chưa phân công, …) — cùng luật với kpi-summary
+        attention = self.request.query_params.get('attention')
+        if attention:
+            from app.services.incidents_repairs_kpi import filter_incidents_attention
+            qs = filter_incidents_attention(qs, attention)
+
         # Lịch công tác: lọc theo cửa sổ thực hiện (?execution_from=&execution_to=)
         exec_from = self.request.query_params.get('execution_from')
         exec_to = self.request.query_params.get('execution_to')
@@ -3479,10 +3518,14 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
-        """KPI nhẹ Tổng quan Sự cố — chỉ đếm + Top 5 công trình, không serialize list."""
+        """KPI nhẹ Tổng quan Sự cố — chỉ đếm + Top 5 công trình, không serialize list.
+
+        `attention` = việc tồn đọng mọi thời điểm (không theo năm/tháng), khớp `?attention=` của danh sách.
+        """
+        from app.services.incidents_repairs_kpi import incident_attention_counts
         from app.services.technician_work_access import filter_led_queryset
-        qs = filter_led_queryset(Incident.objects.all(), request.user, 'leader_id')
-        qs = _apply_year_month_on_field(qs, request, 'reported_at')
+        base = filter_led_queryset(Incident.objects.all(), request.user, 'leader_id')
+        qs = _apply_year_month_on_field(base, request, 'reported_at')
         by_status = _status_counts(qs)
         total = sum(by_status.values())
         top_buildings = list(
@@ -3502,6 +3545,7 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             'total': total,
             'by_status': by_status,
             'by_building': by_building,
+            'attention': incident_attention_counts(base),
         })
 
     def create(self, request, *args, **kwargs):
@@ -3539,6 +3583,10 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                     incident=incident,
                     equipment_id=equipment_id
                 )
+
+        # Đặc tả OT 7.2: «Xử lý ngay» lúc ngoài giờ → phiếu OT B1 (sau commit, không chặn lưu phiếu).
+        from app.services.ot_requests import queue_urgent_ticket
+        queue_urgent_ticket('incident', incident.id, request.user, request.data.get('execution_mode'))
 
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=http_status.HTTP_201_CREATED, headers=headers)
@@ -3691,6 +3739,9 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
         _bump_incidents_cache_version()
         incident.refresh_from_db()
+        # Đặc tả OT 7.2: giao «Xử lý ngay» lúc ngoài giờ → phiếu OT B1 cho người phụ trách.
+        from app.services.ot_requests import queue_urgent_ticket
+        queue_urgent_ticket('incident', incident.id, request.user, request.data.get('execution_mode'))
         return Response({
             **result,
             'incident': IncidentSerializer(incident, context={'request': request}).data,
@@ -4053,7 +4104,18 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         status_param = self.request.query_params.get('status')
         if status_param:
             queryset = queryset.filter(status=status_param)
-        
+        status_in = self.request.query_params.get('status_in')
+        if status_in:
+            statuses = [x.strip() for x in str(status_in).split(',') if x.strip()]
+            if statuses:
+                queryset = queryset.filter(status__in=statuses)
+
+        # Thẻ "cần xử lý" (Quá hạn, Chưa giao người, …) — cùng luật với kpi-summary
+        attention = self.request.query_params.get('attention')
+        if attention:
+            from app.services.incidents_repairs_kpi import filter_repairs_attention
+            queryset = filter_repairs_attention(queryset, attention)
+
         # Filter by các trường được tạo ban đầu (tự nhập)
         building_name = self.request.query_params.get('building_name')
         if building_name:
@@ -4083,18 +4145,20 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         if repair_location:
             queryset = queryset.filter(repair_location=repair_location)
 
+        # Doanh thu: có chi phí, và đã có ngày trả hoặc đã hoàn thành/trả (tính đến hiện tại).
+        # Năm / tháng của doanh thu theo ngày ghi nhận doanh thu (không theo ngày nhận phiếu),
+        # để phiếu nhận cuối năm trả đầu năm sau tính vào năm sau — khớp revenue-summary.
+        revenue_only = _is_revenue_only(self.request)
         operating_year = self.request.query_params.get('operating_year')
-        if operating_year:
+        if operating_year and not revenue_only:
             try:
-                year = int(operating_year)
-                queryset = queryset.filter(receive_date__year=year)
+                queryset = queryset.filter(receive_date__year=int(operating_year))
             except (ValueError, TypeError):
                 pass
 
-        # Doanh thu: có chi phí, và đã có ngày trả hoặc đã hoàn thành/trả (tính đến hiện tại).
-        revenue_only = _is_revenue_only(self.request)
         if revenue_only:
             queryset = _annotate_repair_revenue(queryset)
+            queryset = _apply_year_month_on_field(queryset, self.request, 'revenue_date')
             queryset = _apply_return_date_range(queryset, self.request, 'revenue_date')
             queryset = queryset.order_by('-revenue_date', '-id')
         else:
@@ -4105,35 +4169,46 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
-        """KPI nhẹ Tổng quan Sửa chữa — chỉ đếm theo status, không serialize list."""
+        """KPI nhẹ Sửa chữa — đếm theo status trong kỳ + `attention` tồn đọng mọi thời điểm
+        (khớp `?attention=` của danh sách)."""
+        from app.services.incidents_repairs_kpi import repair_attention_counts
         from app.services.technician_work_access import filter_repairs_queryset_for_user
-        qs = filter_repairs_queryset_for_user(Repair.objects.all(), request.user)
-        qs = _apply_year_month_on_field(qs, request, 'receive_date')
+        base = filter_repairs_queryset_for_user(Repair.objects.all(), request.user)
+        qs = _apply_year_month_on_field(base, request, 'receive_date')
         by_status = _status_counts(qs)
         total = sum(by_status.values())
         return Response({
             'total': total,
             'by_status': by_status,
+            'attention': repair_attention_counts(base),
         })
 
     @action(detail=False, methods=['get'], url_path='revenue-summary')
     def revenue_summary(self, request):
-        # Queryset nhẹ (không select_related/prefetch) — cùng điều kiện doanh thu của danh sách
+        """
+        Doanh thu sửa chữa theo **ngày ghi nhận doanh thu** (`revenue_date`, cùng luật danh sách
+        `?revenue_only=1`). Ngoài tổng kỳ trả thêm:
+        - `by_month`: 12 tháng của năm (theo bộ lọc công trình / hệ thống / thiết bị, bỏ lọc tháng);
+        - `previous`: cùng kỳ năm trước; `by_location`: tại công ty / tại công trình;
+        - `pipeline`: phiếu thu phí đang mở (chi phí dự kiến) — doanh thu sắp có;
+        - `missing_cost`: phiếu thu phí đã xong chưa nhập chi phí thực tế (thất thu nếu quên).
+        """
+        from app.services.incidents_repairs_kpi import repair_no_cost_q, repair_open_q
         from app.services.technician_work_access import filter_repairs_queryset_for_user
-        queryset = _annotate_repair_revenue(
-            filter_repairs_queryset_for_user(Repair.objects.all(), request.user)
-        )
-        queryset = _apply_year_month_on_field(queryset, request, 'receive_date')
 
+        base = filter_repairs_queryset_for_user(Repair.objects.all(), request.user)
         building_name = request.query_params.get('building_name')
         if building_name:
-            queryset = queryset.filter(building_name__icontains=building_name)
+            base = base.filter(building_name__icontains=building_name)
         system_type_name = request.query_params.get('system_type_name')
         if system_type_name:
-            queryset = queryset.filter(system_type_name__icontains=system_type_name)
+            base = base.filter(system_type_name__icontains=system_type_name)
         equipment_name = request.query_params.get('equipment_name')
         if equipment_name:
-            queryset = queryset.filter(equipment_name__icontains=equipment_name)
+            base = base.filter(equipment_name__icontains=equipment_name)
+
+        revenue = _annotate_repair_revenue(base)
+        queryset = _apply_year_month_on_field(revenue, request, 'revenue_date')
         queryset = _apply_return_date_range(queryset, request, 'revenue_date')
 
         summary = queryset.aggregate(total_cost=Sum('actual_cost'), count=Count('id'))
@@ -4146,6 +4221,62 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             .annotate(count=Count('id'), total_cost=Sum('actual_cost'))
             .order_by('-total_cost', 'building_name')[:5]
         )
+        by_location = {
+            (row['repair_location'] or 'unknown'): {
+                'count': row['count'], 'total_cost': row['total_cost'] or 0,
+            }
+            for row in queryset.values('repair_location').annotate(
+                count=Count('id'), total_cost=Sum('actual_cost')
+            )
+        }
+
+        year = None
+        try:
+            year = int(request.query_params.get('operating_year') or request.query_params.get('year') or 0) or None
+        except (TypeError, ValueError):
+            year = None
+        month = None
+        try:
+            month = int(request.query_params.get('month') or 0) or None
+        except (TypeError, ValueError):
+            month = None
+        if month is not None and not 1 <= month <= 12:
+            month = None
+
+        by_month = []
+        previous = None
+        if year:
+            month_rows = {
+                row['m']: row
+                for row in revenue.filter(revenue_date__year=year)
+                .annotate(m=ExtractMonth('revenue_date'))
+                .values('m')
+                .annotate(count=Count('id'), total_cost=Sum('actual_cost'))
+            }
+            by_month = [
+                {
+                    'month': m,
+                    'count': (month_rows.get(m) or {}).get('count') or 0,
+                    'total_cost': (month_rows.get(m) or {}).get('total_cost') or 0,
+                }
+                for m in range(1, 13)
+            ]
+            prev_qs = revenue.filter(revenue_date__year=year - 1)
+            if month:
+                prev_qs = prev_qs.filter(revenue_date__month=month)
+            prev = prev_qs.aggregate(total_cost=Sum('actual_cost'), count=Count('id'))
+            previous = {
+                'year': year - 1,
+                'month': month,
+                'count': prev.get('count') or 0,
+                'total_cost': prev.get('total_cost') or 0,
+            }
+
+        pipeline = base.filter(repair_open_q(), is_chargeable=True).aggregate(
+            count=Count('id'), estimated=Sum('estimated_cost')
+        )
+        missing = base.filter(repair_no_cost_q()).count()
+
         return Response({
             'count': count,
             'total_cost': total_cost,
@@ -4157,6 +4288,14 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 }
                 for row in top_buildings
             ],
+            'by_location': by_location,
+            'by_month': by_month,
+            'previous': previous,
+            'pipeline': {
+                'count': pipeline.get('count') or 0,
+                'estimated': pipeline.get('estimated') or 0,
+            },
+            'missing_cost': missing,
         })
 
     @action(detail=False, methods=['get'], url_path='revenue-filter-options')
@@ -4223,6 +4362,8 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             repair.warranty_status = repair.calculate_warranty_status()
             repair.save(update_fields=['warranty_status'])
         self._apply_staffing_from_request(repair)
+        from app.services.ot_requests import queue_urgent_ticket
+        queue_urgent_ticket('repair', repair.id, self.request.user, self.request.data.get('execution_mode'))
 
     def _apply_staffing_from_request(self, repair):
         """Phân công theo ngày (days) + đồng bộ assigned_to_ids — dùng cho cả tạo và sửa phiếu."""
@@ -4287,6 +4428,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             validated['leader'] = self.request.user
         repair = serializer.save()
         new_status = repair.status
+        if new_status not in ('completed', 'returned', 'cancelled'):
+            from app.services.ot_requests import queue_urgent_ticket
+            queue_urgent_ticket('repair', repair.id, self.request.user, request_data.get('execution_mode'))
         # Phiếu chuyển sang hoàn thành/trả mà chưa nhập ngày trả: ghi nhận đến thời điểm hiện tại.
         if (
             old_status not in REVENUE_RECOGNIZED_STATUSES
@@ -4508,28 +4652,24 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                     _tasks_overdue_open__gt=0,
                 )
 
-            year_param = self.request.query_params.get('year')
-            month_param = self.request.query_params.get('month')
-            if year_param:
-                try:
-                    queryset = _filter_projects_by_year(queryset, int(year_param))
-                except (ValueError, TypeError):
-                    pass
-            if month_param:
-                try:
-                    queryset = _filter_projects_by_month(queryset, int(month_param))
-                except (ValueError, TypeError):
-                    pass
+            from app.services.construction_overview_kpi import PROJECT_DUE_FILTERS, filter_projects_due
+
+            due = self.request.query_params.get('due')
+            if due in PROJECT_DUE_FILTERS:
+                queryset = filter_projects_due(queryset, due, today)
+
+            queryset = _apply_project_period(queryset, self.request.query_params)
 
             # Chuông thông báo: chỉ lấy bản ghi mới sau mốc created_after, sort theo thời gian tạo
             created_after = _parse_created_after_param(self.request.query_params.get('created_after'))
             if created_after is not None:
                 return queryset.filter(created_at__gt=created_after).order_by('-created_at')
 
+            # Việc đang chạy lên đầu: Đang thực hiện → Chờ nghiệm thu → Lập kế hoạch → …
             status_order = Case(
-                When(status='planning', then=Value(0)),
-                When(status='in_progress', then=Value(1)),
-                When(status='pending_acceptance', then=Value(2)),
+                When(status='in_progress', then=Value(0)),
+                When(status='pending_acceptance', then=Value(1)),
+                When(status='planning', then=Value(2)),
                 When(status='accepted', then=Value(3)),
                 When(status='closed', then=Value(4)),
                 When(status='cancelled', then=Value(5)),
@@ -4566,10 +4706,8 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                     'detail': (
                         'Không tải được danh sách dự án. '
                         'Database chưa đồng bộ — chạy migration trên server: '
-                        'python manage.py migrate app --noinput '
-                        '(cần tới 0071: version, schedule, baseline, earned value).'
+                        'python manage.py migrate app --noinput.'
                     ),
-                    'error': str(exc),
                 },
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
@@ -4592,7 +4730,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             assignments = project.assignments.filter(status='active')
         
             # Statistics
-            from app.services.project_planned_progress import schedule_metrics
+            from app.services.project_planned_progress import (
+                overdue_task_q,
+                project_days_remaining,
+                schedule_metrics,
+            )
             schedule = schedule_metrics(project.overall_progress, project.planned_progress)
 
             stats = {
@@ -4608,16 +4750,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 'tasks_total': tasks.count(),
                 'tasks_completed': tasks.filter(status='completed').count(),
                 'tasks_in_progress': tasks.filter(status='in_progress').count(),
-                'tasks_overdue': tasks.filter(status='overdue').count(),
+                'tasks_overdue': tasks.filter(subtasks__isnull=True).filter(overdue_task_q()).count(),
                 'assignments_count': assignments.count(),
-                'days_remaining': None,
+                # Âm = đã quá hạn kết thúc dự kiến
+                'days_remaining': project_days_remaining(project),
             }
-        
-            # Calculate days remaining
-            if project.planned_end_date:
-                today = date.today()
-                delta = (project.planned_end_date - today).days
-                stats['days_remaining'] = delta if delta > 0 else 0
 
             from app.services.project_task_daily_staffing import build_project_staffing_plan
             resource = build_project_staffing_plan(project.id, read_only=True)
@@ -4655,14 +4792,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 project.tasks.filter(parent_task_id__isnull=True)
             )
             critical_count = leaf_tasks.filter(is_critical=True).count()
-            delayed_count = leaf_tasks.filter(
-                Q(status='overdue')
-                | (
-                    Q(due_date__lt=today)
-                    & ~Q(status='completed')
-                    & Q(progress_percent__lt=100)
-                )
-            ).distinct().count()
+            delayed_count = leaf_tasks.filter(overdue_task_q(today)).distinct().count()
             milestone_count = sum(
                 1
                 for t in leaf_tasks.only('start_date', 'due_date')
@@ -5028,6 +5158,27 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         except Exception as exc:
             logger.exception('[ProjectViewSet.wbs_tree] project=%s', pk)
             return Response(schema_error_detail(exc), status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=True, methods=['get'], url_path='staffing-conflicts')
+    def staffing_conflicts(self, request, pk=None):
+        """Ngày nhân sự của dự án bị trùng với việc khác (sự cố, bảo trì, sửa chữa, hạng mục, dự án khác)."""
+        from app.services.project_staffing_conflicts import project_staffing_conflicts
+
+        project = self.get_object()
+        parsed = {}
+        for key in ('from', 'to'):
+            raw = request.query_params.get(key)
+            if raw:
+                try:
+                    parsed[key] = date.fromisoformat(raw)
+                except ValueError:
+                    return Response(
+                        {'detail': f'{key} phải là ngày YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+        return Response(project_staffing_conflicts(
+            project.id, date_from=parsed.get('from'), date_to=parsed.get('to'),
+        ))
 
     @action(detail=True, methods=['get'], url_path='staffing-plan')
     def staffing_plan(self, request, pk=None):
@@ -5577,6 +5728,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             behind_schedule_project_qs,
             build_project_attention,
             ending_soon_project_qs,
+            filter_projects_due,
             sum_project_person_days,
         )
         from app.services.project_access import filter_projects_queryset_for_user
@@ -5588,18 +5740,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             Project.objects.all(), request.user
         )
 
-        year_param = request.query_params.get('year')
-        month_param = request.query_params.get('month')
-        if year_param:
-            try:
-                projects_qs = _filter_projects_by_year(projects_qs, int(year_param))
-            except (ValueError, TypeError):
-                pass
-        if month_param:
-            try:
-                projects_qs = _filter_projects_by_month(projects_qs, int(month_param))
-            except (ValueError, TypeError):
-                pass
+        projects_qs = _apply_project_period(projects_qs, request.query_params)
 
         project_ids = list(projects_qs.values_list('id', flat=True))
 
@@ -5661,6 +5802,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             'avg_progress': round(float(avg_progress), 1),
             'behind_schedule_count': behind_schedule_count,
             'ending_soon_count': ending_soon_count,
+            'overdue_projects_count': filter_projects_due(projects_qs, 'overdue', today).count(),
             'total_person_days': total_person_days,
             'by_status': by_status,
             'attention': attention,
@@ -5851,6 +5993,7 @@ class ProjectPhaseViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 
 class ProjectItemViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectItem.objects.select_related('phase', 'phase__project').prefetch_related('tasks')
+    project_lookup = 'phase__project'
     serializer_class = ProjectItemSerializer
     permission_classes = [IsAuthenticated, ModuleWritePermission]
     write_modules = ('projects',)
@@ -5918,7 +6061,8 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
         root_only = self.request.query_params.get('root_only')
         if root_only and str(root_only).lower() in ('1', 'true', 'yes'):
             queryset = queryset.filter(parent_task__isnull=True)
-        return queryset
+        from app.mixins.project_access import scope_to_visible_projects
+        return scope_to_visible_projects(queryset, self.request.user, 'project')
 
     def perform_create(self, serializer):
         from app.services.project_access import ensure_can_edit_project, resolve_project_for_write
@@ -6028,6 +6172,7 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 
 class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectTaskDocument.objects.select_related('task', 'uploaded_by', 'task__project')
+    project_lookup = 'task__project'
     serializer_class = ProjectTaskDocumentSerializer
     permission_classes = [IsAuthenticated, ModuleWritePermission]
     write_modules = ('projects',)
@@ -6111,6 +6256,7 @@ class ProjectFileViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 
 class ProjectTaskAssignmentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectTaskAssignment.objects.select_related('task', 'user')
+    project_lookup = 'task__project'
     serializer_class = ProjectTaskAssignmentSerializer
     permission_classes = [IsAuthenticated, ModuleWritePermission]
     write_modules = ('projects',)
@@ -6123,6 +6269,43 @@ class ProjectAssignmentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet)
     permission_classes = [IsAuthenticated, ModuleWritePermission]
     write_modules = ('projects',)
     filterset_fields = ['project', 'user', 'status']
+
+    def destroy(self, request, *args, **kwargs):
+        """
+        Thành viên còn lịch phân công từ hôm nay → 409 kèm tóm tắt lịch.
+        Gửi lại với ?cut_schedule=1 để rút người đó khỏi lưới (có báo Telegram) rồi xóa.
+        """
+        from app.services.project_access import ensure_can_edit_project
+        from app.services.project_staffing_conflicts import (
+            cut_member_future_schedule,
+            member_future_schedule,
+        )
+
+        instance = self.get_object()
+        ensure_can_edit_project(request.user, instance.project)
+        schedule = member_future_schedule(instance.project_id, instance.user_id)
+        cut = str(request.query_params.get('cut_schedule', '')).lower() in ('1', 'true', 'yes')
+        if schedule['days'] and not cut:
+            return Response(
+                {
+                    'detail': (
+                        f'Người này còn {schedule["days"]} ngày trên lưới phân công '
+                        f'(tới {schedule["last_date"].strftime("%d/%m/%Y")}).'
+                    ),
+                    'code': 'has_future_schedule',
+                    'days': schedule['days'],
+                    'last_date': schedule['last_date'].isoformat(),
+                    'tasks': schedule['tasks'],
+                },
+                status=http_status.HTTP_409_CONFLICT,
+            )
+        from django.db import transaction
+
+        with transaction.atomic():
+            if schedule['days']:
+                cut_member_future_schedule(instance.project_id, instance.user_id, actor=request.user)
+            self.perform_destroy(instance)
+        return Response(status=http_status.HTTP_204_NO_CONTENT)
 
 
 class ProjectScheduleDependencyViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
@@ -8365,8 +8548,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         operating_year = request.query_params.get('operating_year', '').strip()
         cache_ver = _get_from_schedules_cache_version()
         _year_slug = operating_year if operating_year else 'all'
-        # g7: by_month/by_status chỉ đếm đợt có ngay_bat_dau thuộc operating_year
-        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g11:{_year_slug}"
+        # g7: by_month/by_status chỉ đếm đợt có ngay_bat_dau thuộc operating_year; g16: tới/quá hạn theo Ngày bắt đầu đợt, tách đã lên lịch, bỏ HĐ hết hạn
+        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g16:{_year_slug}"
 
         _cache_ttl_param = request.query_params.get('cache_ttl')
         if _cache_ttl_param is not None:
@@ -8961,19 +9144,22 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 ip_status[key] = st
         in_progress_buildings = sum(1 for st in ip_status.values() if st == 'in_progress')
 
+        # Tới hạn / quá hạn theo khung đợt — cùng hàm với Tổng quan Bảo trì (services/maintenance_overview.py)
+        from app.services.maintenance_overview import dashboard_summary_fields
+        window_fields = dashboard_summary_fields(batches, today)
         return {
-            'in_progress_buildings': in_progress_buildings,
-            'due_count': due_count,
-            'overdue_count': overdue_count,
-            'due_items': due_sorted[:20],
-            'overdue_items': overdue_sorted[:20],
+            'in_progress_buildings': window_fields['in_progress_buildings'],
+            'due_count': window_fields['due_count'],
+            'overdue_count': window_fields['overdue_count'],
+            'due_items': window_fields['due_items'],
+            'overdue_items': window_fields['overdue_items'],
             'notification_overdue_count': len(notif_overdue),
             'notification_overdue_items': notif_overdue[:5],
             # total_batches giữ tên field cũ (Dashboard tương thích) nhưng là số CT unique
             'total_batches': total_by_building,
             'by_status': by_status,
             'by_month': by_month,
-            'overdue_by_month': overdue_by_month,
+            'overdue_by_month': window_fields['overdue_by_month'],
         }
 
     def _from_schedules_impl(self, request):
@@ -10278,6 +10464,40 @@ class DashboardView(viewsets.ViewSet):
             _cache_set_safe(cache_key, payload, timeout=cache_ttl)
         return Response(payload)
 
+    def overview(self, request):
+        """
+        Trang chủ — một request gom mọi khối theo quyền (services/dashboard_overview.py).
+        Cache ngắn theo người dùng; ?cache_ttl=0 (nút Làm mới) bỏ qua cache.
+        """
+        from app.services.dashboard_overview import build_dashboard_overview
+
+        today = timezone.localdate()
+        cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_DASHBOARD_OVERVIEW_TTL', '30')))
+        from app.services.dashboard_schedule_cache import dashboard_overview_cache_version
+        from app.services.list_cache import repairs_cache_version
+
+        # Khóa gồm phiên bản của mọi nguồn: đổi dữ liệu ở bất kỳ module nào là cache cũ hết hiệu lực
+        # ngay (signals + bulk_set_*); TTL chỉ còn để chống tải lặp khi nhiều tab cùng mở.
+        versions = ':'.join(str(v) for v in (
+            dashboard_overview_cache_version(),
+            _dashboard_schedule_cache_version(),
+            _incidents_cache_version(),
+            repairs_cache_version(),
+            _get_from_schedules_cache_version(),
+        ))
+        cache_key = (
+            f"mo:dashboard_overview:{request.user.id}:{getattr(request.user, 'role', '')}:"
+            f"{today.isoformat()}:{versions}"
+        )
+        if cache_ttl > 0:
+            cached = _cache_get_safe(cache_key)
+            if cached is not None:
+                return Response(cached)
+        payload = build_dashboard_overview(request.user, today=today)
+        if cache_ttl > 0 and not payload.get('errors'):
+            _cache_set_safe(cache_key, payload, timeout=cache_ttl)
+        return Response(payload)
+
     def schedule_today(self, request):
         """
         Card Lịch công tác — 1 request nhẹ (đã group theo ngày hôm nay).
@@ -10426,27 +10646,17 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             
             # Lọc trang_thai (late/early/on_time): bulk lookup thay Subquery correlated.
             # Subquery + count() trên toàn bộ PersonnelTask gây treo worker → 504 toàn hệ thống.
+            # Đúng hạn / trễ / sớm: so ngày làm với khung đợt chuẩn của hợp đồng (services/maintenance_overview)
+            from app.services.maintenance_overview import contract_index, round_timing, round_window
+            windows_index = contract_index()
             if trang_thai:
                 task_rows = list(queryset.values_list(
                     'id', 'building_id', 'system_type_id', 'so_thu_tu_dot', 'execution_date',
                 ))
-                task_keys = [
-                    (b, s, d, exec) for _, b, s, d, exec in task_rows
-                    if b and s and d is not None
-                ]
-                plan_dates = _fetch_plan_dates_by_task_keys(task_keys)
                 matching_ids = []
                 for task_id, building_id, system_type_id, so_thu_tu_dot, execution_date in task_rows:
-                    norm_key = (
-                        building_id,
-                        system_type_id,
-                        _normalize_dot_key(so_thu_tu_dot),
-                    )
-                    status_calc = _compute_maintenance_trang_thai(
-                        execution_date,
-                        plan_dates.get(norm_key),
-                    )
-                    if status_calc == trang_thai:
+                    window = round_window(windows_index, building_id, system_type_id, so_thu_tu_dot, execution_date)
+                    if round_timing(window, execution_date)[0] == trang_thai:
                         matching_ids.append(task_id)
                 queryset = queryset.filter(id__in=matching_ids)
 
@@ -10469,13 +10679,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             total_count = queryset.count()
             paginated_tasks = list(queryset[offset:offset + page_size])
 
-            page_task_keys = [
-                (t.building_id, t.system_type_id, t.so_thu_tu_dot, t.execution_date)
-                for t in paginated_tasks
-                if t.building_id and t.system_type_id and t.so_thu_tu_dot is not None
-            ]
-            plan_dates = _fetch_plan_dates_by_task_keys(page_task_keys)
-            
+
             # Chuyển đổi sang dữ liệu response
             data = []
             for task in paginated_tasks:
@@ -10509,24 +10713,20 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                         'role': assignment.role or ''
                     })
                 
-                plan_key = (
-                    task.building_id,
-                    task.system_type_id,
-                    _normalize_dot_key(task.so_thu_tu_dot),
+                window = round_window(
+                    windows_index, task.building_id, task.system_type_id, task.so_thu_tu_dot, task.execution_date
                 )
-                ngay_du_kien = plan_dates.get(plan_key) if task.so_thu_tu_dot is not None else None
-                trang_thai_calc = _compute_maintenance_trang_thai(task.execution_date, ngay_du_kien)
-                thoi_gian_tre = 0
-                if ngay_du_kien and task.execution_date:
-                    exec_d = _to_date(task.execution_date)
-                    thoi_gian_tre = (exec_d - ngay_du_kien).days if exec_d else 0
-                
+                trang_thai_calc, thoi_gian_tre = round_timing(window, task.execution_date)
+                ngay_du_kien = window[0] if window else None
+
                 data.append({
                     'id': task.id,
                     'personnel_task_id': task.id,
                     'ngay_thuc_hien': task.execution_date,
                     'ngay_ket_thuc': task.end_date,
                     'ngay_du_kien': ngay_du_kien,
+                    'han_dot_tu': window[0] if window else None,
+                    'han_dot_den': window[1] if window else None,
                     'thoi_gian_tre': thoi_gian_tre,
                     'trang_thai': trang_thai_calc,
                     'status': task.status,
@@ -10730,8 +10930,9 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             if cached is not None:
                 return Response(cached)
         
+        # Cùng phạm vi với danh sách: bỏ việc tạo từ trang Kế hoạch thực hiện
         queryset = PersonnelTask.objects.filter(
-            work_type='maintenance'
+            work_type='maintenance', from_execution_plan=False
         ).select_related('building', 'system_type', 'leader')
         
         # Filter theo role
@@ -10777,63 +10978,24 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         if end_date:
             queryset = queryset.filter(execution_date__date__lte=end_date)
         
-        total = queryset.count()
-        
-        # Prefetch MaintenancePlanItem để tránh N+1 queries
-        task_keys = list(
-            queryset.filter(
-                building_id__isnull=False,
-                system_type_id__isnull=False,
-                so_thu_tu_dot__isnull=False,
-            ).values_list('building_id', 'system_type_id', 'so_thu_tu_dot').distinct()
-        )
-        plan_dates = _fetch_plan_dates_by_task_keys(task_keys)
-        
-        # Tính toán trạng thái cho mỗi task
-        on_time = 0
-        late = 0
-        early = 0
-        total_delay = 0
-        
-        for task in queryset.iterator(chunk_size=500):
-            if not task.so_thu_tu_dot or not task.building_id or not task.system_type_id:
-                continue
-            key = (task.building_id, task.system_type_id, _normalize_dot_key(task.so_thu_tu_dot))
-            ngay_du_kien = plan_dates.get(key)
-            if not ngay_du_kien or not task.execution_date:
-                continue
-            exec_d = _to_date(task.execution_date)
-            delay = (exec_d - ngay_du_kien).days if exec_d else 0
-            total_delay += delay
-            status_calc = _compute_maintenance_trang_thai(task.execution_date, ngay_du_kien)
-            if status_calc == 'late':
-                late += 1
-            elif status_calc == 'early':
-                early += 1
-            elif status_calc == 'on_time':
-                on_time += 1
-        
-        avg_delay = round(total_delay / total, 2) if total > 0 else 0
-        
-        # Thống kê theo hệ thống
+        # Đúng hạn / trễ / sớm theo khung đợt chuẩn của hợp đồng (services/maintenance_overview.build_history_stats)
+        from app.services.maintenance_overview import build_history_stats
+        stats = build_history_stats(queryset)
+
+        # Thống kê theo hệ thống / công trình (giữ trường cũ cho xuất báo cáo)
         system_stats = queryset.values('system_type_id', 'system_type__name').annotate(
             count=Count('id')
         ).order_by('-count')[:10]
-        
-        # Thống kê theo công trình
         building_stats = queryset.values('building_id', 'building__name').annotate(
             count=Count('id')
         ).order_by('-count')[:10]
-        
-        payload = {
-            'total': total,
-            'on_time': on_time,
-            'late': late,
-            'early': early,
-            'avg_delay': avg_delay,
-            'system_stats': list(system_stats),
-            'building_stats': list(building_stats),
-        }
+
+        payload = dict(
+            stats,
+            avg_delay=stats['avg_late_days'],
+            system_stats=list(system_stats),
+            building_stats=list(building_stats),
+        )
         if cache_ttl > 0:
             _cache_set_safe(cache_key, payload, timeout=cache_ttl)
         return Response(payload)
@@ -11440,24 +11602,13 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             elif end_date:
                 queryset = queryset.filter(start_date__date__lte=end_date)
 
-        operating_year = self.request.query_params.get('operating_year')
-        if operating_year:
-            try:
-                year = int(operating_year)
-                queryset = _filter_construction_works_by_operating_year(queryset, year)
-            except (ValueError, TypeError):
-                pass
+        queryset = _apply_construction_period(queryset, self.request.query_params)
 
-        month = self.request.query_params.get('month')
-        if month:
-            try:
-                month_int = int(month)
-                queryset = queryset.filter(
-                    Q(start_date__month=month_int)
-                    | Q(start_date__isnull=True, created_at__month=month_int)
-                )
-            except (ValueError, TypeError):
-                pass
+        from app.services.construction_overview_kpi import CW_DUE_FILTERS, filter_construction_due
+
+        due = self.request.query_params.get('due')
+        if due in CW_DUE_FILTERS:
+            queryset = filter_construction_due(queryset, due)
 
         converted_raw = self.request.query_params.get('converted_to_warranty')
         if converted_raw not in (None, ''):
@@ -11531,22 +11682,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         from app.services.construction_work_access import filter_construction_works_queryset_for_user
 
         qs = filter_construction_works_queryset_for_user(ConstructionWork.objects.all(), request.user)
-        operating_year = request.query_params.get('operating_year')
-        if operating_year:
-            try:
-                qs = _filter_construction_works_by_operating_year(qs, int(operating_year))
-            except (ValueError, TypeError):
-                pass
-        month = request.query_params.get('month')
-        if month:
-            try:
-                month_int = int(month)
-                qs = qs.filter(
-                    Q(start_date__month=month_int)
-                    | Q(start_date__isnull=True, created_at__month=month_int)
-                )
-            except (ValueError, TypeError):
-                pass
+        qs = _apply_construction_period(qs, request.query_params)
 
         by_status = {}
         for row in qs.values('status').annotate(count=Count('id')):
@@ -11654,13 +11790,17 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         """Update construction work with multiple employee assignments"""
-        from app.services.construction_work_access import ensure_can_edit_construction_work
+        from app.services.construction_work_access import (
+            ensure_can_edit_construction_work,
+            ensure_can_modify_completed_construction_work,
+        )
         from app.services.project_access import is_project_manager_role
 
         if request_updates_overtime_fields(request.data):
             assert_can_manage_overtime(request.user)
         instance = self.get_object()
         ensure_can_edit_construction_work(request.user, instance)
+        ensure_can_modify_completed_construction_work(request.user, instance)
         data = dict(request.data)
         employee_ids = data.pop('employee_ids', None)
         days_payload = data.pop('days', None)
@@ -11714,7 +11854,10 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
     def daily_staffing(self, request, pk=None):
         """Lịch phân công nhân sự theo ngày cho hạng mục nhỏ."""
-        from app.services.construction_work_access import ensure_can_edit_construction_work
+        from app.services.construction_work_access import (
+            ensure_can_edit_construction_work,
+            ensure_can_modify_completed_construction_work,
+        )
         from app.services.construction_work_daily_staffing import (
             bulk_set_work_daily_staffing,
             get_work_daily_staffing,
@@ -11745,6 +11888,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             return Response(get_work_daily_staffing(work, date_from=parsed_from, date_to=parsed_to))
 
         ensure_can_edit_construction_work(request.user, work)
+        ensure_can_modify_completed_construction_work(request.user, work)
         ser = DailyStaffingBulkSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
@@ -11774,10 +11918,18 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='convert_to_warranty')
     def convert_to_warranty(self, request, pk=None):
         """Chuyển công việc thi công đã hoàn thành sang công trình bảo hành."""
-        from app.services.construction_work_access import ensure_can_edit_construction_work
+        from app.services.construction_work_access import (
+            can_modify_completed_construction_work,
+            ensure_can_edit_construction_work,
+        )
 
         work = self.get_object()
         ensure_can_edit_construction_work(request.user, work)
+        if not can_modify_completed_construction_work(request.user):
+            return Response(
+                {'detail': 'Không có quyền chuyển bảo hành sau khi hoàn thành'},
+                status=http_status.HTTP_403_FORBIDDEN,
+            )
 
         if work.status != 'completed':
             return Response(
@@ -12091,10 +12243,8 @@ class LoginHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                 session_duration=access_lifetime,
             )
 
-            # Chỉ lấy lịch sử của người dùng trong tab "Quản trị" (admin và manager)
-            queryset = LoginHistory.objects.select_related('user').filter(
-                user__role__in=['admin', 'manager']
-            )
+            # Mọi tài khoản đăng nhập Web UI (đăng nhập ghi lịch sử cho mọi vai trò)
+            queryset = LoginHistory.objects.select_related('user')
             
             # Filter by user if provided
             user_id = self.request.query_params.get('user_id')
@@ -12198,11 +12348,11 @@ class SystemLogViewSet(viewsets.ReadOnlyModelViewSet):
 
 class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
-    Nhật ký hoạt động hệ thống — chỉ admin/manager.
+    Nhật ký hoạt động hệ thống — quyền xem Log (system_log.view).
     Hỗ trợ filter: start_date, end_date, month, year, module, action, user_id.
     Tự dọn dẹp record cũ hơn 90 ngày khi truy vấn.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, CanViewSystemLog]
     pagination_class = None
     serializer_class = None  # list() tự serialize thủ công
 
@@ -12211,14 +12361,16 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
         return ActivityLog.objects.all()
 
     def get_queryset(self):
-        from .models import ActivityLog
-        from django.utils import timezone
-        from datetime import timedelta, datetime, date
+        return self._filtered_queryset()
 
-        # Chỉ admin/manager mới xem được
-        user = self.request.user
-        if not (user.role in ['admin', 'manager']):
-            return ActivityLog.objects.none()
+    def _filtered_queryset(self, skip_action=False):
+        """Lọc theo query params. skip_action=True bỏ qua điều kiện hành động (dùng cho số đếm thẻ)."""
+        from .models import ActivityLog
+        from django.db.models import Q
+        from django.utils import timezone
+        from datetime import timedelta
+
+        # Quyền xem đã kiểm ở CanViewSystemLog (system_log.view)
 
         # Lazy cleanup — xóa record > 90 ngày khi query
         try:
@@ -12228,63 +12380,48 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
             pass
 
         qs = ActivityLog.objects.select_related('user').all()
-
         params = self.request.query_params
 
         # Lọc theo khoảng ngày
         start_date = params.get('start_date')
         end_date = params.get('end_date')
         if start_date:
-            try:
-                qs = qs.filter(timestamp__date__gte=start_date)
-            except Exception:
-                pass
+            qs = qs.filter(timestamp__date__gte=start_date)
         if end_date:
-            try:
-                qs = qs.filter(timestamp__date__lte=end_date)
-            except Exception:
-                pass
+            qs = qs.filter(timestamp__date__lte=end_date)
 
         # Lọc theo tháng/năm
-        month = params.get('month')
-        year = params.get('year')
-        if month:
-            try:
-                qs = qs.filter(timestamp__month=int(month))
-            except Exception:
-                pass
-        if year:
-            try:
-                qs = qs.filter(timestamp__year=int(year))
-            except Exception:
-                pass
+        for key, lookup in (('month', 'timestamp__month'), ('year', 'timestamp__year')):
+            value = params.get(key)
+            if value:
+                try:
+                    qs = qs.filter(**{lookup: int(value)})
+                except (TypeError, ValueError):
+                    pass
 
-        # Lọc theo module
         module = params.get('module')
         if module:
             qs = qs.filter(module=module)
 
-        # Lọc theo action
         action = params.get('action')
-        if action:
+        if action and not skip_action:
             qs = qs.filter(action=action)
 
-        # Lọc theo user
         user_id = params.get('user_id')
         if user_id:
             try:
                 qs = qs.filter(user_id=int(user_id))
-            except Exception:
+            except (TypeError, ValueError):
                 pass
 
         # Tìm kiếm theo từ khóa
-        search = params.get('search')
+        search = (params.get('search') or '').strip()
         if search:
-            from django.db.models import Q
             qs = qs.filter(
                 Q(user_display__icontains=search)
                 | Q(object_name__icontains=search)
                 | Q(description__icontains=search)
+                | Q(ip_address__icontains=search)
             )
 
         return qs.order_by('-timestamp')
@@ -12306,23 +12443,38 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
         }
 
     def list(self, request, *args, **kwargs):
+        from django.db.models import Count
+
         qs = self.get_queryset()
 
         # Pagination thủ công
-        page = int(request.query_params.get('page', 1))
-        page_size = int(request.query_params.get('page_size', 20))
+        def _int_param(name, default, lo, hi):
+            try:
+                return max(lo, min(hi, int(request.query_params.get(name, default))))
+            except (TypeError, ValueError):
+                return default
+
+        page = _int_param('page', 1, 1, 100000)
+        page_size = _int_param('page_size', 20, 1, 200)
         total = qs.count()
         start = (page - 1) * page_size
-        end = start + page_size
-        items = qs[start:end]
+        items = qs[start:start + page_size]
 
-        data = [self._serialize_item(item) for item in items]
+        # Số đếm theo hành động trên toàn bộ kết quả lọc (không tính điều kiện hành động)
+        action_counts = {
+            row['action']: row['n']
+            for row in self._filtered_queryset(skip_action=True)
+            .order_by()
+            .values('action')
+            .annotate(n=Count('id'))
+        }
 
         return Response({
             'count': total,
             'page': page,
             'page_size': page_size,
-            'results': data,
+            'action_counts': action_counts,
+            'results': [self._serialize_item(item) for item in items],
         })
 
     @action(detail=False, methods=['get'], url_path='export')

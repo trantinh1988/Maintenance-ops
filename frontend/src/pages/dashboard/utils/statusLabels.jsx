@@ -150,7 +150,7 @@ export const WORK_TYPE_COLORS = {
 export const WORK_TYPE_LABELS = {
   maintenance: 'Bảo trì',
   incident: 'Sự cố',
-  construction: 'Thi công',
+  construction: 'Hạng mục nhỏ',
   repair: 'Sửa chữa',
   project: 'Dự án',
 }

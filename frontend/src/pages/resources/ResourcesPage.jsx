@@ -1,34 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   Button,
+  Card,
   Form,
   Input,
   Pagination,
-  Popconfirm,
   Select,
-  Space,
   Spin,
   Table,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from 'antd'
 import {
+  ClearOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
   EyeOutlined,
   PlusOutlined,
-  ReloadOutlined,
+  SearchOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseData } from '../../utils/api'
 import useIsMobile from '../../hooks/useIsMobile'
 import useModulePermission from '../../hooks/useModulePermission'
-import AddBrandButton from './components/AddBrandButton'
+import { FilterButton, PageToolbar, ReloadButton, RowActions } from '../../components/ui'
+import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import ResourceFormDrawer from './components/ResourceFormDrawer'
+import ResourceKindIcon from './components/ResourceKindIcon'
 import ResourcesMobileList from './components/mobile/ResourcesMobileList'
 import {
   RESOURCE_PAGES,
@@ -43,8 +44,11 @@ import { fetchResourceBlob, triggerBlobDownload } from './fileActions'
 import '../Maintenance/maintenance.css'
 import './resources.css'
 
+const sortByName = (rows) => [...rows].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'))
+
 export default function ResourcesPage() {
   const { pathname } = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const config = RESOURCE_PAGES[pathname]
   const byBrand = config?.scope === 'brand'
   const isMobile = useIsMobile()
@@ -60,21 +64,26 @@ export default function ResourcesPage() {
   const [pageSize, setPageSize] = useState(20)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [buildingId, setBuildingId] = useState()
+  const [siteName, setSiteName] = useState()
   const [systemTypeId, setSystemTypeId] = useState()
   const [brandId, setBrandId] = useState()
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
+  const searchRef = useRef('')
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState(null)
 
+  // Ba trang dùng chung component: đổi trang thì bỏ bộ lọc của trang trước.
   useEffect(() => {
     setPage(1)
-    setBuildingId(undefined)
+    setSiteName(undefined)
     setSystemTypeId(undefined)
     setBrandId(undefined)
     setSearchInput('')
     setSearch('')
+    searchRef.current = ''
     setFormOpen(false)
     setEditing(null)
   }, [config?.category])
@@ -84,8 +93,7 @@ export default function ResourcesPage() {
     let cancelled = false
     api.get('/resource-files/sites/')
       .then((response) => {
-        const rows = Array.isArray(response.data) ? response.data : []
-        if (!cancelled) setBuildings(rows)
+        if (!cancelled) setBuildings(Array.isArray(response.data) ? response.data : [])
       })
       .catch(() => {
         if (!cancelled) message.error('Không tải được danh sách công trình')
@@ -99,10 +107,7 @@ export default function ResourcesPage() {
     let cancelled = false
     api.get('/system-types/')
       .then((response) => {
-        if (cancelled) return
-        const rows = getResponseData(response)
-        rows.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'))
-        setSystems(rows)
+        if (!cancelled) setSystems(sortByName(getResponseData(response)))
       })
       .catch(() => {
         if (!cancelled) message.error('Không tải được danh sách hệ thống')
@@ -133,31 +138,20 @@ export default function ResourcesPage() {
   useEffect(() => {
     const timer = setTimeout(() => {
       const next = searchInput.trim()
-      setSearch((current) => (current === next ? current : next))
+      if (searchRef.current === next) return
+      searchRef.current = next
+      setSearch(next)
       setPage(1)
     }, 300)
     return () => clearTimeout(timer)
   }, [searchInput])
 
+  // Hệ thống để lọc: theo công trình đang chọn (công trình ngoài cây danh mục → mọi hệ thống).
   const systemFilterOptions = useMemo(() => {
-    const selected = buildingId
-      ? buildings.find((item) => item.name === buildingId)
-      : null
-    const map = new Map()
-    if (selected && !selected.in_catalog) {
-      systems.forEach((system) => {
-        if (system?.id != null) map.set(system.id, system.name)
-      })
-    } else {
-      const source = selected ? [selected] : buildings.filter((item) => item.in_catalog)
-      source.forEach((building) => {
-        ;(building.system_types || []).forEach((system) => {
-          if (!map.has(system.id)) map.set(system.id, system.name)
-        })
-      })
-    }
-    return Array.from(map.entries()).map(([value, label]) => ({ value, label }))
-  }, [buildings, buildingId, systems])
+    const selected = !byBrand && siteName ? buildings.find((item) => item.name === siteName) : null
+    const source = selected?.in_catalog ? selected.system_types || [] : systems
+    return source.map((item) => ({ value: item.id, label: item.name }))
+  }, [byBrand, buildings, siteName, systems])
 
   const loadFiles = useCallback(async () => {
     if (!config?.category) return
@@ -168,7 +162,7 @@ export default function ResourcesPage() {
           category: config.category,
           page,
           page_size: pageSize,
-          ...(buildingId ? { site_name: buildingId } : {}),
+          ...(siteName ? { site_name: siteName } : {}),
           ...(systemTypeId ? { system_type: systemTypeId } : {}),
           ...(brandId ? { brand: brandId } : {}),
           ...(search ? { search } : {}),
@@ -184,17 +178,31 @@ export default function ResourcesPage() {
     } finally {
       setLoading(false)
     }
-  }, [config?.category, page, pageSize, buildingId, systemTypeId, brandId, search])
+  }, [config?.category, page, pageSize, siteName, systemTypeId, brandId, search])
 
   useEffect(() => {
     loadFiles()
   }, [loadFiles])
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setEditing(null)
     form.resetFields()
+    // Đang lọc theo hệ thống / hãng / công trình nào thì điền sẵn cho nhanh.
+    form.setFieldsValue({
+      system_type: systemTypeId,
+      ...(byBrand ? { brand: brandId } : { building: siteName }),
+    })
     setFormOpen(true)
-  }
+  }, [form, systemTypeId, byBrand, brandId, siteName])
+
+  // ?create=1 — mở form tạo (quy ước chung của app).
+  useEffect(() => {
+    if (searchParams.get('create') !== '1' || !config) return
+    if (canCreate) openCreate()
+    const next = new URLSearchParams(searchParams)
+    next.delete('create')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, canCreate, openCreate, config])
 
   const openEdit = (record) => {
     setEditing(record)
@@ -243,18 +251,24 @@ export default function ResourcesPage() {
   }
 
   const handleSubmit = async () => {
+    let values
     try {
-      const values = await form.validateFields()
-      setSaving(true)
+      values = await form.validateFields()
+    } catch {
+      return
+    }
+    setSaving(true)
+    try {
       if (editing) {
         await api.patch(`/resource-files/${editing.id}/`, {
           name: (values.name || '').trim() || editing.name,
           notes: values.notes || '',
+          system_type: values.system_type,
+          ...(byBrand ? { brand: values.brand } : { site_name: values.building }),
         })
         message.success('Đã cập nhật tài liệu')
       } else {
-        const fileList = values.files || []
-        const files = fileList.map((item) => item.originFileObj).filter(Boolean)
+        const files = (values.files || []).map((item) => item.originFileObj).filter(Boolean)
         if (!files.length) {
           message.error('Vui lòng chọn file')
           return
@@ -279,294 +293,336 @@ export default function ResourcesPage() {
         }
         const uploaded = files.length - failed
         if (uploaded > 0) message.success(`Đã tải lên ${uploaded} file`)
-        if (failed > 0 && uploaded === 0) return
+        if (uploaded === 0) return
       }
       closeForm()
-      setPage(1)
       if (page === 1) loadFiles()
+      else setPage(1)
     } catch (error) {
-      if (error?.errorFields) return
       message.error(apiErrorMessage(error, 'Không lưu được tài liệu'))
     } finally {
       setSaving(false)
     }
   }
 
+  const filterCount = [siteName, systemTypeId, brandId].filter((value) => value != null).length
+  const filtering = filterCount > 0 || Boolean(search)
+
+  const clearFilters = () => {
+    setSiteName(undefined)
+    setSystemTypeId(undefined)
+    setBrandId(undefined)
+    setSearchInput('')
+    setSearch('')
+    searchRef.current = ''
+    setPage(1)
+  }
+
+  const rowActions = (record) => [
+    { key: 'view', label: 'Xem', icon: <EyeOutlined />, onClick: () => handleView(record) },
+    { key: 'download', label: 'Tải xuống', icon: <DownloadOutlined />, onClick: () => handleDownload(record) },
+    { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => openEdit(record) },
+    {
+      key: 'delete',
+      label: 'Xóa',
+      icon: <DeleteOutlined />,
+      danger: true,
+      hidden: !canDelete,
+      confirm: 'Xóa tài liệu này?',
+      onClick: () => handleDelete(record),
+    },
+  ]
+
   const columns = [
     {
-      title: 'Tên tài liệu',
+      title: 'Tài liệu',
       dataIndex: 'name',
-      ellipsis: true,
+      ellipsis: { showTitle: false },
+      render: (value, record) => (
+        <div className="res-name-cell">
+          <ResourceKindIcon name={value} />
+          <div className="res-name-text">
+            <Tooltip title={value}>
+              <button type="button" className="res-name-link" onClick={() => handleView(record)}>
+                {value}
+              </button>
+            </Tooltip>
+            {record.notes ? <div className="res-notes">{record.notes}</div> : null}
+          </div>
+        </div>
+      ),
     },
     byBrand
       ? {
           title: 'Hãng',
           dataIndex: 'brand_name',
+          width: 160,
           ellipsis: true,
-          responsive: ['md'],
           render: (value) => value || '—',
         }
       : {
           title: 'Công trình',
           dataIndex: 'building_name',
+          width: 220,
           ellipsis: true,
-          responsive: ['md'],
+          render: (value) => value || '—',
         },
     {
       title: 'Hệ thống',
       dataIndex: 'system_type_name',
+      width: 170,
       ellipsis: true,
-      responsive: ['lg'],
-    },
-    {
-      title: 'Định dạng',
-      width: 90,
-      render: (_, record) => <Tag>{resourceKindLabel(record.name)}</Tag>,
-    },
-    {
-      title: 'Dung lượng',
-      dataIndex: 'file_size',
-      width: 110,
-      responsive: ['md'],
-      render: (value) => formatFileSize(value),
-    },
-    {
-      title: 'Người tải',
-      dataIndex: 'uploaded_by_name',
-      width: 140,
-      responsive: ['lg'],
       render: (value) => value || '—',
     },
     {
-      title: 'Ngày',
+      title: 'Định dạng',
+      width: 110,
+      render: (_, record) => (
+        <span className="res-format">
+          <Tag>{resourceKindLabel(record.name)}</Tag>
+          <span className="res-muted">{formatFileSize(record.file_size)}</span>
+        </span>
+      ),
+    },
+    {
+      title: 'Cập nhật',
       dataIndex: 'created_at',
-      width: 120,
-      render: (value) => (value ? dayjs(value).format('DD/MM/YYYY') : '—'),
+      width: 150,
+      render: (value, record) => (
+        <div>
+          <div>{value ? dayjs(value).format('DD/MM/YYYY') : '—'}</div>
+          {record.uploaded_by_name ? <div className="res-muted">{record.uploaded_by_name}</div> : null}
+        </div>
+      ),
     },
     {
       title: '',
-      width: 160,
-      render: (_, record) => (
-        <Space size={0}>
-          <Tooltip title="Xem">
-            <Button type="text" icon={<EyeOutlined />} onClick={() => handleView(record)} />
-          </Tooltip>
-          <Tooltip title="Tải xuống">
-            <Button type="text" icon={<DownloadOutlined />} onClick={() => handleDownload(record)} />
-          </Tooltip>
-          {canEdit && (
-            <Tooltip title="Sửa">
-              <Button type="text" icon={<EditOutlined />} onClick={() => openEdit(record)} />
-            </Tooltip>
-          )}
-          {canDelete && (
-            <Popconfirm
-              title="Xóa tài liệu này?"
-              onConfirm={() => handleDelete(record)}
-              okText="Xóa"
-              cancelText="Hủy"
-              okType="danger"
-            >
-              <Tooltip title="Xóa">
-                <Button type="text" danger icon={<DeleteOutlined />} />
-              </Tooltip>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+      key: 'actions',
+      width: 112,
+      align: 'right',
+      render: (_, record) => <RowActions actions={rowActions(record)} />,
     },
   ]
 
   if (!config) return null
 
-  return (
-    <div className={`resources-page${isMobile ? ' resources-page--mobile' : ''}`}>
-      <div className="resources-header">
-        <Typography.Title level={4}>{config.title}</Typography.Title>
-        <Space>
-          <Button icon={<ReloadOutlined />} onClick={loadFiles}>
-            Tải lại
-          </Button>
-          {canCreate && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              Thêm file
-            </Button>
-          )}
-        </Space>
-      </div>
+  const searchBox = (
+    <Input
+      allowClear
+      prefix={<SearchOutlined />}
+      placeholder={byBrand ? 'Tìm tên tài liệu, hãng, hệ thống…' : 'Tìm tên tài liệu, công trình…'}
+      value={searchInput}
+      onChange={(event) => setSearchInput(event.target.value)}
+      style={{ width: isMobile ? '100%' : 280 }}
+    />
+  )
 
-      <div className="resources-filters">
-        {byBrand ? (
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="Hệ thống"
-            value={systemTypeId}
-            options={systems.map((item) => ({ value: item.id, label: item.name }))}
-            onChange={(value) => {
-              setSystemTypeId(value)
-              setBrandId(undefined)
-              setPage(1)
-            }}
-            style={{ minWidth: isMobile ? '100%' : 220 }}
-          />
-        ) : (
-          <Select
-            allowClear
-            showSearch
-            placeholder="Công trình"
-            value={buildingId}
-            options={buildings.map((item) => ({ value: item.name, label: item.name }))}
-            filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
-            onChange={(value) => {
-              setBuildingId(value)
-              setSystemTypeId(undefined)
-              setPage(1)
-            }}
-            style={{ minWidth: isMobile ? '100%' : 220 }}
-          />
-        )}
-        {byBrand ? (
-          <>
-            <Select
-              allowClear
-              showSearch
-              placeholder={systemTypeId ? 'Hãng (A–Z)' : 'Chọn hệ thống trước'}
-              value={brandId}
-              options={groupBrandOptions(brands)}
-              disabled={!systemTypeId}
-              filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
-              onChange={(value) => {
-                setBrandId(value)
-                setPage(1)
-              }}
-              style={{ minWidth: isMobile ? '100%' : 220 }}
-            />
-            {canCreate && (
-              <AddBrandButton
-                systemTypeId={systemTypeId}
-                systemName={systems.find((item) => item.id === systemTypeId)?.name || ''}
-                onCreated={(brand) => {
-                  setBrands((current) => {
-                    const next = current.filter((item) => item.id !== brand.id)
-                    next.push(brand)
-                    next.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'))
-                    return next
-                  })
-                  setBrandId(brand.id)
-                  setPage(1)
-                }}
-              />
-            )}
-          </>
-        ) : (
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="Hệ thống"
-            value={systemTypeId}
-            options={systemFilterOptions}
-            onChange={(value) => {
-              setSystemTypeId(value)
-              setPage(1)
-            }}
-            style={{ minWidth: isMobile ? '100%' : 220 }}
-          />
-        )}
-        <Input.Search
-          allowClear
-          placeholder={byBrand ? 'Tìm tên, hãng, hệ thống' : 'Tìm tên tài liệu'}
-          value={searchInput}
-          onChange={(event) => {
-            const value = event.target.value
-            setSearchInput(value)
-            if (!value) {
-              setSearch('')
-              setPage(1)
-            }
-          }}
-          onSearch={(value) => {
-            setSearch(value.trim())
-            setPage(1)
-          }}
-          style={{ width: isMobile ? '100%' : 240 }}
+  const systemSelect = (
+    <Select
+      allowClear
+      showSearch
+      optionFilterProp="label"
+      placeholder="Hệ thống"
+      value={systemTypeId}
+      options={byBrand ? systems.map((item) => ({ value: item.id, label: item.name })) : systemFilterOptions}
+      onChange={(value) => {
+        setSystemTypeId(value)
+        setBrandId(undefined)
+        setPage(1)
+      }}
+      style={{ width: isMobile ? '100%' : 220 }}
+    />
+  )
+
+  const scopeSelect = byBrand ? (
+    <Select
+      allowClear
+      showSearch
+      placeholder={systemTypeId ? 'Hãng (A–Z)' : 'Chọn hệ thống để lọc theo hãng'}
+      value={brandId}
+      options={groupBrandOptions(brands)}
+      disabled={!systemTypeId}
+      filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
+      onChange={(value) => {
+        setBrandId(value)
+        setPage(1)
+      }}
+      style={{ width: isMobile ? '100%' : 240 }}
+    />
+  ) : (
+    <Select
+      allowClear
+      showSearch
+      placeholder="Công trình"
+      value={siteName}
+      options={buildings.map((item) => ({ value: item.name, label: item.name }))}
+      filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
+      popupMatchSelectWidth={false}
+      onChange={(value) => {
+        setSiteName(value)
+        setSystemTypeId(undefined)
+        setPage(1)
+      }}
+      style={{ width: isMobile ? '100%' : 260 }}
+    />
+  )
+
+  // Hãng phụ thuộc hệ thống → hệ thống đứng trước; công trình bao hệ thống → công trình đứng trước.
+  const filterFields = byBrand ? [systemSelect, scopeSelect] : [scopeSelect, systemSelect]
+
+  const countLabel = (
+    <span className="ui-toolbar-count">
+      {total.toLocaleString('vi-VN')} tài liệu{filtering ? ' phù hợp' : ''}
+    </span>
+  )
+
+  const addButton = canCreate ? (
+    <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+      {isMobile ? 'Thêm' : 'Thêm tài liệu'}
+    </Button>
+  ) : null
+
+  const formDrawer = (
+    <ResourceFormDrawer
+      open={formOpen}
+      editing={editing}
+      scope={config.scope}
+      hint={config.hint}
+      buildings={buildings}
+      systems={systems}
+      form={form}
+      saving={saving}
+      isMobile={isMobile}
+      canCreate={canCreate}
+      onClose={closeForm}
+      onSubmit={handleSubmit}
+      onBrandCreated={(brand) => {
+        if (!systemTypeId || String(brand.system_type) !== String(systemTypeId)) return
+        setBrands((current) => sortByName([...current.filter((item) => item.id !== brand.id), brand]))
+      }}
+    />
+  )
+
+  if (isMobile) {
+    return (
+      <div className="resources-page resources-page--mobile">
+        <PageToolbar
+          left={searchBox}
+          right={(
+            <>
+              <FilterButton iconOnly count={filterCount} onClick={() => setFilterDrawerOpen(true)} />
+              <ReloadButton onClick={loadFiles} loading={loading} />
+              {addButton}
+            </>
+          )}
         />
-      </div>
-
-      {isMobile ? (
-        <>
-          <Spin spinning={loading}>
-            <ResourcesMobileList
-              items={items}
-              loading={loading}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              onView={handleView}
-              onDownload={handleDownload}
-              onEdit={openEdit}
-              onDelete={handleDelete}
-              byBrand={byBrand}
+        <MaintenanceFilterDrawer
+          open={filterDrawerOpen}
+          onClose={() => setFilterDrawerOpen(false)}
+          activeCount={filterCount}
+          onClear={() => {
+            clearFilters()
+            setFilterDrawerOpen(false)
+          }}
+        >
+          {filterFields.map((field, index) => (
+            <div className="mnt-m-filter-field" key={index}>{field}</div>
+          ))}
+        </MaintenanceFilterDrawer>
+        <div className="res-mobile-count">{countLabel}</div>
+        <Spin spinning={loading}>
+          <ResourcesMobileList
+            items={items}
+            loading={loading}
+            filtering={filtering}
+            hint={config.hint}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            onView={handleView}
+            onDownload={handleDownload}
+            onEdit={openEdit}
+            onDelete={handleDelete}
+            byBrand={byBrand}
+          />
+        </Spin>
+        {total > pageSize && (
+          <div className="res-mobile-pager">
+            <Pagination
+              size="small"
+              current={page}
+              pageSize={pageSize}
+              total={total}
+              showSizeChanger={false}
+              onChange={setPage}
             />
-          </Spin>
-          {total > pageSize && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Pagination
-                current={page}
-                pageSize={pageSize}
-                total={total}
-                showSizeChanger={false}
-                onChange={(nextPage, nextSize) => {
-                  setPage(nextPage)
-                  setPageSize(nextSize)
-                }}
-              />
-            </div>
+          </div>
+        )}
+        {formDrawer}
+      </div>
+    )
+  }
+
+  return (
+    <div className="resources-page">
+      <Card>
+        <PageToolbar
+          left={(
+            <>
+              {addButton}
+              {searchBox}
+              {countLabel}
+            </>
           )}
-        </>
-      ) : (
+          right={(
+            <>
+              <FilterButton active={filterOpen} count={filterCount} onClick={() => setFilterOpen((open) => !open)} />
+              <ReloadButton onClick={loadFiles} loading={loading} />
+            </>
+          )}
+        />
+
+        {filterOpen && (
+          <div className="ui-filter-panel">
+            {filterFields.map((field, index) => <span key={index}>{field}</span>)}
+            <Button
+              className="ui-filter-clear"
+              icon={<ClearOutlined />}
+              disabled={!filtering && !searchInput}
+              onClick={clearFilters}
+            >
+              Xóa lọc
+            </Button>
+          </div>
+        )}
+
         <Table
           rowKey="id"
+          size="middle"
           loading={loading}
           columns={columns}
           dataSource={items}
-          scroll={{ x: 860 }}
+          scroll={{ x: 960 }}
+          locale={{
+            emptyText: filtering ? 'Không có tài liệu phù hợp bộ lọc' : `Chưa có tài liệu. ${config.hint}`,
+          }}
           pagination={{
             current: page,
             pageSize,
             total,
             showSizeChanger: true,
+            showTotal: (count, [from, to]) => `${from}–${to} / ${count.toLocaleString('vi-VN')} tài liệu`,
             onChange: (nextPage, nextSize) => {
-              setPage(nextPage)
-              setPageSize(nextSize)
+              if (nextSize !== pageSize) {
+                setPageSize(nextSize)
+                setPage(1)
+              } else {
+                setPage(nextPage)
+              }
             },
           }}
         />
-      )}
-
-      <ResourceFormDrawer
-        open={formOpen}
-        editing={editing}
-        scope={config.scope}
-        buildings={buildings}
-        systems={systems}
-        form={form}
-        saving={saving}
-        isMobile={isMobile}
-        canCreate={canCreate}
-        onClose={closeForm}
-        onSubmit={handleSubmit}
-        onBrandCreated={(brand) => {
-          if (!systemTypeId || String(brand.system_type) !== String(systemTypeId)) return
-          setBrands((current) => {
-            const next = current.filter((item) => item.id !== brand.id)
-            next.push(brand)
-            next.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'))
-            return next
-          })
-        }}
-      />
+      </Card>
+      {formDrawer}
     </div>
   )
 }

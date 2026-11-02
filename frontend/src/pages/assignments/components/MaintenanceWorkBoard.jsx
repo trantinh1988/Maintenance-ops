@@ -35,6 +35,7 @@ export function MaintenanceViewSwitch({ value, onChange }) {
       value={value}
       onChange={onChange}
       options={[
+        { label: 'Hàng đợi', value: 'queue' },
         { label: 'Theo công trình', value: 'board' },
         { label: 'Danh sách', value: 'table' },
       ]}

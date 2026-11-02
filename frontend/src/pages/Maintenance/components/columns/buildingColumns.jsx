@@ -164,7 +164,7 @@ export function createBuildingColumns({
       align: 'right',
       fixed: 'right',
       render: (_, record) => {
-        const showRenew = getMaintenanceScheduleStatus(record, activeContractKeys).key === 'expired'
+        const showRenew = ['expired', 'expiring'].includes(getMaintenanceScheduleStatus(record, activeContractKeys).key)
         return (
           <RowActions
             actions={[

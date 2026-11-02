@@ -18,7 +18,7 @@ const formatSize = (bytes) => {
  * Danh sách bản backup đang có trên Google Drive.
  * "Tải về máy chủ" đưa bản đó vào danh sách backup để khôi phục bằng nút Khôi phục quen thuộc.
  */
-const DriveFilesDrawer = ({ open, onClose, onDownloaded }) => {
+const DriveFilesDrawer = ({ open, onClose, onDownloaded, canEdit = true }) => {
   const isMobile = useIsMobile()
   const [loading, setLoading] = useState(false)
   const [files, setFiles] = useState([])
@@ -87,7 +87,7 @@ const DriveFilesDrawer = ({ open, onClose, onDownloaded }) => {
             key: 'download',
             label: 'Tải về máy chủ',
             icon: <CloudDownloadOutlined />,
-            hidden: row.on_server,
+            hidden: !canEdit || row.on_server,
             disabled: Boolean(busyId),
             onClick: () => download(row),
           }]}

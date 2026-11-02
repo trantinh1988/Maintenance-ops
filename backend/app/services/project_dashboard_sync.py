@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from datetime import date
 
-from django.db.models import Q
 
 from app.models import Project, ProjectItem, ProjectPhase
 from app.services.project_earned_value import compute_earned_value
-from app.services.project_planned_progress import schedule_metrics
+from app.services.project_planned_progress import (
+    overdue_task_q,
+    project_days_remaining,
+    schedule_metrics,
+)
 
 
 def build_dashboard_snapshot(project_id: int) -> dict:
@@ -24,14 +27,7 @@ def build_dashboard_snapshot(project_id: int) -> dict:
     evm = compute_earned_value(project_id)
     today = date.today()
 
-    delayed_count = leaf_tasks.filter(
-        Q(status='overdue')
-        | (
-            Q(due_date__lt=today)
-            & ~Q(status='completed')
-            & Q(progress_percent__lt=100)
-        )
-    ).distinct().count()
+    delayed_count = leaf_tasks.filter(overdue_task_q(today)).distinct().count()
     milestone_count = sum(
         1
         for t in leaf_tasks.only('start_date', 'due_date')
@@ -51,11 +47,12 @@ def build_dashboard_snapshot(project_id: int) -> dict:
         'tasks_total': tasks.count(),
         'tasks_completed': tasks.filter(status='completed').count(),
         'tasks_in_progress': tasks.filter(status='in_progress').count(),
-        'tasks_overdue': tasks.filter(status='overdue').count(),
+        # Đếm việc thực (không có công việc con) để cha + con không bị tính hai lần
+        'tasks_overdue': tasks.filter(subtasks__isnull=True).filter(overdue_task_q(today)).count(),
         'critical_count': leaf_tasks.filter(is_critical=True).count(),
         'delayed_count': delayed_count,
         'milestone_count': milestone_count,
-        'days_remaining': None,
+        'days_remaining': project_days_remaining(project, today),
         'bac': evm.bac,
         'pv': evm.pv,
         'ev': evm.ev,
@@ -66,10 +63,6 @@ def build_dashboard_snapshot(project_id: int) -> dict:
         'cv': evm.cv,
         'evm_unit': evm.unit,
     }
-
-    if project.planned_end_date:
-        delta = (project.planned_end_date - today).days
-        stats['days_remaining'] = delta if delta > 0 else 0
 
     return {
         'project_id': project_id,

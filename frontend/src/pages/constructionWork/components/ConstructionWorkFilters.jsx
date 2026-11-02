@@ -1,10 +1,11 @@
-import { Button, Col, DatePicker, Row, Select, Space, Tooltip } from 'antd'
+import { Button, Col, DatePicker, Row, Select, Space, Tag, Tooltip } from 'antd'
 import {
   CalendarOutlined,
   ReloadOutlined,
   ScheduleOutlined,
 } from '@ant-design/icons'
 import FilterKeywordSuggest from '../../../components/incidentsRepairs/FilterKeywordSuggest'
+import { CONSTRUCTION_DUE_LABELS } from '../../../utils/constructionWorkDisplayUtils'
 
 const STATUS_OPTIONS = [
   { label: 'Chờ thực hiện', value: 'pending' },
@@ -125,9 +126,34 @@ const ConstructionWorkFilters = ({
     </Button>
   )
 
+  // Bộ lọc mở từ Tổng quan / thẻ cảnh báo — hiện thành thẻ có nút bỏ để người dùng biết danh sách đang bị lọc
+  const activeTags = [
+    filters.due && { key: 'due', label: CONSTRUCTION_DUE_LABELS[filters.due], clear: () => onFilterChange('due', null) },
+    filters.overviewMonth && {
+      key: 'month',
+      label: `Tháng ${filters.overviewMonth}`,
+      clear: () => onFilterChange('overviewMonth', null),
+    },
+    filters.converted_to_warranty && {
+      key: 'warranty',
+      label: 'Đã chuyển bảo hành',
+      clear: () => onFilterChange('converted_to_warranty', null),
+    },
+  ].filter(Boolean)
+  const tagRow = activeTags.length > 0 && (
+    <div className="cw-filter-tags">
+      {activeTags.map((t) => (
+        <Tag key={t.key} color="processing" closable onClose={t.clear}>
+          {t.label}
+        </Tag>
+      ))}
+    </div>
+  )
+
   if (isMobile) {
     return (
       <div className="cw-filters cw-filters-mobile">
+        {tagRow}
         <Row gutter={[8, 8]}>
           <Col span={24}>{keyword}</Col>
           <Col span={14}>{dateToggle}</Col>
@@ -142,6 +168,7 @@ const ConstructionWorkFilters = ({
 
   return (
     <div className="cw-filters">
+      {tagRow}
       <Row gutter={[12, 12]} align="middle">
         <Col xs={24} sm={24} md={10} lg={8} xl={7}>
           <Space size={6} style={{ width: '100%' }} wrap>

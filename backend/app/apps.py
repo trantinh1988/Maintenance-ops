@@ -13,3 +13,4 @@ class MaintenanceOpsAppConfig(DjangoAppConfig):
         import app.signals_bell  # noqa: F401
         import app.signals_activity_log  # noqa: F401
         import app.signals_hr  # noqa: F401
+        import app.signals_telegram_watch  # noqa: F401

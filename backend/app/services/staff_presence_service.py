@@ -42,6 +42,7 @@ ALLOCATED_LIFECYCLES = {
     EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE,
     EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
     EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_REPAIR,
     EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
 }
 
@@ -220,6 +221,12 @@ def _pick_with_conflict_rules(candidates, movement):
     """
     if not candidates:
         return None, []
+    # Nhiều việc cùng một nơi (vd. 3 task Điều phối cùng công trình) là một điểm, không phải "Nhiều điểm"
+    unique = {}
+    for c in candidates:
+        key = (c.get('building_id'), c.get('project_id'), c.get('building_name') or c.get('project_name'))
+        unique.setdefault(key, c)
+    candidates = list(unique.values())
     if len(candidates) == 1:
         return candidates[0], []
 

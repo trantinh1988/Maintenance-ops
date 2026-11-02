@@ -19,11 +19,16 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'hr_attendance',
     'hr_schedule',
     'hr_kpi',
+    'ot_settings',
+    'ot_review',
     'users_admin',
     'system_backup',
     'system_log',
     'system_host',
     'system_telegram',
+    'system_settings',
+    # Trợ lý tra cứu đọc được mọi module mà người dùng có quyền xem → không tự cấp cho office / sale
+    'data_assistant',
 })
 
 # Mỗi mục menu = 1 module — khớp NAVIGATION_TREE
@@ -45,11 +50,18 @@ MODULE_ACTIONS = {
     'assignments_maintenance': ['view', 'create', 'edit', 'delete'],
     'assignments_incidents': ['view', 'create', 'edit', 'delete'],
     'assignments_construction': ['view', 'create', 'edit', 'delete'],
-    'tasks': ['view', 'edit'],
+    # view_all = thấy việc của mọi người (không tích: chỉ việc mình phụ trách / thực hiện)
+    'tasks': ['view', 'view_all', 'edit'],
+    # Trợ lý tra cứu (nút trên header): chỉ có Xem — trợ lý không bao giờ ghi dữ liệu
+    'data_assistant': ['view'],
     'hr_overview': ['view'],
     'hr_employees': ['view', 'create', 'edit', 'delete'],
     'hr_attendance': ['view', 'create', 'edit', 'delete'],
     'hr_schedule': ['view'],
+    # Cài đặt OT: edit = thông số vận hành (đặc tả 11.1–11.6), edit_pay = hệ số lương (11.7)
+    'ot_settings': ['view', 'edit', 'edit_pay'],
+    # Duyệt OT (đặc tả 13.3 #6): edit = duyệt / từ chối / chỉnh giờ phiếu OT
+    'ot_review': ['view', 'edit'],
     'hr_kpi': ['view', 'create', 'edit', 'delete'],
     'materials': ['view', 'create', 'edit', 'delete'],
     'resources_operation': ['view', 'create', 'edit', 'delete'],
@@ -62,6 +74,7 @@ MODULE_ACTIONS = {
     'system_log': ['view'],
     'system_host': ['view'],
     'system_telegram': ['view', 'edit'],
+    'system_settings': ['view', 'edit'],
 }
 
 
@@ -91,7 +104,7 @@ def project_manager_permissions():
         'edit': True,
         'delete': False,
     }
-    perms['tasks'] = {'view': True, 'edit': True}
+    perms['tasks'] = {'view': True, 'view_all': False, 'edit': True}
     for module in ('resources_operation', 'resources_technical', 'resources_system', 'resources_system_config'):
         perms[module] = {
             'view': True,
@@ -115,6 +128,7 @@ def office_permissions():
             continue
         if 'view' in actions:
             perms[module]['view'] = True
+    perms['tasks']['view_all'] = True
     return perms
 
 
@@ -128,6 +142,7 @@ def sale_permissions():
             perms[module]['view'] = True
     perms['projects']['create'] = True
     perms['projects']['edit'] = True
+    perms['tasks']['view_all'] = True
     return perms
 
 
@@ -165,7 +180,9 @@ def hr_permissions():
         'delete': True,
     }
     perms['hr_schedule'] = {'view': True}
-    perms['tasks'] = {'view': True, 'edit': False}
+    perms['ot_settings'] = {'view': True, 'edit': False, 'edit_pay': True}
+    perms['ot_review'] = {'view': True, 'edit': True}
+    perms['tasks'] = {'view': True, 'view_all': True, 'edit': False}
     perms['hr_kpi'] = {
         'view': True,
         'create': True,
@@ -175,9 +192,16 @@ def hr_permissions():
     return perms
 
 
+def manager_permissions():
+    """Quản lý: như admin, trừ hệ số lương OT (Nhân sự / Kế toán sửa)."""
+    perms = full_permissions()
+    perms['ot_settings'] = {'view': True, 'edit': True, 'edit_pay': False}
+    return perms
+
+
 ROLE_DEFAULT_PERMISSIONS = {
     'admin': full_permissions,
-    'manager': full_permissions,
+    'manager': manager_permissions,
     'project_manager': project_manager_permissions,
     'technician': technician_permissions,
     'office': office_permissions,
@@ -185,6 +209,41 @@ ROLE_DEFAULT_PERMISSIONS = {
     'warehouse_keeper': warehouse_keeper_permissions,
     'hr': hr_permissions,
 }
+
+
+# Vai trò lưu trước khi có quyền tasks.view_all: mặc định thấy việc của mọi người khi đã có tasks.view.
+# Vai trò tùy chỉnh mặc định chỉ thấy việc của mình (nhân viên hiện trường, Đội ngoài).
+TASKS_VIEW_ALL_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr', 'office', 'sale'})
+# Giống Telegram (migration 0171): admin, manager.
+SYSTEM_SETTINGS_DEFAULT_ROLES = frozenset({'admin', 'manager'})
+# Trợ lý tra cứu (2026-10-29): admin, manager; vai trò khác bật trên tab Vai trò.
+DATA_ASSISTANT_DEFAULT_ROLES = frozenset({'admin', 'manager'})
+OT_SETTINGS_DEFAULTS = {
+    'admin': {'view': True, 'edit': True, 'edit_pay': True},
+    'manager': {'view': True, 'edit': True, 'edit_pay': False},
+    'hr': {'view': True, 'edit': False, 'edit_pay': True},
+}
+
+
+def apply_permission_defaults(role_code, perms):
+    """Bổ sung quyền mới chưa có trong ma trận đã lưu (không ghi DB)."""
+    tasks = perms.get('tasks') if isinstance(perms, dict) else None
+    if isinstance(tasks, dict) and 'view_all' not in tasks:
+        tasks['view_all'] = bool(tasks.get('view')) and role_code in TASKS_VIEW_ALL_DEFAULT_ROLES
+    # Trang Hệ thống → Cài đặt (2026-10-27): ma trận lưu trước đó chưa có ô này.
+    if isinstance(perms, dict) and perms and 'system_settings' not in perms:
+        allowed = role_code in SYSTEM_SETTINGS_DEFAULT_ROLES
+        perms['system_settings'] = {'view': allowed, 'edit': allowed}
+    if isinstance(perms, dict) and perms and 'data_assistant' not in perms:
+        perms['data_assistant'] = {'view': role_code in DATA_ASSISTANT_DEFAULT_ROLES}
+    # Cài đặt OT (2026-10-31): admin đủ quyền, manager sửa thông số, hr sửa hệ số lương.
+    if isinstance(perms, dict) and perms and 'ot_settings' not in perms:
+        perms['ot_settings'] = dict(OT_SETTINGS_DEFAULTS.get(role_code, {'view': False, 'edit': False, 'edit_pay': False}))
+    # Duyệt OT (2026-10-31): trước đây là quyền Chấm công → giữ đúng như Chấm công của vai trò đó.
+    if isinstance(perms, dict) and perms and 'ot_review' not in perms:
+        attendance = perms.get('hr_attendance') or {}
+        perms['ot_review'] = {'view': bool(attendance.get('view')), 'edit': bool(attendance.get('edit'))}
+    return perms
 
 
 def normalize_permissions(value):
@@ -232,7 +291,7 @@ def get_role_permissions_by_code(role_code):
             if perms and not uses_current_module_keys(perms):
                 factory = ROLE_DEFAULT_PERMISSIONS.get(role_code)
                 return factory() if factory else perms
-            return perms
+            return apply_permission_defaults(role_code, perms)
     except Exception:
         pass
     factory = ROLE_DEFAULT_PERMISSIONS.get(role_code)
@@ -254,7 +313,7 @@ def resolve_effective_permissions(user):
 
     stored = normalize_permissions(getattr(user, 'permissions', None))
     if stored:
-        return stored
+        return apply_permission_defaults(role_code, stored)
     factory = ROLE_DEFAULT_PERMISSIONS.get(role_code)
     return factory() if factory else {}
 

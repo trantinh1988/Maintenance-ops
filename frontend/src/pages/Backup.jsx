@@ -39,6 +39,8 @@ import api, { getResponseData, getResponseObject } from '../utils/api'
 import dayjs from 'dayjs'
 import customParseFormat from 'dayjs/plugin/customParseFormat'
 import { useModulePermission } from '../hooks/useModulePermission'
+import { useAuthStore } from '../store/authStore'
+import { isAdminRole } from '../utils/permissions'
 import useIsMobile from '../hooks/useIsMobile'
 import BackupMobileList from './backup/components/mobile/BackupMobileList'
 import DriveBackupCard from './backup/components/DriveBackupCard'
@@ -122,7 +124,9 @@ const RESTORE_CONFIRM = (
 
 const Backup = () => {
   const isMobile = useIsMobile()
-  const { canCreate, canDelete } = useModulePermission('system_backup')
+  const { canCreate, canEdit, canDelete } = useModulePermission('system_backup')
+  // Khôi phục ghi đè toàn bộ dữ liệu → chỉ Quản trị viên (backend: IsAdminUser); tải / Drive cần quyền Sửa
+  const canRestore = canEdit && isAdminRole(useAuthStore((state) => state.user))
   const [backups, setBackups] = useState([])
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -565,12 +569,12 @@ const Backup = () => {
           <RowActions
             actions={[
               { key: 'detail', label: 'Chi tiết', icon: <HistoryOutlined />, hidden: !record.id, onClick: () => handleViewDetail(record.id) },
-              { key: 'download', label: 'Tải xuống', icon: <DownloadOutlined />, hidden: !completed || !record.id, onClick: () => handleDownload(record.id, record.filename) },
+              { key: 'download', label: 'Tải xuống', icon: <DownloadOutlined />, hidden: !canEdit || !completed || !record.id, onClick: () => handleDownload(record.id, record.filename) },
               {
                 key: 'drive',
                 label: 'Đẩy lên Drive',
                 icon: <CloudSyncOutlined />,
-                hidden: !completed || !record.id || !driveReady || record.drive_status === 'uploaded',
+                hidden: !canEdit || !completed || !record.id || !driveReady || record.drive_status === 'uploaded',
                 onClick: () => handleDriveUpload(record.id),
               },
               {
@@ -578,7 +582,7 @@ const Backup = () => {
                 label: 'Khôi phục',
                 icon: <CloudUploadOutlined />,
                 danger: true,
-                hidden: !completed || !record.id,
+                hidden: !canRestore || !completed || !record.id,
                 disabled: restoring,
                 confirm: 'Xác nhận khôi phục dữ liệu',
                 description: RESTORE_CONFIRM,
@@ -630,18 +634,21 @@ const Backup = () => {
       <Descriptions.Item label="Mô tả">
         {getBackupDescriptionLabel(selectedBackup)}
       </Descriptions.Item>
-      {selectedBackup.status === 'completed' && (
+      {selectedBackup.status === 'completed' && (canEdit || canRestore) && (
         <Descriptions.Item label="Thao tác">
           <Space wrap>
-            <Button
-              type="primary"
-              icon={<DownloadOutlined />}
-              onClick={() =>
-                handleDownload(selectedBackup.id, selectedBackup.filename)
-              }
-            >
-              Tải xuống
-            </Button>
+            {canEdit && (
+              <Button
+                type="primary"
+                icon={<DownloadOutlined />}
+                onClick={() =>
+                  handleDownload(selectedBackup.id, selectedBackup.filename)
+                }
+              >
+                Tải xuống
+              </Button>
+            )}
+            {canRestore && (
             <Popconfirm
               title="Xác nhận khôi phục dữ liệu"
               description={RESTORE_CONFIRM}
@@ -659,6 +666,7 @@ const Backup = () => {
                 Khôi phục
               </Button>
             </Popconfirm>
+            )}
           </Space>
         </Descriptions.Item>
       )}
@@ -775,7 +783,7 @@ const Backup = () => {
         </Space>
       )}
     >
-      <Form form={autoForm} layout="vertical" className="bk-compact-form">
+      <Form form={autoForm} layout="vertical" className="bk-compact-form" disabled={!canEdit}>
         <Row gutter={12}>
           <Col span={12}>
             <Form.Item name="is_active" label="Tự động sao lưu" valuePropName="checked">
@@ -824,16 +832,18 @@ const Backup = () => {
         Máy chủ giữ tối đa 5 bản gần nhất (tự động và thủ công gộp chung), bản cũ hơn tự xóa.
         Máy tắt đúng giờ thì backup chạy bù khi bật lại.
       </Typography.Paragraph>
-      <div className="bk-card-footer">
-        <Button
-          type="primary"
-          icon={<SaveOutlined />}
-          loading={autoSettingsSaving}
-          onClick={handleSaveAutoSettings}
-        >
-          Lưu lịch
-        </Button>
-      </div>
+      {canEdit && (
+        <div className="bk-card-footer">
+          <Button
+            type="primary"
+            icon={<SaveOutlined />}
+            loading={autoSettingsSaving}
+            onClick={handleSaveAutoSettings}
+          >
+            Lưu lịch
+          </Button>
+        </div>
+      )}
     </Card>
   )
 
@@ -885,9 +895,11 @@ const Backup = () => {
                 Tạo backup
               </Button>
             )}
-            <Button icon={<CloudUploadOutlined />} onClick={() => setUploadModalVisible(true)}>
-              {isMobile ? 'Khôi phục file' : 'Khôi phục từ file'}
-            </Button>
+            {canRestore && (
+              <Button icon={<CloudUploadOutlined />} onClick={() => setUploadModalVisible(true)}>
+                {isMobile ? 'Khôi phục file' : 'Khôi phục từ file'}
+              </Button>
+            )}
           </>
         )}
         right={<ReloadButton onClick={fetchBackups} loading={loading} />}
@@ -903,6 +915,7 @@ const Backup = () => {
           <div className="bk-side">
             {autoCard}
             <DriveBackupCard
+              canEdit={canEdit}
               onOpenFiles={() => setDriveFilesOpen(true)}
               onSynced={fetchBackups}
               onSettingsChange={setDriveSettings}
@@ -957,6 +970,7 @@ const Backup = () => {
         </Modal>
       )}
       <DriveFilesDrawer
+        canEdit={canEdit}
         open={driveFilesOpen}
         onClose={() => setDriveFilesOpen(false)}
         onDownloaded={fetchBackups}

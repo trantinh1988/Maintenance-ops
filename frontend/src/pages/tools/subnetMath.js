@@ -67,23 +67,22 @@ export function classLabel(ipClass) {
   return ipClass && ipClass.length === 1 ? `Lớp ${ipClass}` : (ipClass || '—')
 }
 
-/** Prefix nhỏ nhất còn đủ số host ( /32 = 1, /31 = 2, còn lại trừ network và broadcast). */
+/**
+ * Prefix nhỏ nhất của một mạng LAN đủ số host (đã gồm gateway).
+ * Mạng LAN luôn trừ địa chỉ mạng và broadcast, nên nhỏ nhất là /30 (2 host);
+ * /31, /32 chỉ dùng cho liên kết điểm-điểm / địa chỉ đơn, không cấp khi chia mạng.
+ */
 export function prefixForHosts(hosts) {
   const need = Number(hosts)
   if (!Number.isInteger(need) || need < 1) return null
-  if (need === 1) return 32
-  if (need === 2) return 31
   for (let prefix = 30; prefix >= 0; prefix -= 1) {
     if (2 ** (32 - prefix) - 2 >= need) return prefix
   }
   return null
 }
 
-/**
- * style "rfc": /32 = 1 host, /31 = 2 host (điểm-điểm).
- * style "classic": /31 và /32 có 0 host dùng được, giống bảng subnet cổ điển.
- */
-export function describeNetwork(ipInt, prefix, style = 'rfc') {
+/** /32 = 1 host (địa chỉ đơn), /31 = 2 host (điểm-điểm, RFC 3021), còn lại trừ địa chỉ mạng và broadcast. */
+export function describeNetwork(ipInt, prefix) {
   const mask = prefixToMask(prefix)
   if (mask == null || ipInt == null) return null
   const network = (ipInt & mask) >>> 0
@@ -93,33 +92,26 @@ export function describeNetwork(ipInt, prefix, style = 'rfc') {
   let usable
   let first
   let last
-  let hostRange
   const notes = []
-  const classicEdge = style === 'classic' && prefix >= 31
   if (prefix === 32) {
-    usable = classicEdge ? 0 : 1
+    usable = 1
     first = network
     last = network
-    hostRange = classicEdge ? null : intToIp(network)
-    if (!classicEdge) notes.push('Địa chỉ đơn (/32).')
+    notes.push('Địa chỉ đơn (/32).')
   } else if (prefix === 31) {
-    usable = classicEdge ? 0 : 2
+    usable = 2
     first = network
     last = broadcast
-    hostRange = classicEdge ? null : `${intToIp(network)} – ${intToIp(broadcast)}`
-    if (!classicEdge) notes.push('Liên kết điểm-điểm (/31): cả hai địa chỉ đều dùng được.')
+    notes.push('Liên kết điểm-điểm (/31): cả hai địa chỉ đều dùng được.')
   } else {
     usable = size - 2
     first = (network + 1) >>> 0
     last = (broadcast - 1) >>> 0
-    hostRange = `${intToIp(first)} – ${intToIp(last)}`
   }
+  const hostRange = first === last ? intToIp(first) : `${intToIp(first)} – ${intToIp(last)}`
   const ipClass = classifyIp(Number(intToIp(network).split('.')[0]))
-  if (style !== 'classic' && ipClass === 'D') notes.push('Dải multicast, không dùng để gán host thông thường.')
-  if (style !== 'classic' && ipClass === 'E') notes.push('Dải dự trữ lớp E.')
-  const listRange = first === last
-    ? intToIp(first)
-    : `${intToIp(first)} – ${intToIp(last)}`
+  if (ipClass === 'D') notes.push('Dải multicast, không dùng để gán host thông thường.')
+  if (ipClass === 'E') notes.push('Dải dự trữ lớp E.')
   return {
     network,
     networkIp: intToIp(network),
@@ -128,7 +120,8 @@ export function describeNetwork(ipInt, prefix, style = 'rfc') {
     wildcard,
     wildcardIp: intToIp(wildcard),
     broadcast,
-    broadcastIp: intToIp(broadcast),
+    // /31, /32 không có broadcast: mọi địa chỉ đều là host.
+    broadcastIp: prefix >= 31 ? 'Không có' : intToIp(broadcast),
     prefix,
     cidr: `${intToIp(network)}/${prefix}`,
     size,
@@ -138,7 +131,6 @@ export function describeNetwork(ipInt, prefix, style = 'rfc') {
     last,
     lastIp: intToIp(last),
     hostRange,
-    listRange,
     ipClass,
     note: notes.join(' '),
   }
@@ -153,14 +145,6 @@ export function dottedBinary(value) {
   return [0, 8, 16, 24].map((index) => bits.slice(index, index + 8)).join('.')
 }
 
-/** Lớp theo prefix, như bảng subnet cổ điển: /8–/15 A, /16–/23 B, /24–/32 C. */
-export function maskClass(prefix) {
-  if (prefix >= 24) return 'C'
-  if (prefix >= 16) return 'B'
-  if (prefix >= 8) return 'A'
-  return null
-}
-
 export function isPrivateIp(ipInt) {
   const first = (ipInt >>> 24) & 255
   const second = (ipInt >>> 16) & 255
@@ -170,12 +154,37 @@ export function isPrivateIp(ipInt) {
   return false
 }
 
-function mappedHex(ipInt) {
-  const full = (ipInt >>> 0).toString(16).padStart(8, '0')
-  const high = full.slice(0, 4)
-  let low = full.slice(4)
-  while (low.startsWith('00') && low.length > 2) low = low.slice(2)
-  return `${high}.${low}`
+// Dải dùng riêng theo IANA (RFC 6890). Thứ tự: dải hẹp trước.
+const SPECIAL_RANGES = [
+  ['255.255.255.255', 32, 'Broadcast giới hạn'],
+  ['0.0.0.0', 8, 'Đặc biệt (mạng hiện tại)'],
+  ['127.0.0.0', 8, 'Loopback'],
+  ['169.254.0.0', 16, 'Link-local (APIPA — máy không nhận được DHCP)'],
+  ['100.64.0.0', 10, 'CGNAT của nhà mạng (RFC 6598)'],
+  ['192.0.2.0', 24, 'Dải tài liệu (TEST-NET-1)'],
+  ['198.51.100.0', 24, 'Dải tài liệu (TEST-NET-2)'],
+  ['203.0.113.0', 24, 'Dải tài liệu (TEST-NET-3)'],
+  ['198.18.0.0', 15, 'Dải đo kiểm (RFC 2544)'],
+  ['224.0.0.0', 4, 'Multicast'],
+  ['240.0.0.0', 4, 'Dự trữ (lớp E)'],
+]
+
+function inRange(ipInt, base, prefix) {
+  const mask = prefixToMask(prefix)
+  return ((ipInt & mask) >>> 0) === ipToInt(base)
+}
+
+/** Loại địa chỉ: riêng tư / công cộng / các dải đặc biệt. */
+export function ipCategory(ipInt) {
+  const special = SPECIAL_RANGES.find(([base, prefix]) => inRange(ipInt, base, prefix))
+  if (special) return special[2]
+  return isPrivateIp(ipInt) ? 'Riêng tư (RFC 1918)' : 'Công cộng'
+}
+
+/** Hai nhóm 16 bit dạng hex rút gọn, dùng cho địa chỉ IPv6 nhúng IPv4. */
+function ipv4AsHexGroups(ipInt) {
+  const n = ipInt >>> 0
+  return [((n >>> 16) & 65535).toString(16), (n & 65535).toString(16)]
 }
 
 export function classMinPrefix(netClass) {
@@ -216,7 +225,7 @@ export function listSiblingNetworks(ipInt, prefix) {
   const rows = []
   for (let index = 0; index < count; index += 1) {
     const start = (parentNet + index * block) >>> 0
-    const info = describeNetwork(start, prefix, 'classic')
+    const info = describeNetwork(start, prefix)
     rows.push({
       ...info,
       current: ipInt >= info.network && ipInt <= info.broadcast,
@@ -233,7 +242,9 @@ export function listSiblingNetworks(ipInt, prefix) {
 export function ipv4Facts(ipInt, prefix, info) {
   const entered = intToIp(ipInt)
   const octets = entered.split('.')
-  const ipClass = maskClass(prefix)
+  // Lớp theo octet đầu của địa chỉ (không theo prefix: 10.0.0.1/24 vẫn là lớp A).
+  const ipClass = classifyIp(Number(octets[0]))
+  const [high, low] = ipv4AsHexGroups(ipInt)
   return {
     ip: entered,
     network: info.networkIp,
@@ -246,14 +257,14 @@ export function ipv4Facts(ipInt, prefix, info) {
     binaryMask: dottedBinary(info.mask),
     ipClass,
     cidr: `/${prefix}`,
-    ipType: isPrivateIp(ipInt) ? 'Riêng tư' : 'Công cộng',
+    ipType: ipCategory(ipInt),
     short: `${entered} /${prefix}`,
     binaryId: bits32(ipInt),
     integerId: String(ipInt >>> 0),
     hexId: `0x${(ipInt >>> 0).toString(16)}`,
     arpa: `${octets.slice().reverse().join('.')}.in-addr.arpa`,
-    mapped: `::ffff:${mappedHex(ipInt)}`,
-    sixToFour: `2002:${mappedHex(ipInt)}::/48`,
+    mapped: `::ffff:${high}:${low}`,
+    sixToFour: `2002:${high}:${low}::/48`,
   }
 }
 
@@ -271,7 +282,7 @@ export function calcIpv4(ipText, prefix) {
   if (!Number.isInteger(prefix) || prefix < 1 || prefix > 32) {
     return { ok: false, error: 'Chọn subnet từ /1 đến /32.' }
   }
-  const info = describeNetwork(ipInt, prefix, 'classic')
+  const info = describeNetwork(ipInt, prefix)
   return {
     ok: true,
     kind: 'ipv4',
@@ -281,6 +292,11 @@ export function calcIpv4(ipText, prefix) {
     siblings: listSiblingNetworks(ipInt, prefix),
     aligned: intToIp(ipInt) === info.networkIp,
   }
+}
+
+function alignNote(ipInt, parent) {
+  if (ipInt === parent.network) return ''
+  return `${intToIp(ipInt)} không phải địa chỉ mạng — đã chia từ mạng ${parent.cidr}.`
 }
 
 function blockRows(network, childPrefix, count, requestedHosts) {
@@ -321,7 +337,7 @@ export function splitEqual(ipText, prefix, { by, count }) {
     }
     blocks = 2 ** bits
     if (blocks !== n) {
-      note = `Số subnet được làm tròn từ ${formatCount(n)} lên ${formatCount(blocks)} vì số subnet phải là bội của 2.`
+      note = `Số subnet được làm tròn từ ${formatCount(n)} lên ${formatCount(blocks)} vì khi chia đều, số subnet luôn là lũy thừa của 2 (2, 4, 8, 16…).`
     }
   } else {
     childPrefix = prefixForHosts(n)
@@ -348,7 +364,7 @@ export function splitEqual(ipText, prefix, { by, count }) {
     kind: 'split',
     parent,
     rows: blockRows(parent.network, childPrefix, blocks, requestedHosts),
-    note,
+    note: [alignNote(ipInt, parent), note].filter(Boolean).join(' '),
     childPrefix,
   }
 }
@@ -412,13 +428,19 @@ export function splitVlsm(ipText, prefix, requests) {
     }
     : null
 
+  const allocated = rows.reduce((sum, row) => sum + row.size, 0)
   return {
     ok: true,
     kind: 'vlsm',
     parent,
     rows,
     remaining,
-    note: 'Vùng cần nhiều host hơn được cấp trước. Mỗi vùng nhận block nhỏ nhất vừa đủ.',
+    allocated,
+    usedPercent: (allocated / parent.size) * 100,
+    note: [
+      alignNote(ipInt, parent),
+      'Vùng cần nhiều host hơn được cấp trước. Mỗi vùng nhận block nhỏ nhất vừa đủ (số host đã gồm gateway).',
+    ].filter(Boolean).join(' '),
   }
 }
 
@@ -474,11 +496,28 @@ function maskIpv6(groups, prefix, fillHost) {
   })
 }
 
-function formatIpv6Network(groups, prefix) {
-  const keep = Math.ceil(prefix / 16)
-  const head = groups.slice(0, keep).map((group) => group.toString(16).padStart(4, '0'))
-  if (keep >= 8) return head.join(':')
-  return `${head.join(':')}::`
+/** Dạng rút gọn chuẩn RFC 5952: bỏ số 0 đầu nhóm, chuỗi số 0 dài nhất (≥ 2 nhóm) thành "::". */
+export function compressIpv6(groups) {
+  let bestStart = -1
+  let bestLength = 0
+  for (let index = 0; index < 8;) {
+    if (groups[index] !== 0) {
+      index += 1
+      continue
+    }
+    let end = index
+    while (end < 8 && groups[end] === 0) end += 1
+    if (end - index > bestLength) {
+      bestStart = index
+      bestLength = end - index
+    }
+    index = end
+  }
+  const hex = groups.map((group) => group.toString(16))
+  if (bestLength < 2) return hex.join(':')
+  const head = hex.slice(0, bestStart).join(':')
+  const tail = hex.slice(bestStart + bestLength).join(':')
+  return `${head}::${tail}`
 }
 
 export function calcIpv6(ipText, prefix) {
@@ -493,10 +532,10 @@ export function calcIpv6(ipText, prefix) {
   return {
     ok: true,
     kind: 'ipv6',
-    entered: `${String(ipText).trim()}/${prefix}`,
+    entered: `${compressIpv6(groups)}/${prefix}`,
     full: expandIpv6(groups),
     total,
-    network: formatIpv6Network(networkGroups, prefix),
+    network: `${compressIpv6(networkGroups)}/${prefix}`,
     rangeStart: expandIpv6(networkGroups),
     rangeEnd: expandIpv6(endGroups),
     networks64: prefix < 64 ? (1n << BigInt(64 - prefix)) : null,

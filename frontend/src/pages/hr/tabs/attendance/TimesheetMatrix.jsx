@@ -1,14 +1,12 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
-  Table, Button, Select, DatePicker, Space, Tag, message, Typography, Badge, Tooltip,
+  Alert, Table, Button, Select, Space, message, Typography, Tooltip,
 } from 'antd'
-import {
-  SyncOutlined, FilterOutlined,
-} from '@ant-design/icons'
+import { CalendarOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api from '../../../../utils/api'
+import api, { getApiErrorMessage } from '../../../../utils/api'
 import useIsMobile from '../../../../hooks/useIsMobile'
-import ExportMenuButton from '../../../Maintenance/components/ExportMenuButton'
+import { ExportMenu, FilterButton, PageToolbar, ReloadButton } from '../../../../components/ui'
 import MaintenanceFilterDrawer from '../../../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import AttendanceCell from './AttendanceCell'
 import { STATUS_CONFIG, WEEKDAY_VI, CELL_BOX } from './constants'
@@ -16,13 +14,16 @@ import { buildMatrix, getDaysInMonth, isPostTerminationDay } from './helpers'
 import '../../../Maintenance/maintenance.css'
 
 const { Text } = Typography
-const { Option } = Select
 
 const EMP_COL_WIDTH = 180
 const DAY_COL_WIDTH = 58
 const TOTAL_COL_WIDTH = 80
 
-const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, onTimesheetChanged }) => {
+/**
+ * Bảng chấm công tháng (N/S/C/X). Chủ nhật và ngày lễ không có ô; từ ngày nghỉ việc để trống.
+ * canEdit=false → chỉ xem. Đổi ô → backend đồng bộ đơn nghỉ phép (signals_hr).
+ */
+const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, refreshKey = 0, onTimesheetChanged }) => {
   const isMobile = useIsMobile()
   const [timesheets, setTimesheets] = useState([])
   const [holidayDays, setHolidayDays] = useState(new Set()) // day numbers (1–31)
@@ -60,7 +61,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
     finally { setLoading(false) }
   }, [year, month])
 
-  useEffect(() => { fetch() }, [fetch])
+  useEffect(() => { fetch() }, [fetch, refreshKey])
 
   const handleInitMonth = async () => {
     setInitLoading(true)
@@ -79,7 +80,8 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
       } else {
         await fetch()
       }
-    } catch { message.error('Không thể khởi tạo bảng công') }
+      onTimesheetChanged?.()
+    } catch (err) { message.error(getApiErrorMessage(err, 'Không thể khởi tạo bảng công')) }
     finally { setInitLoading(false) }
   }
 
@@ -262,7 +264,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
           let fontColor = '000000'
           if (ci === totalColIdx) fontColor = '389e0d'         // Tổng công — xanh
           else if (ci === leaveColIdx) fontColor = 'cf1322'    // Nghỉ — đỏ
-          else if (val === 'V') fontColor = '389e0d'
+          else if (val === 'N') fontColor = '389e0d'
           else if (val === 'S' || val === 'C') fontColor = 'd46b08'
           else if (val === 'X') fontColor = 'cf1322'
           else if (val === 'H') fontColor = 'eb2f96'
@@ -364,10 +366,10 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
   <h2>Bảng Chấm Công Tháng ${monthLabel}</h2>
   <p class="sub">${filterDept ? `Phòng ban: ${filterDept} — ` : ''}Tổng nhân viên: ${data.length}</p>
   <div class="legend">
-    <span><b style="color:#389e0d">V</b> Cả ngày</span>
-    <span><b style="color:#d46b08">S</b> Nửa sáng (0.5 ngày)</span>
-    <span><b style="color:#d46b08">C</b> Nửa chiều (0.5 ngày)</span>
-    <span><b style="color:#cf1322">X</b> Nghỉ phép</span>
+    <span><b style="color:#389e0d">N</b> Đi làm cả ngày</span>
+    <span><b style="color:#d46b08">S</b> Nghỉ sáng (0,5 công)</span>
+    <span><b style="color:#d46b08">C</b> Nghỉ chiều (0,5 công)</span>
+    <span><b style="color:#cf1322">X</b> Nghỉ phép cả ngày</span>
     <span><b style="color:#eb2f96">H</b> Nghỉ lễ</span>
   </div>
   <table>
@@ -383,7 +385,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         <th>STT</th>
         <th>Họ và tên</th>
         ${dayHeaders}
-        <th style="background:#52c41a">Công (V)</th>
+        <th style="background:#52c41a">Công (N)</th>
         <th style="background:#ff4d4f">Nghỉ (X)</th>
       </tr>
     </thead>
@@ -496,12 +498,13 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
             year={year}
             month={month}
             isSunday={isSunday}
+            readOnly={!canEdit}
             onCellChange={handleCellChange}
           />
         )
       },
     }
-  }), [daysInMonth, year, month, holidayDays, holidayNames, handleCellChange, todayDay])
+  }), [daysInMonth, year, month, holidayDays, holidayNames, handleCellChange, todayDay, canEdit])
 
   const columns = useMemo(() => [
     {
@@ -551,7 +554,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         const fmtL = totalLeave % 1 === 0 ? totalLeave : totalLeave.toFixed(1)
         return (
           <div style={{ fontSize: 11, lineHeight: 1.6, textAlign: 'center' }}>
-            <div style={{ fontWeight: 700, color: '#52c41a' }}>{fmtW}V</div>
+            <div style={{ fontWeight: 700, color: '#52c41a' }}>{fmtW}N</div>
             {totalLeave > 0 && (
               <div style={{ fontWeight: 700, color: '#ff4d4f' }}>{fmtL}X</div>
             )}
@@ -561,128 +564,81 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
     },
   ], [dayColumns, daysInMonth, holidayDays, year, month])
 
+  // Tháng đã bắt đầu (hiện tại hoặc quá khứ) mà chưa có ô nào → nhắc khởi tạo
+  const monthStarted = dayjs(`${year}-${monthPad}-01`).isBefore(dayjs().add(1, 'month').startOf('month'))
+  const notInitialized = !loading && employees.length > 0 && timesheets.length === 0 && monthStarted
+  const exportItems = [
+    { key: 'excel', label: 'Excel (.xlsx)', onClick: handleExportExcel },
+    { key: 'pdf', label: 'In / PDF', onClick: handleExportPDF },
+  ]
+  const deptSelect = (
+    <Select
+      placeholder="Phòng ban"
+      allowClear
+      style={{ width: isMobile ? '100%' : 160 }}
+      value={filterDept || undefined}
+      onChange={(v) => setFilterDept(v || '')}
+      options={departments.map((d) => ({ value: d.name, label: d.name }))}
+    />
+  )
+  const initButton = canEdit && (
+    <Tooltip title="Tạo ô N cho mọi ngày công còn trống (không ghi đè ô đã chấm)">
+      <Button icon={<CalendarOutlined />} onClick={handleInitMonth} loading={initLoading} disabled={loading}>
+        {isMobile ? null : 'Khởi tạo tháng'}
+      </Button>
+    </Tooltip>
+  )
+
   return (
     <div ref={tableWrapRef} style={isMobile ? { overflowX: 'auto' } : undefined}>
-      {/* Legend — desktop only (mobile toolbar is compact) */}
-      {!isMobile && (
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-          {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-            <Tag key={k} color={v.color} style={{ borderColor: v.border }}>
-              <b>{v.label}</b> = {v.title}
-            </Tag>
-          ))}
-          <Tag color="#eb2f96" style={{ borderColor: '#ffadd2' }}>
-            <b>H</b> = Nghỉ lễ
-          </Tag>
-          <Tag color="#ffccc7" style={{ borderColor: '#ffccc7', color: '#ff4d4f' }}>
-            <b>CN</b> = Chủ nhật
-          </Tag>
-          {isCurrentMonth && (
-            <Tag color="orange" style={{ borderColor: '#ffd591' }}>
-              <b>Nay</b> = Hôm nay
-            </Tag>
-          )}
-          <div style={{ flex: 1 }} />
-          <Select placeholder="Phòng ban" allowClear style={{ width: 150 }} value={filterDept || undefined} onChange={v => setFilterDept(v || '')}>
-            {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
-          </Select>
-          <DatePicker
-            picker="month"
-            value={dayjs(`${year}-${month}-01`)}
-            format="MM/YYYY"
-            onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
-            allowClear={false}
-            style={{ width: 120 }}
-          />
-          <Button
-            icon={<SyncOutlined />}
-            onClick={handleInitMonth}
-            loading={initLoading}
-            disabled={initLoading || loading}
-          >
-            Khởi tạo tháng
-          </Button>
-          <Button icon={<SyncOutlined />} onClick={fetch} loading={loading} disabled={initLoading}>
-            Làm mới
-          </Button>
-          <ExportMenuButton
-            onPrint={handleExportPDF}
-            onExcel={handleExportExcel}
-            onPdf={handleExportPDF}
-          />
-        </div>
-      )}
+      <PageToolbar
+        left={(
+          <>
+            {initButton}
+            {isMobile ? (
+              <FilterButton iconOnly count={filterDept ? 1 : 0} onClick={() => setFilterOpen(true)} />
+            ) : deptSelect}
+            {!isMobile && (
+              <span className="hr-legend">
+                {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                  <span key={k}><b style={{ color: v.color, background: v.bg }}>{v.label}</b>{v.title}</span>
+                ))}
+                <span><b className="hr-legend-off">H</b>Nghỉ lễ</span>
+                <span><b className="hr-legend-off">CN</b>Chủ nhật</span>
+              </span>
+            )}
+          </>
+        )}
+        right={(
+          <>
+            <ReloadButton onClick={fetch} loading={loading} />
+            <ExportMenu iconOnly={isMobile} items={exportItems} />
+          </>
+        )}
+      />
 
       {isMobile && (
-        <>
-          <div className="mnt-m-toolbar">
-            <div className="mnt-m-toolbar-row">
-              <DatePicker
-                picker="month"
-                value={dayjs(`${year}-${month}-01`)}
-                format="MM/YYYY"
-                onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
-                allowClear={false}
-                style={{ width: 110 }}
-                size="small"
-              />
-              <Badge count={filterDept ? 1 : 0} size="small" offset={[-4, 4]}>
-                <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)} size="small">
-                  Lọc
-                </Button>
-              </Badge>
-              <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                <Tooltip title="Khởi tạo tháng">
-                  <Button
-                    icon={<SyncOutlined />}
-                    onClick={handleInitMonth}
-                    loading={initLoading}
-                    disabled={initLoading || loading}
-                    className="mnt-m-btn-icon"
-                    aria-label="Khởi tạo tháng"
-                    size="small"
-                  />
-                </Tooltip>
-                <Tooltip title="Làm mới">
-                  <Button
-                    icon={<SyncOutlined />}
-                    onClick={fetch}
-                    loading={loading}
-                    disabled={initLoading}
-                    className="mnt-m-btn-icon mnt-m-btn-reload"
-                    aria-label="Làm mới"
-                    size="small"
-                  />
-                </Tooltip>
-                <ExportMenuButton
-                  iconOnly
-                  onPrint={handleExportPDF}
-                  onExcel={handleExportExcel}
-                  onPdf={handleExportPDF}
-                />
-              </div>
-            </div>
-          </div>
-          <MaintenanceFilterDrawer
-            open={filterOpen}
-            onClose={() => setFilterOpen(false)}
-            activeCount={filterDept ? 1 : 0}
-            onClear={() => setFilterDept('')}
-          >
-            <div className="mnt-m-filter-field">
-              <label>Phòng ban</label>
-              <Select
-                placeholder="Tất cả phòng ban"
-                allowClear
-                style={{ width: '100%' }}
-                value={filterDept || undefined}
-                onChange={v => setFilterDept(v || '')}
-              >
-                {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
-              </Select>
-            </div>
-          </MaintenanceFilterDrawer>
-        </>
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={filterDept ? 1 : 0}
+          onClear={() => setFilterDept('')}
+        >
+          <div className="mnt-m-filter-field"><label>Phòng ban</label>{deptSelect}</div>
+        </MaintenanceFilterDrawer>
+      )}
+
+      {notInitialized && (
+        <Alert
+          className="hr-init-alert"
+          type="warning"
+          showIcon
+          message={`Bảng công tháng ${monthLabel} chưa khởi tạo`}
+          description={canEdit
+            ? 'Bấm "Khởi tạo tháng" để tạo ô N cho các ngày công (Thứ 2 – Thứ 7, trừ ngày lễ), rồi sửa ô nghỉ / nửa buổi.'
+            : 'Người phụ trách chấm công cần khởi tạo bảng công cho tháng này.'}
+          action={initButton}
+        />
       )}
 
       <Table

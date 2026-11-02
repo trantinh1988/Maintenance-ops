@@ -74,3 +74,24 @@ def ensure_can_edit_construction_work(user, work: ConstructionWork) -> None:
 def ensure_can_delete_construction_work(user, work: ConstructionWork) -> None:
     if not can_delete_construction_work(user, work):
         raise PermissionDenied(ErrorMessages.PERMISSION_DENIED)
+
+
+def can_modify_completed_construction_work(user) -> bool:
+    """
+    Hạng mục đã Hoàn thành chỉ người có quyền Xóa (hoặc admin) được sửa / mở lại /
+    chuyển bảo hành — khớp FE (`lockCompleted` trong useConstructionWork).
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if is_elevated_project_role(user):
+        return True
+    if is_project_manager_role(user):
+        return False
+    from app.permissions import user_has_module_action
+
+    return user_has_module_action(user, 'assignments_construction', 'delete')
+
+
+def ensure_can_modify_completed_construction_work(user, work: ConstructionWork) -> None:
+    if work is not None and work.status == 'completed' and not can_modify_completed_construction_work(user):
+        raise PermissionDenied('Hạng mục đã hoàn thành — không thể chỉnh sửa')

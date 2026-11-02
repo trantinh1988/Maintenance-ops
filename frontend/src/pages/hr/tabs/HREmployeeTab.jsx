@@ -1,46 +1,66 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  Table, Button, Space, Avatar, Tag, Tooltip, Popconfirm,
-  Input, Select, Badge, Typography, message, Dropdown, Pagination, Spin,
+  Avatar, Button, Input, Pagination, Select, Spin, Table, Tag, Tooltip, Typography, message,
 } from 'antd'
 import {
-  UserOutlined, PlusOutlined, EditOutlined, DeleteOutlined,
-  StopOutlined, UndoOutlined, SearchOutlined,
-  FileExcelOutlined, FilePdfOutlined, DownloadOutlined,
-  FilterOutlined, ReloadOutlined,
+  ApartmentOutlined,
+  ClearOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  ExclamationCircleOutlined,
+  PlusOutlined,
+  SearchOutlined,
+  SendOutlined,
+  StopOutlined,
+  TeamOutlined,
+  UndoOutlined,
+  UserOutlined,
+  UserSwitchOutlined,
 } from '@ant-design/icons'
-import api, { getResponseObject } from '../../../utils/api'
+import dayjs from 'dayjs'
+import api, { getApiErrorMessage, getResponseObject } from '../../../utils/api'
 import useIsMobile from '../../../hooks/useIsMobile'
-import ExportMenuButton from '../../Maintenance/components/ExportMenuButton'
+import {
+  ExportMenu, FilterButton, PageToolbar, ReloadButton, RowActions, StatCards, StatusTag,
+} from '../../../components/ui'
 import MaintenanceFilterDrawer from '../../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import EmployeesMobileList from '../components/mobile/EmployeesMobileList'
 import TerminateModal from '../modals/TerminateModal'
 import { exportEmployeeExcel, exportEmployeePDF } from '../utils/exportEmployeeReport'
+import {
+  CONTRACT_TYPE_LABELS,
+  QUICK_FILTERS,
+  STATUS_OPTIONS,
+  contractState,
+  countQuick,
+  filterEmployees,
+  formatDayCount,
+} from '../employeeModel'
 import '../../Maintenance/maintenance.css'
+import '../hr.css'
 
-const { Search } = Input
-const { Option } = Select
 const { Text } = Typography
 
-const CONTRACT_TYPE_LABELS = {
-  FULL_TIME:  'Chính thức',
-  PART_TIME:  'Bán thời gian',
-  PROBATION:  'Thử việc',
-  CONTRACTOR: 'Thời vụ',
-}
-const CONTRACT_TYPE_COLORS = {
-  FULL_TIME:  'blue',
-  PART_TIME:  'cyan',
-  PROBATION:  'gold',
-  CONTRACTOR: 'orange',
+const QUICK_CARDS = [
+  { key: 'active', tone: 'info', icon: <TeamOutlined /> },
+  { key: 'probation', tone: 'warning', icon: <UserSwitchOutlined /> },
+  { key: 'contract_expiring', tone: 'danger', icon: <ExclamationCircleOutlined />, hideZero: true },
+  { key: 'no_telegram', tone: 'neutral', icon: <SendOutlined />, hideZero: true },
+  { key: 'no_department', tone: 'neutral', icon: <ApartmentOutlined />, hideZero: true },
+  { key: 'inactive', tone: 'neutral', icon: <UserOutlined />, hideZero: true },
+  { key: 'terminated', tone: 'neutral', icon: <StopOutlined /> },
+]
+
+const statusTag = (r) => {
+  if (r.is_terminated) return <StatusTag tone="neutral">Đã nghỉ việc</StatusTag>
+  if (r.status === 'active') return <StatusTag tone="success">Đang làm</StatusTag>
+  return <StatusTag tone="warning">Tạm ngưng</StatusTag>
 }
 
-const formatDayCount = (value) => {
-  if (value == null || Number.isNaN(Number(value))) return '—'
-  const n = Number(value)
-  return n % 1 === 0 ? String(n) : n.toFixed(1)
-}
-
+/**
+ * Danh sách hồ sơ nhân viên (một tab: Nhân viên hoặc Đội ngoài).
+ * Thẻ số liệu là bộ lọc nhanh; `initialQuick` nhận từ `?quick=` (link "Cần xử lý" ở Tổng quan Nhân sự).
+ */
 const HREmployeeTab = ({
   users = [],
   loading,
@@ -51,22 +71,26 @@ const HREmployeeTab = ({
   onRefresh,
   tabLabel = 'Nhân viên',
   showYearAttendance = false,
+  initialQuick = null,
   canCreate = true,
   canEdit = true,
   canDelete = true,
 }) => {
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen]           = useState(false)
-  const [searchText, setSearchText]           = useState('')
-  const [filterDept, setFilterDept]           = useState('')
-  const [filterStatus, setFilterStatus]       = useState('')
-  const [terminateOpen, setTerminateOpen]     = useState(false)
-  const [terminatingUser, setTerminatingUser] = useState(null)
-  const [pagination, setPagination]           = useState({ current: 1, pageSize: 20 })
-  const [yearAttendance, setYearAttendance]   = useState(null)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [dept, setDept] = useState('')
+  const [status, setStatus] = useState('')
+  const [contract, setContract] = useState('')
+  const [quick, setQuick] = useState(initialQuick && QUICK_FILTERS[initialQuick] ? initialQuick : null)
+  const [terminating, setTerminating] = useState(null)
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
+  const [yearAttendance, setYearAttendance] = useState(null)
   const [attendanceLoading, setAttendanceLoading] = useState(false)
 
-  const activeFilterCount = [searchText, filterDept, filterStatus].filter(Boolean).length
+  useEffect(() => {
+    if (initialQuick && QUICK_FILTERS[initialQuick]) setQuick(initialQuick)
+  }, [initialQuick])
 
   useEffect(() => {
     if (!showYearAttendance || loading) return undefined
@@ -74,9 +98,7 @@ const HREmployeeTab = ({
     setAttendanceLoading(true)
     api.get('/hr/timesheets/year-to-date/')
       .then((res) => {
-        if (cancelled) return
-        const data = getResponseObject(res)
-        setYearAttendance(data?.by_employee || {})
+        if (!cancelled) setYearAttendance(getResponseObject(res)?.by_employee || {})
       })
       .catch(() => {
         if (!cancelled) {
@@ -90,435 +112,350 @@ const HREmployeeTab = ({
     return () => { cancelled = true }
   }, [showYearAttendance, loading])
 
-  // ─── Filter + Sort ───────────────────────────────────────────────────────────
-  const filteredUsers = users
-    .filter(u => {
-      const matchText = !searchText ||
-        u.full_name?.toLowerCase().includes(searchText.toLowerCase()) ||
-        u.username?.toLowerCase().includes(searchText.toLowerCase()) ||
-        u.employee_code?.toLowerCase().includes(searchText.toLowerCase())
-      const matchDept   = !filterDept   || u.department === filterDept
-      const matchStatus = !filterStatus || (filterStatus === 'terminated' ? u.is_terminated : (!u.is_terminated && u.status === filterStatus))
-      return matchText && matchDept && matchStatus
-    })
-    .sort((a, b) => {
-      const codeA = a.employee_code || ''
-      const codeB = b.employee_code || ''
-      return codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: 'base' })
-    })
-
-  const paginatedUsers = filteredUsers.slice(
-    (pagination.current - 1) * pagination.pageSize,
-    pagination.current * pagination.pageSize,
+  const today = useMemo(() => dayjs(), [])
+  const filtered = useMemo(
+    () => filterEmployees(users, { search, dept, status, contract, quick }, today),
+    [users, search, dept, status, contract, quick, today],
   )
 
-  const handleClearFilters = () => {
-    setSearchText('')
-    setFilterDept('')
-    setFilterStatus('')
+  useEffect(() => {
+    setPagination((p) => ({ ...p, current: 1 }))
+  }, [search, dept, status, contract, quick])
+
+  const filterCount = [dept, status, contract].filter(Boolean).length
+  const clearFilters = () => {
+    setSearch('')
+    setDept('')
+    setStatus('')
+    setContract('')
+    setQuick(null)
   }
 
-  // ─── Actions ─────────────────────────────────────────────────────────────────
-  const handleTerminate = (user) => {
-    setTerminatingUser(user)
-    setTerminateOpen(true)
-  }
+  const quickItems = QUICK_CARDS
+    .map((c) => ({ ...c, label: QUICK_FILTERS[c.key].label, value: countQuick(users, c.key, today) }))
+    .filter((c) => !c.hideZero || c.value > 0 || quick === c.key)
 
+  // ─── Thao tác ──────────────────────────────────────────────────────────────
   const handleTerminateConfirm = async (values) => {
     try {
-      await api.post(`/users/${terminatingUser.id}/terminate/`, values)
-      message.success(`Đã xác nhận ${terminatingUser.full_name} nghỉ việc`)
-      setTerminateOpen(false)
-      setTerminatingUser(null)
+      await api.post(`/users/${terminating.id}/terminate/`, values)
+      message.success(`Đã xác nhận ${terminating.full_name} nghỉ việc`)
+      setTerminating(null)
       onRefresh?.()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không thể thực hiện. Vui lòng thử lại.')
+      message.error(getApiErrorMessage(err, 'Không thể thực hiện. Vui lòng thử lại.'))
     }
   }
-
-  const attendanceExport = showYearAttendance
-    ? { yearAttendance: yearAttendance || {} }
-    : undefined
 
   const handleReinstate = async (user) => {
     try {
       await api.post(`/users/${user.id}/reinstate/`)
-      message.success(`Đã khôi phục tài khoản ${user.full_name}`)
+      message.success(`Đã khôi phục ${user.full_name}`)
       onRefresh?.()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không thể khôi phục.')
+      message.error(getApiErrorMessage(err, 'Không thể khôi phục.'))
     }
   }
 
-  // ─── Columns ─────────────────────────────────────────────────────────────────
-  const columns = [
+  const attendanceExport = showYearAttendance ? { yearAttendance: yearAttendance || {} } : undefined
+  const exportItems = [
+    { key: 'excel', label: 'Excel (.xlsx)', onClick: () => exportEmployeeExcel(filtered, tabLabel, attendanceExport) },
+    { key: 'pdf', label: 'In / PDF', onClick: () => exportEmployeePDF(filtered, tabLabel, attendanceExport) },
+  ]
+
+  const rowActions = (r) => [
+    { key: 'edit', label: 'Sửa thông tin', icon: <EditOutlined />, onClick: () => onEdit(r), hidden: !canEdit },
     {
-      title: 'STT',
-      key: 'stt',
-      width: 52,
-      align: 'center',
-      render: (_, __, i) => (pagination.current - 1) * pagination.pageSize + i + 1,
+      key: 'terminate',
+      label: 'Xác nhận nghỉ việc',
+      icon: <StopOutlined />,
+      tone: 'warning',
+      onClick: () => setTerminating(r),
+      hidden: !canEdit || r.is_terminated,
     },
+    {
+      key: 'reinstate',
+      label: 'Khôi phục',
+      icon: <UndoOutlined />,
+      tone: 'success',
+      confirm: 'Khôi phục và đánh dấu đang làm?',
+      onClick: () => handleReinstate(r),
+      hidden: !canEdit || !r.is_terminated,
+    },
+    {
+      key: 'delete',
+      label: 'Xóa',
+      icon: <DeleteOutlined />,
+      danger: true,
+      confirm: 'Xóa hồ sơ nhân viên này?',
+      description: 'Người đã có lịch sử công việc nên dùng "Xác nhận nghỉ việc" thay vì xóa.',
+      onClick: () => onDelete(r.id),
+      hidden: !canDelete,
+    },
+  ]
+
+  // ─── Cột ───────────────────────────────────────────────────────────────────
+  const yearCell = (r, key, tone) => {
+    if (attendanceLoading || !yearAttendance) return <Text type="secondary">…</Text>
+    const v = yearAttendance[String(r.id)]?.[key] ?? 0
+    return <span className={`hr-num${tone && Number(v) > 0 ? ` is-${tone}` : ''}`}>{formatDayCount(v)}</span>
+  }
+
+  const columns = [
     {
       title: 'Nhân viên',
       key: 'user',
-      width: 220,
+      width: 230,
+      fixed: 'left',
       render: (_, r) => (
-        <Space>
-          <Badge dot color={r.is_terminated ? '#ff4d4f' : r.status === 'active' ? '#52c41a' : '#faad14'}>
-            <Avatar
-              icon={<UserOutlined />}
-              style={{ backgroundColor: r.is_terminated ? '#ff7875' : '#1677ff' }}
-            />
-          </Badge>
-          <div>
-            <div style={{ fontWeight: 600, lineHeight: 1.3 }}>
-              {r.full_name || r.username}
-              {r.is_terminated && <Tag color="error" style={{ marginLeft: 6, fontSize: 10 }}>Đã nghỉ</Tag>}
-            </div>
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              {r.employee_code || r.username}
-            </Text>
+        <div className="hr-person">
+          <Avatar size="small" icon={<UserOutlined />} className={r.is_terminated ? 'is-off' : ''} />
+          <div className="hr-person-text">
+            <div className="hr-person-name">{r.full_name || r.username}</div>
+            <Text type="secondary" className="hr-person-sub">{r.employee_code || '—'}</Text>
           </div>
-        </Space>
+        </div>
       ),
-    },
-    {
-      title: 'Mã NV',
-      dataIndex: 'employee_code',
-      key: 'employee_code',
-      width: 110,
-      render: t => t ? <Text code style={{ fontSize: 12 }}>{t}</Text> : <Text type="secondary">-</Text>,
     },
     {
       title: 'Phòng ban',
       dataIndex: 'department',
       key: 'department',
-      width: 140,
-      render: t => t ? <Tag color="blue">{t}</Tag> : <Text type="secondary">-</Text>,
+      width: 130,
+      render: (t) => t || <Text type="secondary">Chưa có</Text>,
     },
-    ...(!showYearAttendance ? [{
+    {
       title: 'Hợp đồng',
-      dataIndex: 'contract_type',
-      key: 'contract_type',
-      width: 120,
-      render: t => t ? (
-        <Tag color={CONTRACT_TYPE_COLORS[t] || 'default'}>{CONTRACT_TYPE_LABELS[t] || t}</Tag>
-      ) : <Text type="secondary">-</Text>,
-    }] : [
+      key: 'contract',
+      width: 170,
+      render: (_, r) => {
+        if (!r.contract_type) return <Text type="secondary">—</Text>
+        const state = contractState(r, today)
+        return (
+          <div className="hr-contract">
+            <span>{CONTRACT_TYPE_LABELS[r.contract_type] || r.contract_type}</span>
+            {state?.end && (
+              <span className={`hr-contract-end is-${state.tone}`}>
+                đến {dayjs(state.end).format('DD/MM/YYYY')}{state.text ? ` · ${state.text}` : ''}
+              </span>
+            )}
+          </div>
+        )
+      },
+    },
+    ...(showYearAttendance ? [
       {
-        title: <Tooltip title="Từ đầu năm đến hôm nay, lấy từ bảng chấm công">Ngày đi làm</Tooltip>,
+        title: <Tooltip title="Từ 01/01 đến hôm nay, theo bảng chấm công">Đi làm (năm)</Tooltip>,
         key: 'work_days',
+        width: 100,
+        align: 'center',
+        render: (_, r) => yearCell(r, 'work_days'),
+      },
+      {
+        title: <Tooltip title="Từ 01/01 đến hôm nay, theo bảng chấm công">Nghỉ phép (năm)</Tooltip>,
+        key: 'leave_days',
         width: 110,
         align: 'center',
-        render: (_, r) => {
-          if (attendanceLoading || !yearAttendance) return <Text type="secondary">…</Text>
-          const stats = yearAttendance[String(r.id)]
-          return <Text style={{ color: '#52c41a', fontWeight: 600 }}>{formatDayCount(stats?.work_days ?? 0)}</Text>
-        },
+        render: (_, r) => yearCell(r, 'leave_days', 'warning'),
       },
-      {
-        title: <Tooltip title="Từ đầu năm đến hôm nay, lấy từ bảng chấm công">Ngày nghỉ phép</Tooltip>,
-        key: 'leave_days',
-        width: 120,
-        align: 'center',
-        render: (_, r) => {
-          if (attendanceLoading || !yearAttendance) return <Text type="secondary">…</Text>
-          const stats = yearAttendance[String(r.id)]
-          const days = stats?.leave_days ?? 0
-          return (
-            <Text style={{ color: Number(days) > 0 ? '#ff4d4f' : undefined, fontWeight: 600 }}>
-              {formatDayCount(days)}
-            </Text>
-          )
-        },
-      },
-    ]),
+    ] : []),
+    { title: 'SĐT', dataIndex: 'phone', key: 'phone', width: 120, render: (t) => t || '—' },
     {
-      title: 'SĐT',
-      dataIndex: 'phone',
-      key: 'phone',
-      width: 120,
-      render: t => t || '-',
-    },
-    {
-      title: 'Tài khoản đăng nhập',
+      title: 'Đăng nhập',
       key: 'login_account',
-      width: 150,
-      render: (_, r) => r.login_account
-        ? <Tag>@{r.login_account.username}</Tag>
-        : <span style={{ color: 'var(--app-text-secondary)' }}>Không</span>,
+      width: 130,
+      render: (_, r) => (r.login_account ? <Tag bordered={false}>@{r.login_account.username}</Tag> : <Text type="secondary">—</Text>),
     },
     {
       title: 'Telegram',
       key: 'telegram',
-      width: 130,
-      render: (_, r) => r.telegram_linked
-        ? <Tag color="success">{r.telegram_username ? `@${r.telegram_username}` : 'Đã liên kết'}</Tag>
-        : <Tag>Chưa liên kết</Tag>,
+      width: 140,
+      render: (_, r) => (r.telegram_linked
+        ? <StatusTag tone="success">{r.telegram_username ? `@${r.telegram_username}` : 'Đã liên kết'}</StatusTag>
+        : <StatusTag tone="neutral">Chưa liên kết</StatusTag>),
     },
+    { title: 'Trạng thái', key: 'status', width: 110, render: (_, r) => statusTag(r) },
     {
-      title: 'Trạng thái',
-      key: 'status',
-      width: 110,
-      render: (_, r) => {
-        if (r.is_terminated) return <Tag color="error">Đã nghỉ việc</Tag>
-        return <Tag color={r.status === 'active' ? 'success' : 'default'}>
-          {r.status === 'active' ? 'Đang làm' : 'Tạm ngưng'}
-        </Tag>
-      },
-    },
-    {
-      title: 'Thao tác',
+      title: '',
       key: 'actions',
-      width: 150,
+      width: 110,
       fixed: 'right',
-      render: (_, r) => (
-        <Space size={4}>
-          {canEdit && (
-            <Tooltip title="Sửa thông tin">
-              <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(r)} size="small" />
-            </Tooltip>
-          )}
-          {canEdit && !r.is_terminated ? (
-            <Tooltip title="Xác nhận nghỉ việc">
-              <Button
-                type="link"
-                danger
-                icon={<StopOutlined />}
-                onClick={() => handleTerminate(r)}
-                size="small"
-              />
-            </Tooltip>
-          ) : canEdit && r.is_terminated ? (
-            <Tooltip title="Khôi phục tài khoản">
-              <Popconfirm
-                title="Khôi phục tài khoản và đánh dấu đang làm?"
-                onConfirm={() => handleReinstate(r)}
-                okText="Khôi phục"
-              >
-                <Button type="link" icon={<UndoOutlined />} size="small" style={{ color: '#52c41a' }} />
-              </Popconfirm>
-            </Tooltip>
-          ) : null}
-          {canDelete && (
-            <Popconfirm title="Xóa nhân viên này?" onConfirm={() => onDelete(r.id)} okText="Xóa" okButtonProps={{ danger: true }}>
-              <Button type="link" danger icon={<DeleteOutlined />} size="small" />
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+      render: (_, r) => <RowActions actions={rowActions(r)} />,
     },
   ]
 
+  const deptSelect = (
+    <Select
+      placeholder="Phòng ban"
+      allowClear
+      style={{ width: isMobile ? '100%' : 160 }}
+      value={dept || undefined}
+      onChange={(v) => setDept(v || '')}
+      options={departments.map((d) => ({ value: d.name, label: d.name }))}
+    />
+  )
+  const statusSelect = (
+    <Select
+      placeholder="Trạng thái"
+      allowClear
+      style={{ width: isMobile ? '100%' : 150 }}
+      value={status || undefined}
+      onChange={(v) => setStatus(v || '')}
+      options={STATUS_OPTIONS}
+    />
+  )
+  const contractSelect = (
+    <Select
+      placeholder="Loại hợp đồng"
+      allowClear
+      style={{ width: isMobile ? '100%' : 160 }}
+      value={contract || undefined}
+      onChange={(v) => setContract(v || '')}
+      options={Object.entries(CONTRACT_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
+    />
+  )
+  const searchBox = (
+    <Input
+      allowClear
+      placeholder="Tìm tên, mã NV, SĐT…"
+      prefix={<SearchOutlined />}
+      value={search}
+      onChange={(e) => setSearch(e.target.value)}
+      style={{ width: isMobile ? '100%' : 240 }}
+    />
+  )
+
+  const statCards = (
+    <StatCards
+      items={quickItems}
+      activeKey={quick}
+      onItemClick={(key) => setQuick((cur) => (cur === key ? null : key))}
+    />
+  )
+
+  const modals = (
+    <TerminateModal
+      open={Boolean(terminating)}
+      employee={terminating}
+      onConfirm={handleTerminateConfirm}
+      onCancel={() => setTerminating(null)}
+    />
+  )
+
+  if (isMobile) {
+    const pageItems = filtered.slice(
+      (pagination.current - 1) * pagination.pageSize,
+      pagination.current * pagination.pageSize,
+    )
+    return (
+      <>
+        {statCards}
+        <PageToolbar
+          left={canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={onAdd} aria-label="Thêm nhân viên" />}
+          right={(
+            <>
+              <FilterButton iconOnly count={filterCount + (search ? 1 : 0)} onClick={() => setFilterOpen(true)} />
+              <ReloadButton onClick={onRefresh} loading={loading} />
+              <ExportMenu iconOnly items={exportItems} />
+            </>
+          )}
+        />
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={filterCount + (search ? 1 : 0)}
+          onClear={clearFilters}
+        >
+          <div className="mnt-m-filter-field"><label>Tìm kiếm</label>{searchBox}</div>
+          <div className="mnt-m-filter-field"><label>Phòng ban</label>{deptSelect}</div>
+          <div className="mnt-m-filter-field"><label>Trạng thái</label>{statusSelect}</div>
+          <div className="mnt-m-filter-field"><label>Loại hợp đồng</label>{contractSelect}</div>
+        </MaintenanceFilterDrawer>
+        <Spin spinning={Boolean(loading)}>
+          <EmployeesMobileList
+            items={pageItems}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            onEdit={onEdit}
+            onDelete={onDelete}
+            onTerminate={setTerminating}
+            onReinstate={handleReinstate}
+            yearAttendance={showYearAttendance ? yearAttendance : undefined}
+            attendanceLoading={showYearAttendance && (attendanceLoading || !yearAttendance)}
+          />
+        </Spin>
+        {filtered.length > pagination.pageSize && (
+          <div className="hr-mobile-pager">
+            <Pagination
+              size="small"
+              current={pagination.current}
+              pageSize={pagination.pageSize}
+              total={filtered.length}
+              showSizeChanger={false}
+              onChange={(page) => setPagination((p) => ({ ...p, current: page }))}
+            />
+          </div>
+        )}
+        {modals}
+      </>
+    )
+  }
+
   return (
     <>
-      {isMobile ? (
-        <>
-          <div className="mnt-m-toolbar">
-            <div className="mnt-m-toolbar-row">
-              {canCreate && (
-                <Tooltip title="Thêm">
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={onAdd}
-                    className="mnt-m-btn-icon mnt-m-btn-add"
-                    aria-label="Thêm"
-                  />
-                </Tooltip>
-              )}
-              <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-                <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                  Lọc
-                </Button>
-              </Badge>
-              <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                {onRefresh && (
-                  <Tooltip title="Làm mới">
-                    <Button
-                      icon={<ReloadOutlined />}
-                      onClick={onRefresh}
-                      loading={loading}
-                      className="mnt-m-btn-icon mnt-m-btn-reload"
-                      aria-label="Làm mới"
-                    />
-                  </Tooltip>
-                )}
-                <ExportMenuButton
-                  iconOnly
-                  onExcel={() => exportEmployeeExcel(filteredUsers, tabLabel, attendanceExport)}
-                  onPdf={() => exportEmployeePDF(filteredUsers, tabLabel, attendanceExport)}
-                  onPrint={() => exportEmployeePDF(filteredUsers, tabLabel, attendanceExport)}
-                />
-              </div>
-            </div>
-          </div>
-
-          <MaintenanceFilterDrawer
-            open={filterOpen}
-            onClose={() => setFilterOpen(false)}
-            activeCount={activeFilterCount}
-            onClear={handleClearFilters}
-          >
-            <div className="mnt-m-filter-field">
-              <label>Tìm kiếm</label>
-              <Input
-                placeholder="Tìm tên, mã NV..."
-                allowClear
-                value={searchText}
-                onChange={e => setSearchText(e.target.value)}
-                prefix={<SearchOutlined />}
-              />
-            </div>
-            <div className="mnt-m-filter-field">
-              <label>Phòng ban</label>
-              <Select
-                placeholder="Phòng ban"
-                allowClear
-                style={{ width: '100%' }}
-                value={filterDept || undefined}
-                onChange={v => setFilterDept(v || '')}
-              >
-                {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
-              </Select>
-            </div>
-            <div className="mnt-m-filter-field">
-              <label>Trạng thái</label>
-              <Select
-                placeholder="Trạng thái"
-                allowClear
-                style={{ width: '100%' }}
-                value={filterStatus || undefined}
-                onChange={v => setFilterStatus(v || '')}
-              >
-                <Option value="active">Đang làm</Option>
-                <Option value="inactive">Tạm ngưng</Option>
-                <Option value="terminated">Đã nghỉ việc</Option>
-              </Select>
-            </div>
-          </MaintenanceFilterDrawer>
-
-          <Spin spinning={loading}>
-            <EmployeesMobileList
-              items={paginatedUsers}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              onTerminate={handleTerminate}
-              onReinstate={handleReinstate}
-              yearAttendance={showYearAttendance ? yearAttendance : undefined}
-              attendanceLoading={showYearAttendance && (attendanceLoading || !yearAttendance)}
-            />
-          </Spin>
-
-          {filteredUsers.length > 0 && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-              <Pagination
-                size="small"
-                current={pagination.current}
-                pageSize={pagination.pageSize}
-                total={filteredUsers.length}
-                showSizeChanger
-                showTotal={(t) => `${t} nhân viên`}
-                onChange={(page, pageSize) => setPagination({ current: page, pageSize })}
-              />
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          {/* Toolbar */}
-          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            <Search
-              placeholder="Tìm tên, mã NV..."
-              allowClear
-              style={{ width: 220 }}
-              value={searchText}
-              onChange={e => setSearchText(e.target.value)}
-              prefix={<SearchOutlined />}
-            />
-            <Select
-              placeholder="Phòng ban"
-              allowClear
-              style={{ width: 160 }}
-              value={filterDept || undefined}
-              onChange={v => setFilterDept(v || '')}
-            >
-              {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
-            </Select>
-            <Select
-              placeholder="Trạng thái"
-              allowClear
-              style={{ width: 140 }}
-              value={filterStatus || undefined}
-              onChange={v => setFilterStatus(v || '')}
-            >
-              <Option value="active">Đang làm</Option>
-              <Option value="inactive">Tạm ngưng</Option>
-              <Option value="terminated">Đã nghỉ việc</Option>
-            </Select>
-            <div style={{ flex: 1 }} />
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: 'excel',
-                    icon: <FileExcelOutlined style={{ color: '#217346' }} />,
-                    label: 'Xuất Excel (.xlsx)',
-                    onClick: () => exportEmployeeExcel(filteredUsers, tabLabel, attendanceExport),
-                  },
-                  {
-                    key: 'pdf',
-                    icon: <FilePdfOutlined style={{ color: '#e74c3c' }} />,
-                    label: 'In / Xuất PDF',
-                    onClick: () => exportEmployeePDF(filteredUsers, tabLabel, attendanceExport),
-                  },
-                ],
-              }}
-              placement="bottomRight"
-            >
-              <Button icon={<DownloadOutlined />}>
-                Xuất báo cáo
-              </Button>
-            </Dropdown>
+      {statCards}
+      <PageToolbar
+        left={(
+          <>
             {canCreate && (
               <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-                Thêm nhân viên
+                Thêm {tabLabel === 'Đội ngoài' ? 'người Đội ngoài' : 'nhân viên'}
               </Button>
             )}
-          </div>
-
-          <Table
-            rowKey="id"
-            dataSource={filteredUsers}
-            columns={columns}
-            loading={loading}
-            size="small"
-            scroll={{ x: showYearAttendance ? 1120 : 1010 }}
-            pagination={{
-              ...pagination,
-              total: filteredUsers.length,
-              showSizeChanger: true,
-              showTotal: (t) => `${t} nhân viên`,
-              onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
-            }}
-            rowClassName={r => r.is_terminated ? 'row-terminated' : ''}
-          />
-        </>
-      )}
-
-      <TerminateModal
-        open={terminateOpen}
-        employee={terminatingUser}
-        onConfirm={handleTerminateConfirm}
-        onCancel={() => { setTerminateOpen(false); setTerminatingUser(null) }}
+            {searchBox}
+            {quick && (
+              <Tag closable bordered={false} color="processing" onClose={() => setQuick(null)}>
+                {QUICK_FILTERS[quick].label}
+              </Tag>
+            )}
+          </>
+        )}
+        right={(
+          <>
+            <FilterButton active={filterOpen} count={filterCount} onClick={() => setFilterOpen((v) => !v)} />
+            <ReloadButton onClick={onRefresh} loading={loading} />
+            <ExportMenu items={exportItems} />
+          </>
+        )}
       />
-
-      <style>{`
-        .row-terminated td { opacity: 0.55; background: #fff1f0 !important; }
-      `}</style>
+      {filterOpen && (
+        <div className="ui-filter-panel">
+          {deptSelect}
+          {statusSelect}
+          {contractSelect}
+          <Button className="ui-filter-clear" icon={<ClearOutlined />} disabled={!filterCount && !search && !quick} onClick={clearFilters}>
+            Xóa lọc
+          </Button>
+        </div>
+      )}
+      <Table
+        rowKey="id"
+        dataSource={filtered}
+        columns={columns}
+        loading={loading}
+        size="small"
+        scroll={{ x: showYearAttendance ? 1250 : 1040 }}
+        rowClassName={(r) => (r.is_terminated ? 'hr-row-off' : '')}
+        onRow={(r) => (canEdit ? { onDoubleClick: () => onEdit(r) } : {})}
+        pagination={{
+          ...pagination,
+          total: filtered.length,
+          showSizeChanger: true,
+          showTotal: (t) => `${t} người`,
+          onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
+        }}
+      />
+      {modals}
     </>
   )
 }

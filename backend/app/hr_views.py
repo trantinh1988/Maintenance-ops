@@ -50,52 +50,25 @@ logger = logging.getLogger(__name__)
 
 # ─── Permission helpers ───────────────────────────────────────────────────────
 
-def _is_admin_or_manager(user):
-    return bool(user) and user.role in ('admin', 'manager')
-
-
 def _user_has_module_action(user, module, action='view'):
-    """Kiểm tra ma trận quyền (Role / user.permissions)."""
-    if not user:
-        return False
-    if _is_admin_or_manager(user):
-        return True
-    try:
-        from .services.role_permissions import resolve_effective_permissions
-        perms = resolve_effective_permissions(user) or {}
-    except Exception:
-        perms = getattr(user, 'permissions', None) or {}
-    if not isinstance(perms, dict):
-        return False
-    mod = perms.get(module)
-    return isinstance(mod, dict) and mod.get(action) is True
+    """Kiểm tra ma trận quyền (Role) — mọi vai trò, kể cả manager."""
+    from .permissions import user_has_module_action
+    return user_has_module_action(user, module, action)
 
 
 def _can_access_hr_attendance(user, *, write=False):
     """
     Quyền tab Chấm công / Ngoài giờ OT.
-    - admin / manager: đầy đủ
     - đọc: hr_attendance.view
     - ghi (sửa ô / init / bulk): hr_attendance.edit hoặc create
     Sync OT chỉ cần view (tab tự sync khi mở).
     """
-    if _is_admin_or_manager(user):
-        return True
     if write:
         return (
             _user_has_module_action(user, 'hr_attendance', 'edit')
             or _user_has_module_action(user, 'hr_attendance', 'create')
         )
     return _user_has_module_action(user, 'hr_attendance', 'view')
-
-
-class IsAdminOrManager(IsAuthenticated):
-    def has_permission(self, request, view):
-        if not super().has_permission(request, view):
-            return False
-        if request.method in ('GET', 'HEAD', 'OPTIONS'):
-            return True
-        return _is_admin_or_manager(request.user)
 
 
 class IsEmployeeYearAttendance(IsAuthenticated):
@@ -319,31 +292,116 @@ class TimesheetViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         updates = request.data.get('updates', [])
-        if not updates:
+        if not isinstance(updates, list) or not updates:
             return Response({'detail': 'Không có dữ liệu cập nhật.'}, status=http_status.HTTP_400_BAD_REQUEST)
 
+        valid_statuses = set(Timesheet.AttendanceStatus.values)
         updated_ids = []
         errors = []
 
         with transaction.atomic():
             for item in updates:
+                if not isinstance(item, dict):
+                    continue
                 ts_id = item.get('id')
                 new_status = item.get('status')
-                note = item.get('note', '')
-                try:
-                    ts = Timesheet.objects.get(pk=ts_id)
-                    ts.status = new_status
-                    ts.note = note
-                    ts.source = Timesheet.Source.MANUAL
-                    ts.created_by = request.user
-                    ts.save(update_fields=['status', 'note', 'source', 'created_by_id', 'updated_at'])
-                    updated_ids.append(ts_id)
-                except Timesheet.DoesNotExist:
+                if new_status not in valid_statuses:
+                    errors.append({'id': ts_id, 'error': 'Trạng thái chấm công không hợp lệ'})
+                    continue
+                ts = Timesheet.objects.select_related('employee').filter(pk=ts_id).first()
+                if ts is None:
                     errors.append({'id': ts_id, 'error': 'Không tìm thấy'})
-                except Exception as e:
-                    errors.append({'id': ts_id, 'error': str(e)})
+                    continue
+                # Cùng luật với sửa từng ô (TimesheetSerializer.validate): không chấm ngày lễ / sau nghỉ việc
+                serializer = TimesheetSerializer(ts, data={'status': new_status}, partial=True)
+                if not serializer.is_valid():
+                    first = next(iter(serializer.errors.values()), ['Không hợp lệ'])
+                    errors.append({'id': ts_id, 'error': str(first[0]) if isinstance(first, list) else str(first)})
+                    continue
+                ts.status = new_status
+                ts.note = item.get('note', ts.note) or ''
+                ts.source = Timesheet.Source.MANUAL
+                ts.created_by = request.user
+                ts.save(update_fields=['status', 'note', 'source', 'created_by_id', 'updated_at'])
+                updated_ids.append(ts_id)
 
         return Response({'updated': updated_ids, 'errors': errors}, status=http_status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='summary')
+    def summary(self, request):
+        """
+        GET /api/hr/timesheets/summary/?year=&month=
+        Số liệu đầu trang Chấm công cho một tháng (cùng phạm vi NV với bảng công).
+        """
+        import calendar
+        from decimal import Decimal
+        from django.db.models import Count, Q, Sum
+        from django.db.models.functions import Lower
+        from .services.hr_services import TimesheetInitService
+
+        today = timezone.localdate()
+        try:
+            year = int(request.query_params.get('year') or today.year)
+            month = int(request.query_params.get('month') or today.month)
+        except (TypeError, ValueError):
+            return Response({'detail': 'Tháng hoặc năm không hợp lệ'}, status=http_status.HTTP_400_BAD_REQUEST)
+        if not (1 <= month <= 12 and 2000 <= year <= 2100):
+            return Response({'detail': 'Tháng hoặc năm không hợp lệ'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        month_start = date(year, month, 1)
+        month_end = date(year, month, calendar.monthrange(year, month)[1])
+        holidays = set(
+            PublicHoliday.objects.filter(date__gte=month_start, date__lte=month_end).values_list('date', flat=True)
+        )
+        standard_days = sum(
+            1 for d in range(1, month_end.day + 1)
+            if date(year, month, d).weekday() != 6 and date(year, month, d) not in holidays
+        )
+
+        employee_ids, _ = TimesheetInitService.get_eligible_employee_state(year, month)
+        cells = Timesheet.objects.filter(year=year, month=month, employee_id__in=employee_ids)
+        agg = cells.aggregate(
+            total=Count('id'),
+            full=Count('id', filter=Q(status=Timesheet.AttendanceStatus.FULL)),
+            half=Count('id', filter=Q(status__in=[
+                Timesheet.AttendanceStatus.MORNING, Timesheet.AttendanceStatus.AFTERNOON,
+            ])),
+            leave=Count('id', filter=Q(status=Timesheet.AttendanceStatus.LEAVE)),
+            absent=Count('id', filter=Q(status=Timesheet.AttendanceStatus.ABSENT)),
+        )
+        initialized_employees = cells.values('employee_id').distinct().count()
+
+        leaves = LeaveRequest.objects.filter(start_date__lte=month_end, end_date__gte=month_start)
+        ot = (
+            OvertimeRecord.objects
+            .filter(work_date__gte=month_start, work_date__lte=month_end)
+            .annotate(_dept_cf=Lower('employee__department'))
+            .filter(_dept_cf='kỹ thuật')
+            .aggregate(hours=Sum('ot_hours'), records=Count('id'), people=Count('employee_id', distinct=True))
+        )
+        terminated = User.objects.filter(
+            is_terminated=True, termination_date__gte=month_start, termination_date__lte=month_end,
+        ).exclude(employee_code__isnull=True).exclude(employee_code='').count()
+
+        half = agg['half'] or 0
+        return Response({
+            'year': year,
+            'month': month,
+            'employees': len(employee_ids),
+            'standard_days': standard_days,
+            'holidays': len(holidays),
+            'initialized': bool(agg['total']),
+            'initialized_employees': initialized_employees,
+            'work_days': (agg['full'] or 0) + half * 0.5,
+            'leave_days': (agg['leave'] or 0) + half * 0.5,
+            'absent_days': agg['absent'] or 0,
+            'pending_leaves': leaves.filter(status=LeaveRequest.Status.PENDING).count(),
+            'approved_leaves': leaves.filter(status=LeaveRequest.Status.APPROVED).count(),
+            'ot_hours': float(ot['hours'] or Decimal('0')),
+            'ot_records': ot['records'] or 0,
+            'ot_people': ot['people'] or 0,
+            'terminated': terminated,
+        }, status=http_status.HTTP_200_OK)
 
     @action(
         detail=False,
@@ -402,14 +460,76 @@ class PublicHolidayViewSet(viewsets.ModelViewSet):
             )
 
     def perform_update(self, serializer):
-        old = self.get_object()
+        old_date = self.get_object().date
         holiday = serializer.save()
-        if old.date != holiday.date:
+        if old_date != holiday.date:
             Timesheet.objects.filter(
                 year=holiday.date.year,
                 month=holiday.date.month,
                 day=holiday.date.day,
             ).delete()
+            _restore_workday_cells(old_date)
+
+    def perform_destroy(self, instance):
+        day = instance.date
+        instance.delete()
+        _restore_workday_cells(day)
+
+    @action(detail=False, methods=['post'], url_path='copy-year')
+    def copy_year(self, request):
+        """Sao chép ngày lễ của một năm sang năm khác (cùng ngày / tháng); ngày lễ âm lịch sửa lại sau."""
+        try:
+            from_year = int(request.data.get('from_year'))
+            to_year = int(request.data.get('to_year'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Năm không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        if from_year == to_year:
+            return Response({'detail': 'Chọn hai năm khác nhau.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        created = []
+        for holiday in PublicHoliday.objects.filter(date__year=from_year).order_by('date'):
+            try:
+                day = holiday.date.replace(year=to_year)
+            except ValueError:
+                continue
+            if PublicHoliday.objects.filter(date=day).exists():
+                continue
+            row = PublicHoliday.objects.create(date=day, name=holiday.name, note=holiday.note, created_by=request.user)
+            Timesheet.objects.filter(year=day.year, month=day.month, day=day.day).delete()
+            created.append(row.date.isoformat())
+        return Response({'created': created, 'count': len(created)})
+
+
+def _restore_workday_cells(day):
+    """
+    Bỏ ngày lễ → ngày đó lại là ngày công: tạo ô N cho NV thuộc bảng công,
+    chỉ khi tháng đã khởi tạo (tháng chưa khởi tạo thì "Khởi tạo tháng" sẽ tạo đủ).
+    """
+    if day.weekday() == 6:
+        return
+    from .services.hr_services import TimesheetInitService
+
+    employee_ids, termination_day = TimesheetInitService.get_eligible_employee_state(day.year, day.month)
+    if not employee_ids:
+        return
+    initialized = set(
+        Timesheet.objects.filter(year=day.year, month=day.month, employee_id__in=employee_ids)
+        .values_list('employee_id', flat=True).distinct()
+    )
+    existing = set(
+        Timesheet.objects.filter(year=day.year, month=day.month, day=day.day)
+        .values_list('employee_id', flat=True)
+    )
+    cells = [
+        Timesheet(
+            employee_id=emp_id, year=day.year, month=day.month, day=day.day,
+            status=Timesheet.AttendanceStatus.FULL, source=Timesheet.Source.AUTO,
+        )
+        for emp_id in initialized - existing
+        if termination_day.get(emp_id) is None or day.day < termination_day[emp_id]
+    ]
+    if cells:
+        Timesheet.objects.bulk_create(cells, ignore_conflicts=True)
+        logger.info('[Holiday] Restored %d timesheet cells for %s', len(cells), day.isoformat())
 
 
 # ─── 3. LEAVE REQUEST VIEWSET ─────────────────────────────────────────────────
@@ -434,10 +554,19 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
         req_status = self.request.query_params.get('status')
         department = self.request.query_params.get('department')
 
-        if year:
-            qs = qs.filter(start_date__year=int(year))
-        if month:
-            qs = qs.filter(start_date__month=int(month))
+        # Kỳ = đơn có ngày nghỉ giao với tháng/năm (đơn 30/6–2/7 hiện ở cả tháng 6 và 7)
+        try:
+            year_i = int(year) if year else None
+            month_i = int(month) if month else None
+        except (TypeError, ValueError):
+            year_i = month_i = None
+        if year_i and month_i and 1 <= month_i <= 12:
+            import calendar
+            period_start = date(year_i, month_i, 1)
+            period_end = date(year_i, month_i, calendar.monthrange(year_i, month_i)[1])
+            qs = qs.filter(start_date__lte=period_end, end_date__gte=period_start)
+        elif year_i:
+            qs = qs.filter(start_date__lte=date(year_i, 12, 31), end_date__gte=date(year_i, 1, 1))
         if employee_id:
             qs = qs.filter(employee_id=int(employee_id))
         if req_status:
@@ -634,6 +763,14 @@ class LeaveBalanceViewSet(viewsets.ModelViewSet):
 
 # ─── 6. OVERTIME RECORD VIEWSET ──────────────────────────────────────────────
 
+SESSION_RECORD_LOCKED = 'Dòng này lấy từ phiên OT (giờ vào / ra có ảnh). Chỉnh giờ ở «Duyệt giờ OT».'
+
+
+def _from_overtime_session(record):
+    from .services.overtime_sessions import RECORD_MARK
+    return (record.note or '').startswith(RECORD_MARK)
+
+
 class OvertimeRecordViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -684,6 +821,8 @@ class OvertimeRecordViewSet(
     def partial_update(self, request, *args, **kwargs):
         if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+        if _from_overtime_session(self.get_object()):
+            return Response({'detail': SESSION_RECORD_LOCKED}, status=http_status.HTTP_400_BAD_REQUEST)
         return super().partial_update(request, *args, **kwargs)
 
     @action(detail=True, methods=['post'], url_path='unlock')
@@ -695,6 +834,8 @@ class OvertimeRecordViewSet(
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         record = self.get_object()
+        if _from_overtime_session(record):
+            return Response({'detail': SESSION_RECORD_LOCKED}, status=http_status.HTTP_400_BAD_REQUEST)
         record_id = record.id
         year, month = record.work_date.year, record.work_date.month
         if record.manual_override:
@@ -709,6 +850,20 @@ class OvertimeRecordViewSet(
             'record': OvertimeRecordSerializer(updated).data if updated else None,
             'sync': result,
         }, status=http_status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='board')
+    def board(self, request):
+        """GET /api/hr/overtime/board/?year=&month= — Bảng OT gom theo nhân viên (services/overtime_board.py)."""
+        today = timezone.localdate()
+        try:
+            year = int(request.query_params.get('year') or today.year)
+            month = int(request.query_params.get('month') or today.month)
+        except (TypeError, ValueError):
+            return Response({'detail': 'Tháng không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        if not 1 <= month <= 12:
+            return Response({'detail': 'Tháng không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        from .services.overtime_board import build_board
+        return Response(build_board(year, month))
 
     @action(detail=False, methods=['post'], url_path='sync')
     def sync(self, request):
@@ -736,14 +891,12 @@ class OvertimeRecordViewSet(
 # ─── HR Overview ─────────────────────────────────────────────────────────────
 
 class IsHROverviewAccess(IsAuthenticated):
-    """admin/manager hoặc role có hr_overview.view / bất kỳ module HR view."""
+    """Quyền hr_overview.view, hoặc xem được một trang HR nguồn."""
 
     def has_permission(self, request, view):
         if not super().has_permission(request, view):
             return False
         user = request.user
-        if _is_admin_or_manager(user):
-            return True
         if _user_has_module_action(user, 'hr_overview', 'view'):
             return True
         # Cho phép nếu đã có quyền xem một trong các trang HR nguồn
@@ -782,7 +935,7 @@ class HROverviewView(APIView):
                         {'detail': 'date must be ISO YYYY-MM-DD'},
                         status=http_status.HTTP_400_BAD_REQUEST,
                     )
-            data = HROverviewService.build_day(target)
+            data = HROverviewService.build_day(target, detailed=True)
             return Response(data)
 
         today = timezone.localdate()
@@ -794,9 +947,9 @@ class HROverviewView(APIView):
                 {'detail': 'year and month must be integers'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-        if month < 1 or month > 12:
+        if month < 1 or month > 12 or not (2000 <= year <= 2100):
             return Response(
-                {'detail': 'month must be 1-12'},
+                {'detail': 'Tháng hoặc năm không hợp lệ'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
         data = HROverviewService.build_month(year, month)

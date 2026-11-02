@@ -1,39 +1,53 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
-  Table, Button, Select, Space, Tag, Tooltip, Popconfirm, message,
-  Typography, Row, Col, Statistic, Badge, Empty,
+  Table, Button, Select, Tag, message, Typography, Empty, Input, Modal,
 } from 'antd'
 import {
-  PlusOutlined, CheckCircleOutlined, CloseCircleOutlined,
-  EditOutlined, FilterOutlined,
+  CheckCircleOutlined, CloseCircleOutlined, EditOutlined, PlusOutlined, StopOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api from '../../../../utils/api'
+import api, { getApiErrorMessage } from '../../../../utils/api'
 import useIsMobile from '../../../../hooks/useIsMobile'
+import { ExportMenu, FilterButton, PageToolbar, ReloadButton, RowActions, StatusTag } from '../../../../components/ui'
 import LeaveRequestModal from '../../modals/LeaveRequestModal'
-import ExportMenuButton from '../../../Maintenance/components/ExportMenuButton'
 import MaintenanceFilterDrawer from '../../../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { LEAVE_STATUS_TAG, LEAVE_TYPE_CONFIG } from './constants'
 import '../../../Maintenance/maintenance.css'
 
 const { Text } = Typography
-const { Option } = Select
 
-const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
+const STATUS_TONE = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger', CANCELLED: 'neutral' }
+const STATUS_FILTER_OPTIONS = [
+  { value: 'PENDING', label: 'Chờ duyệt' },
+  { value: 'APPROVED', label: 'Đã duyệt' },
+  { value: 'REJECTED', label: 'Từ chối' },
+  { value: 'CANCELLED', label: 'Đã hủy' },
+]
+const TYPE_OPTIONS = Object.entries(LEAVE_TYPE_CONFIG).map(([value, v]) => ({ value, label: `${v.badge} — ${v.label}` }))
+
+/**
+ * Đơn nghỉ phép của tháng (đơn có ngày nghỉ giao với tháng). Duyệt → backend tô ô X/S/C vào bảng công;
+ * hủy / từ chối đơn đã duyệt → trả ô về N. Ô X đánh trực tiếp trên bảng công tự sinh đơn "Đồng bộ từ bảng công".
+ */
+const LeaveTab = ({
+  employees, year, month, refreshKey = 0, canEdit = true, initialStatus = '', onChanged,
+}) => {
   const isMobile = useIsMobile()
-  const [leaves, setLeaves]             = useState([])
-  const [loading, setLoading]           = useState(false)
-  const [modalOpen, setModalOpen]       = useState(false)
+  const [leaves, setLeaves] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
   const [editingLeave, setEditingLeave] = useState(null)
-  const [filterStatus, setFilterStatus] = useState('')
-  const [filterType, setFilterType]     = useState('')
-  const [filterOpen, setFilterOpen]     = useState(false)
+  const [filterStatus, setFilterStatus] = useState(initialStatus || '')
+  const [filterType, setFilterType] = useState('')
+  const [filterEmployee, setFilterEmployee] = useState(null)
+  const [filterOpen, setFilterOpen] = useState(false)
 
-  const monthPad   = String(month).padStart(2, '0')
+  useEffect(() => { if (initialStatus) setFilterStatus(initialStatus) }, [initialStatus])
+
+  const monthPad = String(month).padStart(2, '0')
   const monthLabel = `${monthPad}/${year}`
-
-  const activeFilterCount = (filterStatus ? 1 : 0) + (filterType ? 1 : 0)
+  const activeFilterCount = [filterStatus, filterType, filterEmployee].filter(Boolean).length
 
   const fetchLeaves = useCallback(async () => {
     setLoading(true)
@@ -42,36 +56,49 @@ const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
       if (filterStatus) params.status = filterStatus
       const res = await api.get('/hr/leave-requests/', { params })
       setLeaves(res.data?.results || res.data || [])
-    } catch { message.error('Không tải được danh sách nghỉ phép') }
-    finally { setLoading(false) }
+    } catch {
+      message.error('Không tải được danh sách nghỉ phép')
+    } finally {
+      setLoading(false)
+    }
   }, [year, month, filterStatus])
 
   useEffect(() => { fetchLeaves() }, [fetchLeaves, refreshKey])
 
-  const handleApprove = async (id) => {
+  const afterChange = (msg) => {
+    message.success(msg)
+    fetchLeaves()
+    onChanged?.()
+  }
+
+  const runAction = async (request, okMsg, failMsg) => {
     try {
-      await api.post(`/hr/leave-requests/${id}/approve/`)
-      message.success('Đã duyệt đơn nghỉ phép')
-      fetchLeaves()
-    } catch (err) { message.error(err?.response?.data?.detail || 'Lỗi duyệt đơn') }
+      await request()
+      afterChange(okMsg)
+    } catch (err) {
+      message.error(getApiErrorMessage(err, failMsg))
+    }
   }
 
-  const handleReject = async (id) => {
-    try {
-      await api.post(`/hr/leave-requests/${id}/reject/`, { reason: 'Từ chối' })
-      message.success('Đã từ chối đơn')
-      fetchLeaves()
-    } catch (err) { message.error(err?.response?.data?.detail || 'Lỗi') }
-  }
-
-  const openCreateModal = () => {
-    setEditingLeave(null)
-    setModalOpen(true)
-  }
-
-  const openEditModal = (record) => {
-    setEditingLeave(record)
-    setModalOpen(true)
+  const handleApprove = (r) => runAction(
+    () => api.post(`/hr/leave-requests/${r.id}/approve/`), 'Đã duyệt — bảng công đã cập nhật', 'Lỗi duyệt đơn',
+  )
+  const handleCancel = (r) => runAction(
+    () => api.post(`/hr/leave-requests/${r.id}/cancel/`), 'Đã hủy đơn — ô công trả về N', 'Không hủy được đơn',
+  )
+  const handleReject = (r) => {
+    let reason = ''
+    Modal.confirm({
+      title: `Từ chối đơn của ${r.employee_name}?`,
+      content: <Input.TextArea rows={2} placeholder="Lý do (tùy chọn)" onChange={(e) => { reason = e.target.value }} />,
+      okText: 'Từ chối',
+      okButtonProps: { danger: true },
+      cancelText: 'Hủy',
+      onOk: () => runAction(
+        () => api.post(`/hr/leave-requests/${r.id}/reject/`, { reason: reason || 'Từ chối' }),
+        'Đã từ chối đơn', 'Lỗi từ chối đơn',
+      ),
+    })
   }
 
   const closeModal = () => {
@@ -79,35 +106,30 @@ const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
     setEditingLeave(null)
   }
 
-  const handleCreate = async (data) => {
+  const handleSubmit = async (data) => {
     try {
-      await api.post('/hr/leave-requests/', data)
-      message.success('Đã tạo đơn nghỉ phép')
+      if (editingLeave?.id) {
+        await api.patch(`/hr/leave-requests/${editingLeave.id}/`, data)
+      } else {
+        await api.post('/hr/leave-requests/', data)
+      }
       closeModal()
-      fetchLeaves()
-    } catch (err) { message.error(err?.response?.data?.detail || 'Không thể tạo đơn') }
-  }
-
-  const handleUpdate = async (data) => {
-    if (!editingLeave?.id) return
-    try {
-      await api.patch(`/hr/leave-requests/${editingLeave.id}/`, data)
-      message.success('Đã cập nhật đơn nghỉ phép')
-      closeModal()
-      fetchLeaves()
+      afterChange(editingLeave ? 'Đã cập nhật đơn nghỉ phép' : 'Đã tạo đơn nghỉ phép')
     } catch (err) {
-      message.error(err?.response?.data?.detail || Object.values(err?.response?.data || {})?.[0] || 'Không thể cập nhật đơn')
+      message.error(getApiErrorMessage(err, 'Không lưu được đơn nghỉ phép'))
     }
   }
 
-  const filteredLeaves = (filterType
-    ? leaves.filter(l => l.leave_type === filterType)
-    : leaves
-  ).slice().sort((a, b) => {
-    const da = a.start_date || ''
-    const db = b.start_date || ''
-    return da.localeCompare(db)
-  })
+  const employeeOptions = useMemo(() => {
+    const map = new Map()
+    leaves.forEach((l) => { if (!map.has(l.employee)) map.set(l.employee, l.employee_name) })
+    return [...map.entries()].map(([value, label]) => ({ value, label }))
+      .sort((a, b) => String(a.label).localeCompare(String(b.label), 'vi'))
+  }, [leaves])
+
+  const filteredLeaves = leaves
+    .filter((l) => (!filterType || l.leave_type === filterType) && (!filterEmployee || l.employee === filterEmployee))
+    .sort((a, b) => (a.start_date || '').localeCompare(b.start_date || ''))
 
   // ─── Export Excel ───────────────────────────────────────────────────────────
   const handleExportLeaveExcel = async () => {
@@ -260,304 +282,196 @@ const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
     win.document.close()
   }
 
-  const columns = [
-    { title: 'STT', key: 'stt', width: 52, align: 'center', render: (_, __, i) => i + 1 },
+  const rowActions = (r) => [
     {
-      title: 'Nhân viên', key: 'emp', width: 180,
-      render: (_, r) => <div style={{ fontWeight: 600 }}>{r.employee_name}</div>,
+      key: 'approve', label: 'Duyệt', icon: <CheckCircleOutlined />, tone: 'success',
+      onClick: () => handleApprove(r), hidden: !canEdit || r.status !== 'PENDING',
     },
     {
-      title: 'Loại nghỉ', dataIndex: 'leave_type', key: 'type', width: 160,
-      render: (type, r) => {
-        const cfg = LEAVE_TYPE_CONFIG[type]
-        if (!cfg) return <Tag>{r.leave_type_display || type}</Tag>
-        return (
-          <Tag
-            style={{
-              color: cfg.color,
-              background: cfg.bg,
-              borderColor: cfg.border,
-              fontWeight: 600,
-            }}
-          >
-            <span style={{ marginRight: 4, fontWeight: 700 }}>{cfg.badge}</span>
-            {cfg.label}
-          </Tag>
-        )
-      },
+      key: 'reject', label: 'Từ chối', icon: <CloseCircleOutlined />, tone: 'warning',
+      onClick: () => handleReject(r), hidden: !canEdit || r.status !== 'PENDING',
     },
     {
-      title: 'Từ ngày', dataIndex: 'start_date', key: 'start', width: 110,
-      defaultSortOrder: 'ascend',
-      sorter: (a, b) => (a.start_date || '').localeCompare(b.start_date || ''),
-      render: d => dayjs(d).format('DD/MM/YYYY'),
+      key: 'edit', label: 'Sửa', icon: <EditOutlined />,
+      onClick: () => { setEditingLeave(r); setModalOpen(true) },
+      hidden: !canEdit || !['PENDING', 'APPROVED'].includes(r.status),
     },
     {
-      title: 'Đến ngày', dataIndex: 'end_date', key: 'end', width: 110,
-      render: d => dayjs(d).format('DD/MM/YYYY'),
-    },
-    {
-      title: 'Số ngày', dataIndex: 'duration_days', key: 'days', width: 80, align: 'center',
-      render: d => <b>{d}</b>,
-    },
-    {
-      title: 'Lý do', dataIndex: 'reason', key: 'reason',
-      render: t => <Text ellipsis style={{ maxWidth: 200 }}>{t || '-'}</Text>,
-    },
-    {
-      title: 'Trạng thái', dataIndex: 'status', key: 'status', width: 110,
-      render: s => {
-        const cfg = LEAVE_STATUS_TAG[s] || { color: 'default', label: s }
-        return <Tag color={cfg.color}>{cfg.label}</Tag>
-      },
-    },
-    {
-      title: 'Thao tác', key: 'actions', width: 150, fixed: 'right',
-      render: (_, r) => (
-        <Space size={4}>
-          {(r.status === 'PENDING' || r.status === 'APPROVED') && (
-            <Tooltip title="Sửa">
-              <Button type="link" icon={<EditOutlined />} onClick={() => openEditModal(r)} size="small" />
-            </Tooltip>
-          )}
-          {r.status === 'PENDING' && (
-            <>
-              <Tooltip title="Duyệt"><Button type="link" icon={<CheckCircleOutlined />} style={{ color: '#52c41a' }} onClick={() => handleApprove(r.id)} size="small" /></Tooltip>
-              <Tooltip title="Từ chối">
-                <Popconfirm title="Từ chối đơn này?" onConfirm={() => handleReject(r.id)} okText="Từ chối" okButtonProps={{ danger: true }}>
-                  <Button type="link" danger icon={<CloseCircleOutlined />} size="small" />
-                </Popconfirm>
-              </Tooltip>
-            </>
-          )}
-        </Space>
-      ),
+      key: 'cancel', label: 'Hủy đơn', icon: <StopOutlined />, danger: true,
+      confirm: 'Hủy đơn nghỉ đã duyệt?', description: 'Các ô nghỉ của đơn trên bảng công trả về N.',
+      onClick: () => handleCancel(r), hidden: !canEdit || r.status !== 'APPROVED',
     },
   ]
 
-  const stats = {
-    pending:  leaves.filter(l => l.status === 'PENDING').length,
-    approved: leaves.filter(l => l.status === 'APPROVED').length,
-    total:    leaves.length,
-    halfDay:  leaves.filter(l => l.leave_type === 'MORNING' || l.leave_type === 'AFTERNOON').length,
+  const typeTag = (type, r) => {
+    const cfg = LEAVE_TYPE_CONFIG[type]
+    if (!cfg) return <Tag>{r.leave_type_display || type}</Tag>
+    return (
+      <Tag bordered={false} style={{ color: cfg.color, background: cfg.bg, fontWeight: 600 }}>
+        <b style={{ marginRight: 4 }}>{cfg.badge}</b>{cfg.label}
+      </Tag>
+    )
   }
+  const statusTag = (s) => <StatusTag tone={STATUS_TONE[s] || 'neutral'}>{LEAVE_STATUS_TAG[s]?.label || s}</StatusTag>
 
-  const statsRow = (
-    <Row gutter={12} style={{ marginBottom: 12 }}>
-      <Col><Statistic title="Tổng đơn" value={stats.total} /></Col>
-      <Col><Statistic title="Chờ duyệt" value={stats.pending} valueStyle={{ color: '#faad14' }} /></Col>
-      <Col><Statistic title="Đã duyệt" value={stats.approved} valueStyle={{ color: '#52c41a' }} /></Col>
-      <Col><Statistic title="Nghỉ nửa buổi (S/C)" value={stats.halfDay} valueStyle={{ color: '#fa8c16' }} /></Col>
-    </Row>
+  const columns = [
+    { title: 'Nhân viên', key: 'emp', width: 180, render: (_, r) => <b>{r.employee_name}</b> },
+    { title: 'Loại nghỉ', dataIndex: 'leave_type', key: 'type', width: 170, render: typeTag },
+    {
+      title: 'Thời gian', key: 'range', width: 200,
+      sorter: (a, b) => (a.start_date || '').localeCompare(b.start_date || ''),
+      render: (_, r) => (r.start_date === r.end_date
+        ? dayjs(r.start_date).format('DD/MM/YYYY')
+        : `${dayjs(r.start_date).format('DD/MM')} → ${dayjs(r.end_date).format('DD/MM/YYYY')}`),
+    },
+    { title: 'Số ngày', dataIndex: 'duration_days', key: 'days', width: 80, align: 'center', render: (d) => <b>{d}</b> },
+    {
+      title: 'Lý do', dataIndex: 'reason', key: 'reason', ellipsis: true,
+      render: (t, r) => (
+        <span>
+          {t || <Text type="secondary">—</Text>}
+          {r.source === 'TIMESHEET_SYNC' && <Text type="secondary"> · từ bảng công</Text>}
+          {r.status === 'REJECTED' && r.rejected_reason && <Text type="danger"> · {r.rejected_reason}</Text>}
+        </span>
+      ),
+    },
+    { title: 'Trạng thái', dataIndex: 'status', key: 'status', width: 110, render: statusTag },
+    { title: '', key: 'actions', width: 120, fixed: 'right', render: (_, r) => <RowActions actions={rowActions(r)} /> },
+  ]
+
+  const statusSelect = (
+    <Select
+      placeholder="Trạng thái"
+      allowClear
+      style={{ width: isMobile ? '100%' : 140 }}
+      value={filterStatus || undefined}
+      onChange={(v) => setFilterStatus(v || '')}
+      options={STATUS_FILTER_OPTIONS}
+    />
+  )
+  const typeSelect = (
+    <Select
+      placeholder="Loại nghỉ"
+      allowClear
+      style={{ width: isMobile ? '100%' : 170 }}
+      value={filterType || undefined}
+      onChange={(v) => setFilterType(v || '')}
+      options={TYPE_OPTIONS}
+    />
+  )
+  const employeeSelect = (
+    <Select
+      placeholder="Nhân viên"
+      allowClear
+      showSearch
+      optionFilterProp="label"
+      style={{ width: isMobile ? '100%' : 190 }}
+      value={filterEmployee}
+      onChange={(v) => setFilterEmployee(v ?? null)}
+      options={employeeOptions}
+    />
+  )
+  const exportItems = [
+    { key: 'excel', label: 'Excel (.xlsx)', onClick: handleExportLeaveExcel },
+    { key: 'pdf', label: 'In / PDF', onClick: handleExportLeavePDF },
+  ]
+  const createButton = canEdit && (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingLeave(null); setModalOpen(true) }}>
+      {isMobile ? null : 'Tạo đơn nghỉ phép'}
+    </Button>
   )
 
-  const leaveCardActions = (r) => (
-    <>
-      {(r.status === 'PENDING' || r.status === 'APPROVED') && (
-        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEditModal(r)}>
-          Sửa
-        </Button>
-      )}
-      {r.status === 'PENDING' && (
-        <>
-          <Button
-            type="text"
-            size="small"
-            icon={<CheckCircleOutlined />}
-            style={{ color: '#52c41a' }}
-            onClick={() => handleApprove(r.id)}
-          >
-            Duyệt
-          </Button>
-          <Popconfirm title="Từ chối đơn này?" onConfirm={() => handleReject(r.id)} okText="Từ chối" okButtonProps={{ danger: true }}>
-            <Button type="text" size="small" danger icon={<CloseCircleOutlined />}>
-              Từ chối
-            </Button>
-          </Popconfirm>
-        </>
-      )}
-    </>
+  const modal = (
+    <LeaveRequestModal
+      open={modalOpen}
+      employees={employees}
+      initialRecord={editingLeave}
+      onConfirm={handleSubmit}
+      onCancel={closeModal}
+    />
   )
 
   if (isMobile) {
     return (
       <>
-        {statsRow}
-
-        <div className="mnt-m-toolbar">
-          <div className="mnt-m-toolbar-row">
-            <Tooltip title="Thêm">
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={openCreateModal}
-                className="mnt-m-btn-icon mnt-m-btn-add"
-                aria-label="Thêm"
-              />
-            </Tooltip>
-            <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-              <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                Lọc
-              </Button>
-            </Badge>
-            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-              <ExportMenuButton
-                iconOnly
-                onPrint={handleExportLeavePDF}
-                onExcel={handleExportLeaveExcel}
-                onPdf={handleExportLeavePDF}
-              />
-            </div>
-          </div>
-        </div>
-
+        <PageToolbar
+          left={createButton}
+          right={(
+            <>
+              <FilterButton iconOnly count={activeFilterCount} onClick={() => setFilterOpen(true)} />
+              <ReloadButton onClick={fetchLeaves} loading={loading} />
+              <ExportMenu iconOnly items={exportItems} />
+            </>
+          )}
+        />
         <MaintenanceFilterDrawer
           open={filterOpen}
           onClose={() => setFilterOpen(false)}
           activeCount={activeFilterCount}
-          onClear={() => { setFilterStatus(''); setFilterType('') }}
+          onClear={() => { setFilterStatus(''); setFilterType(''); setFilterEmployee(null) }}
         >
-          <div className="mnt-m-filter-field">
-            <label>Loại nghỉ</label>
-            <Select
-              placeholder="Tất cả loại"
-              allowClear
-              style={{ width: '100%' }}
-              value={filterType || undefined}
-              onChange={v => setFilterType(v || '')}
-              options={Object.entries(LEAVE_TYPE_CONFIG).map(([k, v]) => ({
-                value: k,
-                label: `${v.badge} — ${v.label}`,
-              }))}
-            />
-          </div>
-          <div className="mnt-m-filter-field">
-            <label>Trạng thái</label>
-            <Select
-              placeholder="Tất cả trạng thái"
-              allowClear
-              style={{ width: '100%' }}
-              value={filterStatus || undefined}
-              onChange={v => setFilterStatus(v || '')}
-            >
-              <Option value="PENDING">Chờ duyệt</Option>
-              <Option value="APPROVED">Đã duyệt</Option>
-              <Option value="REJECTED">Từ chối</Option>
-            </Select>
-          </div>
+          <div className="mnt-m-filter-field"><label>Trạng thái</label>{statusSelect}</div>
+          <div className="mnt-m-filter-field"><label>Loại nghỉ</label>{typeSelect}</div>
+          <div className="mnt-m-filter-field"><label>Nhân viên</label>{employeeSelect}</div>
         </MaintenanceFilterDrawer>
-
         {filteredLeaves.length === 0 ? (
-          <Empty description={loading ? 'Đang tải...' : 'Không có đơn nghỉ phép'} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          <Empty description={loading ? 'Đang tải…' : 'Không có đơn nghỉ phép'} image={Empty.PRESENTED_IMAGE_SIMPLE} />
         ) : (
           <div className="mnt-m-card-list">
-            {filteredLeaves.map((r) => {
-              const cfg = LEAVE_TYPE_CONFIG[r.leave_type] || {}
-              const statusCfg = LEAVE_STATUS_TAG[r.status] || { color: 'default', label: r.status }
-              return (
-                <MaintenanceMobileCard
-                  key={r.id}
-                  borderColor={cfg.border || '#d9d9d9'}
-                  actions={leaveCardActions(r)}
-                >
-                  <div className="mnt-m-card-header">
-                    <span className="mnt-m-card-title">{r.employee_name || '—'}</span>
-                    <Tag color={statusCfg.color} style={{ margin: 0 }}>{statusCfg.label}</Tag>
-                  </div>
-                  <div className="mnt-m-card-subtitle">
-                    {cfg.badge ? <b style={{ color: cfg.color, marginRight: 4 }}>{cfg.badge}</b> : null}
-                    {cfg.label || r.leave_type_display || r.leave_type || '—'}
-                    {r.duration_days != null ? ` · ${r.duration_days} ngày` : ''}
-                  </div>
-                  <div className="mnt-m-card-meta">
-                    <span>
-                      {r.start_date ? dayjs(r.start_date).format('DD/MM/YYYY') : '—'}
-                      {' → '}
-                      {r.end_date ? dayjs(r.end_date).format('DD/MM/YYYY') : '—'}
-                    </span>
-                    {r.reason ? <span>{r.reason}</span> : null}
-                  </div>
-                </MaintenanceMobileCard>
-              )
-            })}
+            {filteredLeaves.map((r) => (
+              <MaintenanceMobileCard key={r.id} actions={<RowActions actions={rowActions(r)} max={4} />}>
+                <div className="mnt-m-card-header">
+                  <span className="mnt-m-card-title">{r.employee_name || '—'}</span>
+                  {statusTag(r.status)}
+                </div>
+                <div className="mnt-m-card-subtitle">
+                  {typeTag(r.leave_type, r)}
+                  {r.duration_days != null ? ` ${r.duration_days} ngày` : ''}
+                </div>
+                <div className="mnt-m-card-meta">
+                  <span>
+                    {dayjs(r.start_date).format('DD/MM/YYYY')}
+                    {r.end_date !== r.start_date ? ` → ${dayjs(r.end_date).format('DD/MM/YYYY')}` : ''}
+                  </span>
+                  {r.reason ? <span>{r.reason}</span> : null}
+                </div>
+              </MaintenanceMobileCard>
+            ))}
           </div>
         )}
-
-        <LeaveRequestModal
-          open={modalOpen}
-          employees={employees}
-          initialRecord={editingLeave}
-          onConfirm={editingLeave ? handleUpdate : handleCreate}
-          onCancel={closeModal}
-        />
+        {modal}
       </>
     )
   }
 
   return (
     <>
-      {statsRow}
-
-      {/* Legend */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-        {Object.entries(LEAVE_TYPE_CONFIG).map(([k, v]) => (
-          <Tag key={k} style={{ color: v.color, background: v.bg, borderColor: v.border, fontWeight: 600, cursor: 'pointer' }}
-            onClick={() => setFilterType(filterType === k ? '' : k)}>
-            <b style={{ marginRight: 3 }}>{v.badge}</b>{v.label}
-            {filterType === k && ' ✓'}
-          </Tag>
-        ))}
-        {filterType && (
-          <Button size="small" type="link" onClick={() => setFilterType('')}>Xóa lọc loại</Button>
+      <PageToolbar
+        left={(
+          <>
+            {createButton}
+            {statusSelect}
+            {typeSelect}
+            {employeeSelect}
+          </>
         )}
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <Select placeholder="Trạng thái" allowClear style={{ width: 140 }} value={filterStatus || undefined} onChange={v => setFilterStatus(v || '')}>
-          <Option value="PENDING">Chờ duyệt</Option>
-          <Option value="APPROVED">Đã duyệt</Option>
-          <Option value="REJECTED">Từ chối</Option>
-        </Select>
-        <div style={{ flex: 1 }} />
-        <ExportMenuButton
-          onPrint={handleExportLeavePDF}
-          onExcel={handleExportLeaveExcel}
-          onPdf={handleExportLeavePDF}
-        />
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
-          Tạo đơn nghỉ phép
-        </Button>
-      </div>
-
+        right={(
+          <>
+            <ReloadButton onClick={fetchLeaves} loading={loading} />
+            <ExportMenu items={exportItems} />
+          </>
+        )}
+      />
       <Table
         rowKey="id"
         dataSource={filteredLeaves}
         columns={columns}
         loading={loading}
         size="small"
-        scroll={{ x: 950 }}
-        pagination={{ pageSize: 20, showTotal: t => `${t} đơn` }}
-        rowClassName={(r) => {
-          if (r.leave_type === 'MORNING')   return 'leave-row-morning'
-          if (r.leave_type === 'AFTERNOON') return 'leave-row-afternoon'
-          if (r.leave_type === 'MULTI_DAY') return 'leave-row-multiday'
-          return ''
-        }}
+        scroll={{ x: 1000 }}
+        pagination={{ pageSize: 20, showTotal: (t) => `${t} đơn`, hideOnSinglePage: true }}
       />
-
-      <style>{`
-        .leave-row-morning   td { background: #fffbe6 !important; }
-        .leave-row-afternoon td { background: #fff7e6 !important; }
-        .leave-row-multiday  td { background: #fff1f0 !important; }
-      `}</style>
-
-      <LeaveRequestModal
-        open={modalOpen}
-        employees={employees}
-        initialRecord={editingLeave}
-        onConfirm={editingLeave ? handleUpdate : handleCreate}
-        onCancel={closeModal}
-      />
+      {modal}
     </>
   )
 }

@@ -465,3 +465,114 @@
     max-width: calc(100vw - 16px);
   }
 }
+
+/* Thẻ bộ lọc đang áp dụng (mở từ Tổng quan / thẻ cảnh báo) */
+.cw-filter-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+/* Form: thời lượng nhanh + tóm tắt lịch */
+.cw-form-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  margin: -4px 0 12px;
+}
+
+.cw-form-schedule-summary {
+  font-size: 12px;
+}
+
+/* Chi tiết hạng mục: khối tóm tắt đầu drawer */
+.cw-detail-summary {
+  padding: 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: var(--app-surface);
+}
+
+.cw-detail-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cw-detail-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cw-detail-title strong {
+  font-size: 16px;
+}
+
+.cw-detail-timeline {
+  display: grid;
+  grid-template-columns: auto minmax(80px, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cw-detail-timeline .ant-progress {
+  margin: 0;
+}
+
+.cw-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cw-detail-facts > div {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--app-bg-layout);
+  min-width: 0;
+}
+
+.cw-detail-facts span {
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+.cw-detail-facts strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-detail-clashes {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .cw-detail-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cw-detail-timeline {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cw-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}

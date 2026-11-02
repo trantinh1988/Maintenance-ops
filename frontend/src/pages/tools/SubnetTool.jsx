@@ -18,6 +18,7 @@ import { useSaveToolDraft } from './useToolDraft'
 import {
   calcIpv4,
   calcIpv6,
+  classLabel,
   classMinPrefix,
   formatBig,
   formatCount,
@@ -31,10 +32,10 @@ import {
 } from './subnetMath'
 
 const MODE_HINT = {
-  ipv4: 'Chọn lớp mạng, subnet và địa chỉ IPv4 để xem mạng, dải host và các mạng cùng khối.',
-  ipv6: 'Chọn prefix và địa chỉ IPv6 để xem mạng, dải địa chỉ và số lượng.',
-  equal: 'Chia mạng gốc thành các subnet cùng kích thước.',
-  vlsm: 'Cấp block nhỏ nhất cho từng vùng. Vùng cần nhiều host hơn được ưu tiên.',
+  ipv4: 'Nhập địa chỉ IPv4 và subnet để xem địa chỉ mạng, dải host, broadcast và các mạng cùng khối.',
+  ipv6: 'Nhập địa chỉ IPv6 và prefix để xem mạng, dải địa chỉ và số lượng.',
+  equal: 'Chia mạng gốc thành các subnet cùng kích thước — theo số subnet hoặc số host mỗi subnet.',
+  vlsm: 'Chia theo nhu cầu từng vùng (camera, văn phòng, wifi…). Vùng cần nhiều host được cấp trước, mỗi vùng nhận block nhỏ nhất vừa đủ.',
 }
 
 const V6_PREFIXES = Array.from({ length: 128 }, (_, index) => {
@@ -62,7 +63,7 @@ function ipv4FactRows(facts) {
     { label: 'Wildcard mask', value: facts.wildcard },
     { label: 'Subnet mask nhị phân', value: facts.binaryMask, mono: true },
   ]
-  if (facts.ipClass) rows.push({ label: 'Lớp IP', value: `Lớp ${facts.ipClass}` })
+  if (facts.ipClass) rows.push({ label: 'Lớp IP', value: classLabel(facts.ipClass) })
   rows.push(
     { label: 'CIDR', value: facts.cidr },
     { label: 'Loại IP', value: facts.ipType },
@@ -226,7 +227,7 @@ export default function SubnetTool() {
           ],
           rows: result.siblings.rows.map((row) => ({
             network: row.networkIp,
-            hosts: row.listRange,
+            hosts: row.hostRange,
             broadcast: row.broadcastIp,
           })),
         })
@@ -324,7 +325,7 @@ export default function SubnetTool() {
 
   const siblingColumns = [
     { title: 'Địa chỉ mạng', dataIndex: 'networkIp', width: 150 },
-    { title: 'Dải host dùng được', dataIndex: 'listRange' },
+    { title: 'Dải host dùng được', dataIndex: 'hostRange' },
     { title: 'Broadcast', dataIndex: 'broadcastIp', width: 150 },
   ]
 
@@ -371,7 +372,7 @@ export default function SubnetTool() {
           <>
             {mode === 'ipv4' && (
               <label className="tool-field">
-                <span>Lớp mạng</span>
+                <span>Lọc danh sách subnet theo lớp</span>
                 <Segmented
                   block
                   value={netClass}
@@ -461,10 +462,10 @@ export default function SubnetTool() {
               ]}
             />
             <label className="tool-field">
-              <span>{equalBy === 'subnets' ? 'Số subnet cần chia' : 'Số host mỗi subnet'}</span>
+              <span>{equalBy === 'subnets' ? 'Số subnet cần chia' : 'Số host mỗi subnet (gồm gateway)'}</span>
               <InputNumber
                 min={equalBy === 'subnets' ? 2 : 1}
-                max={equalBy === 'subnets' ? 256 : 1000000}
+                max={equalBy === 'subnets' ? 256 : 16777214}
                 precision={0}
                 value={equalCount}
                 onChange={(value) => setEqualCount(value == null ? null : Number(value))}
@@ -474,10 +475,9 @@ export default function SubnetTool() {
           </Space>
         )}
 
-        <Button type="link" className="tool-add" onClick={clearForm}>Xóa</Button>
-
         {mode === 'vlsm' && (
           <div className="demand-list">
+            <p className="tool-help">Số host mỗi vùng = số thiết bị cần IP, tính cả gateway.</p>
             {demands.map((row) => (
               <div className="demand-row" key={row.id}>
                 <Input
@@ -515,6 +515,8 @@ export default function SubnetTool() {
             </Button>
           </div>
         )}
+
+        <Button className="tool-clear" onClick={clearForm}>Xóa dữ liệu nhập</Button>
       </div>
 
       <div className="tool-result">
@@ -586,8 +588,10 @@ export default function SubnetTool() {
 
         {result.ok && result.kind === 'vlsm' && (
           <div className="tool-sub">
+            Đã cấp {formatCount(result.allocated)} / {formatCount(result.parent.size)} địa chỉ
+            ({formatCount(Math.round(result.usedPercent))}%).{' '}
             {result.remaining
-              ? `Còn ${formatCount(result.remaining.count)} địa chỉ: ${result.remaining.startIp} – ${result.remaining.endIp}.`
+              ? `Còn trống ${formatCount(result.remaining.count)} địa chỉ: ${result.remaining.startIp} – ${result.remaining.endIp}.`
               : 'Đã dùng hết dải địa chỉ của mạng gốc.'}
           </div>
         )}

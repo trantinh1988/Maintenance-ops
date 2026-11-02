@@ -53,6 +53,8 @@ export const resolveRevenueFilterLabels = ({ filters = {}, operatingYear, totalC
       ? dayjs(filters.return_end_date).format('DD/MM/YYYY')
       : '…'
     dateRange = `${from} → ${to}`
+  } else if (filters.month && operatingYear) {
+    dateRange = `Tháng ${filters.month}/${operatingYear}`
   }
   return {
     operatingYear: operatingYear || null,

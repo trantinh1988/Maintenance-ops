@@ -1,162 +1,185 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Card,
-  Table,
   Button,
-  Space,
-  Tag,
+  Card,
+  Col,
   Drawer,
+  Empty,
   Form,
   Input,
-  Select,
-  DatePicker,
-  AutoComplete,
-  message,
-  Popconfirm,
-  Tooltip,
+  Pagination,
   Row,
-  Col,
-  Progress,
+  Select,
+  Segmented,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
   Typography,
-  Upload,
-  Dropdown,
-  Modal,
+  message,
 } from 'antd'
-import { ReloadButton, StatCards } from '../components/ui'
-import { TONE } from '../theme'
 import {
-  PlusOutlined,
-  EditOutlined,
-  DeleteOutlined,
-  ReloadOutlined,
-  ProjectOutlined,
-  FilePdfOutlined,
   AppstoreOutlined,
-  UnorderedListOutlined,
-  SearchOutlined,
   CheckCircleOutlined,
-  CloseCircleOutlined,
-  FundProjectionScreenOutlined,
-  SyncOutlined,
   ClockCircleOutlined,
-  PaperClipOutlined,
-  LinkOutlined,
+  CloseCircleOutlined,
+  DeleteOutlined,
+  EditOutlined,
   EyeOutlined,
-  PushpinOutlined,
+  FilePdfOutlined,
+  FundProjectionScreenOutlined,
+  LinkOutlined,
+  PaperClipOutlined,
+  PlusOutlined,
+  ProjectOutlined,
   PushpinFilled,
-  SwapOutlined,
-  MoreOutlined,
-  CloseOutlined,
+  PushpinOutlined,
+  SearchOutlined,
+  SyncOutlined,
+  UnorderedListOutlined,
+  WarningOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api, { getResponseObject, getAllPaginatedData } from '../utils/api'
-import './projects/projectsList.css'
+import api, { getApiErrorMessage, getAllPaginatedData, getResponseObject } from '../utils/api'
+import { FilterButton, PageToolbar, ReloadButton, RowActions, StatCards } from '../components/ui'
+import { useIsMobile } from '../hooks/useIsMobile'
 import { canOpenProjectDocument, openProjectDocument } from '../utils/documentUrl'
 import {
   DOC_TYPE_OPTIONS,
+  PROJECT_DUE_LABELS,
   PROJECT_STATUS_OPTIONS,
   SCHEDULE_STATUS_OPTIONS,
-  getOptionLabel,
   getOptionColor,
+  getOptionLabel,
 } from './projects/constants'
 import {
-  sortTreeByIdAsc,
   collectAllBuildings,
-  resolveBuildingAddressByName,
   findBuildingByName,
+  resolveBuildingAddressByName,
+  sortTreeByIdAsc,
 } from './projects/buildingHelpers'
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import ProjectDetailModal from './projects/ProjectDetailModal'
+import ProjectFormDrawer from './projects/list/ProjectFormDrawer'
+import ProjectProgress from './projects/list/ProjectProgress'
+import ProjectStatusControl from './projects/list/ProjectStatusControl'
+import { ProjectGridCard, ProjectMobileItem } from './projects/list/ProjectCards'
+import { remainingLabel, toneColor } from './projects/list/projectListModel'
 import { useAuthStore } from '../store/authStore'
 import { hasPermission } from '../utils/permissions'
 import { resolveProjectAccess } from './projects/permissions'
-import { assertEndDateNotBeforeStart } from './projects/utils/dateRangeValidation'
+import './projects/projectsList.css'
 
-const { TextArea } = Input
 const { Text } = Typography
 
 const PROJECT_LEADER_ROLES = ['admin', 'manager', 'project_manager']
+const ROLE_LABELS = { admin: 'Quản trị viên', manager: 'Quản lý', project_manager: 'QL dự án' }
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `Tháng ${i + 1}` }))
+const VIEW_STORAGE_KEY = 'projects:viewMode'
 
-const ROLE_LABELS = {
-  admin: 'Quản trị viên',
-  manager: 'Quản lý',
-  project_manager: 'QL dự án',
+const readFiltersFromUrl = () => {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const yearRaw = parseInt(params.get('year'), 10)
+    const monthRaw = parseInt(params.get('month'), 10)
+    const due = params.get('due')
+    const behind = params.get('behind_schedule')
+    return {
+      search: params.get('search') || '',
+      status: params.get('status') || null,
+      behind_schedule: behind === 'true' || behind === '1',
+      due: due && PROJECT_DUE_LABELS[due] ? due : null,
+      year: Number.isFinite(yearRaw) ? yearRaw : null,
+      month: Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null,
+      focus_id: null,
+    }
+  } catch {
+    return { search: '', status: null, behind_schedule: false, due: null, year: null, month: null, focus_id: null }
+  }
 }
 
-// Viền thẻ dự án theo trạng thái — cùng tông với Tag trạng thái (PROJECT_STATUS_OPTIONS)
-const STATUS_BORDER_COLORS = {
-  planning: TONE.neutral.color,
-  in_progress: TONE.info.color,
-  pending_acceptance: TONE.warning.color,
-  accepted: TONE.success.color,
-  closed: TONE.neutral.color,
-  cancelled: TONE.neutral.color,
+const readViewMode = (isMobile) => {
+  if (isMobile) return 'card'
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === 'card' ? 'card' : 'table'
+  } catch {
+    return 'table'
+  }
 }
 
 const Projects = () => {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const user = useAuthStore((state) => state.user)
   const canCreateProject = hasPermission(user, 'projects', 'create')
-  const projectAccessFor = (record) => resolveProjectAccess(user, [], record)
+  const lockOwnManager = user?.role === 'project_manager' || user?.role === 'technician'
+  const accessFor = useCallback((record) => resolveProjectAccess(user, [], record), [user])
+
   const [loading, setLoading] = useState(false)
   const [projects, setProjects] = useState([])
   const [total, setTotal] = useState(0)
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
-  const [modalVisible, setModalVisible] = useState(false)
+  const [filters, setFilters] = useState(readFiltersFromUrl)
+  const [searchText, setSearchText] = useState(filters.search)
+  const [showFilters, setShowFilters] = useState(false)
+  const [viewMode, setViewMode] = useState(() => readViewMode(isMobile))
+  const [mobileDense, setMobileDense] = useState(true)
+  const [kpi, setKpi] = useState(null)
+  const [summaryLoading, setSummaryLoading] = useState(false)
+
+  const [formOpen, setFormOpen] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [editingProject, setEditingProject] = useState(null)
   const [form] = Form.useForm()
+  const [pendingFiles, setPendingFiles] = useState([])
+  const [existingFiles, setExistingFiles] = useState([])
+  const [filesToDelete, setFilesToDelete] = useState([])
+  const addressAutoFilledRef = useRef(false)
+
   const [detailOpen, setDetailOpen] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailProject, setDetailProject] = useState(null)
   const [detailFiles, setDetailFiles] = useState([])
   const [detailFilesLoading, setDetailFilesLoading] = useState(false)
-  const [buildingsTree, setBuildingsTree] = useState([])
-  const [users, setUsers] = useState([])
-  const addressAutoFilledRef = useRef(false)
-  const [isMobile, setIsMobile] = useState(() => {
-    if (typeof window === 'undefined') return false
-    return window.matchMedia('(max-width: 768px)').matches
-  })
-  const [viewMode, setViewMode] = useState(() => {
-    if (typeof window === 'undefined') return 'table'
-    return window.matchMedia('(max-width: 768px)').matches ? 'card' : 'table'
-  }) // 'table' | 'card'
-  const [mobileListView, setMobileListView] = useState(true) // true = danh sách (mặc định mobile)
-  const [showMobileSearch, setShowMobileSearch] = useState(false)
-  const [reportProject, setReportProject] = useState(null)
-  const [pendingFiles, setPendingFiles] = useState([])
-  const [existingFiles, setExistingFiles] = useState([])
-  const [filesToDelete, setFilesToDelete] = useState([])
-  const [documentsModalProject, setDocumentsModalProject] = useState(null)
+  const [documentsProject, setDocumentsProject] = useState(null)
   const [projectDocuments, setProjectDocuments] = useState([])
   const [documentsLoading, setDocumentsLoading] = useState(false)
+  const [reportProject, setReportProject] = useState(null)
 
-  const currentYear = new Date().getFullYear()
-  const [filters, setFilters] = useState(() => {
+  const [buildingsTree, setBuildingsTree] = useState([])
+  const [users, setUsers] = useState([])
+
+  useEffect(() => {
+    if (isMobile) setViewMode('card')
+  }, [isMobile])
+
+  const changeViewMode = (mode) => {
+    setViewMode(mode)
     try {
-      const params = new URLSearchParams(window.location.search)
-      const status = params.get('status')
-      const behind = params.get('behind_schedule')
-      const yearRaw = parseInt(params.get('year'), 10)
-      const monthRaw = parseInt(params.get('month'), 10)
-      const search = params.get('search') || ''
-      return {
-        search,
-        status: status || null,
-        behind_schedule: behind === 'true' || behind === '1',
-        year: Number.isFinite(yearRaw) ? yearRaw : null,
-        month: Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null,
-      }
+      localStorage.setItem(VIEW_STORAGE_KEY, mode)
     } catch {
-      return { search: '', status: null, behind_schedule: false, year: null, month: null }
+      /* bỏ qua */
     }
-  })
-  const [kpi, setKpi] = useState(null)
-  const [summaryLoading, setSummaryLoading] = useState(false)
+  }
 
+  // Ô tìm kiếm: chờ người dùng gõ xong 350ms mới gọi API
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setFilters((f) => (f.search === searchText ? f : { ...f, search: searchText, focus_id: null }))
+      setPagination((p) => (p.current === 1 ? p : { ...p, current: 1 }))
+    }, 350)
+    return () => clearTimeout(t)
+  }, [searchText])
+
+  const updateFilters = (patch) => {
+    setFilters((f) => ({ ...f, ...patch, focus_id: null }))
+    setPagination((p) => ({ ...p, current: 1 }))
+  }
+
+  // ---------- Tải dữ liệu ----------
   const fetchSummary = useCallback(async () => {
     try {
       setSummaryLoading(true)
@@ -172,37 +195,17 @@ const Projects = () => {
     }
   }, [filters.year, filters.month])
 
-  useEffect(() => {
-    fetchSummary()
-  }, [fetchSummary])
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined
-    const media = window.matchMedia('(max-width: 768px)')
-    const onChange = (event) => {
-      setIsMobile(event.matches)
-      if (event.matches) {
-        setViewMode('card')
-      }
-    }
-    setIsMobile(media.matches)
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }, [])
-
   const fetchProjects = useCallback(async () => {
     try {
       setLoading(true)
       const params = { page: pagination.current, page_size: pagination.pageSize }
-      if (filters.focus_id != null && filters.focus_id !== '') {
+      if (filters.focus_id) {
         params.id = filters.focus_id
       } else {
         if (filters.search?.trim()) params.search = filters.search.trim()
-        if (filters.behind_schedule) {
-          params.behind_schedule = 'true'
-        } else if (filters.status) {
-          params.status = filters.status
-        }
+        if (filters.behind_schedule) params.behind_schedule = 'true'
+        if (filters.status) params.status = filters.status
+        if (filters.due) params.due = filters.due
         if (filters.year) params.year = filters.year
         if (filters.month) params.month = filters.month
       }
@@ -212,7 +215,7 @@ const Projects = () => {
       setProjects(list)
       setTotal(typeof data?.count === 'number' ? data.count : list.length)
     } catch (error) {
-      message.error(error.response?.data?.detail || 'Lỗi khi tải danh sách dự án')
+      message.error(getApiErrorMessage(error, 'Lỗi khi tải danh sách dự án'))
       setProjects([])
       setTotal(0)
     } finally {
@@ -220,45 +223,25 @@ const Projects = () => {
     }
   }, [pagination.current, pagination.pageSize, filters])
 
+  const refreshAll = useCallback(() => {
+    fetchProjects()
+    fetchSummary()
+  }, [fetchProjects, fetchSummary])
+
+  useEffect(() => {
+    fetchSummary()
+  }, [fetchSummary])
+
   useEffect(() => {
     fetchProjects()
   }, [fetchProjects])
 
-  const handleTogglePin = async (project) => {
-    const nextPinned = !project.is_pinned
-    setProjects((list) =>
-      list.map((p) => (p.id === project.id ? { ...p, is_pinned: nextPinned } : p)),
-    )
-    try {
-      if (nextPinned) {
-        await api.post(`/projects/${project.id}/pin/`)
-        message.success('Đã ghim dự án lên đầu danh sách')
-        if (pagination.current !== 1) {
-          setPagination((p) => ({ ...p, current: 1 }))
-        } else {
-          await fetchProjects()
-        }
-      } else {
-        await api.delete(`/projects/${project.id}/pin/`)
-        message.success('Đã bỏ ghim dự án')
-        await fetchProjects()
-      }
-    } catch (error) {
-      message.error(error.response?.data?.detail || 'Không thể cập nhật ghim dự án')
-      await fetchProjects()
-    }
-  }
-
   useEffect(() => {
     const loadMeta = async () => {
       try {
-        const [treeRes, usersRes] = await Promise.all([
-          api.get('/buildings?tree=true'),
-          api.get('/users'),
-        ])
+        const [treeRes, usersRes] = await Promise.all([api.get('/buildings?tree=true'), api.get('/users')])
         const treeData = treeRes.data
-        const tree = Array.isArray(treeData) ? treeData : treeData?.results || []
-        setBuildingsTree(sortTreeByIdAsc(tree))
+        setBuildingsTree(sortTreeByIdAsc(Array.isArray(treeData) ? treeData : treeData?.results || []))
         const userData = usersRes.data
         setUsers(Array.isArray(userData) ? userData : userData?.results || [])
       } catch (error) {
@@ -273,27 +256,90 @@ const Projects = () => {
     () => allBuildings.map((b) => ({ value: b.name })).filter((o) => o.value),
     [allBuildings],
   )
-
-  const lockOwnManager = user?.role === 'project_manager' || user?.role === 'technician'
   const projectManagerOptions = useMemo(() => {
     const source = lockOwnManager && user?.id
       ? [{ id: user.id, full_name: user.full_name || user.username, role: user.role }]
-      : users.filter((u) => PROJECT_LEADER_ROLES.includes(u.role))
+      : users.filter((u) => PROJECT_LEADER_ROLES.includes(u.role) && u.status !== 'inactive')
     return source.map((u) => ({
       value: u.id,
       label: `${u.full_name || u.username}${ROLE_LABELS[u.role] ? ` — ${ROLE_LABELS[u.role]}` : ''}`,
     }))
   }, [users, lockOwnManager, user])
 
-  const resetBuildingPicker = () => {
+  // ---------- Chi tiết / tài liệu ----------
+  const toDocRows = (docs) => docs.map((doc) => ({ ...doc, doc_type: 'file', _downloadEndpoint: 'project-files' }))
+
+  const openProjectDetail = useCallback(async (recordOrId) => {
+    const id = typeof recordOrId === 'object' ? recordOrId?.id : recordOrId
+    if (!id) return
+    setDetailOpen(true)
+    setDetailLoading(true)
+    setDetailFiles([])
+    setDetailFilesLoading(true)
+    try {
+      const [response, docs] = await Promise.all([
+        api.get(`/projects/${id}/`),
+        getAllPaginatedData('/project-files/', { project: id }, { maxPages: 20 }).catch(() => {
+          message.warning('Không tải được danh sách tài liệu đính kèm')
+          return []
+        }),
+      ])
+      setDetailProject(getResponseObject(response) || (typeof recordOrId === 'object' ? recordOrId : null))
+      setDetailFiles(toDocRows(docs))
+    } catch {
+      message.error('Không tải được chi tiết dự án')
+      setDetailProject(typeof recordOrId === 'object' ? recordOrId : null)
+    } finally {
+      setDetailLoading(false)
+      setDetailFilesLoading(false)
+    }
+  }, [])
+
+  const openProjectDocuments = async (project) => {
+    setDocumentsProject(project)
+    setProjectDocuments([])
+    setDocumentsLoading(true)
+    try {
+      const docs = await getAllPaginatedData('/project-files/', { project: project.id }, { maxPages: 20 })
+      setProjectDocuments(toDocRows(docs))
+    } catch {
+      message.error('Không tải được tài liệu dự án')
+    } finally {
+      setDocumentsLoading(false)
+    }
+  }
+
+  // Deep-link: /projects?search=DH26/0890&id=18 → lọc đúng dự án + mở chi tiết
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0 || deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+    setFilters((prev) => ({ ...prev, focus_id: id, status: null, behind_schedule: false, due: null }))
+    setPagination((p) => ({ ...p, current: 1 }))
+    openProjectDetail(id)
+    const next = new URLSearchParams(searchParams)
+    next.delete('id')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, openProjectDetail, setSearchParams])
+
+  // ---------- Form ----------
+  const resetFormState = () => {
     addressAutoFilledRef.current = false
-    form.setFieldsValue({
-      building_name: undefined,
-      building: undefined,
-      address: undefined,
-      contact_person: undefined,
-      contact_phone: undefined,
-    })
+    setPendingFiles([])
+    setExistingFiles([])
+    setFilesToDelete([])
+  }
+
+  const closeForm = () => {
+    setFormOpen(false)
+    setEditingProject(null)
+    form.resetFields()
+    resetFormState()
   }
 
   const applyAddressFromBuildingName = (buildingName) => {
@@ -310,96 +356,35 @@ const Projects = () => {
   }
 
   const handleBuildingNameChange = (value) => {
-    if (!value) {
-      if (addressAutoFilledRef.current) {
-        form.setFieldsValue({ address: '' })
-        addressAutoFilledRef.current = false
-      }
-      return
-    }
-    applyAddressFromBuildingName(value)
-  }
-
-  const resetModalState = () => {
-    setPendingFiles([])
-    setExistingFiles([])
-    setFilesToDelete([])
-  }
-
-  const uploadProjectFiles = async (projectId, files = []) => {
-    if (!files.length) return { uploaded: 0, failed: 0 }
-
-    let uploaded = 0
-    let failed = 0
-    for (const item of files) {
-      const file = item.originFileObj || item
-      if (!file) continue
-      try {
-        const fd = new FormData()
-        fd.append('project', projectId)
-        fd.append('name', file.name)
-        fd.append('file', file)
-        await api.post('/project-files/', fd)
-        uploaded += 1
-      } catch {
-        failed += 1
-      }
-    }
-    return { uploaded, failed }
-  }
-
-  const deleteProjectFiles = async (ids = []) => {
-    for (const fileId of ids) {
-      await api.delete(`/project-files/${fileId}/`)
-    }
-  }
-
-  const loadProjectFiles = async (projectId) => {
-    const files = await getAllPaginatedData(
-      '/project-files/',
-      { project: projectId },
-      { maxPages: 20 }
-    )
-    setExistingFiles(files)
-    setFilesToDelete([])
-  }
-
-  const openProjectDocuments = async (project) => {
-    setDocumentsModalProject(project)
-    setProjectDocuments([])
-    setDocumentsLoading(true)
-    try {
-      const docs = await getAllPaginatedData(
-        '/project-files/',
-        { project: project.id },
-        { maxPages: 20 }
-      )
-      setProjectDocuments(
-        docs.map((doc) => ({
-          ...doc,
-          doc_type: 'file',
-          _downloadEndpoint: 'project-files',
-        }))
-      )
-    } catch {
-      message.error('Không tải được tài liệu dự án')
-    } finally {
-      setDocumentsLoading(false)
+    if (value) {
+      applyAddressFromBuildingName(value)
+    } else if (addressAutoFilledRef.current) {
+      form.setFieldsValue({ address: '' })
+      addressAutoFilledRef.current = false
     }
   }
 
   const handleAdd = () => {
     setEditingProject(null)
     form.resetFields()
-    resetBuildingPicker()
-    resetModalState()
-    const defaults = { status: 'planning' }
-    if (user?.role === 'project_manager' || user?.role === 'technician') {
-      defaults.project_manager = user.id
-    }
-    form.setFieldsValue(defaults)
-    setModalVisible(true)
+    resetFormState()
+    form.setFieldsValue({
+      status: 'planning',
+      ...(lockOwnManager && user?.id ? { project_manager: user.id } : {}),
+    })
+    setFormOpen(true)
   }
+
+  // ?create=1 mở form tạo (FAB / lối tắt)
+  useEffect(() => {
+    if (searchParams.get('create') === '1' && canCreateProject) {
+      handleAdd()
+      const next = new URLSearchParams(searchParams)
+      next.delete('create')
+      setSearchParams(next, { replace: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   const handleEdit = async (record) => {
     try {
@@ -407,9 +392,7 @@ const Projects = () => {
       const project = getResponseObject(response) || record
       setEditingProject(project)
       const buildingName =
-        project.building_name
-        || allBuildings.find((b) => Number(b.id) === Number(project.building))?.name
-        || ''
+        project.building_name || allBuildings.find((b) => Number(b.id) === Number(project.building))?.name || ''
       const knownAddress = resolveBuildingAddressByName(allBuildings, buildingName)
       const currentAddress = (project.address || knownAddress || '').trim()
       addressAutoFilledRef.current = Boolean(knownAddress && currentAddress === knownAddress)
@@ -419,11 +402,8 @@ const Projects = () => {
         description: project.description,
         work_scope: project.work_scope,
         status: project.status,
-        project_manager: (user?.role === 'project_manager' || user?.role === 'technician') && user?.id
-          ? user.id
-          : project.project_manager,
+        project_manager: lockOwnManager && user?.id ? user.id : project.project_manager,
         building_name: buildingName,
-        building: project.building || null,
         address: currentAddress,
         contact_person: project.contact_person || '',
         contact_phone: project.contact_phone || '',
@@ -431,667 +411,279 @@ const Projects = () => {
         planned_end_date: project.planned_end_date ? dayjs(project.planned_end_date) : null,
       })
       setPendingFiles([])
+      setFilesToDelete([])
       try {
-        await loadProjectFiles(project.id)
+        setExistingFiles(await getAllPaginatedData('/project-files/', { project: project.id }, { maxPages: 20 }))
       } catch {
         setExistingFiles([])
         message.warning('Không tải được danh sách tài liệu đính kèm')
       }
       setDetailOpen(false)
-      setModalVisible(true)
-    } catch (error) {
+      setFormOpen(true)
+    } catch {
       message.error('Không tải được thông tin dự án')
     }
   }
 
-  const openProjectDetail = useCallback(async (recordOrId) => {
-    const id = typeof recordOrId === 'object' ? recordOrId?.id : recordOrId
-    if (!id) return
-    setDetailOpen(true)
-    setDetailLoading(true)
-    setDetailFiles([])
-    setDetailFilesLoading(true)
+  const syncFiles = async (projectId) => {
+    const newFiles = pendingFiles.filter((f) => f.originFileObj || f instanceof File)
+    let failed = 0
+    for (const fileId of filesToDelete) {
+      try {
+        await api.delete(`/project-files/${fileId}/`)
+      } catch {
+        failed += 1
+      }
+    }
+    for (const item of newFiles) {
+      const file = item.originFileObj || item
+      try {
+        const fd = new FormData()
+        fd.append('project', projectId)
+        fd.append('name', file.name)
+        fd.append('file', file)
+        await api.post('/project-files/', fd)
+      } catch {
+        failed += 1
+      }
+    }
+    return { uploaded: newFiles.length, failed }
+  }
+
+  const handleSubmit = async (values) => {
+    const buildingName = (values.building_name || '').trim()
+    const matchedBuilding = findBuildingByName(allBuildings, buildingName)
+    const payload = {
+      code: values.code?.trim(),
+      name: values.name?.trim(),
+      description: values.description || '',
+      work_scope: values.work_scope || '',
+      status: values.status || 'planning',
+      building: matchedBuilding?.id || null,
+      building_name: buildingName,
+      address: values.address || '',
+      contact_person: values.contact_person || '',
+      contact_phone: values.contact_phone || '',
+      project_manager: values.project_manager || null,
+      start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
+      planned_end_date: values.planned_end_date ? values.planned_end_date.format('YYYY-MM-DD') : null,
+    }
+    setSubmitting(true)
     try {
-      const [response, docs] = await Promise.all([
-        api.get(`/projects/${id}/`),
-        getAllPaginatedData(
-          '/project-files/',
-          { project: id },
-          { maxPages: 20 }
-        ).catch(() => {
-          message.warning('Không tải được danh sách tài liệu đính kèm')
-          return []
-        }),
-      ])
-      setDetailProject(getResponseObject(response) || (typeof recordOrId === 'object' ? recordOrId : null))
-      setDetailFiles(
-        docs.map((doc) => ({
-          ...doc,
-          doc_type: 'file',
-          _downloadEndpoint: 'project-files',
-        }))
-      )
-    } catch {
-      message.error('Không tải được chi tiết dự án')
-      setDetailProject(typeof recordOrId === 'object' ? recordOrId : null)
-      setDetailFiles([])
+      let projectId = editingProject?.id
+      if (editingProject) {
+        await api.patch(`/projects/${editingProject.id}/`, payload)
+      } else {
+        projectId = getResponseObject(await api.post('/projects/', payload))?.id
+      }
+      const { uploaded, failed } = projectId ? await syncFiles(projectId) : { uploaded: 0, failed: 0 }
+      const verb = editingProject ? 'Cập nhật' : 'Tạo'
+      if (failed > 0) message.warning(`${verb} dự án thành công, ${failed} thao tác tài liệu thất bại`)
+      else if (uploaded) message.success(`${verb} dự án thành công và đã tải ${uploaded} tài liệu`)
+      else message.success(`${verb} dự án thành công`)
+      closeForm()
+      refreshAll()
+    } catch (error) {
+      message.error(getApiErrorMessage(error, 'Lỗi khi lưu dự án'))
     } finally {
-      setDetailLoading(false)
-      setDetailFilesLoading(false)
+      setSubmitting(false)
     }
-  }, [])
+  }
 
-  // FAB / deep-link: /projects?search=DH26/0890&id=18 → lọc đúng dự án + mở modal chi tiết
-  useEffect(() => {
-    const searchQ = searchParams.get('search')
-    if (searchQ != null && searchQ !== '') {
-      setFilters((prev) => (prev.search === searchQ ? prev : { ...prev, search: searchQ }))
-      setPagination((p) => (p.current === 1 ? p : { ...p, current: 1 }))
-    }
-    const raw = searchParams.get('id')
-    if (!raw) {
-      deepLinkHandledRef.current = null
-      return
-    }
-    const id = Number(raw)
-    if (!Number.isFinite(id) || id <= 0) return
-    if (deepLinkHandledRef.current === id) return
-    deepLinkHandledRef.current = id
-    setFilters((prev) => ({
-      ...prev,
-      focus_id: id,
-      search: searchQ != null && searchQ !== '' ? searchQ : prev.search,
-      status: null,
-      behind_schedule: false,
-    }))
-    setPagination((p) => ({ ...p, current: 1 }))
-    openProjectDetail(id)
-    const next = new URLSearchParams(searchParams)
-    next.delete('id')
-    setSearchParams(next, { replace: true })
-  }, [searchParams, openProjectDetail, setSearchParams])
-
+  // ---------- Thao tác dòng ----------
   const handleDelete = async (id) => {
     try {
       await api.delete(`/projects/${id}/`)
       message.success('Xóa dự án thành công')
-      fetchProjects()
-      fetchSummary()
+      refreshAll()
     } catch (error) {
-      message.error(error.response?.data?.detail || 'Lỗi khi xóa dự án')
+      message.error(getApiErrorMessage(error, 'Lỗi khi xóa dự án'))
     }
   }
 
-  const handleQuickStatusChange = async (project, status) => {
-    if (!project?.id || !status || project.status === status) return
-    const prevStatus = project.status
-    setProjects((list) =>
-      list.map((p) => (p.id === project.id ? { ...p, status } : p)),
-    )
-    try {
-      await api.patch(`/projects/${project.id}/`, { status })
-      message.success('Đã cập nhật trạng thái')
-      fetchProjects()
-      fetchSummary()
-    } catch (error) {
-      setProjects((list) =>
-        list.map((p) => (p.id === project.id ? { ...p, status: prevStatus } : p)),
-      )
-      message.error(error.response?.data?.detail || error.response?.data?.status?.[0] || 'Không thể cập nhật trạng thái')
-    }
-  }
-
-  const handleSubmit = async (values) => {
-    try {
-      const buildingName = (values.building_name || '').trim()
-      const matchedBuilding = findBuildingByName(allBuildings, buildingName)
-      const payload = {
-        code: values.code?.trim(),
-        name: values.name?.trim(),
-        description: values.description || '',
-        work_scope: values.work_scope || '',
-        status: values.status || 'planning',
-        building: matchedBuilding?.id || null,
-        building_name: buildingName || '',
-        address: values.address || '',
-        contact_person: values.contact_person || '',
-        contact_phone: values.contact_phone || '',
-        project_manager: values.project_manager || null,
-        start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
-        planned_end_date: values.planned_end_date ? values.planned_end_date.format('YYYY-MM-DD') : null,
-      }
-      if (
-        !assertEndDateNotBeforeStart(
-          payload.start_date,
-          payload.planned_end_date,
-          'Ngày kết thúc dự kiến không được nhỏ hơn ngày bắt đầu'
-        )
-      ) {
-        return
-      }
-      if (editingProject) {
-        await api.patch(`/projects/${editingProject.id}/`, payload)
-        const newFiles = pendingFiles.filter((f) => f.originFileObj || f instanceof File)
-        const deleteIds = [...filesToDelete]
-        if (deleteIds.length || newFiles.length) {
-          try {
-            if (deleteIds.length) {
-              await deleteProjectFiles(deleteIds)
-            }
-            const { uploaded, failed } = await uploadProjectFiles(editingProject.id, newFiles)
-            if (failed > 0) {
-              message.warning(`Cập nhật dự án thành công. Đã tải ${uploaded} file, ${failed} file thất bại.`)
-            } else if (newFiles.length) {
-              message.success(`Cập nhật dự án thành công và đã tải ${uploaded} tài liệu`)
-            } else {
-              message.success('Cập nhật dự án thành công')
-            }
-          } catch {
-            message.warning('Cập nhật dự án thành công nhưng không lưu được thay đổi tài liệu')
-          }
-        } else {
-          message.success('Cập nhật dự án thành công')
-        }
-      } else {
-        const createRes = await api.post('/projects/', payload)
-        const createdProject = getResponseObject(createRes)
-        const filesToUpload = pendingFiles.filter((f) => f.originFileObj || f instanceof File)
-        if (createdProject?.id && filesToUpload.length) {
-          try {
-            const { uploaded, failed } = await uploadProjectFiles(createdProject.id, filesToUpload)
-            if (failed > 0) {
-              message.warning(`Tạo dự án thành công. Đã tải ${uploaded} file, ${failed} file thất bại.`)
-            } else {
-              message.success(`Tạo dự án thành công và đã tải ${uploaded} tài liệu`)
-            }
-          } catch {
-            message.warning('Tạo dự án thành công nhưng không lưu được tài liệu đính kèm')
-          }
-        } else {
-          message.success('Tạo dự án thành công')
-        }
-      }
-      setModalVisible(false)
-      setEditingProject(null)
-      form.resetFields()
-      resetBuildingPicker()
-      resetModalState()
-      fetchProjects()
-      fetchSummary()
-    } catch (error) {
-      const detail =
-        error.response?.data?.detail ||
-        error.response?.data?.code?.[0] ||
-        'Lỗi khi lưu dự án'
-      message.error(typeof detail === 'string' ? detail : JSON.stringify(detail))
-    }
-  }
-
-  const handleExportReport = (project) => {
-    setReportProject(project)
-  }
-
-  // ---------- Helpers ----------
   /**
-   * Returns a color for the remaining_days value from the API.
-   * remaining_days=0 with a past planned_end_date means overdue → red.
-   * remaining_days=0 on the last day → orange (same as 0–7 range).
+   * Đổi trạng thái: Nghiệm thu / Đóng đi qua action riêng (ghi biên bản nghiệm thu, người đóng);
+   * các bước khác PATCH status — backend kiểm tra bước có hợp lệ không.
    */
-  const getRemainingDaysColor = (remainingDays, plannedEndDate) => {
-    if (remainingDays == null) return undefined
-    if (
-      remainingDays === 0 &&
-      plannedEndDate &&
-      dayjs(plannedEndDate).isBefore(dayjs(), 'day')
-    ) {
-      return '#ff4d4f' // overdue
+  const handleStatusChange = async (project, status) => {
+    if (!project?.id || !status || project.status === status) return
+    try {
+      if (status === 'accepted' && ['in_progress', 'pending_acceptance'].includes(project.status)) {
+        await api.post(`/projects/${project.id}/accept/`, { notes: '' })
+      } else if (status === 'closed') {
+        await api.post(`/projects/${project.id}/close/`, { notes: '' })
+      } else {
+        await api.patch(`/projects/${project.id}/`, { status })
+      }
+      message.success('Đã cập nhật trạng thái')
+      refreshAll()
+    } catch (error) {
+      message.error(getApiErrorMessage(error, 'Không thể cập nhật trạng thái'))
     }
-    if (remainingDays <= 7) return '#fa8c16'
-    return undefined
   }
 
-  const formatDurationDays = (value) => (value != null && value > 0 ? `${value}` : '—')
-
-  const formatRemainingDays = (project) => {
-    const progress = project.overall_progress ?? 0
-    if (progress >= 100) return 'Xong'
-    const remaining = project.remaining_days
-    if (remaining == null) return '—'
-    if (
-      remaining === 0 &&
-      project.planned_end_date &&
-      project.status !== 'closed' &&
-      project.status !== 'accepted' &&
-      dayjs(project.planned_end_date).isBefore(dayjs(), 'day')
-    ) {
-      return 'Quá hạn'
+  const handleTogglePin = async (project) => {
+    const nextPinned = !project.is_pinned
+    setProjects((list) => list.map((p) => (p.id === project.id ? { ...p, is_pinned: nextPinned } : p)))
+    try {
+      if (nextPinned) await api.post(`/projects/${project.id}/pin/`)
+      else await api.delete(`/projects/${project.id}/pin/`)
+      message.success(nextPinned ? 'Đã ghim dự án lên đầu danh sách' : 'Đã bỏ ghim dự án')
+      if (nextPinned && pagination.current !== 1) setPagination((p) => ({ ...p, current: 1 }))
+      else fetchProjects()
+    } catch (error) {
+      message.error(getApiErrorMessage(error, 'Không thể cập nhật ghim dự án'))
+      fetchProjects()
     }
-    return `${remaining} ngày`
   }
 
-  const handleStatCardClick = (type) => {
-    setPagination((p) => ({ ...p, current: 1 }))
-    if (type === 'all') {
-      setFilters((f) => ({ ...f, status: null, behind_schedule: false }))
-      return
-    }
-    if (type === 'behind_schedule') {
-      setFilters((f) => ({
-        ...f,
-        status: null,
-        behind_schedule: !f.behind_schedule,
-      }))
-      return
-    }
-    setFilters((f) => ({
-      ...f,
-      behind_schedule: false,
-      status: f.status === type ? null : type,
-    }))
+  const openWorkspace = (project) => navigate(`/projects/${project.id}`)
+
+  const buildActions = (project) => {
+    const access = accessFor(project)
+    return [
+      { key: 'workspace', label: 'Mở bảng tiến độ', icon: <ProjectOutlined />, onClick: () => openWorkspace(project) },
+      { key: 'edit', label: 'Sửa', icon: <EditOutlined />, onClick: () => handleEdit(project), hidden: !access.canEditProject },
+      { key: 'detail', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => openProjectDetail(project) },
+      {
+        key: 'pin',
+        label: project.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu',
+        icon: project.is_pinned ? <PushpinFilled /> : <PushpinOutlined />,
+        onClick: () => handleTogglePin(project),
+      },
+      { key: 'report', label: 'Xuất báo cáo', icon: <FilePdfOutlined />, onClick: () => setReportProject(project) },
+      {
+        key: 'docs',
+        label: `Tài liệu (${project.file_count || 0})`,
+        icon: <PaperClipOutlined />,
+        onClick: () => openProjectDocuments(project),
+        hidden: !project.file_count,
+      },
+      {
+        key: 'delete',
+        label: 'Xóa',
+        icon: <DeleteOutlined />,
+        danger: true,
+        confirm: `Xóa dự án ${project.code}? Toàn bộ giai đoạn, công việc, phân công sẽ bị xóa.`,
+        onClick: () => handleDelete(project.id),
+        hidden: !accessFor(project).canDeleteProject,
+      },
+    ]
   }
 
-  // ---------- Project Card ----------
-  const ProjectCard = ({ project }) => {
-    const remainingDays = project.remaining_days ?? null
-    const daysColor = getRemainingDaysColor(remainingDays, project.planned_end_date)
-    const progress = project.overall_progress || 0
-    const progressColor = progress >= 70 ? '#52c41a' : progress >= 40 ? '#1677ff' : '#fa8c16'
-
-    return (
-      <Card
-        size="small"
-        hoverable
-        style={{
-          height: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          border: `1.5px solid ${STATUS_BORDER_COLORS[project.status] || '#d9d9d9'}4D`,
-        }}
-        bodyStyle={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}
-        actions={[
-          <Tooltip title="Mở bảng tiến độ" key="workspace">
-            <Button
-              type="link"
-              icon={<ProjectOutlined />}
-              onClick={() => navigate(`/projects/${project.id}`)}
-            >
-              Bảng tiến độ
-            </Button>
-          </Tooltip>,
-          <Tooltip title={project.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'} key="pin">
-            <Button
-              type="link"
-              icon={project.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
-              onClick={() => handleTogglePin(project)}
-            >
-              {project.is_pinned ? 'Đã ghim' : 'Ghim'}
-            </Button>
-          </Tooltip>,
-          ...(project.file_count > 0 ? [
-            <Tooltip title="Tài liệu dự án" key="files">
-              <Button
-                type="link"
-                icon={<PaperClipOutlined />}
-                onClick={() => openProjectDocuments(project)}
-              >
-                Tài liệu
-              </Button>
-            </Tooltip>,
-          ] : []),
-          <Tooltip title="Xuất báo cáo PDF" key="report">
-            <Button
-              type="link"
-              icon={<FilePdfOutlined />}
-              loading={false}
-              onClick={() => handleExportReport(project)}
-            >
-              Báo cáo
-            </Button>
-          </Tooltip>,
-          ...(projectAccessFor(project).canEditProject ? [
-            <Tooltip title="Sửa" key="edit">
-              <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(project)} />
-            </Tooltip>,
-          ] : []),
-          ...(projectAccessFor(project).canDeleteProject ? [
-            <Popconfirm key="del" title="Xóa dự án này?" onConfirm={() => handleDelete(project.id)}>
-              <Button type="link" danger icon={<DeleteOutlined />} />
-            </Popconfirm>,
-          ] : []),
-        ]}
-      >
-        {/* Header: code + status */}
-        <Row justify="space-between" align="top">
-          <Col>
-            <Space size={4}>
-              {project.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 12 }} />}
-              <Text type="secondary" style={{ fontSize: 11 }}>{project.code}</Text>
-            </Space>
-          </Col>
-          <Col>
-            <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project.status)} style={{ margin: 0 }}>
-              {getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}
-            </Tag>
-          </Col>
-        </Row>
-
-        {/* Name */}
-        <div
-          style={{ fontWeight: 600, fontSize: 14, lineHeight: '1.4', cursor: 'pointer', color: '#1677ff' }}
-          onClick={() => openProjectDetail(project)}
-        >
-          {project.name}
-        </div>
-
-        {/* Progress */}
-        <div>
-          <Row justify="space-between" style={{ marginBottom: 4 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>Đã xong</Text>
-            <Text strong style={{ fontSize: 12, color: progressColor }}>{progress}%</Text>
-          </Row>
-          <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
-        </div>
-
-        {/* Meta info */}
-        <Row gutter={[8, 4]}>
-          {project.start_date && (
-            <Col span={24}>
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                Bắt đầu:{' '}
-                <Text style={{ fontSize: 11 }}>{dayjs(project.start_date).format('DD/MM/YYYY')}</Text>
-              </Text>
-            </Col>
-          )}
-          {project.project_manager_name && (
-            <Col span={24}>
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                QL: <Text style={{ fontSize: 11 }}>{project.project_manager_name}</Text>
-              </Text>
-            </Col>
-          )}
-          {project.planned_end_date && (
-            <Col span={24}>
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                Kết thúc: <Text style={{ fontSize: 11 }}>{dayjs(project.planned_end_date).format('DD/MM/YYYY')}</Text>
-                {project.duration_days > 0 && (
-                  <Text style={{ fontSize: 11, marginLeft: 6 }}>({project.duration_days} ngày)</Text>
-                )}
-                {remainingDays !== null && (
-                  <Text style={{ fontSize: 11, color: daysColor, marginLeft: 6 }}>
-                    ({formatRemainingDays(project)})
-                  </Text>
-                )}
-              </Text>
-            </Col>
-          )}
-        </Row>
-      </Card>
-    )
+  // ---------- KPI ----------
+  const handleStatClick = (key) => {
+    if (key === 'all') {
+      updateFilters({ status: null, behind_schedule: false, due: null })
+    } else if (key === 'behind') {
+      updateFilters({ behind_schedule: !filters.behind_schedule, status: null, due: null })
+    } else if (key === 'overdue') {
+      updateFilters({ due: filters.due === 'overdue' ? null : 'overdue', status: null, behind_schedule: false })
+    } else {
+      updateFilters({ status: filters.status === key ? null : key, behind_schedule: false, due: null })
+    }
   }
 
-  const buildMobileProjectMenuItems = (proj, access) => [
+  const statActiveKey = filters.behind_schedule
+    ? 'behind'
+    : filters.due === 'overdue'
+      ? 'overdue'
+      : filters.status || (!filters.due ? 'all' : null)
+
+  const statItems = [
+    { key: 'all', label: 'Tổng dự án', value: kpi?.total_projects, tone: 'info', icon: <ProjectOutlined /> },
+    { key: 'in_progress', label: 'Đang thực hiện', value: kpi?.by_status?.in_progress ?? 0, tone: 'info', icon: <SyncOutlined /> },
+    { key: 'pending_acceptance', label: 'Chờ nghiệm thu', value: kpi?.by_status?.pending_acceptance ?? 0, tone: 'warning', icon: <ClockCircleOutlined /> },
+    { key: 'planning', label: 'Lập kế hoạch', value: kpi?.by_status?.planning ?? 0, tone: 'accent', icon: <FundProjectionScreenOutlined /> },
+    { key: 'accepted', label: 'Đã nghiệm thu', value: kpi?.by_status?.accepted ?? 0, tone: 'success', icon: <CheckCircleOutlined /> },
+    { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, tone: 'neutral', icon: <CloseCircleOutlined /> },
     {
-      key: 'detail',
-      icon: <EyeOutlined />,
-      label: 'Chi tiết',
-      onClick: () => openProjectDetail(proj),
+      key: 'behind',
+      label: 'Chậm tiến độ',
+      value: kpi?.behind_schedule_count ?? 0,
+      tone: kpi?.behind_schedule_count ? 'danger' : 'neutral',
+      icon: <WarningOutlined />,
     },
     {
-      key: 'pin',
-      icon: proj.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />,
-      label: proj.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu',
-      onClick: () => handleTogglePin(proj),
+      key: 'overdue',
+      label: 'Quá hạn kết thúc',
+      value: kpi?.overdue_projects_count ?? 0,
+      tone: kpi?.overdue_projects_count ? 'danger' : 'neutral',
+      icon: <ClockCircleOutlined />,
     },
-    {
-      key: 'report',
-      icon: <FilePdfOutlined />,
-      label: 'Xuất báo cáo',
-      onClick: () => handleExportReport(proj),
-    },
-    ...(proj.file_count > 0
-      ? [{
-          key: 'docs',
-          icon: <PaperClipOutlined />,
-          label: 'Tài liệu',
-          onClick: () => openProjectDocuments(proj),
-        }]
-      : []),
-    ...(access.canEditProject
-      ? [{
-          key: 'edit',
-          icon: <EditOutlined />,
-          label: 'Sửa',
-          onClick: () => handleEdit(proj),
-        }]
-      : []),
-    ...(access.canDeleteProject
-      ? [{
-          key: 'delete',
-          icon: <DeleteOutlined />,
-          label: 'Xóa',
-          danger: true,
-          onClick: () => {
-            Modal.confirm({
-              title: 'Xóa dự án này?',
-              okText: 'Xóa',
-              okType: 'danger',
-              cancelText: 'Hủy',
-              onOk: () => handleDelete(proj.id),
-            })
-          },
-        }]
-      : []),
   ]
 
-  // ---------- Mobile Project Card (full-width, colored left border) ----------
-  const MobileProjectCard = ({ project: proj }) => {
-    const statusColor = STATUS_BORDER_COLORS[proj.status] || '#d9d9d9'
-    const progress = proj.overall_progress || 0
-    const progressColor = progress >= 70 ? '#52c41a' : progress >= 40 ? '#1677ff' : '#fa8c16'
-    const remainingDays = proj.remaining_days ?? null
-    const daysColor = getRemainingDaysColor(remainingDays, proj.planned_end_date)
-    const access = projectAccessFor(proj)
-    return (
-      <div className="pl-mobile-card" style={{ borderLeftColor: statusColor }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Space size={4}>
-            {proj.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 12 }} />}
-            <Text type="secondary" style={{ fontSize: 11, fontWeight: 600 }}>
-              {proj.code}
-            </Text>
-          </Space>
-          <Tag
-            color={getOptionColor(PROJECT_STATUS_OPTIONS, proj.status)}
-            style={{ margin: 0, fontSize: 10, fontWeight: 600, borderRadius: 999, padding: '0 7px' }}
-          >
-            {getOptionLabel(PROJECT_STATUS_OPTIONS, proj.status)}
-          </Tag>
-        </div>
-
-        <div className="pl-mobile-card__title" onClick={() => openProjectDetail(proj)}>
-          {proj.name}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ flex: 1 }}>
-            <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
-          </div>
-          <Text style={{ fontSize: 11, fontWeight: 700, color: progressColor }}>{progress}%</Text>
-        </div>
-
-        <div className="pl-mobile-card__meta">
-          <span>
-            {proj.start_date ? dayjs(proj.start_date).format('DD/MM') : '—'}
-            {' → '}
-            {proj.planned_end_date ? dayjs(proj.planned_end_date).format('DD/MM/YYYY') : '—'}
-            {proj.duration_days > 0 ? ` · ${proj.duration_days} ngày` : ''}
-          </span>
-          {remainingDays !== null && (
-            <span style={{ color: daysColor, fontWeight: 600 }}>{formatRemainingDays(proj)}</span>
-          )}
-          {proj.project_manager_name && <span>QL: {proj.project_manager_name}</span>}
-        </div>
-
-        <div className="pl-mobile-card__actions">
-          <Button
-            type="text"
-            size="small"
-            icon={<ProjectOutlined />}
-            onClick={() => navigate(`/projects/${proj.id}`)}
-          >
-            Tiến độ
-          </Button>
-          <Dropdown menu={{ items: buildMobileProjectMenuItems(proj, access) }} trigger={['click']} placement="bottomRight">
-            <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
-          </Dropdown>
-        </div>
-      </div>
-    )
-  }
-
-  // ---------- Mobile Project List Row (danh sách dọc cô đặc) ----------
-  const MobileProjectListRow = ({ project: proj }) => {
-    const statusColor = STATUS_BORDER_COLORS[proj.status] || '#d9d9d9'
-    const progress = proj.overall_progress || 0
-    const progressColor = progress >= 70 ? '#52c41a' : progress >= 40 ? '#1677ff' : '#fa8c16'
-    const access = projectAccessFor(proj)
-    const remainingDays = proj.remaining_days ?? null
-    const daysColor = getRemainingDaysColor(remainingDays, proj.planned_end_date)
-    return (
-      <div className="pl-mobile-row" style={{ borderLeftColor: statusColor }}>
-        <div className="pl-mobile-row__body">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 2 }}>
-            {proj.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 11, flexShrink: 0 }} />}
-            <Text type="secondary" style={{ fontSize: 10, flexShrink: 0 }}>{proj.code}</Text>
-            <Tag
-              color={getOptionColor(PROJECT_STATUS_OPTIONS, proj.status)}
-              style={{ margin: 0, fontSize: 10, borderRadius: 999, padding: '0 5px', flexShrink: 0 }}
-            >
-              {getOptionLabel(PROJECT_STATUS_OPTIONS, proj.status)}
-            </Tag>
-          </div>
-          <div className="pl-mobile-row__title" onClick={() => openProjectDetail(proj)}>
-            {proj.name}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ flex: 1 }}>
-              <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
-            </div>
-            <Text style={{ fontSize: 11, fontWeight: 700, color: progressColor, flexShrink: 0 }}>{progress}%</Text>
-          </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 2, fontSize: 10, color: '#8c8c8c' }}>
-            <span>
-              {proj.start_date ? dayjs(proj.start_date).format('DD/MM') : '—'}
-              {' → '}
-              {proj.planned_end_date ? dayjs(proj.planned_end_date).format('DD/MM/YYYY') : '—'}
-            </span>
-            {remainingDays !== null && (
-              <span style={{ color: daysColor, fontWeight: 600 }}>{formatRemainingDays(proj)}</span>
-            )}
-          </div>
-        </div>
-        <div className="pl-mobile-row__actions">
-          <Tooltip title="Mở bảng tiến độ">
-            <Button
-              type="text"
-              size="small"
-              icon={<ProjectOutlined />}
-              onClick={() => navigate(`/projects/${proj.id}`)}
-            />
-          </Tooltip>
-          <Dropdown menu={{ items: buildMobileProjectMenuItems(proj, access) }} trigger={['click']} placement="bottomRight">
-            <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
-          </Dropdown>
-        </div>
-      </div>
-    )
-  }
-
-  // ---------- Table columns (table view) ----------
+  // ---------- Bảng ----------
   const columns = [
     {
-      title: '',
-      key: 'pin',
-      width: 44,
+      title: 'Mã',
+      dataIndex: 'code',
+      key: 'code',
+      width: 120,
       fixed: 'left',
-      align: 'center',
-      render: (_, record) => (
-        <Tooltip title={record.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}>
-          <Button
-            type="text"
-            size="small"
-            icon={record.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
-            onClick={() => handleTogglePin(record)}
-          />
-        </Tooltip>
+      render: (code, record) => (
+        <span className="pl-code-cell">
+          {record.is_pinned && <PushpinFilled className="pl-pin" />}
+          {code}
+        </span>
       ),
     },
-    { title: 'Mã', dataIndex: 'code', key: 'code', width: 110, fixed: 'left' },
     {
-      title: 'Tên dự án',
+      title: 'Dự án',
       dataIndex: 'name',
       key: 'name',
-      width: 180,
-      ellipsis: true,
+      width: 240,
       render: (text, record) => (
-        <Button type="link" style={{ padding: 0 }} onClick={() => openProjectDetail(record)}>
-          {text}
-        </Button>
+        <div className="pl-name-cell">
+          <Button type="link" className="pl-name-link" onClick={() => openProjectDetail(record)}>
+            {text}
+          </Button>
+          {record.building_name && <span className="pl-name-sub">{record.building_name}</span>}
+        </div>
       ),
     },
     {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 130,
-      render: (status) => (
-        <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, status)}>
-          {getOptionLabel(PROJECT_STATUS_OPTIONS, status)}
-        </Tag>
+      width: 150,
+      render: (_, record) => (
+        <ProjectStatusControl
+          project={record}
+          canEdit={accessFor(record).canEditProject}
+          onChange={handleStatusChange}
+        />
       ),
     },
     {
-      title: 'Đã xong',
-      dataIndex: 'overall_progress',
-      key: 'overall_progress',
-      width: 120,
-      render: (val) => <Progress percent={val || 0} size="small" />,
+      title: <Tooltip title="Phần tô = đã xong, vạch đứng = kế hoạch tới hôm nay">Tiến độ</Tooltip>,
+      key: 'progress',
+      width: 170,
+      render: (_, record) => <ProjectProgress project={record} />,
     },
     {
-      title: 'Ngày bắt đầu',
-      dataIndex: 'start_date',
-      key: 'start_date',
-      width: 108,
-      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—'),
-    },
-    {
-      title: 'Ngày kết thúc',
-      dataIndex: 'planned_end_date',
-      key: 'planned_end_date',
-      width: 108,
-      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—'),
-    },
-    {
-      title: 'Số ngày',
-      dataIndex: 'duration_days',
-      key: 'duration_days',
-      width: 72,
-      align: 'center',
-      render: (v) => formatDurationDays(v),
+      title: 'Thời gian',
+      key: 'dates',
+      width: 190,
+      render: (_, r) => (
+        <span className="pl-dates">
+          {r.start_date ? dayjs(r.start_date).format('DD/MM/YYYY') : '—'}
+          {' → '}
+          {r.planned_end_date ? dayjs(r.planned_end_date).format('DD/MM/YYYY') : '—'}
+          {r.duration_days > 0 && <span className="pl-muted"> · {r.duration_days} ngày</span>}
+        </span>
+      ),
     },
     {
       title: 'Còn lại',
-      dataIndex: 'remaining_days',
-      key: 'remaining_days',
-      width: 88,
-      align: 'center',
+      key: 'remaining',
+      width: 110,
       render: (_, record) => {
-        const label = formatRemainingDays(record)
-        const overdue = label === 'Quá hạn'
+        const r = remainingLabel(record)
         return (
-          <Text style={{ color: overdue ? '#cf1322' : undefined, fontWeight: overdue ? 600 : undefined }}>
-            {label}
-          </Text>
+          <span style={{ color: r.tone === 'neutral' ? undefined : toneColor(r.tone), fontWeight: r.tone === 'danger' ? 600 : undefined }}>
+            {r.text}
+          </span>
         )
       },
     },
@@ -1099,468 +691,231 @@ const Projects = () => {
       title: 'Lịch',
       dataIndex: 'schedule_status',
       key: 'schedule_status',
-      width: 110,
+      width: 120,
       render: (status, record) => {
-        const displayStatus = record.status === 'planning' ? 'upcoming' : status
-        return displayStatus ? (
-          <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, displayStatus)}>
-            {getOptionLabel(SCHEDULE_STATUS_OPTIONS, displayStatus)}
-          </Tag>
-        ) : (
-          '—'
-        )
+        if (['accepted', 'closed', 'cancelled'].includes(record.status)) return <span className="pl-muted">—</span>
+        const s = record.status === 'planning' ? 'upcoming' : status
+        return s ? <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, s)}>{getOptionLabel(SCHEDULE_STATUS_OPTIONS, s)}</Tag> : '—'
       },
     },
     {
       title: 'QL dự án',
       dataIndex: 'project_manager_name',
       key: 'project_manager_name',
-      width: 130,
+      width: 150,
       ellipsis: true,
-      render: (text) => text || '—',
+      render: (text) => text || <span className="pl-muted">Chưa có</span>,
     },
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 180,
+      width: 130,
       fixed: 'right',
-      render: (_, record) => (
-        <Space size="small">
-          <Tooltip title="Mở bảng tiến độ">
-            <Button
-              type="text"
-              icon={<ProjectOutlined />}
-              onClick={() => navigate(`/projects/${record.id}`)}
-            />
-          </Tooltip>
-          {projectAccessFor(record).canEditProject && (
-            <Tooltip title="Đổi trạng thái">
-              <Dropdown
-                trigger={['click']}
-                menu={{
-                  selectable: true,
-                  selectedKeys: [record.status],
-                  items: PROJECT_STATUS_OPTIONS.map((opt) => ({
-                    key: opt.value,
-                    label: <Tag color={opt.color} style={{ margin: 0 }}>{opt.label}</Tag>,
-                  })),
-                  onClick: ({ key }) => handleQuickStatusChange(record, key),
-                }}
-              >
-                <Button type="text" icon={<SwapOutlined />} />
-              </Dropdown>
-            </Tooltip>
-          )}
-          <Tooltip title="Xuất báo cáo PDF">
-            <Button
-              type="text"
-              icon={<FilePdfOutlined />}
-              loading={false}
-              onClick={() => handleExportReport(record)}
-            />
-          </Tooltip>
-          {projectAccessFor(record).canEditProject && (
-            <Tooltip title="Sửa">
-              <Button type="text" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-            </Tooltip>
-          )}
-          {projectAccessFor(record).canDeleteProject && (
-            <Popconfirm title="Xóa dự án này?" onConfirm={() => handleDelete(record.id)}>
-              <Button type="text" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+      render: (_, record) => <RowActions actions={buildActions(record)} max={3} />,
     },
   ]
 
-  const mobileFiltersActive = Boolean(
-    filters.search ||
-    filters.status ||
-    filters.behind_schedule ||
-    filters.year != null ||
-    filters.month != null,
+  // ---------- Bộ lọc ----------
+  const filterCount =
+    (filters.status ? 1 : 0) + (filters.month ? 1 : 0) + (filters.behind_schedule ? 1 : 0) + (filters.due ? 1 : 0)
+  const yearOptions = useMemo(() => {
+    const now = new Date().getFullYear()
+    const years = new Set([now - 2, now - 1, now, now + 1])
+    if (filters.year) years.add(filters.year)
+    return [...years].sort((a, b) => b - a).map((y) => ({ value: y, label: String(y) }))
+  }, [filters.year])
+
+  const activeFilterTags = [
+    filters.due && { key: 'due', label: PROJECT_DUE_LABELS[filters.due], clear: { due: null } },
+    filters.behind_schedule && { key: 'behind', label: 'Chậm tiến độ', clear: { behind_schedule: false } },
+    filters.focus_id && { key: 'focus', label: 'Đang xem 1 dự án', clear: { focus_id: null } },
+  ].filter(Boolean)
+
+  const toolbar = (
+    <PageToolbar
+      left={
+        <>
+          {canCreateProject && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
+              {isMobile ? null : 'Thêm dự án'}
+            </Button>
+          )}
+          <Input
+            prefix={<SearchOutlined />}
+            placeholder="Tìm mã, tên, công trình…"
+            allowClear
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            style={{ width: isMobile ? 160 : 260 }}
+          />
+          {activeFilterTags.map((t) => (
+            <Tag key={t.key} color="processing" closable onClose={() => updateFilters(t.clear)}>
+              {t.label}
+            </Tag>
+          ))}
+        </>
+      }
+      right={
+        <>
+          <Select
+            value={filters.year ?? undefined}
+            placeholder="Mọi năm"
+            allowClear
+            onChange={(v) => updateFilters({ year: v ?? null })}
+            options={yearOptions}
+            style={{ width: 104 }}
+            aria-label="Năm"
+          />
+          <FilterButton
+            active={showFilters}
+            count={filterCount}
+            onClick={() => setShowFilters((v) => !v)}
+            iconOnly={isMobile}
+          />
+          {isMobile ? (
+            <Button
+              icon={mobileDense ? <AppstoreOutlined /> : <UnorderedListOutlined />}
+              onClick={() => setMobileDense((v) => !v)}
+              aria-label={mobileDense ? 'Dạng thẻ' : 'Dạng danh sách'}
+            />
+          ) : (
+            <Segmented
+              value={viewMode}
+              onChange={changeViewMode}
+              options={[
+                { value: 'table', icon: <UnorderedListOutlined />, title: 'Dạng bảng' },
+                { value: 'card', icon: <AppstoreOutlined />, title: 'Dạng thẻ' },
+              ]}
+            />
+          )}
+          <ReloadButton onClick={refreshAll} loading={loading} />
+        </>
+      }
+    />
   )
 
-  // Cùng tông với thẻ KPI desktop (src/theme TONE)
-  const mobileKpiChips = [
-    { key: 'planning', label: 'Kế hoạch', value: kpi?.by_status?.planning ?? 0, ...TONE.neutral },
-    { key: 'in_progress', label: 'Đang làm', value: kpi?.in_progress ?? 0, ...TONE.info },
-    { key: 'pending_acceptance', label: 'Chờ NT', value: kpi?.by_status?.pending_acceptance ?? 0, ...TONE.warning },
-    { key: 'accepted', label: 'Đã NT', value: kpi?.by_status?.accepted ?? 0, ...TONE.success },
-    { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, ...TONE.neutral },
-  ]
+  const filterPanel = showFilters && (
+    <Row gutter={[12, 8]} className="pl-filter-panel">
+      <Col xs={24} sm={8} md={6}>
+        <Select
+          placeholder="Trạng thái"
+          allowClear
+          style={{ width: '100%' }}
+          value={filters.status ?? undefined}
+          onChange={(v) => updateFilters({ status: v ?? null })}
+          options={PROJECT_STATUS_OPTIONS}
+        />
+      </Col>
+      <Col xs={24} sm={8} md={6}>
+        <Select
+          placeholder="Cần xử lý"
+          allowClear
+          style={{ width: '100%' }}
+          value={filters.due ?? undefined}
+          onChange={(v) => updateFilters({ due: v ?? null })}
+          options={Object.entries(PROJECT_DUE_LABELS).map(([value, label]) => ({ value, label }))}
+        />
+      </Col>
+      <Col xs={24} sm={8} md={6}>
+        <Select
+          placeholder={filters.year ? 'Cả năm' : 'Tháng bắt đầu'}
+          allowClear
+          style={{ width: '100%' }}
+          value={filters.month ?? undefined}
+          onChange={(v) => updateFilters({ month: v ?? null })}
+          options={MONTH_OPTIONS}
+        />
+      </Col>
+      <Col xs={24} sm={24} md={6} className="pl-filter-note">
+        <Text type="secondary">
+          {filters.year ? 'Năm/tháng: dự án có thời gian thực hiện giao với kỳ, kể cả đang thi công từ trước.' : null}
+        </Text>
+      </Col>
+    </Row>
+  )
 
-  const mobileOverflowItems = [
-    {
-      key: 'refresh',
-      icon: <ReloadOutlined />,
-      label: 'Làm mới',
-      onClick: () => { fetchProjects(); fetchSummary() },
-    },
-    {
-      key: 'view',
-      icon: mobileListView ? <AppstoreOutlined /> : <UnorderedListOutlined />,
-      label: mobileListView ? 'Dạng thẻ' : 'Dạng danh sách',
-      onClick: () => setMobileListView((v) => !v),
-    },
-    ...(canCreateProject
-      ? [{
-          key: 'add',
-          icon: <PlusOutlined />,
-          label: 'Thêm dự án',
-          onClick: handleAdd,
-        }]
-      : []),
-  ]
+  const pager = total > pagination.pageSize && (
+    <div className="pl-pager">
+      <Pagination
+        size={isMobile ? 'small' : 'default'}
+        current={pagination.current}
+        pageSize={pagination.pageSize}
+        total={total}
+        showSizeChanger={false}
+        onChange={(page) => setPagination((p) => ({ ...p, current: page }))}
+      />
+    </div>
+  )
 
-  const yearFilterOptions = Array.from({ length: 5 }, (_, i) => {
-    const y = currentYear - 1 + i
-    return { value: y, label: String(y) }
-  })
+  const renderCards = () => {
+    if (loading && projects.length === 0) {
+      return <Card loading className="pl-card-loading" />
+    }
+    if (projects.length === 0) {
+      return <Empty description="Không có dự án nào khớp bộ lọc" />
+    }
+    if (isMobile) {
+      return (
+        <div className="pl-mobile-list">
+          {projects.map((p) => (
+            <ProjectMobileItem
+              key={p.id}
+              project={p}
+              dense={mobileDense}
+              canEdit={accessFor(p).canEditProject}
+              actions={buildActions(p)}
+              onOpen={openProjectDetail}
+              onOpenWorkspace={openWorkspace}
+              onStatusChange={handleStatusChange}
+            />
+          ))}
+          {pager}
+        </div>
+      )
+    }
+    return (
+      <>
+        <Row gutter={[16, 16]}>
+          {projects.map((p) => (
+            <Col key={p.id} xs={24} sm={12} lg={8} xxl={6}>
+              <ProjectGridCard
+                project={p}
+                canEdit={accessFor(p).canEditProject}
+                actions={buildActions(p)}
+                onOpen={openProjectDetail}
+                onStatusChange={handleStatusChange}
+              />
+            </Col>
+          ))}
+        </Row>
+        {pager}
+      </>
+    )
+  }
 
   return (
-    <div className={isMobile ? 'projects-page-mobile projects-page-mobile--compact' : undefined} style={isMobile ? undefined : { padding: '0 4px' }}>
-      {isMobile && (
-        <>
-          <div className="pl-compact-stats">
-            <button
-              type="button"
-              className={`pl-compact-stats__total${!filters.status && !filters.behind_schedule ? ' is-active' : ''}`}
-              style={{
-                border: 0,
-                background: 'transparent',
-                cursor: 'pointer',
-                padding: 0,
-              }}
-              onClick={() => handleStatCardClick('all')}
-            >
-              {summaryLoading ? '…' : (kpi?.total_projects ?? '—')} DA
-            </button>
-            {mobileKpiChips.map((item) => {
-              const active = filters.status === item.key
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  className={`pl-compact-stats__chip${active ? ' is-active' : ''}`}
-                  style={{
-                    color: item.color,
-                    borderColor: active ? item.color : '#e2e8f0',
-                    background: active ? item.bg : '#fff',
-                  }}
-                  onClick={() => handleStatCardClick(item.key)}
-                >
-                  <strong>{summaryLoading ? '…' : item.value}</strong>
-                  <span>{item.label}</span>
-                </button>
-              )
-            })}
-          </div>
+    <div className={`projects-page${isMobile ? ' is-mobile' : ''}`}>
+      <StatCards
+        loading={summaryLoading && !kpi}
+        items={statItems}
+        activeKey={statActiveKey}
+        onItemClick={handleStatClick}
+      />
 
-          <div className="pl-mobile-controls">
-            <div className="pl-compact-bar">
-              <div className="pl-compact-bar__left">
-                <Select
-                  value={filters.year}
-                  onChange={(v) => {
-                    setFilters((f) => ({ ...f, year: v ?? null }))
-                    setPagination((p) => ({ ...p, current: 1 }))
-                  }}
-                  style={{ width: 88 }}
-                  size="small"
-                  allowClear
-                  placeholder="Năm"
-                  options={yearFilterOptions}
-                  popupMatchSelectWidth={false}
-                />
-              </div>
-              <div className="pl-compact-bar__actions">
-                <Button
-                  type="text"
-                  size="small"
-                  className={showMobileSearch || mobileFiltersActive ? 'is-active' : undefined}
-                  icon={showMobileSearch ? <CloseOutlined /> : <SearchOutlined />}
-                  onClick={() => setShowMobileSearch((prev) => !prev)}
-                  aria-label="Tìm kiếm / bộ lọc"
-                />
-                <Dropdown menu={{ items: mobileOverflowItems }} trigger={['click']} placement="bottomRight">
-                  <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
-                </Dropdown>
-              </div>
-            </div>
-
-            {showMobileSearch && (
-              <div className="pl-mobile-filters">
-                <Input
-                  prefix={<SearchOutlined />}
-                  placeholder="Tìm mã, tên dự án..."
-                  allowClear
-                  value={filters.search}
-                  onChange={(e) => {
-                    setFilters((f) => ({ ...f, search: e.target.value, focus_id: null }))
-                    setPagination((p) => ({ ...p, current: 1 }))
-                  }}
-                />
-                <Select
-                  placeholder="Lọc trạng thái"
-                  allowClear
-                  style={{ width: '100%' }}
-                  value={filters.status}
-                  onChange={(v) => {
-                    setFilters((f) => ({ ...f, status: v ?? null, behind_schedule: false }))
-                    setPagination((p) => ({ ...p, current: 1 }))
-                  }}
-                  options={PROJECT_STATUS_OPTIONS}
-                />
-                <Select
-                  style={{ width: '100%' }}
-                  value={filters.month}
-                  allowClear
-                  placeholder="Tất cả các tháng"
-                  onChange={(v) => {
-                    setFilters((f) => ({ ...f, month: v ?? null }))
-                    setPagination((p) => ({ ...p, current: 1 }))
-                  }}
-                  options={Array.from({ length: 12 }, (_, i) => ({
-                    value: i + 1,
-                    label: `Tháng ${i + 1}`,
-                  }))}
-                />
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {total} dự án
-                </Text>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      <Card
-        className={isMobile ? 'projects-mobile-list-card' : undefined}
-        bordered={!isMobile}
-        styles={isMobile ? { body: { padding: 0, background: 'transparent' } } : undefined}
-        title={
-          isMobile ? null : (
-          <Space wrap size={8}>
-            <Space size={6}>
-              <ProjectOutlined />
-              <span>Dự án</span>
-            </Space>
-          </Space>
-          )
-        }
-        extra={
-          isMobile ? null : (
-          <Space wrap>
-            <Button
-              type={viewMode === 'table' ? 'primary' : 'default'}
-              icon={viewMode === 'table' ? <AppstoreOutlined /> : <UnorderedListOutlined />}
-              onClick={() => setViewMode(viewMode === 'table' ? 'card' : 'table')}
-            >
-              {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
-            </Button>
-            <ReloadButton onClick={() => { fetchProjects(); fetchSummary() }} />
-            {canCreateProject && (
-              <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
-                Thêm dự án
-              </Button>
-            )}
-          </Space>
-          )
-        }
-      >
-        {/* KPI — desktop */}
-        {!isMobile && (
-        <StatCards
-          loading={summaryLoading}
-          activeKey={filters.status || (filters.behind_schedule ? null : 'all')}
-          onItemClick={handleStatCardClick}
-          items={[
-            { key: 'all', label: 'Tổng dự án', value: kpi?.total_projects ?? '—', tone: 'info', icon: <ProjectOutlined /> },
-            { key: 'planning', label: 'Lên kế hoạch', value: kpi?.by_status?.planning ?? 0, tone: 'neutral', icon: <FundProjectionScreenOutlined /> },
-            { key: 'in_progress', label: 'Đang thực hiện', value: kpi?.in_progress ?? '—', tone: 'info', icon: <SyncOutlined /> },
-            { key: 'pending_acceptance', label: 'Chờ nghiệm thu', value: kpi?.by_status?.pending_acceptance ?? 0, tone: 'warning', icon: <ClockCircleOutlined /> },
-            { key: 'accepted', label: 'Đã nghiệm thu', value: kpi?.by_status?.accepted ?? 0, tone: 'success', icon: <CheckCircleOutlined /> },
-            { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, tone: 'neutral', icon: <CloseCircleOutlined /> },
-          ]}
-        />
-        )}
-
-        {/* Filter inline — desktop */}
-        {!isMobile && (
-        <Row gutter={[12, 8]} style={{ marginBottom: 16 }} align="middle">
-          <Col xs={24} sm={12} md={8}>
-            <Input
-              prefix={<SearchOutlined />}
-              placeholder="Tìm mã, tên dự án..."
-              allowClear
-              value={filters.search}
-              onChange={(e) => {
-                setFilters((f) => ({ ...f, search: e.target.value, focus_id: null }))
-                setPagination((p) => ({ ...p, current: 1 }))
-              }}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={6}>
-            <Select
-              placeholder="Lọc trạng thái"
-              allowClear
-              style={{ width: '100%' }}
-              value={filters.status}
-              onChange={(v) => {
-                setFilters((f) => ({ ...f, status: v ?? null, behind_schedule: false }))
-                setPagination((p) => ({ ...p, current: 1 }))
-              }}
-              options={PROJECT_STATUS_OPTIONS}
-            />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Select
-              style={{ width: '100%' }}
-              value={filters.year}
-              placeholder="Tất cả"
-              allowClear
-              onChange={(v) => {
-                setFilters((f) => ({ ...f, year: v ?? null }))
-                setPagination((p) => ({ ...p, current: 1 }))
-              }}
-              options={yearFilterOptions}
-            />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Select
-              style={{ width: '100%' }}
-              value={filters.month}
-              allowClear
-              placeholder="Tất cả các tháng"
-              onChange={(v) => {
-                setFilters((f) => ({ ...f, month: v ?? null }))
-                setPagination((p) => ({ ...p, current: 1 }))
-              }}
-              options={Array.from({ length: 12 }, (_, i) => ({
-                value: i + 1,
-                label: `Tháng ${i + 1}`,
-              }))}
-            />
-          </Col>
-          <Col>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {total} dự án
-            </Text>
-          </Col>
-        </Row>
-        )}
-
-        {/* Card Grid View */}
-        {viewMode === 'card' ? (
-          loading ? (
-            isMobile ? (
-              <div className="pl-mobile-list-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {[1, 2, 3].map((i) => (
-                  <Card
-                    key={i}
-                    loading
-                    style={{ borderRadius: 12, borderLeft: '4px solid #d9d9d9' }}
-                  />
-                ))}
-              </div>
-            ) : (
-              <Row gutter={[16, 16]}>
-                {[1, 2, 3].map((i) => (
-                  <Col key={i} xs={24} sm={12} lg={8}>
-                    <Card loading style={{ height: 200 }} />
-                  </Col>
-                ))}
-              </Row>
-            )
-          ) : projects.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '48px 0', color: '#999' }}>
-              Không có dự án nào
-            </div>
-          ) : (
-            <>
-              {isMobile ? (
-                <div className="pl-mobile-list-wrap">
-                  {mobileListView ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {projects.map((project) => (
-                        <MobileProjectListRow key={project.id} project={project} />
-                      ))}
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {projects.map((project) => (
-                        <MobileProjectCard key={project.id} project={project} />
-                      ))}
-                    </div>
-                  )}
-                  {total > pagination.pageSize && (
-                    <div style={{ textAlign: 'center', marginTop: 12 }}>
-                      <Space>
-                        <Button
-                          size="small"
-                          disabled={pagination.current === 1}
-                          onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
-                        >
-                          Trước
-                        </Button>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {pagination.current}/{Math.ceil(total / pagination.pageSize)}
-                        </Text>
-                        <Button
-                          size="small"
-                          disabled={pagination.current >= Math.ceil(total / pagination.pageSize)}
-                          onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
-                        >
-                          Sau
-                        </Button>
-                      </Space>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <Row gutter={[16, 16]}>
-                    {projects.map((project) => (
-                      <Col key={project.id} xs={24} sm={12} lg={8}>
-                        <ProjectCard project={project} />
-                      </Col>
-                    ))}
-                  </Row>
-                  {total > pagination.pageSize && (
-                    <div style={{ textAlign: 'right', marginTop: 16 }}>
-                      <Space>
-                        <Button
-                          disabled={pagination.current === 1}
-                          onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
-                        >
-                          Trước
-                        </Button>
-                        <Text type="secondary">
-                          Trang {pagination.current} / {Math.ceil(total / pagination.pageSize)}
-                        </Text>
-                        <Button
-                          disabled={pagination.current >= Math.ceil(total / pagination.pageSize)}
-                          onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
-                        >
-                          Sau
-                        </Button>
-                      </Space>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          )
-        ) : (
-          /* Table View */
+      <Card className="pl-main-card" styles={isMobile ? { body: { padding: 10 } } : undefined}>
+        {toolbar}
+        {filterPanel}
+        <div className="pl-count">
+          <Text type="secondary">{total} dự án</Text>
+        </div>
+        {viewMode === 'table' && !isMobile ? (
           <Table
             rowKey="id"
             loading={loading}
             columns={columns}
             dataSource={projects}
-            scroll={{ x: 1364 }}
+            scroll={{ x: 1380 }}
+            onRow={(record) => ({ onDoubleClick: () => openWorkspace(record) })}
             pagination={{
               current: pagination.current,
               pageSize: pagination.pageSize,
@@ -1569,10 +924,10 @@ const Projects = () => {
               showTotal: (t) => `Tổng ${t} dự án`,
               onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
             }}
-            rowClassName={(record) =>
-              `project-row-${record.status}${record.is_pinned ? ' project-row-pinned' : ''}`
-            }
+            rowClassName={(record) => (record.is_pinned ? 'project-row-pinned' : '')}
           />
+        ) : (
+          renderCards()
         )}
       </Card>
 
@@ -1583,181 +938,25 @@ const Projects = () => {
         </button>
       )}
 
-      {/* Form Drawer — đồng bộ kiểu thao tác với trang Sửa chữa */}
-      <Drawer
-        className={isMobile ? 'project-mobile-form-drawer' : undefined}
-        title={editingProject ? 'Cập nhật dự án' : 'Thêm dự án mới'}
-        open={modalVisible}
-        onClose={() => {
-          setModalVisible(false)
-          setEditingProject(null)
-          form.resetFields()
-          resetBuildingPicker()
-          resetModalState()
-        }}
-        placement={isMobile ? 'bottom' : 'right'}
-        height={isMobile ? '94%' : undefined}
-        width={isMobile ? '100%' : 'min(720px, 96vw)'}
-        destroyOnClose
-        footer={
-          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
-            <Button
-              onClick={() => {
-                setModalVisible(false)
-                setEditingProject(null)
-                form.resetFields()
-                resetBuildingPicker()
-                resetModalState()
-              }}
-            >
-              Đóng
-            </Button>
-            <Button type="primary" onClick={() => form.submit()}>
-              Lưu
-            </Button>
-          </Space>
-        }
-      >
-        <Form form={form} layout="vertical" onFinish={handleSubmit}>
-          <Row gutter={16}>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="code" label="Mã dự án" rules={[{ required: true, message: 'Nhập mã dự án' }]}>
-                <Input placeholder="VD: DA-2026-001" />
-              </Form.Item>
-            </Col>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="name" label="Tên dự án" rules={[{ required: true, message: 'Nhập tên dự án' }]}>
-                <Input placeholder="Tên công trình dự án" />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item name="building_name" label="Tên công trình">
-            <AutoComplete
-              options={buildingSuggestOptions}
-              placeholder="Tìm hoặc nhập tên công trình"
-              allowClear
-              filterOption={(inputValue, option) =>
-                String(option?.value ?? '')
-                  .toLowerCase()
-                  .includes(String(inputValue || '').toLowerCase().trim())
-              }
-              onSelect={applyAddressFromBuildingName}
-              onChange={handleBuildingNameChange}
-            />
-          </Form.Item>
-
-          <Form.Item
-            name="address"
-            label="Địa chỉ"
-            extra="Công trình có sẵn: tự lấy địa chỉ. Công trình mới: nhập tay."
-          >
-            <Input placeholder="Địa chỉ công trình" />
-          </Form.Item>
-
-          <Row gutter={16}>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="contact_person" label="Người liên hệ">
-                <Input placeholder="Nhập tên người liên hệ" />
-              </Form.Item>
-            </Col>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="contact_phone" label="Số điện thoại">
-                <Input placeholder="Nhập số điện thoại" />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={16}>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="start_date" label="Ngày bắt đầu">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-              </Form.Item>
-            </Col>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="planned_end_date" label="Ngày kết thúc dự kiến">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={16}>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="status" label="Trạng thái">
-                <Select options={PROJECT_STATUS_OPTIONS} />
-              </Form.Item>
-            </Col>
-            <Col span={isMobile ? 24 : 12}>
-              <Form.Item name="project_manager" label="Quản lý dự án">
-                <Select
-                  placeholder="Chọn người quản lý"
-                  allowClear={user?.role !== 'project_manager' && user?.role !== 'technician'}
-                  disabled={user?.role === 'project_manager' || user?.role === 'technician'}
-                  showSearch
-                  optionFilterProp="label"
-                  options={projectManagerOptions}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item name="work_scope" label="Phạm vi công việc">
-            <TextArea rows={2} placeholder="Mô tả phạm vi thi công / triển khai" />
-          </Form.Item>
-
-          <Form.Item name="description" label="Mô tả">
-            <TextArea rows={2} />
-          </Form.Item>
-
-          <Form.Item
-            label="Tài liệu đính kèm"
-            extra="File lưu riêng theo dự án, hiển thị trong tab Tài liệu (Công việc = tên dự án)"
-          >
-            {editingProject && existingFiles.length > 0 && (
-              <div style={{ marginBottom: 8 }}>
-                {existingFiles
-                  .filter((file) => !filesToDelete.includes(file.id))
-                  .map((file) => (
-                    <div
-                      key={file.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: 4,
-                        padding: '4px 8px',
-                        background: '#fafafa',
-                        borderRadius: 6,
-                      }}
-                    >
-                      <Text ellipsis style={{ flex: 1, marginRight: 8 }}>
-                        {file.name}
-                      </Text>
-                      <Button
-                        type="link"
-                        danger
-                        size="small"
-                        onClick={() => setFilesToDelete((prev) => [...prev, file.id])}
-                      >
-                        Xóa
-                      </Button>
-                    </div>
-                  ))}
-              </div>
-            )}
-            <Upload
-              multiple
-              beforeUpload={() => false}
-              fileList={pendingFiles}
-              onChange={({ fileList }) => setPendingFiles(fileList)}
-            >
-              <Button icon={<PaperClipOutlined />}>
-                {editingProject ? 'Thêm / thay file' : 'Chọn file'}
-              </Button>
-            </Upload>
-          </Form.Item>
-        </Form>
-      </Drawer>
+      <ProjectFormDrawer
+        open={formOpen}
+        form={form}
+        editingProject={editingProject}
+        isMobile={isMobile}
+        lockOwnManager={lockOwnManager}
+        projectManagerOptions={projectManagerOptions}
+        buildingSuggestOptions={buildingSuggestOptions}
+        existingFiles={existingFiles}
+        filesToDelete={filesToDelete}
+        pendingFiles={pendingFiles}
+        onPendingFilesChange={setPendingFiles}
+        onMarkFileDelete={(id) => setFilesToDelete((prev) => [...prev, id])}
+        onBuildingSelect={applyAddressFromBuildingName}
+        onBuildingChange={handleBuildingNameChange}
+        onSubmit={handleSubmit}
+        onClose={closeForm}
+        submitting={submitting}
+      />
 
       <ProjectDetailModal
         open={detailOpen}
@@ -1770,23 +969,17 @@ const Projects = () => {
           setDetailProject(null)
           setDetailFiles([])
         }}
-        canEdit={detailProject ? !!projectAccessFor(detailProject).canEditProject : false}
+        canEdit={detailProject ? !!accessFor(detailProject).canEditProject : false}
         onEdit={(p) => handleEdit(p)}
-        onOpenWorkspace={(p) => {
-          if (p?.id) navigate(`/projects/${p.id}`)
-        }}
+        onOpenWorkspace={(p) => p?.id && openWorkspace(p)}
       />
 
       <Drawer
         className={isMobile ? 'project-mobile-form-drawer' : undefined}
-        title={
-          documentsModalProject
-            ? `Tài liệu — ${documentsModalProject.name}`
-            : 'Tài liệu dự án'
-        }
-        open={!!documentsModalProject}
+        title={documentsProject ? `Tài liệu — ${documentsProject.name}` : 'Tài liệu dự án'}
+        open={!!documentsProject}
         onClose={() => {
-          setDocumentsModalProject(null)
+          setDocumentsProject(null)
           setProjectDocuments([])
         }}
         placement={isMobile ? 'bottom' : 'right'}
@@ -1795,22 +988,8 @@ const Projects = () => {
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
-            <Button
-              onClick={() => {
-                setDocumentsModalProject(null)
-                setProjectDocuments([])
-              }}
-            >
-              Đóng
-            </Button>
-            <Button
-              type="primary"
-              onClick={() => {
-                if (documentsModalProject?.id) {
-                  navigate(`/projects/${documentsModalProject.id}`)
-                }
-              }}
-            >
+            <Button onClick={() => setDocumentsProject(null)}>Đóng</Button>
+            <Button type="primary" onClick={() => documentsProject?.id && openWorkspace(documentsProject)}>
               Mở dự án
             </Button>
           </Space>
@@ -1824,12 +1003,7 @@ const Projects = () => {
           pagination={projectDocuments.length > 10 ? { pageSize: 10 } : false}
           locale={{ emptyText: 'Chưa có tài liệu' }}
           columns={[
-            {
-              title: 'Loại',
-              dataIndex: 'doc_type',
-              width: 110,
-              render: () => getOptionLabel(DOC_TYPE_OPTIONS, 'file'),
-            },
+            { title: 'Loại', dataIndex: 'doc_type', width: 110, render: () => getOptionLabel(DOC_TYPE_OPTIONS, 'file') },
             { title: 'Tên', dataIndex: 'name', ellipsis: true },
             {
               title: 'Mở',

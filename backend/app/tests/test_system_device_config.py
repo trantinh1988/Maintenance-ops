@@ -1,5 +1,6 @@
 import os
 import time
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import SimpleTestCase, TransactionTestCase
@@ -70,7 +71,8 @@ class SystemDeviceConfigApiTests(TransactionTestCase):
             'note': '  Gọi ngoài giờ  ',
         }, format='json')
         self.assertEqual(created.status_code, 201, created.data)
-        self.assertEqual(created.data['password'], 'secret-1')
+        self.assertNotIn('password', created.data)
+        self.assertTrue(created.data['has_password'])
         self.assertEqual(created.data['note'], 'Gọi ngoài giờ')
         self.assertIsNone(created.data['port'])
         item_id = created.data['id']
@@ -83,6 +85,7 @@ class SystemDeviceConfigApiTests(TransactionTestCase):
         listed = self.client.get('/api/system-device-configs/', {'search': 'dau ghi 192.168'})
         self.assertEqual(listed.status_code, 200)
         self.assertEqual(listed.data['count'], 1)
+        self.assertNotIn('password', listed.data['results'][0])
 
         unlinked = self.client.post('/api/system-device-configs/', {
             'site_name': 'Bệnh viện Đa khoa',
@@ -104,7 +107,35 @@ class SystemDeviceConfigApiTests(TransactionTestCase):
         self.assertEqual(patched.status_code, 200, patched.data)
         self.assertEqual(patched.data['port'], 554)
         self.assertEqual(patched.data['username'], 'root')
-        self.assertEqual(patched.data['password'], 'secret-1')
+        revealed = self.client.post(f'/api/system-device-configs/{item_id}/reveal/')
+        self.assertEqual(revealed.status_code, 200)
+        self.assertEqual(revealed.data['password'], 'secret-1')
+
+    def _make_item(self):
+        return self.client.post('/api/system-device-configs/', {
+            'site_name': 'Bệnh viện Đa khoa',
+            'system_type': self.system.id,
+            'device_name': 'NVR',
+            'host': '10.0.0.9',
+            'username': 'admin',
+            'password': 'pw-9',
+        }, format='json').data['id']
+
+    def test_export_with_secrets_needs_edit_permission(self):
+        self._make_item()
+        listed = self.client.get('/api/system-device-configs/', {'with_secrets': '1'})
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.data['results'][0]['password'], 'pw-9')
+
+        def view_only(user, module, action='view'):
+            return module == 'resources_system_config' and action == 'view'
+
+        with patch('app.permissions.user_has_module_action', view_only),                 patch('app.system_config_views.user_has_module_action', view_only):
+            plain = self.client.get('/api/system-device-configs/')
+            self.assertEqual(plain.status_code, 200, plain.data)
+            self.assertNotIn('password', plain.data['results'][0])
+            denied = self.client.get('/api/system-device-configs/', {'with_secrets': '1'})
+            self.assertEqual(denied.status_code, 403)
 
 
 class XlsxTicketTests(SimpleTestCase):

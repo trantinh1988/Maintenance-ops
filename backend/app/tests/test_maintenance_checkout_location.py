@@ -15,6 +15,7 @@ from app.models import (
     User,
 )
 from app.services.staff_presence_service import resolve_asset_live_location
+from app.services.warehouse_attention import ATTENTION_WORK_DONE, attention_codes
 from django.utils import timezone
 
 from app.services.warehouse_service import (
@@ -289,7 +290,7 @@ class MaintenanceCheckoutLocationTests(TestCase):
         self.assertEqual(loc['display_name'], 'Công trình thi công cuối')
         self.assertNotEqual(loc.get('building_name'), self.maint_building.name)
 
-    def test_advance_moves_open_construction_checkout_to_next_work(self):
+    def test_completed_construction_keeps_slip_and_flags_work_done(self):
         done = ConstructionWork.objects.create(
             name='Thi công hoàn thành',
             building_name='Công trình thi công A',
@@ -329,11 +330,12 @@ class MaintenanceCheckoutLocationTests(TestCase):
         updated = advance_assets_after_construction_work_completed(done)
 
         movement.refresh_from_db()
+        # Phiếu không bị sửa ngầm sang hạng mục kế tiếp; thủ kho thấy "Việc đã xong" để thu hồi / chuyển
         self.assertEqual(updated, 1)
-        self.assertEqual(movement.construction_work_id, nxt.id)
-        self.assertEqual(movement.purpose_label, 'Thi công Công trình thi công B')
-        self.assertIsNotNone(movement.expected_return_at)
-        self.assertEqual(movement.expected_return_at.date(), date(2026, 9, 30))
+        self.assertEqual(movement.construction_work_id, done.id)
+        self.assertEqual(timezone.localtime(movement.expected_return_at).date(), date(2026, 9, 29))
+        self.assertIn(ATTENTION_WORK_DONE, attention_codes(movement))
+        self.assertNotEqual(nxt.id, movement.construction_work_id)
 
     def test_locked_maintenance_stays_when_next_maintenance_exists(self):
         done = PersonnelTask.objects.create(
@@ -393,14 +395,14 @@ class MaintenanceCheckoutLocationTests(TestCase):
         movement.refresh_from_db()
         loc = resolve_asset_live_location(asset, on_date=self.on_date)
 
-        self.assertEqual(updated, 0)
+        self.assertEqual(updated, 1)
         self.assertEqual(movement.building_id, self.maint_building.id)
         self.assertEqual(loc['display_name'], self.maint_building.name)
         self.assertNotEqual(loc['display_name'], nxt_building.name)
         self.assertEqual(loc['source_label'], 'Cố định tại công trình')
         self.assertTrue(loc['location_locked'])
 
-    def test_unlocked_maintenance_advances_to_next_site(self):
+    def test_unlocked_maintenance_keeps_slip_site_after_task_done(self):
         done = PersonnelTask.objects.create(
             building=self.maint_building,
             work_type='maintenance',
@@ -447,9 +449,11 @@ class MaintenanceCheckoutLocationTests(TestCase):
         movement.refresh_from_db()
 
         self.assertEqual(updated, 1)
-        self.assertEqual(movement.building_id, nxt_building.id)
-        self.assertEqual(movement.personnel_task_id, nxt.id)
-        self.assertFalse(movement.location_locked)
+        self.assertEqual(movement.building_id, self.maint_building.id)
+        self.assertEqual(movement.personnel_task_id, done.id)
+        self.assertIn(ATTENTION_WORK_DONE, attention_codes(movement))
+        # Lịch hôm nay của người giữ là công trình kế tiếp → gợi ý "Theo lịch", không đổi phiếu
+        self.assertNotEqual(nxt.building_id, movement.building_id)
 
     def test_locked_construction_stays_on_slip_site(self):
         done = ConstructionWork.objects.create(
@@ -500,7 +504,7 @@ class MaintenanceCheckoutLocationTests(TestCase):
         movement.refresh_from_db()
         loc = resolve_asset_live_location(asset, on_date=self.on_date)
 
-        self.assertEqual(updated, 0)
+        self.assertEqual(updated, 1)
         self.assertEqual(movement.construction_work_id, done.id)
         self.assertEqual(loc['display_name'], 'Công trình ghim')
         self.assertEqual(loc['source_label'], 'Cố định tại công trình')

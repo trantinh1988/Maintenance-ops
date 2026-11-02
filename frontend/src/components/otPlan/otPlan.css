@@ -1,0 +1,137 @@
+/* Ô Tăng ca trên lưới phân công (đặc tả OT 6.2). Màu: --app-ot* (index.css). */
+
+.ot-cell {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+/* N 19h: ca ngày + tối OT — chữ ca lên trên, giờ OT ở dưới */
+.ot-cell--day-ot .assignment-shift-cell {
+  background: var(--app-ot-soft);
+  border-color: var(--app-ot);
+  padding-bottom: 9px;
+}
+
+/* 20h: chỉ làm OT (không có ca ngày) */
+.ot-cell--only .assignment-shift-cell {
+  background: var(--app-ot-mid);
+  border-color: var(--app-ot);
+  color: transparent;
+}
+
+/* ?: có OT, chưa chốt giờ */
+.ot-cell--unknown .assignment-shift-cell {
+  border: 1px dashed var(--app-ot);
+  padding-bottom: 9px;
+}
+
+.ot-cell__tag {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  color: var(--app-ot);
+  pointer-events: none;
+}
+
+.ot-cell--only .ot-cell__tag {
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 10px;
+}
+
+.ot-cell__moon {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid var(--app-ot);
+  border-radius: 50%;
+  background: var(--app-surface);
+  color: var(--app-ot);
+  font-size: 9px;
+  line-height: 13px;
+  cursor: pointer;
+  opacity: 0;
+  z-index: 2;
+}
+
+.ot-cell:hover .ot-cell__moon,
+.ot-cell:focus-within .ot-cell__moon {
+  opacity: 1;
+}
+
+/* Điện thoại: giữ ngón tay trên ô thay cho nút 🌙 */
+@media (hover: none) {
+  .ot-cell__moon {
+    display: none;
+  }
+}
+
+.ot-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.ot-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ot-legend__swatch {
+  display: inline-block;
+  min-width: 30px;
+  padding: 1px 4px;
+  border: 1px solid var(--app-ot);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--app-ot);
+}
+
+.ot-legend__swatch--day-ot {
+  background: var(--app-ot-soft);
+}
+
+.ot-legend__swatch--only {
+  background: var(--app-ot-mid);
+}
+
+.ot-legend__swatch--unknown {
+  border-style: dashed;
+}
+
+.ot-legend__hint {
+  font-style: italic;
+}
+
+.ot-plan-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ot-plan-modal__label {
+  margin-top: 4px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.ot-plan-modal__hint {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}

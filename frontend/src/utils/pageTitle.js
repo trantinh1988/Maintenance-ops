@@ -1,6 +1,6 @@
 export const APP_TITLE = 'Bảo trì & Dự án - GBC'
 export const APP_BRAND_SHORT = 'GBC'
-export const HOME_PAGE_HEADING = 'Dashboard'
+export const HOME_PAGE_HEADING = 'Hôm nay'
 export const LOGIN_FORM_TITLE = 'Hệ thống Quản lý Bảo trì & Dự án'
 export const LOGIN_FORM_SUBTITLE = 'Vui lòng đăng nhập vào hệ thống'
 
@@ -41,6 +41,9 @@ export function resolvePageTitle(pathname) {
   if (/^\/buildings\/[^/]+\/systems\/[^/]+/.test(pathname)) {
     return 'Chi tiết Hệ thống'
   }
+  if (/^\/buildings\/[^/]+\/activity/.test(pathname)) {
+    return 'Tổng hợp công trình'
+  }
   if (/^\/buildings\/[^/]+\/dashboard/.test(pathname)) {
     return 'Dashboard công trình'
   }
@@ -56,8 +59,8 @@ export function resolvePageTitle(pathname) {
 
 /** Sắp xếp theo độ dài path giảm dần khi khởi tạo. */
 const ROUTE_ENTRIES = [
-  { path: '/maintenance/warranty-projects', title: 'Công Trình Bảo Hành' },
-  { path: '/maintenance/history', title: 'Lịch Sử Bảo Trì' },
+  { path: '/maintenance/warranty-projects', title: 'Công trình bảo hành' },
+  { path: '/maintenance/history', title: 'Lịch sử bảo trì' },
   { path: '/maintenance/reports', title: 'Biên bản bảo trì' },
   { path: '/maintenance/overview', title: 'Tổng quan bảo trì' },
   { path: '/maintenance/projects', title: 'Kế hoạch bảo trì' },
@@ -71,37 +74,41 @@ const ROUTE_ENTRIES = [
   { path: '/construction-mgmt/overview', title: 'Tổng quan công trình' },
   { path: '/construction-mgmt', title: 'Tổng quan công trình' },
   { path: '/tasks', title: 'Bảng công việc' },
+  { path: '/assistant', title: 'Trợ lý tra cứu' },
   { path: '/assignments/construction', title: 'Hạng mục nhỏ' },
-  { path: '/assignments/add', title: 'Bảo trì' },
-  { path: '/assignments', title: 'Bảo trì' },
+  { path: '/assignments/add', title: 'Điều phối bảo trì' },
+  { path: '/assignments', title: 'Điều phối bảo trì' },
   { path: '/reports/maintenance-completed', title: 'Lịch công tác' },
   { path: '/reports/maintenance-pending', title: 'Lịch công tác' },
   { path: '/reports/equipment', title: 'Lịch công tác' },
   { path: '/reports/employee', title: 'Lịch công tác' },
   { path: '/reports', title: 'Báo Cáo' },
   { path: '/hr/overview', title: 'Tổng quan Nhân sự' },
-  { path: '/hr/attendance', title: 'Chấm Công' },
+  { path: '/hr/attendance', title: 'Chấm công' },
+  { path: '/hr/ot-settings', title: 'Cài đặt OT' },
+  { path: '/hr/ot-review', title: 'Duyệt OT' },
   // Tạm ẩn KPI — chờ phát triển sau
   // { path: '/hr/kpi', title: 'KPI Nhân viên' },
   { path: '/hr', title: 'Nhân viên' },
-  { path: '/materials', title: 'Quản lý vật tư' },
-  { path: '/resources/system-config', title: 'Quản lý cấu hình hệ thống' },
-  { path: '/resources/tools', title: 'Công cụ' },
+  { path: '/materials', title: 'Vật tư' },
+  { path: '/resources/system-config', title: 'Tài khoản thiết bị' },
+  { path: '/resources/tools', title: 'Công cụ kỹ thuật' },
   { path: '/resources/operation', title: 'Hướng dẫn vận hành' },
-  { path: '/resources/system-info', title: 'Tài liệu hệ thống' },
-  { path: '/resources/technical', title: 'Tài liệu theo công trình' },
+  { path: '/resources/system-info', title: 'Tài liệu kỹ thuật' },
+  { path: '/resources/technical', title: 'Hồ sơ công trình' },
   { path: '/users/employee', title: 'Quản trị viên' },
   { path: '/users/admin', title: 'Quản trị viên' },
   { path: '/users', title: 'Quản trị viên' },
-  { path: '/buildings/maintenance-planning', title: 'Công Trình Bảo Trì' },
-  { path: '/buildings/monitoring', title: 'Công Trình Bảo Trì' },
-  { path: '/buildings/dashboard', title: 'Công Trình Bảo Trì' },
-  { path: '/buildings/category', title: 'Công Trình Bảo Trì' },
-  { path: '/buildings/list', title: 'Công Trình Bảo Trì' },
-  { path: '/buildings', title: 'Công Trình Bảo Trì' },
+  { path: '/buildings/maintenance-planning', title: 'Công trình bảo trì' },
+  { path: '/buildings/monitoring', title: 'Công trình bảo trì' },
+  { path: '/buildings/dashboard', title: 'Công trình bảo trì' },
+  { path: '/buildings/category', title: 'Công trình bảo trì' },
+  { path: '/buildings/list', title: 'Công trình bảo trì' },
+  { path: '/buildings', title: 'Công trình bảo trì' },
   { path: '/projects', title: 'Dự án' },
   { path: '/equipment', title: 'Thiết bị bảo trì' },
   { path: '/system/telegram', title: 'Telegram' },
+  { path: '/system/settings', title: 'Cài đặt' },
   { path: '/system/host', title: 'Cấu hình máy chủ' },
   { path: '/backup', title: 'Backup' },
   { path: '/log', title: 'Log' },

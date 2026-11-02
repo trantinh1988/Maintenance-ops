@@ -8,6 +8,26 @@ from typing import Optional, Tuple
 SCHEDULE_STATUS_THRESHOLD = 5
 
 
+def overdue_task_q(as_of: Optional[date] = None):
+    """
+    Công việc quá hạn: quá ngày hạn mà chưa hoàn thành — không chờ rollup gắn status='overdue'
+    (status chỉ được tính lại khi có người sửa dự án hoặc job hằng ngày).
+    """
+    from django.db.models import Q
+
+    as_of = as_of or date.today()
+    return Q(status='overdue') | (Q(due_date__lt=as_of) & ~Q(status='completed') & Q(progress_percent__lt=100))
+
+
+def project_days_remaining(project, as_of: Optional[date] = None) -> Optional[int]:
+    """Số ngày tới hạn kết thúc dự kiến; âm = đã quá hạn. None khi chưa có hạn hoặc đã xong."""
+    if not project.planned_end_date:
+        return None
+    if project.status in ('accepted', 'closed', 'cancelled') or int(project.overall_progress or 0) >= 100:
+        return None
+    return (project.planned_end_date - (as_of or date.today())).days
+
+
 def calc_duration_days(start_date, finish_date) -> Optional[int]:
     if not start_date or not finish_date:
         return None

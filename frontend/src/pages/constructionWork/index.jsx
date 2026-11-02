@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Card } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import './constructionWork.css'
@@ -91,6 +92,17 @@ const ConstructionWorkPage = () => {
     openSingleExport,
   } = useConstructionWork()
 
+  // ?create=1 (nút Tạo nhanh trên header) → mở form thêm, rồi bỏ tham số khỏi URL
+  const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    if (searchParams.get('create') !== '1') return
+    const next = new URLSearchParams(searchParams)
+    next.delete('create')
+    setSearchParams(next, { replace: true })
+    if (canCreate) handleAdd()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, canCreate])
+
   const listProps = {
     data: sortedConstructionWorks,
     users,
@@ -111,6 +123,9 @@ const ConstructionWorkPage = () => {
     return Boolean(
       filters.keyword ||
       filters.status ||
+      filters.due ||
+      filters.overviewMonth ||
+      filters.converted_to_warranty ||
       filters.leader ||
       filters.filterDate ||
       filters.filterMonth ||
@@ -160,7 +175,7 @@ const ConstructionWorkPage = () => {
     <div className={`construction-work-page${isMobile ? ' construction-work-page-mobile construction-work-page-mobile--compact' : ''}`}>
       <ConstructionWorkStatsBar
         statusCounts={statusCounts}
-        activeStatus={filters.status}
+        activeStatus={filters.due || filters.status}
         onStatusClick={handleStatusCardClick}
         isMobile={isMobile}
       />
@@ -227,6 +242,14 @@ const ConstructionWorkPage = () => {
         onEdit={(work) => {
           closeViewModal()
           handleEdit(work)
+        }}
+        onAdvance={async (work) => {
+          await handleComplete(work)
+          handleView(work)
+        }}
+        onConvertToWarranty={(work) => {
+          closeViewModal()
+          openWarrantyModal(work)
         }}
         onPrint={() => openSingleExport('print')}
         onExportExcel={() => openSingleExport('excel')}

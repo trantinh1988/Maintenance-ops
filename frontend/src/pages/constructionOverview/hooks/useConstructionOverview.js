@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
-import api, { getResponseObject } from '../../../utils/api'
+import api, { getApiErrorMessage, getResponseObject } from '../../../utils/api'
 import { useAuthStore } from '../../../store/authStore'
 import { canViewModule } from '../../../utils/permissions'
 import { getStoredOperatingYear } from '../../../utils/apiCache'
@@ -10,6 +10,7 @@ export const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
   label: `Tháng ${i + 1}`,
 }))
 
+/** Một lần gọi GET /construction-overview/ — xem backend services/construction_overview.py */
 export function useConstructionOverview() {
   const user = useAuthStore((s) => s.user)
   const canViewProjects = canViewModule(user, 'projects')
@@ -17,10 +18,11 @@ export function useConstructionOverview() {
 
   const currentYear = dayjs().year()
   const [year, setYear] = useState(() => getStoredOperatingYear(true) || currentYear)
-  const [month, setMonth] = useState(null) // null = tất cả tháng
+  const [month, setMonth] = useState(null) // null = cả năm
   const [loading, setLoading] = useState(false)
-  const [projectKpi, setProjectKpi] = useState(null)
-  const [constructionKpi, setConstructionKpi] = useState(null)
+  const [error, setError] = useState(null)
+  const [data, setData] = useState(null)
+  const requestRef = useRef(0)
 
   const yearOptions = useMemo(() => {
     const years = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1]
@@ -29,46 +31,21 @@ export function useConstructionOverview() {
   }, [currentYear, year])
 
   const fetchOverview = useCallback(async () => {
+    if (!canViewProjects && !canViewConstruction) return
+    const requestId = ++requestRef.current
     setLoading(true)
+    setError(null)
     try {
-      const tasks = []
-      if (canViewProjects) {
-        const projectParams = {}
-        if (year) projectParams.year = year
-        if (month) projectParams.month = month
-        tasks.push(
-          api
-            .get('/projects/kpi-summary/', { params: projectParams })
-            .then((res) => setProjectKpi(getResponseObject(res)))
-            .catch((err) => {
-              console.error('[ConstructionOverview] projects kpi:', err)
-              setProjectKpi(null)
-            })
-        )
-      } else {
-        setProjectKpi(null)
+      const params = { year }
+      if (month) params.month = month
+      const res = await api.get('/construction-overview/', { params })
+      if (requestId === requestRef.current) setData(getResponseObject(res))
+    } catch (err) {
+      if (requestId === requestRef.current) {
+        setError(getApiErrorMessage(err, 'Không tải được số liệu tổng quan'))
       }
-
-      if (canViewConstruction) {
-        const constructionParams = {}
-        if (year) constructionParams.operating_year = year
-        if (month) constructionParams.month = month
-        tasks.push(
-          api
-            .get('/construction-works/kpi-summary/', { params: constructionParams })
-            .then((res) => setConstructionKpi(getResponseObject(res)))
-            .catch((err) => {
-              console.error('[ConstructionOverview] construction kpi:', err)
-              setConstructionKpi(null)
-            })
-        )
-      } else {
-        setConstructionKpi(null)
-      }
-
-      await Promise.all(tasks)
     } finally {
-      setLoading(false)
+      if (requestId === requestRef.current) setLoading(false)
     }
   }, [canViewProjects, canViewConstruction, year, month])
 
@@ -84,8 +61,8 @@ export function useConstructionOverview() {
     yearOptions,
     monthOptions: MONTH_OPTIONS,
     loading,
-    projectKpi,
-    constructionKpi,
+    error,
+    data,
     canViewProjects,
     canViewConstruction,
     refresh: fetchOverview,

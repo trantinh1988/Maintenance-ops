@@ -1,0 +1,658 @@
+/* Tổng quan Quản lý công trình (cov-*) — màu lấy từ biến --app-* và TONE */
+
+.cov-page .ui-page-toolbar {
+  margin-bottom: 12px;
+}
+
+.cov-scope-note {
+  font-size: 12px;
+}
+
+.cov-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.cov-span-8 { grid-column: span 8; min-width: 0; }
+.cov-span-4 { grid-column: span 4; min-width: 0; }
+
+@media (max-width: 1280px) {
+  .cov-span-8 { grid-column: span 12; }
+  .cov-span-4 { grid-column: span 6; }
+}
+
+@media (max-width: 767px) {
+  .cov-grid { gap: 12px; }
+  .cov-span-8,
+  .cov-span-4 { grid-column: span 12; }
+}
+
+.cov-card {
+  height: 100%;
+}
+
+.cov-card .ant-card-body {
+  padding: 12px 14px;
+}
+
+.cov-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cov-card-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-layout);
+  border-radius: 999px;
+  padding: 0 8px;
+  line-height: 20px;
+}
+
+.cov-muted {
+  color: var(--app-text-secondary);
+  font-weight: 400;
+}
+
+/* ---------- chip lọc ---------- */
+.cov-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cov-chip {
+  --chip-tone: var(--app-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  background: var(--app-surface);
+  color: var(--app-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cov-chip strong { font-weight: 600; }
+
+.cov-chip.is-active {
+  border-color: var(--chip-tone);
+  background: color-mix(in srgb, var(--chip-tone) 10%, #fff);
+}
+
+.cov-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chip-tone);
+}
+
+/* ---------- bảng sức khỏe dự án ---------- */
+.cov-health {
+  display: flex;
+  flex-direction: column;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.cov-health-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 2.2fr) minmax(140px, 1.4fr) 56px minmax(90px, 0.9fr) 76px 116px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--app-border);
+  font-size: 13px;
+}
+
+.cov-health-row:not(.is-head) {
+  cursor: pointer;
+}
+
+.cov-health-row:not(.is-head):hover,
+.cov-health-row:not(.is-head):focus-visible {
+  background: var(--app-primary-soft);
+  outline: none;
+}
+
+.cov-health-row.is-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--app-surface);
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  padding-top: 4px;
+}
+
+.cov-health-row .is-num {
+  text-align: right;
+}
+
+.cov-health-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cov-health-name strong {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  font-weight: 600;
+}
+
+.cov-health-name span,
+.cov-health-name em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cov-health-name em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cov-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cov-progress-track {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--app-bg-layout);
+}
+
+.cov-progress-fill {
+  height: 100%;
+  border-radius: 4px;
+}
+
+/* Vạch kế hoạch: đường đứng màu chữ, có viền nền để nổi trên phần tô */
+.cov-progress-plan {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  background: var(--app-text);
+  box-shadow: 0 0 0 1px var(--app-surface);
+  border-radius: 1px;
+}
+
+.cov-progress-value {
+  width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cov-variance {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .cov-health {
+    max-height: none;
+  }
+  .cov-health-row.is-head {
+    display: none;
+  }
+  .cov-health-row {
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+    padding: 10px 4px;
+  }
+  .cov-health-row > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .cov-health-row > :nth-child(6) { grid-column: 2; grid-row: 1; }
+  .cov-health-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .cov-health-row > :nth-child(3) { display: none; }
+  .cov-health-row > :nth-child(4) { grid-column: 1; grid-row: 3; font-size: 12px; }
+  .cov-health-row > :nth-child(5) { grid-column: 2; grid-row: 3; font-size: 12px; }
+}
+
+/* ---------- cần xử lý ---------- */
+.cov-insights {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.cov-insight {
+  --insight-tone: var(--app-text-secondary);
+  width: 100%;
+  display: grid;
+  grid-template-columns: 20px 1fr auto 12px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--insight-tone);
+  border-radius: 8px;
+  background: var(--app-surface);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.cov-insight:hover,
+.cov-insight:focus-visible {
+  background: color-mix(in srgb, var(--insight-tone) 6%, #fff);
+  outline: none;
+}
+
+.cov-insight-icon {
+  color: var(--insight-tone);
+  font-size: 16px;
+}
+
+.cov-insight-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cov-insight-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--app-text);
+}
+
+.cov-insight-msg {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cov-insight-count {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--app-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cov-insight-go {
+  color: var(--app-text-secondary);
+  font-size: 11px;
+}
+
+/* ---------- biểu đồ cột ngày công ---------- */
+.cov-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  margin-bottom: 8px;
+}
+
+.cov-legend i,
+.cov-tip i,
+.cov-dist-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.cov-bars {
+  position: relative;
+  height: 220px;
+  padding-left: 34px;
+}
+
+.cov-bars-grid {
+  position: absolute;
+  inset: 0 0 20px 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.cov-bars-gridline {
+  position: relative;
+  border-top: 1px solid var(--app-border);
+  height: 0;
+}
+
+.cov-bars-gridline span {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: -8px;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cov-bars-cols {
+  position: relative;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cov-bars-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 100%;
+  padding-bottom: 20px;
+  position: relative;
+  cursor: default;
+}
+
+.cov-bars-col:hover {
+  background: color-mix(in srgb, var(--app-primary) 5%, transparent);
+  border-radius: 4px;
+}
+
+.cov-bars-col.is-dim .cov-bars-stack {
+  opacity: 0.35;
+}
+
+.cov-bars-stack {
+  width: min(28px, 70%);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  min-height: 0;
+}
+
+.cov-bars-seg {
+  min-height: 2px;
+  flex-basis: 0;
+}
+
+/* Bo góc 4px ở đầu cột, chân cột vuông trên trục */
+.cov-bars-seg:last-child {
+  border-radius: 4px 4px 0 0;
+}
+
+.cov-bars-label {
+  position: absolute;
+  bottom: 0;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+.cov-bars-label.is-current {
+  color: var(--app-text);
+  font-weight: 700;
+}
+
+.cov-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+/* ---------- mốc sắp tới ---------- */
+.cov-deadlines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.cov-deadline-date {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.cov-deadline {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cov-deadline:hover,
+.cov-deadline:focus-visible {
+  background: var(--app-primary-soft);
+  outline: none;
+}
+
+.cov-deadline-icon {
+  color: var(--app-text-secondary);
+}
+
+.cov-deadline-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cov-deadline-title,
+.cov-deadline-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cov-deadline-title {
+  font-size: 13px;
+}
+
+.cov-deadline-sub {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cov-deadline-progress {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- phân bố trạng thái ---------- */
+.cov-dist + .cov-dist {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+.cov-dist-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.cov-dist-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+
+.cov-dist-seg {
+  min-width: 4px;
+  flex-basis: 0;
+  cursor: pointer;
+}
+
+.cov-dist-seg:first-child { border-radius: 4px 0 0 4px; }
+.cov-dist-seg:last-child { border-radius: 0 4px 4px 0; }
+.cov-dist-seg:only-child { border-radius: 4px; }
+
+.cov-dist-empty {
+  flex: 1;
+  border-radius: 4px;
+  background: var(--app-bg-layout);
+}
+
+.cov-dist-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+
+.cov-dist-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+}
+
+.cov-dist-legend button strong {
+  margin-left: 4px;
+  color: var(--app-text);
+}
+
+.cov-dist-legend button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ---------- tại công trình hôm nay ---------- */
+.cov-sites {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.cov-sites button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(60px, 1fr) 28px;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cov-sites button:hover,
+.cov-sites button:focus-visible {
+  background: var(--app-primary-soft);
+  outline: none;
+}
+
+.cov-site-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.cov-site-name span,
+.cov-site-name em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cov-site-name em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cov-site-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--app-bg-layout);
+}
+
+.cov-site-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.cov-sites strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- theo người phụ trách ---------- */
+.cov-owners {
+  display: flex;
+  flex-direction: column;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.cov-owner-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(var(--owner-cols, 2), 104px);
+  gap: 10px;
+  align-items: center;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--app-border);
+  font-size: 13px;
+}
+
+.cov-owner-row.is-head {
+  position: sticky;
+  top: 0;
+  background: var(--app-surface);
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cov-owner-row .is-num {
+  text-align: right;
+}
+
+.cov-owner-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cov-owner-num {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  justify-content: flex-end;
+}
+
+.cov-owner-alert {
+  font-size: 11px;
+  font-weight: 600;
+}

@@ -1,5 +1,5 @@
 import { Badge, Button, Popconfirm, Space, Table, Tag, Typography, message } from 'antd'
-import { DeleteOutlined, PrinterOutlined, WarningOutlined } from '@ant-design/icons'
+import { DeleteOutlined, PrinterOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   CONDITION_LABELS,
@@ -9,45 +9,6 @@ import {
 } from '../constants'
 
 const { Text } = Typography
-
-export const overdueColumns = [
-  {
-    title: 'Phiếu',
-    dataIndex: 'code',
-    width: 120,
-    render: (v) => <span className="materials-slip-link">{v || '—'}</span>,
-  },
-  {
-    title: 'Vật tư',
-    key: 'a',
-    render: (_, r) => (
-      <Space direction="vertical" size={0}>
-        <span className="materials-asset-name">{r.asset_name}</span>
-        <span className="materials-asset-code">{r.asset_code}</span>
-      </Space>
-    ),
-  },
-  {
-    title: 'Người mượn',
-    dataIndex: 'borrower_name',
-    render: (v) => <Text strong>{v || '—'}</Text>,
-  },
-  {
-    title: 'Hạn trả',
-    dataIndex: 'expected_return_at',
-    render: (v) => (
-      <Text type="danger" strong>
-        {v ? dayjs(v).format('DD/MM/YYYY HH:mm') : '—'}
-      </Text>
-    ),
-  },
-  {
-    title: 'Cảnh báo',
-    key: 'badge',
-    width: 110,
-    render: () => <Tag color="error" icon={<WarningOutlined />}>Quá hạn</Tag>,
-  },
-]
 
 /** Cột gọn cho modal lịch sử 1 thiết bị — tránh cuộn ngang */
 export const assetHistoryColumns = [

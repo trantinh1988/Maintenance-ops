@@ -65,7 +65,7 @@ export const summarizeLaborExports = (records, mapRecord) => {
 export const csvEscape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
 
 /**
- * Chi tiết nhân sự theo từng ngày từ daily_staffing (kèm ca S/C/F từng NV).
+ * Chi tiết nhân sự theo từng ngày từ daily_staffing (kèm ca N/S/C từng NV).
  */
 export const getDailyStaffingDetailRows = (record, { users = [] } = {}) => {
   const days = record?.daily_staffing?.days || []
@@ -104,7 +104,7 @@ export const getDailyStaffingDetailRows = (record, { users = [] } = {}) => {
           name,
           shift,
           shiftLabel: SHIFT_LABEL_FULL[shift] || 'Full',
-          shiftShort: SHIFT_LABEL_SHORT[shift] || 'F',
+          shiftShort: SHIFT_LABEL_SHORT[shift] || 'N',
           weight: weightFromShift(shift),
           displayName: formatNameWithShift(name, shift),
         }
@@ -149,7 +149,7 @@ export const getDailyStaffingDetailRows = (record, { users = [] } = {}) => {
           name,
           shift,
           shiftLabel: SHIFT_LABEL_FULL[shift] || 'Full',
-          shiftShort: SHIFT_LABEL_SHORT[shift] || 'F',
+          shiftShort: SHIFT_LABEL_SHORT[shift] || 'N',
           weight: weightFromShift(shift),
           displayName: formatNameWithShift(name, shift),
         }

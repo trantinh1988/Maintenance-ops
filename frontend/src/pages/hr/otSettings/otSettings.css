@@ -1,0 +1,81 @@
+/* ==================== Nhân sự → Cài đặt OT ==================== */
+.ot-settings-page .ot-card {
+  height: 100%;
+}
+
+.ot-grid {
+  margin-top: 16px;
+}
+
+.ot-save {
+  margin-top: 16px;
+}
+
+.ot-hint {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.ot-muted {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.ot-upcoming {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ot-holidays {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ot-holiday {
+  display: grid;
+  grid-template-columns: 130px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--app-border);
+}
+
+.ot-holiday-date {
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text);
+}
+
+.ot-holiday-name {
+  color: var(--app-text-secondary);
+}
+
+.ot-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.ot-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ot-history-line {
+  font-size: 13px;
+}
+
+.ot-settings-page .ot-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

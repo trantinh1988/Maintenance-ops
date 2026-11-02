@@ -10,6 +10,7 @@ import useIsMobile from '../../../hooks/useIsMobile'
 import { StatCards, StatusTag } from '../../../components/ui'
 import { TONE } from '../../../theme'
 import { isEmployeeTabRole } from '../../../utils/rolePermissions'
+import { SCOPED_ROLES } from '../../../utils/permissions'
 import { PERMISSION_MATRIX_TREE } from '../../../utils/moduleConfig'
 import { PERM_LABELS, resolveIcon } from '../modals/RoleFormModal'
 import {
@@ -22,7 +23,7 @@ import {
 } from '../userAdminUtils'
 import '../usersPage.css'
 
-const ACTION_ORDER = ['view', 'create', 'edit', 'delete']
+const ACTION_ORDER = ['view', 'view_all', 'create', 'edit', 'edit_pay', 'delete']
 
 function flattenModules(nodes = []) {
   return nodes.flatMap((node) => (node.type === 'group' ? flattenModules(node.children) : [node]))
@@ -226,6 +227,38 @@ function RoleDetail({ role, users, actions, onViewAccounts }) {
         </div>
         <RoleActionBar actions={actions} />
       </header>
+
+      <div className="role-detail__scope">
+        <span className="role-section-title">Phạm vi dữ liệu</span>
+        {SCOPED_ROLES.includes(role.code) ? (
+          <span>
+            <StatusTag tone="warning">Chỉ việc của mình</StatusTag>
+            <span className="users-muted">
+              Chỉ thấy việc mình phụ trách hoặc được phân công trong các mục được cấp quyền.
+            </span>
+          </span>
+        ) : (
+          <>
+            <span>
+              <StatusTag tone="info">Toàn bộ</StatusTag>
+              <span className="users-muted">Thấy toàn bộ dữ liệu của mọi mục được cấp quyền Xem.</span>
+            </span>
+            {role.permissions?.tasks?.view && (
+              <span>
+                {role.permissions?.tasks?.view_all
+                  ? <StatusTag tone="info">Bảng công việc: mọi người</StatusTag>
+                  : <StatusTag tone="warning">Bảng công việc: chỉ của mình</StatusTag>}
+                <span className="users-muted">Đổi bằng ô «Xem tất cả» của Bảng công việc.</span>
+              </span>
+            )}
+          </>
+        )}
+        {role.code !== 'admin' && (
+          <span className="users-muted">
+            Riêng sửa tài khoản đăng nhập, sửa quyền vai trò và khôi phục dữ liệu chỉ Quản trị viên làm được.
+          </span>
+        )}
+      </div>
 
       {missing && (
         <div className="role-detail__alert">

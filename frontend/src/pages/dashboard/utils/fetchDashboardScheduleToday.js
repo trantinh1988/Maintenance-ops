@@ -1,9 +1,7 @@
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
 import { computeBackoffUntilMs } from '../../../utils/incidentRepairQuery'
-import { fetchScheduleToday } from './fetchScheduleToday'
-
-const WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY = 'work_schedule_employee_overrides_v1'
+import { WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY } from '../../workSchedule/constants'
 
 const normalizeKeyText = (v) => {
   try {
@@ -51,28 +49,18 @@ function applyEmployeeOverrides(scheduleData) {
   }
 }
 
-/**
- * Soft-realtime path: 1 API nhẹ /dashboard/schedule-today/.
- * Fallback sang fetchScheduleToday nếu endpoint lỗi (deploy lệch phiên bản).
- */
+/** Lịch công tác hôm nay — 1 API nhẹ đã gom theo công trình (cache backend 45 giây). */
 export async function fetchDashboardScheduleToday({ backoffUntilRef } = {}) {
   try {
     const res = await api.get('/dashboard/schedule-today/', {
       params: { cache_ttl: 45 },
       timeout: 20000,
     })
-    const payload = res?.data || {}
-    const items = Array.isArray(payload.items) ? payload.items : []
+    const items = Array.isArray(res?.data?.items) ? res.data.items : []
     return applyEmployeeOverrides(items)
   } catch (err) {
     const backoff = computeBackoffUntilMs(err)
     if (backoff && backoffUntilRef) backoffUntilRef.current = backoff
-    const status = err?.response?.status
-    // 404/405: backend chưa có endpoint → fallback pipeline cũ 1 lần
-    if (status === 404 || status === 405) {
-      console.warn('[Dashboard] schedule-today missing, fallback fetchScheduleToday')
-      return fetchScheduleToday({ backoffUntilRef })
-    }
     throw err
   }
 }

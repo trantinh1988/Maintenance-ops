@@ -36,42 +36,6 @@ class UserService:
         return queryset
     
     @staticmethod
-    def can_user_manage_users(user) -> bool:
-        """
-        Check if user can manage (create/update/delete) other users
-        
-        Args:
-            user: User to check
-            
-        Returns:
-            True if user can manage users, False otherwise
-        """
-        return user.role in [UserRole.ADMIN, UserRole.MANAGER]
-    
-    @staticmethod
-    def can_user_view_user(viewer, target_user) -> bool:
-        """
-        Check if viewer can view target user's information
-        
-        Args:
-            viewer: User trying to view
-            target_user: User being viewed
-            
-        Returns:
-            True if viewer can view target user, False otherwise
-        """
-        # Users can always view themselves
-        if viewer.id == target_user.id:
-            return True
-        
-        # Admin and Manager can view all users
-        if viewer.role in [UserRole.ADMIN, UserRole.MANAGER]:
-            return True
-        
-        # Technicians can only view themselves
-        return False
-    
-    @staticmethod
     def validate_role(role: str) -> bool:
         """
         Validate if role is valid

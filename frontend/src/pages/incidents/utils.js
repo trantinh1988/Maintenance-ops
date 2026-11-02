@@ -57,6 +57,18 @@ export const EMPTY_FILTERS = {
   priority: null,
   status: null,
   search: '',
+  // Thẻ tồn đọng (open | overdue | unassigned | urgent | repeat) — bỏ qua năm / ngày / trạng thái
+  attention: null,
+}
+
+export const INCIDENT_ATTENTIONS = ['open', 'overdue', 'unassigned', 'urgent', 'repeat']
+
+export const INCIDENT_ATTENTION_LABELS = {
+  open: 'Đang mở',
+  overdue: 'Quá hạn',
+  unassigned: 'Chưa phân công',
+  urgent: 'Mức cao / khẩn cấp',
+  repeat: 'Lặp lại trong 90 ngày',
 }
 
 /** Bỏ dấu tiếng Việt để lấy chữ cái viết tắt. */
@@ -211,6 +223,8 @@ export function parseIncidentFiltersFromSearchParams(searchParams) {
   if (dateHydrated) Object.assign(next, dateHydrated)
   const searchParam = searchParams.get('search')
   if (searchParam) next.search = searchParam
+  const attentionParam = searchParams.get('attention')
+  if (attentionParam && INCIDENT_ATTENTIONS.includes(attentionParam)) next.attention = attentionParam
   return next
 }
 
@@ -230,9 +244,14 @@ export function mergeIncidentFiltersFromSearchParams(prev, searchParams) {
   const hasBuilding = searchParams.has('building_ids')
   const hasDates = searchParams.has('start_date') && searchParams.has('end_date')
   const hasSearch = searchParams.has('search')
+  const hasAttention = searchParams.has('attention')
 
   let changed = false
   const next = { ...prev }
+  if (hasAttention && next.attention !== parsed.attention) {
+    next.attention = parsed.attention
+    changed = true
+  }
   if (hasStatus && next.status !== parsed.status) {
     next.status = parsed.status
     changed = true

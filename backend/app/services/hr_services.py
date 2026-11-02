@@ -9,6 +9,7 @@ Gồm 3 service chính:
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import date, datetime, timedelta, time
 from decimal import Decimal
 
@@ -26,7 +27,7 @@ class TimesheetInitService:
     Khởi tạo bảng chấm công mặc định cho một tháng.
 
     Quy tắc mặc định:
-      - Thứ 2 → Thứ 7: FULL (V)
+      - Thứ 2 → Thứ 7: FULL (N)
       - Chủ Nhật: để trống (không tạo bản ghi) → Admin tự điền nếu đi làm CN
       - Ngày nghỉ lễ (PublicHoliday): để trống giống Chủ Nhật
 
@@ -242,6 +243,10 @@ def summarize_year_to_date_attendance(as_of: date | None = None) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. OT SYNC SERVICE
 # ─────────────────────────────────────────────────────────────────────────────
+
+# Luật lọc của lần sync_all đang chạy (theo luồng: gunicorn có thể chạy nhiều request cùng lúc).
+_SYNC_RULES = threading.local()
+
 
 class OTSyncService:
     """
@@ -915,6 +920,7 @@ class OTSyncService:
             .only('id', 'manual_override')
             .first()
         )
+        rules = getattr(_SYNC_RULES, 'value', None)
         # Bản ghi chỉnh tay trên Tab OT — giữ nguyên, vẫn đánh dấu seen để không bị purge
         if existing and existing.manual_override:
             if seen is not None:
@@ -929,6 +935,21 @@ class OTSyncService:
             dkey = cls._display_dedupe_key(employee_id, work_date, building_name, work_type)
             if dkey in display_seen:
                 return False
+
+        # Luật 2026-10-30 (services/ot_sync_rules.py): lưới theo ngày, phiên OT là nguồn chính, không cộng chồng.
+        if rules is not None:
+            allowed, free_minutes = rules.allow(
+                employee_id=employee_id, record_type=source_type, source_id=source_id,
+                day=work_date, row_start=row_start, row_end=row_end,
+            )
+            if not allowed:
+                return False
+            if free_minutes is not None:
+                ot_hours = Decimal(str(round(free_minutes / 60, 2)))
+                gross_hours = ot_hours
+                break_minutes = 0
+                note = f'{note} · trừ giờ trùng việc khác' if note else 'Trừ giờ trùng việc khác cùng ngày'
+        if display_seen is not None:
             display_seen.add(dkey)
 
         if gross_hours is None:
@@ -1589,7 +1610,17 @@ class OTSyncService:
 
     @classmethod
     def sync_all(cls, year: int | None = None, month: int | None = None) -> dict:
-        """Chạy toàn bộ sync từ tất cả nguồn Lịch công tác."""
+        """Chạy toàn bộ sync từ tất cả nguồn Lịch công tác (lọc theo services/ot_sync_rules.py)."""
+        from app.services.ot_sync_rules import SyncRules
+
+        _SYNC_RULES.value = SyncRules(year, month)
+        try:
+            return cls._sync_all(year, month)
+        finally:
+            _SYNC_RULES.value = None
+
+    @classmethod
+    def _sync_all(cls, year: int | None = None, month: int | None = None) -> dict:
         seen: set[tuple] = set()
         # Gộp task trùng (vd. 2 phiếu bảo trì cùng NV/ngày/công trình) — khớp Lịch công tác
         display_seen: set[tuple] = set()

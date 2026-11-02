@@ -1,147 +1,88 @@
 /**
- * HRManagement.jsx — Trang chính module Quản lý Nhân sự
- *
- * Cấu trúc tab:
- *   1. Nhân viên  (EmployeeTab mở rộng với Terminate)
- *   2. Phòng ban  (DepartmentTab tái sử dụng)
+ * Trang Nhân viên (menu Quản lý nhân sự) — 3 tab:
+ *   Nhân viên (nội bộ, có ngày công năm) · Đội ngoài · Phòng ban.
+ * `?tab=` chọn tab, `?id=` mở form đúng người, `?quick=` bật bộ lọc nhanh (link từ Tổng quan Nhân sự).
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import {
-  Card,
-  Tabs,
-  Row,
-  Col,
-  message,
-  Badge,
-} from 'antd'
-import { StatCard } from '../../components/ui'
-import {
-  TeamOutlined,
-  ApartmentOutlined,
-  UserOutlined,
-  StopOutlined,
-  ToolOutlined,
-} from '@ant-design/icons'
-import api, { getResponseData } from '../../utils/api'
+import { Card, Tabs, message } from 'antd'
+import { ApartmentOutlined, TeamOutlined, ToolOutlined } from '@ant-design/icons'
+import api, { getApiErrorMessage, getResponseData } from '../../utils/api'
 import { useModulePermission } from '../../hooks/useModulePermission'
-
-// Tabs
+import { TabLabel } from '../../components/ui'
 import HREmployeeTab from './tabs/HREmployeeTab'
-
-// Reuse existing components từ Users page
-import DepartmentTab     from '../users/tabs/DepartmentTab'
-import UserFormModal     from '../users/modals/UserFormModal'
+import DepartmentTab from '../users/tabs/DepartmentTab'
+import UserFormModal from '../users/modals/UserFormModal'
 import DepartmentFormModal from '../users/modals/DepartmentFormModal'
-import { mergeSystemRoles, permissionsForRoleCode, isEmployeeProfile } from '../../utils/rolePermissions'
+import { mergeSystemRoles, isEmployeeProfile } from '../../utils/rolePermissions'
+import { isActiveEmployee, isExternalDept } from './employeeModel'
+import './hr.css'
 
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const EXTERNAL_DEPT = 'đội ngoài'
-
-const matchExternalDept = (dept) => dept?.toLowerCase?.().trim() === EXTERNAL_DEPT
-const matchInternalDept = (dept) => !matchExternalDept(dept)
-
-// ─── Main component ───────────────────────────────────────────────────────────
+const asList = (res) => {
+  const data = getResponseData(res)
+  return Array.isArray(data) ? data : data?.results || []
+}
 
 const HRManagement = () => {
   const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab      = searchParams.get('tab') || 'employees'
+  const activeTab = searchParams.get('tab') || 'employees'
+  const quick = searchParams.get('quick')
   const { canCreate, canEdit, canDelete } = useModulePermission('hr_employees')
 
-  const [users,       setUsers]       = useState([])
+  const [users, setUsers] = useState([])
   const [departments, setDepartments] = useState([])
-  const [roles,       setRoles]       = useState([])
-  const [loading,     setLoading]     = useState(false)
-
-  // Modal — user
+  const [roles, setRoles] = useState([])
+  const [loading, setLoading] = useState(false)
   const [userModalOpen, setUserModalOpen] = useState(false)
-  const [userModalMode, setUserModalMode] = useState('employee')
-  const [editingUser,   setEditingUser]   = useState(null)
-
-  // Modal — department
+  const [editingUser, setEditingUser] = useState(null)
   const [deptModalOpen, setDeptModalOpen] = useState(false)
-  const [editingDept,   setEditingDept]   = useState(null)
+  const [editingDept, setEditingDept] = useState(null)
 
-  // ─── Fetch ─────────────────────────────────────────────────────────────────
-
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     setLoading(true)
     try {
-      const res  = await api.get('/users/')
-      const data = getResponseData(res)
-      setUsers(Array.isArray(data) ? data : data?.results || [])
-    } catch { message.error('Không tải được danh sách nhân viên') }
-    finally { setLoading(false) }
-  }
+      setUsers(asList(await api.get('/users/')))
+    } catch {
+      message.error('Không tải được danh sách nhân viên')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
-  const fetchDepartments = async () => {
+  const fetchDepartments = useCallback(async () => {
     try {
-      const res  = await api.get('/departments/')
-      const data = getResponseData(res)
-      setDepartments(Array.isArray(data) ? data : data?.results || [])
-    } catch {}
-  }
-
-  const fetchRoles = async () => {
-    try {
-      const res  = await api.get('/roles/')
-      const data = getResponseData(res)
-      setRoles(Array.isArray(data) ? data : data?.results || [])
-    } catch {}
-  }
+      setDepartments(asList(await api.get('/departments/')))
+    } catch {
+      message.error('Không tải được danh sách phòng ban')
+    }
+  }, [])
 
   useEffect(() => {
     fetchUsers()
     fetchDepartments()
-    fetchRoles()
-  }, [])
+    api.get('/roles/').then((res) => setRoles(asList(res))).catch(() => {})
+  }, [fetchUsers, fetchDepartments])
 
-  // ─── Stats ─────────────────────────────────────────────────────────────────
+  // Hồ sơ nhân viên có mã NV. Tài khoản đăng nhập (tab Quản trị) không vào danh sách.
+  const employees = useMemo(() => users.filter(isEmployeeProfile), [users])
+  const internal = useMemo(() => employees.filter((e) => !isExternalDept(e.department)), [employees])
+  const external = useMemo(() => employees.filter((e) => isExternalDept(e.department)), [employees])
 
-  // Hồ sơ nhân viên có mã NV. Tài khoản tạo từ Quản trị (kể cả vai trò kỹ thuật viên, không mã NV) không vào danh sách.
-  const employees         = users.filter(isEmployeeProfile)
-  const internalEmployees = employees.filter(e => matchInternalDept(e.department))
-  const externalEmployees = employees.filter(e => matchExternalDept(e.department))
-
-  // Stats cards — chỉ tính nhân viên nội bộ (không bao gồm Đội ngoài) để khớp với tab "Nhân viên"
-  const activeEmp     = internalEmployees.filter(e => e.status === 'active' && !e.is_terminated)
-  const terminatedEmp = internalEmployees.filter(e => e.is_terminated)
-  const probationEmp  = internalEmployees.filter(e => e.contract_type === 'PROBATION')
-
-  // ─── User CRUD ─────────────────────────────────────────────────────────────
-
-  const handleAddEmployee = () => {
-    setEditingUser(null)
-    setUserModalMode('employee')
-    setUserModalOpen(true)
-  }
-
-  const handleEditUser = (user) => {
+  const openUser = (user) => {
     setEditingUser(user)
-    setUserModalMode('employee')
     setUserModalOpen(true)
   }
 
   // Deep-link: /hr?tab=employees&id=123 → mở form nhân viên
   useEffect(() => {
-    if (activeTab !== 'employees') return
     const raw = searchParams.get('id')
-    if (!raw) return
-    const id = Number(raw)
-    if (!Number.isFinite(id) || id <= 0) return
-    if (!users.length) return
-
-    const found = users.find((u) => Number(u.id) === id)
-    if (found) {
-      handleEditUser(found)
-    }
+    if (!raw || !users.length) return
+    const found = users.find((u) => Number(u.id) === Number(raw))
+    if (found) openUser(found)
     const next = new URLSearchParams(searchParams)
     next.delete('id')
     setSearchParams(next, { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, searchParams, users])
+  }, [searchParams, users, setSearchParams])
 
   const handleDeleteUser = async (userId) => {
     try {
@@ -149,7 +90,7 @@ const HRManagement = () => {
       message.success('Đã xóa nhân viên')
       fetchUsers()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không thể xóa')
+      message.error(getApiErrorMessage(err, 'Không thể xóa'))
     }
   }
 
@@ -163,22 +104,13 @@ const HRManagement = () => {
         message.success('Đã thêm nhân viên mới')
       }
       fetchUsers()
-      if (meta.keepOpen && !editingUser) {
-        return true
-      }
-      setUserModalOpen(false)
+      if (!(meta.keepOpen && !editingUser)) setUserModalOpen(false)
       return true
     } catch (err) {
-      message.error(err?.response?.data?.detail || Object.values(err?.response?.data || {})[0]?.[0] || 'Lỗi lưu dữ liệu')
+      message.error(getApiErrorMessage(err, 'Lỗi lưu dữ liệu'))
       return false
     }
   }
-
-  // ─── Department CRUD ───────────────────────────────────────────────────────
-
-  const handleAddDept = () => { setEditingDept(null); setDeptModalOpen(true) }
-
-  const handleEditDept = (d) => { setEditingDept(d); setDeptModalOpen(true) }
 
   const handleDeleteDept = async (dept) => {
     try {
@@ -186,7 +118,7 @@ const HRManagement = () => {
       message.success('Đã xóa phòng ban')
       fetchDepartments()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không thể xóa phòng ban')
+      message.error(getApiErrorMessage(err, 'Không thể xóa phòng ban'))
     }
   }
 
@@ -202,79 +134,60 @@ const HRManagement = () => {
       setDeptModalOpen(false)
       fetchDepartments()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Lỗi lưu phòng ban')
+      message.error(getApiErrorMessage(err, 'Lỗi lưu phòng ban'))
     }
   }
 
-  // ─── Tab navigation ────────────────────────────────────────────────────────
+  const handleTabChange = (key) => setSearchParams({ tab: key })
 
-  const handleTabChange = (key) => {
-    setSearchParams({ tab: key })
+  const commonTabProps = {
+    loading,
+    onAdd: () => openUser(null),
+    onEdit: openUser,
+    onDelete: handleDeleteUser,
+    onRefresh: fetchUsers,
+    canCreate,
+    canEdit,
+    canDelete,
   }
-
-  // ─── Tabs config ───────────────────────────────────────────────────────────
 
   const tabItems = [
     {
       key: 'employees',
-      label: (
-        <span>
-          <TeamOutlined />
-          Nhân viên
-          <Badge count={internalEmployees.filter(e => e.status === 'active' && !e.is_terminated).length} size="small" style={{ marginLeft: 6, backgroundColor: '#1677ff' }} />
-        </span>
-      ),
+      label: <TabLabel icon={<TeamOutlined />} label="Nhân viên" count={internal.filter(isActiveEmployee).length} />,
       children: (
         <HREmployeeTab
-          users={internalEmployees}
-          loading={loading}
-          departments={departments.filter(d => matchInternalDept(d.name))}
-          onAdd={handleAddEmployee}
-          onEdit={handleEditUser}
-          onDelete={handleDeleteUser}
-          onRefresh={fetchUsers}
+          {...commonTabProps}
+          users={internal}
+          departments={departments.filter((d) => !isExternalDept(d.name))}
           tabLabel="Nhân viên"
           showYearAttendance
-          canCreate={canCreate}
-          canEdit={canEdit}
-          canDelete={canDelete}
+          initialQuick={activeTab === 'employees' ? quick : null}
         />
       ),
     },
     {
       key: 'external',
-      label: (
-        <span>
-          <ToolOutlined />
-          Đội ngoài
-          <Badge count={externalEmployees.filter(e => e.status === 'active' && !e.is_terminated).length} size="small" style={{ marginLeft: 6, backgroundColor: '#fa8c16' }} />
-        </span>
-      ),
+      label: <TabLabel icon={<ToolOutlined />} label="Đội ngoài" count={external.filter(isActiveEmployee).length} />,
       children: (
         <HREmployeeTab
-          users={externalEmployees}
-          loading={loading}
-          departments={departments.filter(d => matchExternalDept(d.name))}
-          onAdd={handleAddEmployee}
-          onEdit={handleEditUser}
-          onDelete={handleDeleteUser}
-          onRefresh={fetchUsers}
+          {...commonTabProps}
+          users={external}
+          departments={departments.filter((d) => isExternalDept(d.name))}
           tabLabel="Đội ngoài"
-          canCreate={canCreate}
-          canEdit={canEdit}
-          canDelete={canDelete}
+          initialQuick={activeTab === 'external' ? quick : null}
         />
       ),
     },
     {
       key: 'departments',
-      label: <span><ApartmentOutlined />Phòng ban</span>,
+      label: <TabLabel icon={<ApartmentOutlined />} label="Phòng ban" count={departments.length} />,
       children: (
         <DepartmentTab
           departments={departments}
           loading={false}
-          onAdd={handleAddDept}
-          onEdit={handleEditDept}
+          onAdd={() => { setEditingDept(null); setDeptModalOpen(true) }}
+          onEdit={(d) => { setEditingDept(d); setDeptModalOpen(true) }}
           onDelete={handleDeleteDept}
           canCreate={canCreate}
           canEdit={canEdit}
@@ -285,41 +198,13 @@ const HRManagement = () => {
   ]
 
   return (
-    <div style={{ padding: '0 4px' }}>
-      {/* Header stats */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={12} sm={6}>
-          <StatCard value={activeEmp.length}     label="Đang làm việc"   tone="info" icon={<UserOutlined />} />
-        </Col>
-        <Col xs={12} sm={6}>
-          <StatCard value={departments.length}   label="Phòng ban"       tone="neutral" icon={<ApartmentOutlined />} />
-        </Col>
-        <Col xs={12} sm={6}>
-          <StatCard value={probationEmp.length}  label="Đang thử việc"   tone="warning" icon={<UserOutlined />} />
-        </Col>
-        <Col xs={12} sm={6}>
-          <StatCard value={terminatedEmp.length} label="Đã nghỉ việc"    tone="neutral" icon={<StopOutlined />} />
-        </Col>
-      </Row>
-
-      {/* Main tabs */}
-      <Card
-        style={{ borderRadius: 12 }}
-        styles={{ body: { padding: '12px 16px' } }}
-      >
-        <Tabs
-          activeKey={activeTab}
-          onChange={handleTabChange}
-          items={tabItems}
-          size="middle"
-          tabBarStyle={{ marginBottom: 16 }}
-        />
+    <>
+      <Card className="hr-page-card">
+        <Tabs activeKey={activeTab} onChange={handleTabChange} items={tabItems} destroyInactiveTabPane />
       </Card>
-
-      {/* Modals */}
       <UserFormModal
         open={userModalOpen}
-        mode={userModalMode}
+        mode="employee"
         editingUser={editingUser}
         departments={departments}
         roles={mergeSystemRoles(roles)}
@@ -332,7 +217,7 @@ const HRManagement = () => {
         onSave={handleDeptModalSubmit}
         onClose={() => setDeptModalOpen(false)}
       />
-    </div>
+    </>
   )
 }
 

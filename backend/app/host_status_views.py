@@ -1,16 +1,17 @@
-"""API đọc cấu hình máy chủ, dung lượng theo menu và tác vụ nền. Chỉ admin/manager."""
+"""API đọc cấu hình máy chủ, dung lượng theo menu và tác vụ nền. Quyền system_host."""
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .permissions import IsAdminOrManager
+from .permissions import HasModulePermission
 from .services import job_runs
 from .services.host_status import build_host_status
 from .services.system_alerts import active_alerts
 
 
 class HostStatusView(APIView):
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_host'
 
     def get(self, request):
         force = str(request.query_params.get('refresh') or '').lower() in ('1', 'true', 'yes')
@@ -18,14 +19,16 @@ class HostStatusView(APIView):
 
 
 class JobListView(APIView):
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_host'
 
     def get(self, request):
         return Response({'jobs': job_runs.job_summaries(), 'alerts': active_alerts()})
 
 
 class JobRunsView(APIView):
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_host'
 
     def get(self, request, job):
         if job not in job_runs.JOBS:
@@ -34,7 +37,9 @@ class JobRunsView(APIView):
 
 
 class JobRunNowView(APIView):
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [HasModulePermission]
+    module_key = 'system_host'
+    module_method_actions = {'POST': 'view'}
 
     def post(self, request, job):
         if job not in job_runs.JOBS:

@@ -365,6 +365,9 @@ export const isMaintenanceContractExpired = (item, today = dayjs().startOf('day'
   return today.isAfter(endDate)
 }
 
+/** HĐ còn hiệu lực nhưng hết hạn trong số ngày này → "Sắp hết hạn" (khớp EXPIRING_DAYS ở backend) */
+export const CONTRACT_EXPIRING_DAYS = 60
+
 /**
  * Nhãn trạng thái tab "Danh sách công trình bảo trì".
  * @param {object} item
@@ -380,14 +383,19 @@ export const getMaintenanceScheduleStatus = (item, activeKeys) => {
     }
     return { label: 'Hết hạn HĐ', color: 'error', key: 'expired' }
   }
+  const end = getMaintenanceContractEndDate(item)
+  if (end && end.diff(dayjs().startOf('day'), 'day') <= CONTRACT_EXPIRING_DAYS) {
+    return { label: 'Sắp hết hạn', color: 'warning', key: 'expiring' }
+  }
   return { label: 'Đang hoạt động', color: 'success', key: 'active' }
 }
 
-/** Lọc theo trạng thái — khớp cột Trạng thái (active | inactive | expired | renewed) */
+/** Lọc theo trạng thái — khớp cột Trạng thái (active gồm cả expiring | expiring | inactive | expired | renewed) */
 export const matchesMaintenanceScheduleStatusFilter = (item, statusFilter, activeKeys) => {
   if (!statusFilter || statusFilter === 'all') return true
   const { key } = getMaintenanceScheduleStatus(item, activeKeys)
-  if (statusFilter === 'active') return key === 'active'
+  if (statusFilter === 'active') return key === 'active' || key === 'expiring'
+  if (statusFilter === 'expiring') return key === 'expiring'
   if (statusFilter === 'inactive') return key === 'inactive'
   if (statusFilter === 'expired') return key === 'expired'
   if (statusFilter === 'renewed') return key === 'renewed'

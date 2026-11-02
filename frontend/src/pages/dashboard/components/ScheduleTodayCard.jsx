@@ -1,153 +1,202 @@
-import { Card, List, Badge, Button, Space, Spin, Empty, Tag } from 'antd'
-import { CalendarOutlined, RightOutlined } from '@ant-design/icons'
-import dayjs from 'dayjs'
-import { useNavigate } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Alert, Button, Card, Empty, Segmented, Skeleton, Tag } from 'antd'
 import {
-  getScheduleTaskStatusDisplay,
-  WORK_TYPE_COLORS,
-  WORK_TYPE_LABELS,
-  renderScheduleStatusTag,
-} from '../utils/statusLabels'
+  AlertOutlined,
+  BuildOutlined,
+  CalendarOutlined,
+  CameraOutlined,
+  CheckOutlined,
+  ProjectOutlined,
+  RightOutlined,
+  SafetyCertificateOutlined,
+  TeamOutlined,
+  ToolOutlined,
+} from '@ant-design/icons'
+import { StatusTag } from '../../../components/ui'
+import { getScheduleTaskStatusDisplay, WORK_TYPE_LABELS } from '../utils/statusLabels'
 import { formatNameWithShift } from '../../assignments/staffingUtils'
 import { dotsLabel, systemsLabel } from '../../workSchedule/utils/scheduleDisplayHelpers'
+import {
+  STATUS_BUCKETS,
+  scheduleConflicts,
+  schedulePeopleCount,
+  scheduleStatusTone,
+  scheduleTimeRange,
+  scheduleTypeCounts,
+  sortByBucket,
+  statusBucket,
+} from '../dashboardModel'
 
-const ScheduleTodayCard = ({
-  items = [],
-  total = 0,
-  loading,
-  pagination,
-  onPaginationChange,
-  onItemClick,
-}) => {
-  const navigate = useNavigate()
+/** Loại việc = phân loại, không phải trạng thái: nhãn trung tính + icon (màu dành cho trạng thái) */
+const WORK_TYPE_ICON = {
+  incident: <AlertOutlined />,
+  maintenance: <SafetyCertificateOutlined />,
+  repair: <ToolOutlined />,
+  construction: <BuildOutlined />,
+  project: <ProjectOutlined />,
+}
+
+const peopleText = (item) =>
+  (item.user_names || [])
+    .map((u) => (typeof u === 'string' ? u : formatNameWithShift(u?.user_name ?? u, u?.shift)))
+    .filter(Boolean)
+    .join(', ')
+
+/**
+ * Việc hôm nay của toàn đội (lưới phân công theo ngày của 5 nguồn, `/dashboard/schedule-today/`).
+ * Lọc theo trạng thái (Chưa bắt đầu · Đang làm · Xong) và loại việc; chưa bắt đầu lên đầu, xong làm mờ.
+ * Cảnh báo người có ≥ 2 việc trùng ca (cả ngày trùng mọi ca, sáng – chiều không trùng) — bấm để lọc.
+ * Desktop: bảng 5 cột (Giờ · Loại · Công trình · Nhân sự · Trạng thái); thẻ hẹp / mobile: xếp chồng.
+ */
+const ScheduleTodayCard = ({ items = [], loading, onItemClick, onSeeAll }) => {
+  const [type, setType] = useState(null)
+  const [bucket, setBucket] = useState('all')
+  const [conflictOnly, setConflictOnly] = useState(false)
+
+  const types = useMemo(() => scheduleTypeCounts(items), [items])
+  const people = useMemo(() => schedulePeopleCount(items), [items])
+  const conflicts = useMemo(() => scheduleConflicts(items), [items])
+  const conflictIds = useMemo(() => new Set(conflicts.flatMap((c) => c.itemIds)), [conflicts])
+  const bucketCounts = useMemo(() => {
+    const c = { todo: 0, doing: 0, done: 0 }
+    items.forEach((it) => { c[statusBucket(it)] += 1 })
+    return c
+  }, [items])
+
+  const visible = useMemo(() => sortByBucket(items.filter((it) => (
+    (!type || it.work_type === type)
+    && (bucket === 'all' || statusBucket(it) === bucket)
+    && (!conflictOnly || conflictIds.has(it.id))
+  ))), [items, type, bucket, conflictOnly, conflictIds])
+
+  const bucketOptions = [
+    { value: 'all', label: `Tất cả ${items.length}` },
+    ...STATUS_BUCKETS.map((b) => ({ value: b.key, label: `${b.label} ${bucketCounts[b.key]}` })),
+  ]
+
+  const conflictNames = conflicts.map((c) => c.name).filter(Boolean)
 
   return (
     <Card
-      className="dashboard-list-card fade-in"
-      title={
-        <Space>
-          <CalendarOutlined style={{ color: '#1677ff' }} />
-          <span>Lịch công tác</span>
-          <Badge count={total} style={{ backgroundColor: '#1677ff' }} />
-        </Space>
-      }
-      extra={
-        <Button type="link" onClick={() => navigate('/reports/employee')}>
-          Xem tất cả <RightOutlined />
+      size="small"
+      className="cov-card dash-schedule"
+      title={(
+        <span className="cov-card-title">
+          <CalendarOutlined /> Việc hôm nay
+          {items.length > 0 && <span className="cov-card-count">{items.length}</span>}
+        </span>
+      )}
+      extra={(
+        <Button type="link" size="small" onClick={onSeeAll}>
+          Mở lịch <RightOutlined />
         </Button>
-      }
+      )}
     >
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '24px 0' }}>
-          <Spin tip="Đang tải lịch công tác..." />
-        </div>
-      ) : items.length > 0 ? (
+        <Skeleton active paragraph={{ rows: 5 }} title={false} />
+      ) : items.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Hôm nay chưa có phân công nào" />
+      ) : (
         <>
-          <List
-            dataSource={items}
-            renderItem={(item) => {
-              const { label: statusLabel, tagColor: statusTagColor, borderColor: color } =
-                getScheduleTaskStatusDisplay(item.work_type, item.status)
-
-              const startDt = item.incident_execution_datetime || item.execution_date
-              const endDt = item.incident_end_datetime || item.end_date
-              const hasTime = startDt && String(startDt).includes('T')
-              const dateDisplay = hasTime && startDt
-                ? `${dayjs(startDt).format('DD/MM/YYYY')} | ${dayjs(startDt).format('HH:mm')}${endDt ? `-${dayjs(endDt).format('HH:mm')}` : ''}`
-                : (item.execution_date ? dayjs(item.execution_date).format('DD/MM/YYYY') : '-')
-
-              const systemDisplay = systemsLabel(item) || '-'
-              const dotsDisplay = dotsLabel(item)
-
-              return (
-                <List.Item
-                  className="dashboard-list-item"
-                  style={{
-                    borderLeft: `4px solid ${color}`,
-                    background: `linear-gradient(90deg, ${color}08 0%, #fff 100%)`,
-                  }}
-                  onClick={() => onItemClick?.(item)}
+          <div className="dash-schedule-bar">
+            <Segmented size="small" options={bucketOptions} value={bucket} onChange={setBucket} />
+            <span className="dash-schedule-people">
+              <TeamOutlined /> {people} người
+            </span>
+          </div>
+          {types.length > 1 && (
+            <div className="dash-schedule-filters">
+              <Tag.CheckableTag checked={!type} onChange={() => setType(null)}>
+                Mọi loại
+              </Tag.CheckableTag>
+              {types.map((t) => (
+                <Tag.CheckableTag
+                  key={t.key}
+                  checked={type === t.key}
+                  onChange={(on) => setType(on ? t.key : null)}
                 >
-                  <List.Item.Meta
-                    title={
-                      <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                        {item.building_name || '-'}
-                      </div>
-                    }
-                    description={
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4, fontSize: 13, color: '#666' }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                            <Tag color={WORK_TYPE_COLORS[item.work_type] || 'default'} style={{ margin: 0 }}>
-                              {WORK_TYPE_LABELS[item.work_type] || item.work_type || '-'}
-                            </Tag>
-                            {dotsDisplay ? <span>{` - ${dotsDisplay}`}</span> : null}
-                          </span>
-                          <span style={{ color: '#bbb' }}>|</span>
-                          <span>{systemDisplay}</span>
-                          <span style={{ color: '#bbb' }}>|</span>
-                          {renderScheduleStatusTag(statusLabel, statusTagColor)}
-                        </div>
-                        <div style={{ fontSize: 12, color: '#999', marginBottom: 4 }}>
-                          {dateDisplay}
-                        </div>
-                        {item.user_names && item.user_names.length > 0 && (
-                          <div style={{ fontSize: 12, color: '#666', fontWeight: 500 }}>
-                            Nhân viên:{' '}
-                            {item.user_names
-                              .map((u) =>
-                                typeof u === 'string'
-                                  ? u
-                                  : formatNameWithShift(u?.user_name ?? u, u?.shift),
-                              )
-                              .filter(Boolean)
-                              .join(', ')}
-                          </div>
-                        )}
-                      </div>
-                    }
-                  />
-                </List.Item>
-              )
-            }}
-          />
-          {total > pagination.pageSize && (
-            <div className="dashboard-list-pagination">
-              <span style={{ fontSize: 12, color: '#666' }}>
-                {(pagination.current - 1) * pagination.pageSize + 1}-
-                {Math.min(pagination.current * pagination.pageSize, total)} / {total}
-              </span>
-              <Space size="small">
-                <Button
-                  size="small"
-                  disabled={pagination.current <= 1}
-                  onClick={() => onPaginationChange?.({ ...pagination, current: pagination.current - 1 })}
-                >
-                  Trước
-                </Button>
-                <Button
-                  size="small"
-                  disabled={pagination.current >= Math.ceil(total / pagination.pageSize)}
-                  onClick={() => onPaginationChange?.({ ...pagination, current: pagination.current + 1 })}
-                >
-                  Sau
-                </Button>
-              </Space>
+                  {WORK_TYPE_ICON[t.key]} {t.label} {t.count}
+                </Tag.CheckableTag>
+              ))}
             </div>
           )}
-        </>
-      ) : (
-        <Empty
-          description={
-            <div>
-              <div>Không có lịch công tác</div>
-              <div style={{ fontSize: 12, color: '#999', marginTop: 8 }}>
-                {dayjs().format('DD/MM/YYYY')}
-              </div>
+          {conflicts.length > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              className="dash-schedule-conflict"
+              message={(
+                <span>
+                  <b>{conflicts.length} người</b> có từ 2 việc trùng ca hôm nay
+                  {conflictNames.length > 0 && `: ${conflictNames.slice(0, 3).join(', ')}${conflictNames.length > 3 ? '…' : ''}`}
+                </span>
+              )}
+              action={(
+                <Button size="small" type="link" onClick={() => setConflictOnly((v) => !v)}>
+                  {conflictOnly ? 'Bỏ lọc' : 'Xem các việc'}
+                </Button>
+              )}
+            />
+          )}
+          <div className="dash-schedule-table">
+            <div className="dash-schedule-head" aria-hidden="true">
+              <span>Giờ</span>
+              <span>Loại</span>
+              <span>Công trình · hạng mục</span>
+              <span>Nhân sự</span>
+              <span>Trạng thái</span>
             </div>
-          }
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-        />
+            {visible.length === 0 ? (
+              <div className="dash-schedule-empty">Không có việc nào khớp bộ lọc</div>
+            ) : (
+              <ul className="dash-schedule-list">
+                {visible.map((item) => {
+                  const status = getScheduleTaskStatusDisplay(item.work_type, item.status)
+                  const time = scheduleTimeRange(item)
+                  const sub = [dotsLabel(item), systemsLabel(item)].filter(Boolean).join(' · ')
+                  const names = peopleText(item)
+                  const b = statusBucket(item)
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className={`dash-schedule-row is-${b}${conflictIds.has(item.id) ? ' is-conflict' : ''}`}
+                        onClick={() => onItemClick(item)}
+                      >
+                        <span className="dash-schedule-time">{time || 'Cả ngày'}</span>
+                        <span className="dash-schedule-type">
+                          <Tag bordered={false} icon={WORK_TYPE_ICON[item.work_type]} className="dash-type-tag">
+                            {WORK_TYPE_LABELS[item.work_type] || item.work_type}
+                          </Tag>
+                        </span>
+                        <span className="dash-schedule-place">
+                          <span className="dash-schedule-title dash-ellipsis">{item.building_name || '—'}</span>
+                          {sub && <span className="dash-schedule-sub" title={sub}>{sub}</span>}
+                        </span>
+                        <span className={`dash-schedule-people-cell${names ? '' : ' is-empty'}`} title={names || undefined}>
+                          <TeamOutlined /> <span>{names || 'Chưa có nhân sự'}</span>
+                        </span>
+                        <span className="dash-schedule-state">
+                          <StatusTag tone={scheduleStatusTone(item)}>{status.label}</StatusTag>
+                          {(item.field?.photos > 0 || item.field?.day_done) && (
+                            <span className="dash-schedule-field">
+                              {item.field.photos > 0 && (
+                                <span title={`${item.field.photos} ảnh hiện trường hôm nay${item.field.first_photo_at ? `, ảnh đầu lúc ${item.field.first_photo_at}` : ''}`}>
+                                  <CameraOutlined /> {item.field.photos}
+                                </span>
+                              )}
+                              {item.field.day_done && <span title="Đã bấm «Đã làm hôm nay»"><CheckOutlined /></span>}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        </>
       )}
     </Card>
   )

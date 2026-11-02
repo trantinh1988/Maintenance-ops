@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Drawer, Form, Input, Select, Space, Button, Typography, message } from 'antd'
+import { Drawer, Form, Input, Popconfirm, Select, Space, Button, Typography, message } from 'antd'
+import dayjs from 'dayjs'
 import { UserOutlined, SendOutlined } from '@ant-design/icons'
 import api, { getResponseObject } from '../../../utils/api'
 import useIsMobile from '../../../hooks/useIsMobile'
@@ -87,7 +88,10 @@ const UserFormModal = ({
     try {
       const response = await api.post(`/users/${editingUser.id}/telegram/`, { action })
       const data = getResponseObject(response)
-      if (action === 'test') {
+      if (action === 'unlink') {
+        setTelegram(data)
+        message.success('Đã hủy liên kết Telegram')
+      } else if (action === 'test') {
         message.success(data?.detail || 'Đã gửi tin thử')
         const status = await api.get(`/users/${editingUser.id}/telegram/`)
         setTelegram(getResponseObject(status))
@@ -266,6 +270,9 @@ const UserFormModal = ({
               {telegram?.start_url ? (
                 <Typography.Text copyable={{ text: telegram.start_url }} type="secondary">
                   {telegram.start_url}
+                  {telegram.link_expires_at
+                    ? ` · dùng một lần, hết hạn ${dayjs(telegram.link_expires_at).format('HH:mm DD/MM')}`
+                    : ''}
                 </Typography.Text>
               ) : null}
               <Space wrap>
@@ -283,6 +290,18 @@ const UserFormModal = ({
                 >
                   Gửi thử
                 </Button>
+                {telegram?.linked ? (
+                  <Popconfirm
+                    title="Hủy liên kết Telegram?"
+                    description="Nhân viên sẽ không nhận tin việc và không bấm nút trên tin được nữa."
+                    okText="Hủy liên kết"
+                    cancelText="Không"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => refreshTelegram('unlink')}
+                  >
+                    <Button danger loading={telegramBusy === 'unlink'}>Hủy liên kết</Button>
+                  </Popconfirm>
+                ) : null}
               </Space>
             </Space>
           </Form.Item>

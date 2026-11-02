@@ -1,0 +1,57 @@
+/* ==================== Trang Log (nhật ký hoạt động) ==================== */
+
+.log-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--app-bg-layout);
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+
+.log-filter-panel .log-filter-clear {
+  margin-left: auto;
+}
+
+.log-time {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.log-time-sub,
+.log-ip,
+.log-muted {
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+
+.log-ip {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.log-object {
+  font-weight: 500;
+}
+
+.log-desc {
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.log-table .log-desc {
+  max-height: 120px;
+  overflow: auto;
+  margin-top: 2px;
+}
+
+.log-mobile-pager {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}

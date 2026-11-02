@@ -13,6 +13,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from urllib.parse import urlencode
 
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
@@ -50,6 +51,14 @@ KIND_ICON = {
     'construction': '🏗️',
     'project': '📋',
 }
+# Gửi ngay khi thêm người / ngày vào lưới, mỗi loại một công tắc (sự cố: incident_immediate, xử lý riêng).
+IMMEDIATE_KINDS = ('maintenance', 'repair', 'construction', 'project')
+IMMEDIATE_SWITCH = {
+    'maintenance': 'maintenance_immediate',
+    'repair': 'repair_immediate',
+    'construction': 'construction_immediate',
+    'project': 'project_immediate',
+}
 CLOSED_MAINTENANCE = {'completed', 'done', 'cancelled', 'inactive'}
 CLOSED_REPAIR = {'completed', 'returned', 'cancelled'}
 CLOSED_INCIDENT = {'resolved', 'closed'}
@@ -74,12 +83,24 @@ def queue_staffing_delta(kind, source_id, before, actor_id):
     """Gọi trong transaction lưu lưới. Tin tức thì gửi sau khi commit."""
     if not kind or not source_id:
         return
+    try:
+        # Rút người khỏi lưới → bỏ khỏi phiếu OT chưa bắt đầu của việc (không thì «trùng giờ OT» giả)
+        from app.services.overtime_sessions import prune_planned_members
+        with transaction.atomic():
+            prune_planned_members(kind, source_id)
+    except Exception:
+        logger.exception('ot prune after staffing failed kind=%s id=%s', kind, source_id)
 
     def _run():
         try:
             notify_staffing_delta(kind, source_id, before, actor_id)
         except Exception:
             logger.exception('telegram staffing notify failed kind=%s id=%s', kind, source_id)
+        try:
+            from app.services.telegram_watch import record_staffing
+            record_staffing(kind, source_id, before, _current_snapshot(kind, source_id), actor_id)
+        except Exception:
+            logger.exception('telegram watch staffing failed kind=%s id=%s', kind, source_id)
 
     transaction.on_commit(_run)
 
@@ -161,7 +182,9 @@ def mask_token(token):
     return f'••••{tail}'
 
 
-def settings_payload(row):
+def settings_payload(row, *, can_edit=True):
+    linked = User.objects.filter(status='active', is_terminated=False, telegram_chat_id__isnull=False)
+    alert_ids = [int(uid) for uid in (row.alert_user_ids or []) if str(uid).isdigit()]
     return {
         'is_active': row.is_active,
         'bot_username': row.bot_username or '',
@@ -178,14 +201,26 @@ def settings_payload(row):
         'notify_lead': row.notify_lead,
         'notify_executor': row.notify_executor,
         'incident_immediate': row.incident_immediate,
+        'repair_immediate': row.repair_immediate,
+        'construction_immediate': row.construction_immediate,
+        'maintenance_immediate': row.maintenance_immediate,
+        'project_immediate': row.project_immediate,
         'notify_on_change': row.notify_on_change,
+        'notify_warehouse': row.notify_warehouse,
+        'warehouse_reminder': _warehouse_reminder_enabled(),
         'last_run': row.last_run.isoformat() if row.last_run else None,
         'next_run': row.next_run.isoformat() if row.next_run else None,
         'bot_ok': row.bot_ok,
         'bot_checked_at': row.bot_checked_at.isoformat() if row.bot_checked_at else None,
         'alert_enabled': row.alert_enabled,
-        'alert_user_ids': [int(uid) for uid in (row.alert_user_ids or []) if str(uid).isdigit()],
+        'alert_user_ids': alert_ids,
         'alert_disk_percent': row.alert_disk_percent,
+        'linked_count': linked.count(),
+        # Quyền Xem chỉ thấy tên người đang nhận; danh sách để chọn (kèm username Telegram) cần quyền Sửa.
+        'alert_recipients': [
+            user.full_name or user.username
+            for user in User.objects.filter(pk__in=alert_ids).order_by('full_name', 'username')
+        ],
         'alert_candidates': [
             {
                 'id': user.id,
@@ -193,10 +228,17 @@ def settings_payload(row):
                 'username': user.telegram_username or '',
                 'role': user.role or '',
             }
-            for user in User.objects.filter(status='active', telegram_chat_id__isnull=False)
-            .order_by('full_name', 'username')
-        ],
+            for user in linked.order_by('full_name', 'username')
+        ] if can_edit else [],
     }
+
+
+def _warehouse_reminder_enabled():
+    try:
+        from app.services.warehouse_notify import reminder_enabled
+        return reminder_enabled()
+    except Exception:
+        return False
 
 
 def _upcoming_work_date(row):
@@ -214,26 +256,39 @@ def apply_settings(row, data):
     bool_fields = (
         'is_active', 'notify_maintenance', 'notify_repair', 'notify_incident',
         'notify_construction', 'notify_project', 'notify_lead', 'notify_executor',
-        'incident_immediate', 'notify_on_change', 'alert_enabled',
+        'incident_immediate', 'repair_immediate', 'construction_immediate',
+        'maintenance_immediate', 'project_immediate',
+        'notify_on_change', 'notify_warehouse', 'alert_enabled',
     )
     for field in bool_fields:
         if field in data:
             setattr(row, field, bool(data[field]))
+    if 'warehouse_reminder' in data:
+        from app.services.warehouse_notify import warehouse_settings
+        stock = warehouse_settings()
+        if stock is not None:
+            stock.reminder_enabled = bool(data['warehouse_reminder'])
+            stock.save(update_fields=['reminder_enabled', 'updated_at'])
+        elif data['warehouse_reminder']:
+            raise ValueError('CSDL chưa cập nhật (migration 0178) — chưa bật được nhắc trả vật tư')
     if 'alert_user_ids' in data:
         ids = data.get('alert_user_ids') or []
         if not isinstance(ids, list):
             raise ValueError('alert_user_ids phải là danh sách')
-        row.alert_user_ids = sorted({int(uid) for uid in ids if str(uid).isdigit()})
+        wanted = {int(uid) for uid in ids if str(uid).isdigit()}
+        valid = set(User.objects.filter(
+            pk__in=wanted, status='active', is_terminated=False, telegram_chat_id__isnull=False,
+        ).values_list('id', flat=True))
+        if wanted - valid:
+            raise ValueError('Người nhận cảnh báo phải là nhân viên đang làm việc và đã liên kết Telegram')
+        row.alert_user_ids = sorted(valid)
     if 'alert_disk_percent' in data and data['alert_disk_percent'] not in (None, ''):
         percent = int(data['alert_disk_percent'])
         if not 50 <= percent <= 99:
             raise ValueError('Ngưỡng ổ đĩa phải từ 50 đến 99%')
         row.alert_disk_percent = percent
-    if 'bot_username' in data:
-        name = str(data.get('bot_username') or '').strip().lstrip('@')
-        row.bot_username = name[:64]
     if 'app_base_url' in data:
-        row.app_base_url = str(data.get('app_base_url') or '').strip()[:255]
+        row.app_base_url = clean_base_url(data.get('app_base_url'))
     if 'send_target' in data and data['send_target'] in (
         TelegramSettings.SEND_TODAY, TelegramSettings.SEND_TOMORROW,
     ):
@@ -243,14 +298,55 @@ def apply_settings(row, data):
         parsed = datetime.strptime(raw[:5], '%H:%M').time()
         row.send_time = parsed
     token = data.get('bot_token', None)
+    row.token_changed = False
     if token is not None and str(token).strip():
-        row.bot_token = encrypt_secret(str(token).strip()[:128])
-        row.bot_ok = False
+        new_token = str(token).strip()[:128]
+        if not PLAIN_TOKEN.match(new_token):
+            raise ValueError('Token bot không đúng định dạng (dạng 123456:ABC…, lấy từ BotFather)')
+        old_token = bot_token(row)
+        if new_token != old_token:
+            _retire_bot(old_token)
+            row.bot_token = encrypt_secret(new_token)
+            # Bot mới: tên, offset getUpdates và trạng thái kiểm tra của bot cũ không còn đúng.
+            row.bot_ok = False
+            row.bot_username = ''
+            row.bot_checked_at = None
+            row.update_offset = 0
+            row.token_changed = True
     row.save()
     row = refresh_next_run(row)
     if row.send_time != previous_time or (row.send_target or '') != (previous_target or ''):
         TelegramDigestStamp.objects.filter(work_date=_upcoming_work_date(row)).delete()
     return row
+
+
+def clean_base_url(raw):
+    """Địa chỉ gốc của ứng dụng gắn vào tin: chỉ http(s)://tên-miền[:cổng], không đường dẫn con."""
+    from urllib.parse import urlsplit
+
+    text = str(raw or '').strip()
+    if not text:
+        return ''
+    parts = urlsplit(text)
+    if (
+        parts.scheme not in ('http', 'https')
+        or not parts.hostname
+        or parts.username or parts.password
+        or parts.query or parts.fragment
+        or parts.path not in ('', '/')
+    ):
+        raise ValueError('Địa chỉ ứng dụng phải dạng https://ten-mien (không kèm đường dẫn, tham số)')
+    return f'{parts.scheme}://{parts.netloc}'[:255]
+
+
+def _retire_bot(old_token):
+    """Đổi token: tắt webhook của bot cũ để nó không còn nhận lượt bấm. Lỗi không chặn việc lưu."""
+    if not old_token:
+        return
+    try:
+        telegram_api(old_token, 'deleteWebhook', {'drop_pending_updates': False}, timeout=10)
+    except Exception:
+        logger.warning('telegram retire old bot failed', exc_info=True)
 
 
 def check_bot(row):
@@ -499,7 +595,7 @@ def _prune_logs():
         TelegramMessageLog.objects.exclude(id__in=keep_ids).delete()
 
 
-def send_text(row, chat_id, text, *, parse_mode=None):
+def send_text(row, chat_id, text, *, parse_mode=None, reply_markup=None):
     token = bot_token(row)
     if not token or not chat_id:
         raise RuntimeError('Chưa liên kết Telegram')
@@ -511,20 +607,35 @@ def send_text(row, chat_id, text, *, parse_mode=None):
     }
     if parse_mode:
         payload['parse_mode'] = parse_mode
+    if reply_markup:
+        payload['reply_markup'] = reply_markup
     try:
         telegram_api(token, 'sendMessage', payload)
     except RuntimeError:
         if parse_mode != 'HTML':
             raise
         plain = _html_message_to_plain(body)
-        telegram_api(token, 'sendMessage', {
+        fallback = {
             'chat_id': chat_id,
             'text': plain if len(plain) <= 4000 else plain[:3990].rstrip() + '…',
             'disable_web_page_preview': True,
-        })
+        }
+        if reply_markup:
+            fallback['reply_markup'] = reply_markup
+        telegram_api(token, 'sendMessage', fallback)
 
 
-def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date=None):
+def _task_keyboard(user, items, *, numbered=True):
+    """Nút Đang làm / Hoàn thành cho việc người nhận phụ trách. Lỗi không chặn việc gửi tin."""
+    try:
+        from app.services.telegram_actions import keyboard_for_items
+        return keyboard_for_items(user, items, numbered=numbered)
+    except Exception:
+        logger.warning('telegram task keyboard failed user=%s', getattr(user, 'id', None), exc_info=True)
+        return None
+
+
+def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date=None, reply_markup=None):
     if user is None:
         return False
     if getattr(user, 'is_terminated', False) or (user.status or '') != 'active':
@@ -536,7 +647,7 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
              source_type=source_type, source_id=source_id, work_date=work_date)
         return False
     try:
-        send_text(row, user.telegram_chat_id, text, parse_mode='HTML')
+        send_text(row, user.telegram_chat_id, text, parse_mode='HTML', reply_markup=reply_markup)
     except Exception as exc:
         logger.warning('telegram send failed user=%s: %s', user.id, exc)
         _log(user, kind=kind, status=TelegramMessageLog.STATUS_FAILED, detail=str(exc),
@@ -834,6 +945,7 @@ def send_digest_for_date(day, row=None, *, force=False):
             source_type=first['kind'],
             source_id=first['source_id'],
             work_date=day,
+            reply_markup=_task_keyboard(user, items),
         )
         if ok:
             _remember(uid, day, items)
@@ -1025,6 +1137,13 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
     ))
 
 
+def _sends_immediately(row, kind):
+    if kind not in IMMEDIATE_KINDS:
+        return False
+    switch = IMMEDIATE_SWITCH.get(kind)
+    return bool(getattr(row, switch, True)) if switch else True
+
+
 def notify_staffing_delta(kind, source_id, before, actor_id):
     row = get_settings()
     if not row.is_active or not bot_token(row) or not _enabled(row, kind):
@@ -1065,6 +1184,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
         if old_map == new_map:
             continue
         user = users.get(uid)
+        role = ''
         if not new_map:
             if not row.notify_on_change or not row.notify_executor:
                 continue
@@ -1072,35 +1192,41 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
             kind_log = TelegramMessageLog.KIND_REMOVAL
         elif row.notify_executor and (
             (kind == 'incident' and row.incident_immediate)
-            or (kind in ('repair', 'construction', 'project') and _dates_only_added(old_map, new_map))
+            or (_sends_immediately(row, kind) and _dates_only_added(old_map, new_map))
         ):
             shown = _assigned_span(old_map, new_map) if kind in ('project', 'construction') else new_map
+            role = role_for(uid, new_map)
             text = _message_for_person(
                 meta, row,
-                role=role_for(uid, new_map),
+                role=role,
                 shift_map=shown,
                 changed=not _dates_only_added(old_map, new_map),
             )
             kind_log = TelegramMessageLog.KIND_IMMEDIATE if not old_map else TelegramMessageLog.KIND_CHANGE
         elif old_map and row.notify_on_change and row.notify_executor:
             shown = _assigned_span(old_map, new_map) if kind in ('project', 'construction') else new_map
-            text = _message_for_person(meta, row, role=role_for(uid, new_map), shift_map=shown, changed=True)
+            role = role_for(uid, new_map)
+            text = _message_for_person(meta, row, role=role, shift_map=shown, changed=True)
             kind_log = TelegramMessageLog.KIND_CHANGE
         else:
             continue
+        markup = None
+        if role in ('lead', 'both'):
+            markup = _task_keyboard(user, [{'kind': kind, 'source_id': source_id, 'role': role}], numbered=False)
         if _deliver(
             row, user, text,
             kind=kind_log,
             source_type=kind,
             source_id=source_id,
             work_date=None,
+            reply_markup=markup,
         ):
             sent += 1
             sent_ids.add(uid)
 
     grid_changed = before != after
     lead_now = kind == 'incident' and row.incident_immediate and grid_changed
-    if kind in ('repair', 'construction', 'project') and grid_changed and not before:
+    if _sends_immediately(row, kind) and grid_changed and not before:
         lead_now = True
     if (
         lead_now
@@ -1113,23 +1239,51 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
         for shift_map in after.values():
             union.update(shift_map)
         text = _message_for_person(meta, row, role='lead', shift_map=union, changed=bool(before))
+        lead_user = users.get(lead_recipient_id)
         if _deliver(
-            row, users.get(lead_recipient_id), text,
+            row, lead_user, text,
             kind=TelegramMessageLog.KIND_IMMEDIATE,
             source_type=kind,
             source_id=source_id,
+            reply_markup=_task_keyboard(
+                lead_user, [{'kind': kind, 'source_id': source_id, 'role': 'lead'}], numbered=False,
+            ),
         ):
             sent += 1
     return {'sent': sent}
 
 
-def ensure_link_code(user):
-    if user.telegram_link_code:
+LINK_TTL_SECONDS = 24 * 3600
+_LINK_RANDOM_LEN = 12
+_LINK_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+
+
+def _link_code_issued_at(code):
+    """Mã = 12 ký tự ngẫu nhiên + giờ tạo (hex). Mã đời cũ không có giờ tạo → coi như hết hạn."""
+    code = code or ''
+    if len(code) != _LINK_RANDOM_LEN + 8:
+        return None
+    try:
+        return int(code[_LINK_RANDOM_LEN:], 16)
+    except ValueError:
+        return None
+
+
+def link_code_valid(code, now=None):
+    issued = _link_code_issued_at(code)
+    if issued is None:
+        return False
+    now = int((now or timezone.now()).timestamp())
+    return 0 <= now - issued <= LINK_TTL_SECONDS
+
+
+def ensure_link_code(user, *, renew=False):
+    """Mã /start dùng một lần, hết hạn sau 24 giờ. Mã còn hạn thì giữ (mở lại link không đổi mã)."""
+    if not renew and link_code_valid(user.telegram_link_code):
         return user.telegram_link_code
+    stamp = format(int(timezone.now().timestamp()), '08x')
     for _attempt in range(5):
-        code = secrets.token_urlsafe(9).replace('-', '').replace('_', '')[:12]
-        if not code:
-            continue
+        code = ''.join(secrets.choice(_LINK_ALPHABET) for _ in range(_LINK_RANDOM_LEN)) + stamp
         if User.objects.filter(telegram_link_code=code).exists():
             continue
         user.telegram_link_code = code
@@ -1141,26 +1295,54 @@ def ensure_link_code(user):
 def link_status(user):
     row = get_settings()
     username = (row.bot_username or '').strip().lstrip('@')
-    code = user.telegram_link_code or ''
+    code = user.telegram_link_code if link_code_valid(user.telegram_link_code) else ''
+    issued = _link_code_issued_at(code)
     start_url = f'https://t.me/{username}?start={code}' if username and code else ''
     return {
         'linked': bool(user.telegram_chat_id),
         'username': user.telegram_username or '',
         'start_url': start_url,
+        'link_expires_at': (
+            datetime.fromtimestamp(issued + LINK_TTL_SECONDS, tz=timezone.get_current_timezone()).isoformat()
+            if issued else None
+        ),
         'bot_username': username,
         'bot_ready': bool(username and bot_token(row)),
     }
 
 
 def prepare_link(user):
+    if getattr(user, 'is_terminated', False) or (user.status or '') != 'active':
+        raise RuntimeError('Nhân viên không còn hoạt động, không liên kết Telegram')
+    row = get_settings()
+    if not (bot_token(row) and (row.bot_username or '').strip()):
+        raise RuntimeError('Chưa cấu hình bot ở Hệ thống → Telegram (lưu token rồi bấm Kiểm tra bot)')
     ensure_link_code(user)
     user.refresh_from_db(fields=['telegram_link_code', 'telegram_chat_id', 'telegram_username'])
-    status = link_status(user)
-    if not status['bot_ready']:
-        raise RuntimeError('Chưa cấu hình bot ở Hệ thống → Telegram')
-    if not status['start_url']:
-        raise RuntimeError('Chưa có tên bot. Hãy bấm Kiểm tra kết nối ở trang Telegram')
-    return status
+    return link_status(user)
+
+
+def _notify_unlinked(row, chat_id, user, reason):
+    if not chat_id:
+        return
+    try:
+        send_text(row, chat_id, f'Telegram này đã được gỡ khỏi {user.full_name or user.username}: {reason}')
+    except Exception:
+        logger.warning('telegram unlink notice failed user=%s', user.id, exc_info=True)
+
+
+def unlink_user(user, *, reason='Gỡ liên kết trên trang Nhân viên.', notify=True):
+    """Gỡ chat Telegram và hủy mã liên kết đang chờ."""
+    old_chat = user.telegram_chat_id
+    User.objects.filter(pk=user.pk).update(telegram_chat_id=None, telegram_username='', telegram_link_code=None)
+    user.telegram_chat_id = None
+    user.telegram_username = ''
+    user.telegram_link_code = None
+    if old_chat and notify:
+        row = get_settings()
+        if bot_token(row):
+            _notify_unlinked(row, old_chat, user, reason)
+    return link_status(user)
 
 
 def send_test(user):
@@ -1192,56 +1374,99 @@ def _start_code(text):
     return rest
 
 
-def poll_once():
+def handle_start_message(row, message):
+    """/start <mã> từ trang Nhân viên: gắn chat với nhân viên. True nếu đã liên kết.
+
+    Mã dùng một lần và hết hạn sau 24 giờ, nên link cũ bị lộ không gắn được Telegram lạ vào nhân viên.
+    """
+    code = _start_code(message.get('text') or '')
+    if code is None:
+        return False
+    chat = message.get('chat') or {}
+    if chat.get('type') not in (None, 'private'):
+        return False
+    chat_id = chat.get('id')
+    username = (chat.get('username') or message.get('from', {}).get('username') or '')[:64]
+
+    def reply(text):
+        try:
+            send_text(row, chat_id, text)
+        except Exception:
+            logger.warning('telegram start reply failed', exc_info=True)
+
+    if not code:
+        reply('Mở liên kết từ trang Nhân viên để gắn tài khoản.')
+        return False
+    user = User.objects.filter(telegram_link_code=code).first()
+    if user is None or not link_code_valid(code):
+        reply('Mã liên kết đã hết hạn hoặc đã dùng. Bấm «Liên kết Telegram» trên trang Nhân viên để lấy link mới.')
+        return False
+    if getattr(user, 'is_terminated', False) or (user.status or '') != 'active':
+        reply('Nhân viên này không còn hoạt động.')
+        return False
+    old_chat = user.telegram_chat_id
+    for other in User.objects.filter(telegram_chat_id=chat_id).exclude(pk=user.pk):
+        User.objects.filter(pk=other.pk).update(telegram_chat_id=None, telegram_username='')
+    user.telegram_chat_id = chat_id
+    user.telegram_username = username
+    user.telegram_link_code = None
+    user.save(update_fields=['telegram_chat_id', 'telegram_username', 'telegram_link_code', 'updated_at'])
+    if old_chat and old_chat != chat_id:
+        _notify_unlinked(row, old_chat, user, 'tài khoản vừa được liên kết với một Telegram khác.')
+    reply(f'Đã liên kết với {user.full_name or user.username}. Bạn sẽ nhận tin phân công tại đây.')
+    return True
+
+
+POLLER_KEY = 'tg:poller:alive'
+POLLER_TTL = 90
+
+
+def mark_poller_alive():
+    try:
+        cache.set(POLLER_KEY, 1, POLLER_TTL)
+    except Exception:
+        logger.warning('telegram poller heartbeat failed', exc_info=True)
+
+
+def _poller_alive():
+    try:
+        return bool(cache.get(POLLER_KEY))
+    except Exception:
+        return False
+
+
+def poll_once(timeout=0, *, from_poller=False):
+    """Nhận update khi chưa đặt webhook. Đã đặt webhook thì Telegram đẩy update về /api/telegram/webhook/.
+
+    timeout > 0 = long polling (lệnh telegram_poll). Khi lệnh đó đang chạy, telegram_tick bỏ qua bước này.
+    """
+    from app.services.telegram_actions import ALLOWED_UPDATES, handle_update
+
+    if not from_poller and _poller_alive():
+        return {'handled': 0, 'mode': 'poller'}
     row = get_settings()
     token = bot_token(row)
     if not token:
-        return {'handled': 0}
-    body = telegram_api(token, 'getUpdates', {
-        'offset': int(row.update_offset or 0),
-        'timeout': 0,
-        'allowed_updates': ['message'],
-    })
+        return {'handled': 0, 'mode': 'no_token'}
+    try:
+        body = telegram_api(token, 'getUpdates', {
+            'offset': int(row.update_offset or 0),
+            'timeout': int(timeout),
+            'allowed_updates': ALLOWED_UPDATES,
+        }, timeout=int(timeout) + 15)
+    except RuntimeError as exc:
+        # Webhook đang bật, hoặc một tiến trình khác đang long polling: không phải lỗi.
+        if 'webhook is active' in str(exc):
+            return {'handled': 0, 'mode': 'webhook'}
+        if 'terminated by other getUpdates' in str(exc):
+            return {'handled': 0, 'mode': 'conflict'}
+        raise
     handled = 0
     next_offset = int(row.update_offset or 0)
     for update in body.get('result') or []:
         next_offset = int(update.get('update_id') or next_offset) + 1
-        message = update.get('message') or {}
-        code = _start_code(message.get('text') or '')
-        if code is None:
-            continue
-        chat = message.get('chat') or {}
-        chat_id = chat.get('id')
-        username = (chat.get('username') or message.get('from', {}).get('username') or '')[:64]
-        if not code:
-            try:
-                send_text(row, chat_id, 'Mở liên kết từ trang Nhân viên để gắn tài khoản.')
-            except Exception:
-                logger.warning('telegram start without code failed', exc_info=True)
-            continue
-        user = User.objects.filter(telegram_link_code=code).first()
-        if user is None:
-            try:
-                send_text(row, chat_id, 'Mã liên kết không còn hiệu lực. Tạo lại trên trang Nhân viên.')
-            except Exception:
-                logger.warning('telegram unknown code failed', exc_info=True)
-            continue
-        User.objects.filter(telegram_chat_id=chat_id).exclude(pk=user.pk).update(
-            telegram_chat_id=None,
-            telegram_username='',
-        )
-        user.telegram_chat_id = chat_id
-        user.telegram_username = username
-        user.save(update_fields=['telegram_chat_id', 'telegram_username', 'updated_at'])
-        handled += 1
-        try:
-            send_text(
-                row,
-                chat_id,
-                f'Đã liên kết với {user.full_name or user.username}. Bạn sẽ nhận tin phân công tại đây.',
-            )
-        except Exception:
-            logger.warning('telegram link reply failed', exc_info=True)
+        if handle_update(row, update):
+            handled += 1
     if next_offset != int(row.update_offset or 0):
         row.update_offset = next_offset
         row.save(update_fields=['update_offset', 'updated_at'])
@@ -1262,4 +1487,39 @@ def tick():
     except Exception as exc:
         logger.exception('telegram digest failed')
         errors.append(f'Gửi việc theo giờ: {exc}')
-    return {'poll': polled, 'digest': digest, 'errors': errors}
+    try:
+        # Bản Cài đặt OT tương lai tới ngày áp dụng → giờ hành chính của Lịch công tác cập nhật theo.
+        from app.services.ot_policy import sync_work_schedule
+        sync_work_schedule()
+    except Exception:
+        logger.exception('ot policy work-hours sync failed')
+    try:
+        from app.services.telegram_photos import close_expired
+        close_expired()
+    except Exception:
+        logger.exception('telegram photo session sweep failed')
+    watch = {'sent': 0, 'reason': 'skipped'}
+    try:
+        from app.services.telegram_watch import dispatch_due
+        watch = dispatch_due()
+    except Exception as exc:
+        logger.exception('telegram watch dispatch failed')
+        errors.append(f'Tin giám sát: {exc}')
+    overtime = {}
+    try:
+        from app.services.telegram_overtime import run_due_and_notify
+        overtime = run_due_and_notify()
+    except Exception as exc:
+        logger.exception('overtime session sweep failed')
+        errors.append(f'Phiên OT: {exc}')
+    reminders = {'sent': 0, 'reason': 'skipped'}
+    try:
+        from app.services.warehouse_notify import run_due_reminders
+        reminders = run_due_reminders()
+    except Exception as exc:
+        logger.exception('telegram warehouse reminder failed')
+        errors.append(f'Nhắc trả vật tư: {exc}')
+    return {
+        'poll': polled, 'digest': digest, 'watch': watch, 'reminders': reminders,
+        'overtime': overtime, 'errors': errors,
+    }

@@ -21,19 +21,11 @@ def _user_has_module_action(user, module, action='view') -> bool:
 
 def user_can_manage_overtime(user) -> bool:
     """
-    Được đánh dấu / ghi chú ngoài giờ khi:
-    - admin / manager
-    - role hr (hoặc role tùy chỉnh) có hr_attendance.edit|create|view
-      hoặc hr_schedule.edit
-      hoặc assignments_maintenance.edit
+    Được đánh dấu / ghi chú ngoài giờ khi vai trò (bất kỳ, theo ma trận) có
+    hr_attendance.edit|create|view, hoặc hr_schedule.edit, hoặc assignments_maintenance.edit.
     """
     if not user or not getattr(user, 'is_authenticated', False):
         return False
-    role = getattr(user, 'role', None)
-    if role in ('admin', 'manager'):
-        return True
-    if role == 'hr':
-        return True
     return (
         _user_has_module_action(user, 'hr_attendance', 'edit')
         or _user_has_module_action(user, 'hr_attendance', 'create')

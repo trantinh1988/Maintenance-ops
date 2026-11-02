@@ -9,6 +9,8 @@ import {
   openStyledListReportPrint,
 } from '../../utils/listReportKit'
 
+const TITLE = 'Tài khoản thiết bị'
+
 const EXPORT_COLUMNS = [
   { key: 'building_name', label: 'Công trình', width: 28 },
   { key: 'system_type_name', label: 'Hệ thống', width: 22 },
@@ -20,6 +22,11 @@ const EXPORT_COLUMNS = [
   { key: 'note', label: 'Ghi chú', width: 36 },
 ]
 
+/** Mặc định không xuất mật khẩu; chỉ bản "kèm mật khẩu" (API kiểm quyền sửa) mới có cột này. */
+function exportColumns(withSecrets) {
+  return withSecrets ? EXPORT_COLUMNS : EXPORT_COLUMNS.filter((column) => column.key !== 'password')
+}
+
 function toExportRows(items) {
   return (items || []).map((item) => ({
     ...item,
@@ -28,8 +35,12 @@ function toExportRows(items) {
   }))
 }
 
-async function loadExportRows(params) {
-  return getAllPaginatedData('/system-device-configs/', params, { pageSize: 100 })
+async function loadExportRows(params, withSecrets) {
+  return getAllPaginatedData(
+    '/system-device-configs/',
+    withSecrets ? { ...params, with_secrets: 1 } : params,
+    { pageSize: 100 },
+  )
 }
 
 function reportMeta(filterLabels) {
@@ -43,16 +54,16 @@ function reportMeta(filterLabels) {
   )
 }
 
-export async function exportSystemConfigPdf(params, filterLabels = {}) {
-  const items = toExportRows(await loadExportRows(params))
+export async function exportSystemConfigPdf(params, filterLabels = {}, { withSecrets = false } = {}) {
+  const items = toExportRows(await loadExportRows(params, withSecrets))
   if (!items.length) {
     message.warning('Không có dữ liệu để xuất')
     return { ok: false }
   }
   const result = await openStyledListReportPrint({
-    title: 'Quản lý cấu hình hệ thống',
+    title: TITLE,
     metaItems: reportMeta(filterLabels),
-    columns: EXPORT_COLUMNS,
+    columns: exportColumns(withSecrets),
     rows: items,
     extraHtml: buildSummaryTablesHtml([
       { title: 'Theo công trình', groups: groupRowsBy(items, (row) => row.building_name || '—') },
@@ -71,17 +82,17 @@ export async function exportSystemConfigPdf(params, filterLabels = {}) {
   return result
 }
 
-export async function exportSystemConfigExcel(params, filterLabels = {}) {
-  const items = toExportRows(await loadExportRows(params))
+export async function exportSystemConfigExcel(params, filterLabels = {}, { withSecrets = false } = {}) {
+  const items = toExportRows(await loadExportRows(params, withSecrets))
   if (!items.length) {
     message.warning('Không có dữ liệu để xuất')
     return { ok: false }
   }
   const result = await exportStyledListExcel({
-    title: 'Quản lý cấu hình hệ thống',
-    filenamePrefix: 'CauHinhHeThong',
+    title: TITLE,
+    filenamePrefix: withSecrets ? 'TaiKhoanThietBi_MatKhau' : 'TaiKhoanThietBi',
     metaItems: reportMeta(filterLabels),
-    columns: EXPORT_COLUMNS,
+    columns: exportColumns(withSecrets),
     rows: items,
     summarySheets: [
       { title: 'Theo công trình', sheetName: 'Theo cong trinh', groups: groupRowsBy(items, (row) => row.building_name || '—') },

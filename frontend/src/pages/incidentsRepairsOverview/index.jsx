@@ -1,179 +1,47 @@
-import { Card, Select, Button, Typography } from 'antd'
+import { Alert, Card, Select, Typography } from 'antd'
 import {
   AlertOutlined,
-  ToolOutlined,
+  ApartmentOutlined,
+  BulbOutlined,
   CalendarOutlined,
-  BarChartOutlined,
-  SyncOutlined,
-  CheckCircleOutlined,
   ClockCircleOutlined,
-  CloseCircleOutlined,
-  SwapOutlined,
-  InboxOutlined,
   DollarOutlined,
-  FileTextOutlined,
+  ExclamationCircleOutlined,
+  FieldTimeOutlined,
+  RetweetOutlined,
+  ToolOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
-import dayjs from 'dayjs'
+import { PageToolbar, ReloadButton, StatCards } from '../../components/ui'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { REPAIR_STATUS_LABELS } from '../../constants/incidentRepairLabels'
-import OverviewPanel from './components/OverviewPanel'
+import { CHART_SERIES } from '../../theme'
+import InsightList from '../constructionOverview/components/InsightList'
+import OpenWorkCard from './components/OpenWorkCard'
+import TrendChart from './components/TrendChart'
+import PeriodResults from './components/PeriodResults'
+import RankCard from './components/RankCard'
+import RevenueCard from './components/RevenueCard'
 import { useIncidentsRepairsOverview } from './hooks/useIncidentsRepairsOverview'
-import '../constructionOverview/constructionOverview.css'
-import './incidentsRepairsOverview.css'
-import { TONE } from '../../theme'
-import { workStatusColor } from '../../constants/statusTones'
+import {
+  changePercent,
+  dispatchCreatePath,
+  formatVndCompact,
+  incidentPath,
+  insightPath,
+  periodLabel,
+  periodListPath,
+  repairPath,
+} from './overviewModel'
+import '../constructionOverview/overviewBoard.css'
+import './irOverview.css'
 
 const { Text } = Typography
 
-// Màu trạng thái lấy từ bảng tông chung (constants/statusTones.js) — khớp Tag ở trang danh sách
-const statusHex = (keys) => Object.fromEntries(keys.map((k) => [k, workStatusColor(k)]))
-const MAINTENANCE_STATUS_HEX = statusHex(['planned', 'in_progress', 'done'])
-const INCIDENT_STATUS_HEX = statusHex(['open', 'in_progress', 'resolved', 'closed', 'transferred'])
-const REPAIR_STATUS_HEX = statusHex(['received', 'in_progress', 'completed', 'returned', 'cancelled'])
-
-const RANK_COLORS = ['#0958d9', '#08979c', '#d48806', '#d4380d', '#531dab']
-
-const MAINTENANCE_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: CalendarOutlined, status: null },
-  {
-    key: 'planned',
-    title: 'Chưa làm',
-    color: MAINTENANCE_STATUS_HEX.planned,
-    icon: ClockCircleOutlined,
-    status: 'planned',
-  },
-  {
-    key: 'in_progress',
-    title: 'Đang BT',
-    color: MAINTENANCE_STATUS_HEX.in_progress,
-    icon: SyncOutlined,
-    status: 'in_progress',
-  },
-  {
-    key: 'done',
-    title: 'Hoàn thành',
-    color: MAINTENANCE_STATUS_HEX.done,
-    icon: CheckCircleOutlined,
-    status: 'done',
-  },
-]
-
-const INCIDENT_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: AlertOutlined, status: null },
-  { key: 'open', title: 'Mở', color: INCIDENT_STATUS_HEX.open, icon: AlertOutlined, status: 'open' },
-  { key: 'in_progress', title: 'Đang làm', color: INCIDENT_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
-  { key: 'resolved', title: 'Hoàn thành', color: INCIDENT_STATUS_HEX.resolved, icon: CheckCircleOutlined, status: 'resolved' },
-  { key: 'closed', title: 'Đã đóng', color: INCIDENT_STATUS_HEX.closed, icon: CloseCircleOutlined, status: 'closed' },
-  { key: 'transferred', title: 'Chuyển', color: INCIDENT_STATUS_HEX.transferred, icon: SwapOutlined, status: 'transferred' },
-]
-
-const REPAIR_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: ToolOutlined, status: null },
-  { key: 'received', title: 'Chờ thực hiện', color: REPAIR_STATUS_HEX.received, icon: InboxOutlined, status: 'received' },
-  { key: 'in_progress', title: 'Đang làm', color: REPAIR_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
-  { key: 'completed', title: 'Hoàn thành', color: REPAIR_STATUS_HEX.completed, icon: CheckCircleOutlined, status: 'completed' },
-  { key: 'returned', title: 'Đã trả', color: REPAIR_STATUS_HEX.returned, icon: ClockCircleOutlined, status: 'returned' },
-  { key: 'cancelled', title: 'Đã hủy', color: REPAIR_STATUS_HEX.cancelled, icon: CloseCircleOutlined, status: 'cancelled' },
-]
-
-function formatVndCompact(value) {
-  const n = Number(value) || 0
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} tỷ`
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} tr`
-  return new Intl.NumberFormat('vi-VN').format(Math.round(n))
-}
-
-function monthDateRange(year, month) {
-  if (!year || !month) return null
-  const start = dayjs(`${year}-${String(month).padStart(2, '0')}-01`)
-  if (!start.isValid()) return null
-  return {
-    start_date: start.format('YYYY-MM-DD'),
-    end_date: start.endOf('month').format('YYYY-MM-DD'),
-  }
-}
-
-function PreviousMonthUnfinished({ kpi, onOpen }) {
-  if (!kpi) return null
-  const pending = kpi.total > 0
-  return (
-    <div className={`ir-overview-carryover${pending ? ' is-pending' : ' is-clear'}`}>
-      <span className="ir-overview-carryover-title">
-        Quá hạn {kpi.overdueTotal} · trước tháng {kpi.month}/{kpi.year}
-      </span>
-      <button
-        type="button"
-        className="ir-overview-carryover-chip"
-        onClick={() => onOpen({ status: 'planned' })}
-      >
-        <span>Chưa làm</span>
-        <strong>{kpi.planned}</strong>
-      </button>
-      <button
-        type="button"
-        className="ir-overview-carryover-chip"
-        onClick={() => onOpen({ status: 'in_progress' })}
-      >
-        <span>Đang BT</span>
-        <strong>{kpi.in_progress}</strong>
-      </button>
-    </div>
-  )
-}
-
-function buildMaintenanceChartItems(kpi) {
-  return [
-    {
-      key: 'planned',
-      label: 'Chưa làm',
-      value: kpi?.by_status?.planned ?? 0,
-      color: MAINTENANCE_STATUS_HEX.planned,
-    },
-    {
-      key: 'in_progress',
-      label: 'Đang bảo trì',
-      value: kpi?.by_status?.in_progress ?? 0,
-      color: MAINTENANCE_STATUS_HEX.in_progress,
-    },
-    {
-      key: 'done',
-      label: 'Hoàn thành',
-      value: kpi?.by_status?.done ?? 0,
-      color: MAINTENANCE_STATUS_HEX.done,
-    },
-  ]
-}
-
-function buildRepairChartItems(kpi) {
-  return Object.keys(REPAIR_STATUS_LABELS).map((key) => ({
-    key,
-    label: REPAIR_STATUS_LABELS[key],
-    value: kpi?.by_status?.[key] ?? 0,
-    color: REPAIR_STATUS_HEX[key] || '#8c8c8c',
-  }))
-}
-
-function buildIncidentRankItems(kpi) {
-  return (kpi?.by_building || []).map((row, index) => ({
-    key: String(row.building_id),
-    buildingId: row.building_id,
-    label: row.building_name || `CT #${row.building_id}`,
-    value: row.count ?? 0,
-    color: RANK_COLORS[index] || '#0958d9',
-  }))
-}
-
-function buildRevenueRankItems(kpi) {
-  return (kpi?.by_building || []).map((row, index) => ({
-    key: row.building_name || `row-${index}`,
-    buildingName: row.building_name,
-    label: row.building_name || '—',
-    value: Number(row.total_cost) || 0,
-    color: RANK_COLORS[index] || '#0958d9',
-  }))
-}
-
+/**
+ * Tổng quan Bảo trì & Sửa chữa — trả lời: việc gì đang tồn / quá hạn (thẻ + Cần xử lý, không theo kỳ),
+ * việc nào đang mở cần theo dõi, kỳ này làm được bao nhiêu và nhanh hay chậm, phát sinh ở đâu.
+ * Mọi số bấm được, mở đúng danh sách nguồn đã lọc (`?attention=` / `?need=` cùng luật backend).
+ */
 const IncidentsRepairsOverviewPage = () => {
   const navigate = useNavigate()
   const isMobile = useIsMobile()
@@ -185,291 +53,260 @@ const IncidentsRepairsOverviewPage = () => {
     yearOptions,
     monthOptions,
     loading,
-    maintenanceKpi,
-    previousMonthKpi,
-    overdueTotal,
-    incidentKpi,
-    repairKpi,
-    revenueKpi,
-    canViewMaintenance,
-    canViewIncidents,
-    canViewRepairs,
-    canViewRevenue,
+    error,
+    data,
+    canViewAny,
     refresh,
   } = useIncidentsRepairsOverview()
 
-  const goMaintenance = ({ status, year: targetYear, month: targetMonth } = {}) => {
-    const params = new URLSearchParams()
-    const oy = targetYear ?? year
-    const om = targetMonth !== undefined ? targetMonth : month
-    if (status === 'in_progress') {
-      params.set('tab', 'plan')
-      params.set('trang_thai', 'in_progress')
-      params.set('all_dots', '1')
-      if (oy) params.set('operating_year', String(oy))
-      if (om) params.set('month', String(om))
-      navigate(`/maintenance/projects?${params.toString()}`)
-      return
-    }
-    if (status === 'planned') {
-      params.set('tab', 'overdue')
-      if (oy) params.set('operating_year', String(oy))
-      if (oy) params.set('overdue_year', String(oy))
-      if (om) params.set('overdue_month', String(om))
-      params.set('overdue_status', status)
-      navigate(`/maintenance/projects?${params.toString()}`)
-      return
-    }
-    params.set('tab', 'plan')
-    if (oy) params.set('operating_year', String(oy))
-    if (om) {
-      params.set('month', String(om))
-      params.set('all_dots', '1')
-    }
-    if (status) {
-      params.set('trang_thai', status)
-      params.set('all_dots', '1')
-    }
-    navigate(`/maintenance/projects?${params.toString()}`)
+  if (!canViewAny) {
+    return (
+      <Card size="small">
+        <Text type="secondary">Bạn chưa có quyền xem Bảo trì, Sự cố, Sửa chữa hoặc Doanh thu sửa chữa.</Text>
+      </Card>
+    )
   }
 
-  const goEarlierOverdue = ({ status } = {}) => {
-    const params = new URLSearchParams()
-    params.set('tab', 'overdue')
-    if (year) {
-      params.set('operating_year', String(year))
-      params.set('overdue_year', String(year))
-    }
-    if (month) {
-      params.set('overdue_month', String(month))
-      params.set('overdue_before', '1')
-    }
-    if (status) params.set('overdue_status', status)
-    navigate(`/maintenance/projects?${params.toString()}`)
-  }
+  const maint = data?.maintenance
+  const inc = data?.incidents
+  const rep = data?.repairs
+  const rev = data?.revenue
+  const period = periodLabel(year, month)
+  const go = (path) => navigate(path)
+  const openPeriod = (target, status) => go(periodListPath(target, { year, month, status }))
+  const rounds = maint?.rounds
 
-  const goIncidents = ({ status, buildingId } = {}) => {
-    const params = new URLSearchParams()
-    if (year) params.set('operating_year', String(year))
-    if (status) params.set('status', status)
-    if (buildingId) params.set('building_ids', String(buildingId))
-    const range = monthDateRange(year, month)
-    if (range) {
-      params.set('start_date', range.start_date)
-      params.set('end_date', range.end_date)
-    }
-    const qs = params.toString()
-    navigate(qs ? `/incidents?${qs}` : '/incidents')
-  }
-
-  const goRepairs = ({ status } = {}) => {
-    const params = new URLSearchParams()
-    if (year) params.set('operating_year', String(year))
-    if (status) params.set('status', status)
-    const range = monthDateRange(year, month)
-    if (range) {
-      params.set('start_date', range.start_date)
-      params.set('end_date', range.end_date)
-    }
-    const qs = params.toString()
-    navigate(qs ? `/repairs?${qs}` : '/repairs')
-  }
-
-  const goRevenue = ({ buildingName } = {}) => {
-    const params = new URLSearchParams()
-    params.set('tab', 'revenue')
-    if (buildingName) params.set('building_name', buildingName)
-    navigate(`/repairs?${params.toString()}`)
-  }
-
-  const maintenanceCards = MAINTENANCE_CARD_DEFS.map((def) => ({
-    ...def,
-    value:
-      def.key === 'all'
-        ? (maintenanceKpi?.total ?? 0)
-        : (maintenanceKpi?.by_status?.[def.key] ?? 0),
-  }))
-
-  const incidentCards = INCIDENT_CARD_DEFS.map((def) => ({
-    ...def,
-    value:
-      def.key === 'all'
-        ? (incidentKpi?.total ?? 0)
-        : (incidentKpi?.by_status?.[def.key] ?? 0),
-  }))
-
-  const repairCards = REPAIR_CARD_DEFS.map((def) => ({
-    ...def,
-    value:
-      def.key === 'all'
-        ? (repairKpi?.total ?? 0)
-        : (repairKpi?.by_status?.[def.key] ?? 0),
-  }))
-
-  const revenueCount = revenueKpi?.count ?? 0
-  const revenueTotal = Number(revenueKpi?.total_cost) || 0
-  const revenueAvg = revenueCount > 0 ? revenueTotal / revenueCount : 0
-  const revenueCards = [
-    {
-      key: 'count',
-      title: 'Số phiếu',
-      color: '#0958d9',
-      icon: FileTextOutlined,
-      value: revenueCount,
+  const kpis = [
+    // Ba thẻ bảo trì = đúng số của trang Kế hoạch (tab Tới hạn / Quá hạn, đếm theo công trình)
+    rounds && {
+      key: 'm_overdue',
+      label: 'Bảo trì quá hạn',
+      value: rounds.overdue_buildings,
+      suffix: 'CT',
+      tone: rounds.overdue_buildings ? 'danger' : 'neutral',
+      icon: <ExclamationCircleOutlined />,
+      hint: `${rounds.overdue_unplanned_buildings} chưa điều phối · ${rounds.overdue_scheduled_buildings} đã lên lịch trễ`,
+      go: () => go('/maintenance/projects?tab=overdue'),
     },
-    {
-      key: 'total',
-      title: 'Tổng DT',
-      color: '#389e0d',
-      icon: DollarOutlined,
-      value: formatVndCompact(revenueTotal),
+    rounds && {
+      key: 'm_due',
+      label: `Bảo trì tới hạn ≤ ${maint.due_days} ngày`,
+      value: rounds.due_buildings,
+      suffix: 'CT',
+      tone: rounds.due_buildings ? 'warning' : 'neutral',
+      icon: <ClockCircleOutlined />,
+      hint: `${rounds.due_systems} hệ thống · ${rounds.need_due_buildings} CT chưa điều phối`,
+      go: () => go('/maintenance/projects?tab=due'),
     },
-    {
-      key: 'avg',
-      title: 'TB / phiếu',
-      color: '#d48806',
-      icon: BarChartOutlined,
-      value: formatVndCompact(revenueAvg),
+    rounds && {
+      key: 'm_active',
+      label: 'Bảo trì đang làm',
+      value: rounds.in_progress_buildings,
+      suffix: 'CT',
+      tone: 'info',
+      icon: <CalendarOutlined />,
+      hint: `${maint.tasks?.active ?? 0} việc trên Điều phối · ${maint.tasks?.today ?? 0} làm hôm nay`,
+      go: () => go('/assignments/add?attention=active'),
     },
-  ]
+    inc && {
+      key: 'i_open',
+      label: 'Sự cố đang mở',
+      value: inc.attention?.open,
+      tone: inc.attention?.open ? 'warning' : 'neutral',
+      icon: <AlertOutlined />,
+      hint: `${inc.attention?.unassigned ?? 0} chưa phân công · ${inc.attention?.urgent ?? 0} mức cao`,
+      go: () => go('/incidents?attention=open'),
+    },
+    inc && {
+      key: 'i_overdue',
+      label: 'Sự cố quá hạn',
+      value: inc.attention?.overdue,
+      tone: inc.attention?.overdue ? 'danger' : 'neutral',
+      icon: <ClockCircleOutlined />,
+      hint: 'Quá giờ hẹn hoặc thời hạn theo mức độ',
+      go: () => go('/incidents?attention=overdue'),
+    },
+    rep && {
+      key: 'r_open',
+      label: 'Sửa chữa đang mở',
+      value: rep.attention?.open,
+      tone: rep.attention?.open ? 'info' : 'neutral',
+      icon: <ToolOutlined />,
+      hint: `${rep.attention?.received ?? 0} chờ · ${rep.attention?.in_progress ?? 0} đang làm`,
+      go: () => go('/repairs?attention=open'),
+    },
+    rep && {
+      key: 'r_overdue',
+      label: 'Sửa chữa quá hẹn',
+      value: rep.attention?.overdue,
+      tone: rep.attention?.overdue ? 'danger' : 'neutral',
+      icon: <FieldTimeOutlined />,
+      hint: `${rep.attention?.not_returned ?? 0} xong chờ trả khách`,
+      go: () => go('/repairs?attention=overdue'),
+    },
+    rev && {
+      key: 'rev',
+      label: `Doanh thu ${period}`,
+      value: formatVndCompact(rev.total),
+      tone: 'success',
+      icon: <DollarOutlined />,
+      hint: (() => {
+        const change = changePercent(rev.total, rev.previous_total)
+        return change == null
+          ? `${rev.count} phiếu`
+          : `${rev.count} phiếu · ${change >= 0 ? '+' : ''}${change}% cùng kỳ`
+      })(),
+      go: () => openPeriod('revenue'),
+    },
+  ].filter(Boolean)
+  const kpiByKey = Object.fromEntries(kpis.map((k) => [k.key, k]))
 
-  const visiblePanels = [
-    canViewMaintenance,
-    canViewIncidents,
-    canViewRepairs,
-    canViewRevenue,
-  ].filter(Boolean).length
-  const monthLabel = month ? `tháng ${month}` : 'năm'
-  const panelsClass = [
-    'construction-overview-panels',
-    'ir-overview-panels',
-    visiblePanels === 4 ? 'is-ir-quad' : '',
-    visiblePanels === 3 ? 'is-ir-triple' : '',
-    visiblePanels === 2 ? 'is-ir-pair' : '',
-    visiblePanels === 1 ? 'is-single' : '',
-    isMobile ? 'is-mobile' : '',
-  ].filter(Boolean).join(' ')
+  const trendSeries = [
+    inc && { key: 'incidents', label: 'Sự cố phát sinh', color: CHART_SERIES.incident, months: inc.by_month },
+    maint && {
+      key: 'maintenance',
+      label: 'Công trình bảo trì xong',
+      color: CHART_SERIES.maintenance,
+      months: maint.by_month,
+      total: maint.year_buildings,
+      totalHint: 'Số công trình khác nhau trong năm (một công trình làm nhiều tháng chỉ tính 1)',
+    },
+    rep && { key: 'repairs', label: 'Phiếu sửa chữa nhận', color: CHART_SERIES.repair, months: rep.by_month },
+  ].filter(Boolean)
 
-  const canViewAny =
-    canViewMaintenance || canViewIncidents || canViewRepairs || canViewRevenue
+  const repeatItems = (inc?.repeat || []).map((r) => ({
+    key: `${r.building_id}-${r.system_type_id}`,
+    label: r.building_name,
+    sub: r.system_type_name,
+    value: r.count,
+    display: `${r.count} lần`,
+    row: r,
+  }))
+  const topBuildingItems = (inc?.top_buildings || []).map((r) => ({
+    key: String(r.building_id),
+    label: r.building_name,
+    value: r.count,
+    row: r,
+  }))
 
   return (
-    <div className={`construction-overview-page ir-overview-page fade-in${isMobile ? ' is-mobile' : ''}`}>
-      <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
-        <div className="construction-overview-toolbar-filters">
-          <Select
-            size="small"
-            value={year}
-            onChange={setYear}
-            options={yearOptions}
-            style={{ width: isMobile ? '100%' : 100 }}
-            placeholder="Năm"
-          />
-          <Select
-            size="small"
-            value={month ?? undefined}
-            onChange={(v) => setMonth(v ?? null)}
-            options={monthOptions}
-            style={{ width: isMobile ? '100%' : 130 }}
-            placeholder="Tất cả tháng"
-            allowClear
-          />
-          <Button
-            size="small"
-            icon={<SyncOutlined />}
-            onClick={refresh}
+    <div className={`cov-page irov-page${isMobile ? ' is-mobile' : ''}`}>
+      <PageToolbar
+        left={
+          <>
+            <Select value={year} onChange={setYear} options={yearOptions} style={{ width: 96 }} aria-label="Năm" />
+            <Select
+              value={month ?? undefined}
+              onChange={(v) => setMonth(v ?? null)}
+              options={monthOptions}
+              style={{ width: 130 }}
+              placeholder="Cả năm"
+              allowClear
+              aria-label="Tháng"
+            />
+            {!isMobile && (
+              <Text type="secondary" className="cov-scope-note">
+                Thẻ và "Cần xử lý" tính mọi việc đang tồn, không theo kỳ
+              </Text>
+            )}
+          </>
+        }
+        right={<ReloadButton onClick={refresh} loading={loading} />}
+      />
+
+      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
+
+      <StatCards loading={loading && !data} items={kpis} onItemClick={(key) => kpiByKey[key]?.go?.()} />
+
+      <div className="cov-grid">
+        <div className="cov-span-8">
+          <OpenWorkCard
+            maintenance={maint}
+            incidents={inc}
+            repairs={rep}
             loading={loading}
-            title="Làm mới"
-            aria-label="Làm mới"
-            className={isMobile ? 'construction-overview-refresh-btn' : undefined}
-          >
-            {isMobile ? null : 'Làm mới'}
-          </Button>
+            onOpenIncident={(row) => go(incidentPath(row))}
+            onOpenRepair={(row) => go(repairPath(row))}
+            onDispatch={(row) => go(dispatchCreatePath(row))}
+            onSeeAll={(target) => go(
+              target === 'maintenance' ? '/assignments/add?need=all' : `/${target}?attention=open`,
+            )}
+          />
         </div>
-      </div>
+        <div className="cov-span-4">
+          <InsightList items={data?.insights || []} loading={loading} onOpen={(item) => go(insightPath(item))} />
+        </div>
 
-      {!canViewAny && (
-        <Card size="small">
-          <Text type="secondary">
-            Bạn chưa có quyền xem Bảo trì, Sự cố, Sửa chữa hoặc Doanh thu sửa chữa.
-          </Text>
-        </Card>
-      )}
-
-      <div className={panelsClass}>
-        {canViewMaintenance && (
-          <OverviewPanel
-            title="Bảo trì"
-            icon={CalendarOutlined}
-            cards={maintenanceCards}
-            chartItems={buildMaintenanceChartItems(maintenanceKpi)}
-            centerLabel="Công trình"
-            centerValue={maintenanceKpi?.total ?? 0}
+        <div className="cov-span-8">
+          <TrendChart
+            year={year}
+            series={trendSeries}
             loading={loading}
-            onOpenList={() => goMaintenance()}
-            onCardClick={(card) => goMaintenance({ status: card.status })}
-            afterStats={
-              <PreviousMonthUnfinished
-                kpi={previousMonthKpi ? { ...previousMonthKpi, overdueTotal } : null}
-                onOpen={({ status }) => goEarlierOverdue({ status })}
-              />
-            }
-            statsCols={4}
-            isMobile={isMobile}
+            selectedMonth={month}
+            onSelectMonth={(m) => setMonth(m === month ? null : m)}
           />
-        )}
-
-        {canViewIncidents && (
-          <OverviewPanel
-            title="Sự cố"
-            icon={AlertOutlined}
-            cards={incidentCards}
-            chartMode="ranking"
-            rankingTitle={`Top 5 công trình — ${monthLabel}/${year}`}
-            rankingItems={buildIncidentRankItems(incidentKpi)}
-            rankingEmptyText={`Chưa có sự cố trong ${monthLabel}`}
-            onRankingClick={(item) => goIncidents({ buildingId: item.buildingId })}
+        </div>
+        <div className="cov-span-4">
+          <PeriodResults
+            period={period}
+            incidents={inc}
+            repairs={rep}
+            maintenance={maint}
             loading={loading}
-            onOpenList={() => goIncidents()}
-            onCardClick={(card) => goIncidents({ status: card.status })}
-            statsCols={6}
-            isMobile={isMobile}
+            onOpen={openPeriod}
           />
-        )}
+        </div>
 
-        {canViewRepairs && (
-          <OverviewPanel
-            title="Sửa chữa"
-            icon={ToolOutlined}
-            cards={repairCards}
-            chartItems={buildRepairChartItems(repairKpi)}
-            centerLabel="Phiếu SC"
-            centerValue={repairKpi?.total ?? 0}
-            loading={loading}
-            onOpenList={() => goRepairs()}
-            onCardClick={(card) => goRepairs({ status: card.status })}
-            statsCols={6}
-            isMobile={isMobile}
-          />
-        )}
-
-        {canViewRevenue && (
-          <div className="ir-overview-revenue">
-            <OverviewPanel
-              title="Doanh thu sửa chữa"
-              icon={DollarOutlined}
-              cards={revenueCards}
-              chartMode="ranking"
-              rankingTitle={`Top 5 công trình theo doanh thu — ${monthLabel}/${year}`}
-              rankingItems={buildRevenueRankItems(revenueKpi)}
-              rankingEmptyText={`Chưa có doanh thu trong ${monthLabel}`}
-              rankingValueFormatter={formatVndCompact}
-              onRankingClick={(item) => goRevenue({ buildingName: item.buildingName })}
+        {inc && (
+          <div className="cov-span-4">
+            <RankCard
+              title="Hệ thống lặp lại sự cố"
+              icon={<RetweetOutlined />}
+              extra={<span className="cov-muted">{inc.repeat_window_days} ngày gần nhất</span>}
+              items={repeatItems}
+              color={CHART_SERIES.incident}
+              emptyText="Không có hệ thống nào lặp lại sự cố"
               loading={loading}
-              onOpenList={() => goRevenue()}
-              onCardClick={() => goRevenue()}
-              statsCols={3}
-              isMobile={isMobile}
+              onSelect={(item) => go(`/incidents?view=list&attention=repeat&building_ids=${item.row.building_id}`)}
+              footer={repeatItems.length > 0 && (
+                <div className="irov-note">
+                  <BulbOutlined /> Nên kiểm tra nguyên nhân gốc hoặc đề xuất sửa chữa / thay thế.
+                </div>
+              )}
+            />
+          </div>
+        )}
+        {inc && (
+          <div className="cov-span-4">
+            <RankCard
+              title={`Công trình nhiều sự cố · ${period}`}
+              icon={<ApartmentOutlined />}
+              items={topBuildingItems}
+              color={CHART_SERIES.incident}
+              emptyText={`Chưa có sự cố trong ${period}`}
+              loading={loading}
+              onSelect={(item) => go(
+                `${periodListPath('incidents', { year, month })}&building_ids=${item.row.building_id}`,
+              )}
+              footer={inc.top_systems?.length > 0 && (
+                <div className="irov-note">
+                  Hệ thống nhiều nhất: {inc.top_systems.slice(0, 3).map((s) => `${s.system_type_name} (${s.count})`).join(' · ')}
+                </div>
+              )}
+            />
+          </div>
+        )}
+        {rev && (
+          <div className={inc ? 'cov-span-4' : 'cov-span-8'}>
+            <RevenueCard
+              revenue={rev}
+              year={year}
+              month={month}
+              period={period}
+              loading={loading}
+              onOpen={() => openPeriod('revenue')}
+              onOpenMissing={() => go('/repairs?attention=no_cost')}
+              onSelectMonth={(m) => setMonth(m === month ? null : m)}
             />
           </div>
         )}

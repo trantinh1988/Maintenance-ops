@@ -86,10 +86,17 @@ export function createPlanBatchColumns({
       },
       sortDirections: ['ascend', 'descend'],
       ...(isAllDotsBatchView ? {} : { defaultSortOrder: 'ascend' }),
-      render: (text) => (
+      render: (text, record) => (
         <Space>
           <HomeOutlined style={{ color: '#1677ff' }} />
           <span style={{ fontWeight: 500 }}>{text}</span>
+          {record?.is_old_contract && (
+            <Tag
+              title={`HĐ ${dayjs(record.start_date_hd).format('DD/MM/YYYY')} – ${dayjs(record.end_date_hd).format('DD/MM/YYYY')} (đã gia hạn)`}
+            >
+              HĐ cũ
+            </Tag>
+          )}
         </Space>
       ),
     },
@@ -147,11 +154,25 @@ export function createPlanBatchColumns({
       title: 'Trạng thái',
       dataIndex: 'trang_thai',
       key: 'trang_thai',
-      width: 150,
-      render: (status) => {
+      width: 200,
+      render: (status, record) => {
         const currentStatus = status || 'planned'
         const statusInfo = statusMap[currentStatus] || { color: 'default', text: currentStatus }
-        return <Tag color={statusInfo.color}>{statusInfo.text}</Tag>
+        // Cùng luật với tab Quá hạn / Tổng quan: Ngày bắt đầu đợt là ngày đến hạn
+        const today = dayjs().startOf('day')
+        const start = record?.ngay_bat_dau ? dayjs(record.ngay_bat_dau).startOf('day') : null
+        let window = null
+        if (currentStatus === 'planned' && start?.isValid()) {
+          const left = start.diff(today, 'day')
+          if (left < 0) window = <Tag color="error">Quá {Math.abs(left)} ngày</Tag>
+          else if (left <= 20) window = <Tag color="warning">Còn {left} ngày</Tag>
+        }
+        return (
+          <Space size={4} wrap>
+            <Tag color={statusInfo.color}>{statusInfo.text}</Tag>
+            {window}
+          </Space>
+        )
       },
     }
   )

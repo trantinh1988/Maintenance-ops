@@ -1,10 +1,11 @@
 export const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
 
 export const STATUS_CONFIG = {
-  FULL:      { label: 'V', color: '#52c41a', bg: '#f6ffed', border: '#b7eb8f', title: 'Cả ngày' },
-  MORNING:   { label: 'S', color: '#faad14', bg: '#fffbe6', border: '#ffe58f', title: 'Nửa sáng' },
-  AFTERNOON: { label: 'C', color: '#fa8c16', bg: '#fff7e6', border: '#ffd591', title: 'Nửa chiều' },
-  LEAVE:     { label: 'X', color: '#ff4d4f', bg: '#fff1f0', border: '#ffccc7', title: 'Nghỉ phép' },
+  // S / C = nghỉ nửa buổi (0,5 công + 0,5 ngày phép) — khớp đơn nghỉ MORNING / AFTERNOON
+  FULL:      { label: 'N', color: '#389e0d', bg: '#f6ffed', border: '#b7eb8f', title: 'Đi làm cả ngày' },
+  MORNING:   { label: 'S', color: '#d46b08', bg: '#fffbe6', border: '#ffe58f', title: 'Nghỉ sáng' },
+  AFTERNOON: { label: 'C', color: '#d46b08', bg: '#fff7e6', border: '#ffd591', title: 'Nghỉ chiều' },
+  LEAVE:     { label: 'X', color: '#cf1322', bg: '#fff1f0', border: '#ffccc7', title: 'Nghỉ phép cả ngày' },
 }
 
 export const STATUS_OPTIONS = Object.entries(STATUS_CONFIG).map(([v, c]) => ({

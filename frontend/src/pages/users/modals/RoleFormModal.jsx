@@ -11,7 +11,8 @@ import {
   ScheduleOutlined, UserOutlined, DatabaseOutlined, HistoryOutlined,
   FileOutlined, UnorderedListOutlined, ApartmentOutlined, InboxOutlined, BuildOutlined,
   FundProjectionScreenOutlined,
-  CloudServerOutlined,
+  CloudServerOutlined, SendOutlined, CalculatorOutlined, KeyOutlined,
+  CheckSquareOutlined,
 } from '@ant-design/icons'
 import { PERMISSION_MATRIX_TREE, PERMISSION_MATRIX_MODULES } from '../../../utils/moduleConfig'
 import useIsMobile from '../../../hooks/useIsMobile'
@@ -21,39 +22,46 @@ import '../../Maintenance/maintenance.css'
 const { Group: CheckboxGroup } = Checkbox
 
 const ICON_COMPONENTS = {
-  DashboardOutlined: <DashboardOutlined />,
-  ProjectOutlined: <ProjectOutlined />,
-  HomeOutlined: <HomeOutlined />,
-  ToolOutlined: <ToolOutlined />,
-  SettingOutlined: <SettingOutlined />,
-  AlertOutlined: <AlertOutlined />,
-  TeamOutlined: <TeamOutlined />,
-  BarChartOutlined: <BarChartOutlined />,
-  SafetyOutlined: <SafetyOutlined />,
-  UsergroupAddOutlined: <UsergroupAddOutlined />,
-  SolutionOutlined: <SolutionOutlined />,
-  IdcardOutlined: <IdcardOutlined />,
-  CalendarOutlined: <CalendarOutlined />,
-  TrophyOutlined: <TrophyOutlined />,
-  ScheduleOutlined: <ScheduleOutlined />,
-  UserOutlined: <UserOutlined />,
-  DatabaseOutlined: <DatabaseOutlined />,
-  HistoryOutlined: <HistoryOutlined />,
-  FileOutlined: <FileOutlined />,
-  UnorderedListOutlined: <UnorderedListOutlined />,
-  ApartmentOutlined: <ApartmentOutlined />,
-  InboxOutlined: <InboxOutlined />,
-  BuildOutlined: <BuildOutlined />,
-  FundProjectionScreenOutlined: <FundProjectionScreenOutlined />,
-  CloudServerOutlined: <CloudServerOutlined />,
+  DashboardOutlined,
+  ProjectOutlined,
+  HomeOutlined,
+  ToolOutlined,
+  SettingOutlined,
+  AlertOutlined,
+  TeamOutlined,
+  BarChartOutlined,
+  SafetyOutlined,
+  UsergroupAddOutlined,
+  SolutionOutlined,
+  IdcardOutlined,
+  CalendarOutlined,
+  TrophyOutlined,
+  ScheduleOutlined,
+  UserOutlined,
+  DatabaseOutlined,
+  HistoryOutlined,
+  FileOutlined,
+  UnorderedListOutlined,
+  ApartmentOutlined,
+  InboxOutlined,
+  BuildOutlined,
+  FundProjectionScreenOutlined,
+  CloudServerOutlined,
+  SendOutlined,
+  CalculatorOutlined,
+  KeyOutlined,
+  CheckSquareOutlined,
 }
 
 const ROLE_MODULES = PERMISSION_MATRIX_MODULES
 
-export const PERM_LABELS = { view: 'Xem', create: 'Tạo', edit: 'Sửa', delete: 'Xóa' }
+export const PERM_LABELS = {
+  view: 'Xem', view_all: 'Xem tất cả', create: 'Tạo', edit: 'Sửa', delete: 'Xóa', edit_pay: 'Sửa hệ số lương',
+}
 
 export function resolveIcon(iconName) {
-  return ICON_COMPONENTS[iconName] ?? <AppstoreOutlined />
+  const Icon = ICON_COMPONENTS[iconName] || AppstoreOutlined
+  return <Icon />
 }
 
 function permissionsToCheckboxValues(permissions) {

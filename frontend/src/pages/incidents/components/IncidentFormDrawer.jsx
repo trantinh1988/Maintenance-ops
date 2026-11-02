@@ -6,6 +6,7 @@ import {
   Drawer,
   Form,
   Input,
+  Radio,
   Row,
   Select,
   Space,
@@ -16,6 +17,11 @@ import {
   message,
   Spin,
 } from 'antd'
+
+const EXECUTION_MODE_OPTIONS = [
+  { value: 'urgent', label: '⚡ Xử lý ngay' },
+  { value: 'scheduled', label: '📅 Lên lịch' },
+]
 import {
   SaveOutlined,
   ArrowRightOutlined,
@@ -310,7 +316,7 @@ export default function IncidentFormDrawer({
     try {
       const fieldsToValidate = isCompleted
         ? ['leader_id', 'execution_start', 'execution_end']
-        : ['leader_id', 'execution_start', 'execution_end', 'assign_status']
+        : ['leader_id', 'execution_start', 'execution_end', 'assign_status', 'execution_mode']
       const values = await form.validateFields(fieldsToValidate)
       setSaving(true)
       // Nhân viên = toàn bộ người trên lưới Phân công theo ngày (kể cả trùng Người phụ trách)
@@ -327,7 +333,7 @@ export default function IncidentFormDrawer({
         // Sự cố đã hoàn thành/đóng: không gửi status để backend giữ nguyên resolved/closed
         ...(isCompleted
           ? {}
-          : { status: values.assign_status || 'pending' }),
+          : { status: values.assign_status || 'pending', execution_mode: values.execution_mode || 'urgent' }),
       }
       // Luôn gửi days để backend ghi đúng lưới (kể cả khi chỉ có Người phụ trách trên lưới)
       const dateCols = enumerateTaskDates(
@@ -723,6 +729,18 @@ export default function IncidentFormDrawer({
                       </Form.Item>
                     )}
                   </Col>
+                  {!isCompleted ? (
+                    <Col xs={24}>
+                      <Form.Item
+                        name="execution_mode"
+                        label="Chế độ thực hiện"
+                        initialValue="urgent"
+                        extra="Xử lý ngay lúc ngoài giờ hành chính: tự tạo phiếu OT (duyệt sau) và báo người phụ trách qua Telegram."
+                      >
+                        <Radio.Group optionType="button" options={EXECUTION_MODE_OPTIONS} />
+                      </Form.Item>
+                    </Col>
+                  ) : null}
                 </Row>
               </FormSection>
               <FormSection
@@ -763,6 +781,7 @@ export default function IncidentFormDrawer({
                   checked={dailyStaffingChecked}
                   onChange={setDailyStaffingChecked}
                   canEdit={canEdit}
+                  otSource={currentIncident?.id ? { sourceType: 'incident', sourceId: currentIncident.id } : null}
                 />
               </FormSection>
             </>

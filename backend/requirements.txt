@@ -24,3 +24,10 @@ gunicorn>=21.2.0
 
 # Serve static files hiệu quả trực tiếp từ Django/gunicorn (không cần proxy qua nginx)
 whitenoise>=6.6.0
+
+# Công cụ chuyển PDF dạng văn bản → Word / Excel (services/pdf_convert.py).
+# Ghim PyMuPDF 1.26.x: bản 2.x kéo theo onnxruntime rất nặng.
+pdf2docx==0.5.13
+PyMuPDF==1.26.7
+pdfplumber==0.11.10
+openpyxl==3.1.5

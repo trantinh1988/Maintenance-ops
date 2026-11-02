@@ -1,0 +1,216 @@
+/**
+ * Logic thuần cho thẻ "Đội kỹ thuật hôm nay" (timeline theo người) — dữ liệu `GET /api/work-schedule/board/`
+ * của đúng hôm nay (cùng nguồn Lịch công tác: lưới phân công theo ngày, ca N / S / C, OT Chấm công, nghỉ phép).
+ * Không gọi API, không tự đoán việc: chỉ quy đổi ca / giờ phiếu thành vị trí trên trục giờ.
+ */
+import { WORK_STATUS_TONE } from '../../constants/statusTones'
+
+/** Ranh giới ca sáng / chiều — cùng luật lưới phân công (services/shift_day_weight.py) */
+const NOON = 12 * 60
+const AFTERNOON = 13 * 60
+
+const AXIS_MIN = 6 * 60
+const AXIS_MAX = 22 * 60
+
+const toMin = (hhmm) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim())
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+export const fmtMin = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+
+/** Khung của ca theo giờ hành chính: N = cả khung, S = vào → 12:00, C = 13:00 → ra */
+export function shiftWindow(shift, hours) {
+  const start = hours.start * 60
+  const end = hours.end * 60
+  if (shift === 'am') return [start, Math.min(NOON, end)]
+  if (shift === 'pm') return [Math.max(AFTERNOON, start), end]
+  return [start, end]
+}
+
+/**
+ * Khoảng giờ của một người trên một việc hôm nay.
+ * `time_label` (backend) = giờ phiếu ở ngày đầu / cuối: "08:00–11:00" | "từ 14:00" | "đến 11:00" | null.
+ */
+export function jobRange(job, person, hours) {
+  const [ws, we] = shiftWindow(person?.shift, hours)
+  const label = String(job?.time_label || '')
+  const both = /(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/.exec(label)
+  if (both) {
+    const s = toMin(both[1])
+    const e = toMin(both[2])
+    if (s != null && e != null && e > s) return [s, e]
+  }
+  const from = /^từ\s+(\d{1,2}:\d{2})/.exec(label)
+  if (from) {
+    const s = toMin(from[1])
+    if (s != null) return [s, Math.max(we, s + 60)]
+  }
+  const to = /^đến\s+(\d{1,2}:\d{2})/.exec(label)
+  if (to) {
+    const e = toMin(to[1])
+    if (e != null) return [Math.min(ws, e - 60), e]
+  }
+  return [ws, we]
+}
+
+/** OT của người trên việc: giờ ghi trên bảng OT, không có giờ thì nối sau giờ ra theo số giờ */
+function otRange(ot, hours) {
+  if (!ot) return null
+  const s = toMin(ot.start)
+  const e = toMin(ot.end)
+  if (s != null && e != null && e > s) return [s, e]
+  const h = Number(ot.hours) || 0
+  if (h <= 0) return null
+  const start = hours.end * 60
+  return [start, Math.min(24 * 60, start + Math.round(h * 60))]
+}
+
+/** Kiểu thanh theo trạng thái phiếu: chờ = viền nét đứt, đang làm = đặc, xong / đóng = mờ */
+export function barStyle(status) {
+  const tone = WORK_STATUS_TONE[status]
+  if (tone === 'danger' || tone === 'warning') return 'todo'
+  if (tone === 'success' || tone === 'neutral') return 'done'
+  return 'doing'
+}
+
+/** "Nguyễn Hoàng Lộc" → "N.H. Lộc" (dòng gộp nhiều người cùng việc) */
+export function shortName(full) {
+  const parts = String(full || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length <= 1) return parts[0] || ''
+  return `${parts.slice(0, -1).map((p) => `${p[0]}.`).join('')} ${parts[parts.length - 1]}`
+}
+
+const overlaps = (a, b) => a[0] < b[1] && b[0] < a[1]
+
+/**
+ * Dòng timeline: mỗi người có việc hôm nay; người cùng đúng các việc + cùng ca gộp thành một dòng.
+ *   → { rows, axis: [min, max], idle: [...], leave: [...], peopleCount }
+ * row = { key, names: [...], label, bars: [{ key, job, range, style, lead, shift, ot }], otBars, conflict }
+ */
+export function buildTimeline(board, hours) {
+  const day = board?.days?.[0]
+  if (!day) return { rows: [], axis: [AXIS_MIN, AXIS_MAX], idle: [], leave: [], peopleCount: 0 }
+  const iso = day.date
+
+  const byPerson = new Map()
+  ;(day.jobs || []).forEach((job) => {
+    ;(job.people || []).forEach((p) => {
+      if (!byPerson.has(p.user_id)) byPerson.set(p.user_id, { person: p, items: [] })
+      byPerson.get(p.user_id).items.push({ job, p })
+    })
+  })
+
+  // Gộp người cùng việc + cùng ca + cùng vai trò (khác OT vẫn gộp, OT hiện theo dòng)
+  const groups = new Map()
+  byPerson.forEach(({ person, items }) => {
+    const sig = items
+      .map(({ job, p }) => `${job.key}|${p.shift || '-'}|${p.lead && !p.worker ? 'pt' : 'w'}`)
+      .sort()
+      .join(';')
+    if (!groups.has(sig)) groups.set(sig, { people: [], items })
+    groups.get(sig).people.push(person)
+  })
+
+  let axisMin = AXIS_MIN
+  let axisMax = AXIS_MAX
+  const rows = []
+  groups.forEach((g, sig) => {
+    const bars = g.items.map(({ job, p }) => {
+      const range = jobRange(job, p, hours)
+      axisMin = Math.min(axisMin, range[0])
+      axisMax = Math.max(axisMax, range[1])
+      const win = shiftWindow(p.shift, hours)
+      return {
+        key: `${job.key}:${p.shift || '-'}`,
+        job,
+        range,
+        // Giờ khác khung ca chuẩn (giờ phiếu) → ghi giờ trên thanh; đúng ca thì trục giờ đã đủ
+        custom: range[0] !== win[0] || range[1] !== win[1],
+        style: barStyle(job.status),
+        lead: Boolean(p.lead && !p.worker && !p.shift),
+        shift: p.shift,
+      }
+    }).sort((a, b) => a.range[0] - b.range[0])
+
+    const otBars = []
+    g.people.forEach((person) => {
+      g.items.forEach(({ job, p }) => {
+        if (p.user_id !== person.user_id) return
+        const r = otRange(p.ot, hours)
+        if (!r) return
+        axisMin = Math.min(axisMin, r[0])
+        axisMax = Math.max(axisMax, r[1])
+        otBars.push({ key: `${job.key}:${person.user_id}:ot`, range: r, hours: p.ot.hours, name: person.full_name, job })
+      })
+    })
+
+    // Trùng giờ: hai việc khác nhau của cùng dòng chồng lên nhau (vai trò PT không tính)
+    const work = bars.filter((b) => !b.lead)
+    const conflict = work.some((a, i) => work.slice(i + 1).some((b) => a.job.key !== b.job.key && overlaps(a.range, b.range)))
+
+    const names = g.people.map((p) => p.full_name).sort((a, b) => a.localeCompare(b, 'vi'))
+    rows.push({
+      key: sig,
+      names,
+      label: names.length === 1 ? names[0] : `${names[0]}, ${names.slice(1).map(shortName).join(', ')}`,
+      sub: bars.length === 1 ? (bars[0].job.source_label || '') : `${bars.length} việc`,
+      bars,
+      otBars,
+      conflict,
+      start: bars[0]?.range[0] ?? 0,
+    })
+  })
+  rows.sort((a, b) => Number(b.conflict) - Number(a.conflict) || a.start - b.start || a.label.localeCompare(b.label, 'vi'))
+
+  // Người trong đội không có việc hôm nay: nghỉ phép (bảng công) / chưa có lịch
+  const scheduled = new Set(byPerson.keys())
+  const idle = []
+  const leave = []
+  ;(board.people || []).forEach((p) => {
+    if (scheduled.has(p.user_id)) return
+    const cell = p.cells?.[iso]
+    if (cell?.leave) leave.push({ user_id: p.user_id, full_name: p.full_name, leave: cell.leave })
+    else idle.push({ user_id: p.user_id, full_name: p.full_name })
+  })
+
+  const floorHour = (m) => Math.max(0, Math.floor(m / 120) * 120)
+  const ceilHour = (m) => Math.min(24 * 60, Math.ceil(m / 120) * 120)
+  return {
+    rows,
+    axis: [floorHour(axisMin), ceilHour(axisMax)],
+    idle,
+    leave,
+    peopleCount: scheduled.size,
+  }
+}
+
+/** Mốc trục giờ, mỗi 2 giờ */
+export function axisTicks([min, max]) {
+  const ticks = []
+  for (let m = min; m <= max; m += 120) ticks.push(m)
+  return ticks
+}
+
+/** % vị trí trên trục */
+export const pct = (min, [a, b]) => ((Math.min(Math.max(min, a), b) - a) / (b - a)) * 100
+
+/** Quá giờ bắt đầu chừng này phút mà chưa có ảnh / chưa bấm bắt đầu → gợi ý "Chưa có dấu hiện trường" */
+export const NO_SIGN_AFTER_MIN = 60
+
+/**
+ * Dấu hiện trường của một việc hôm nay (`job.field` từ backend, chỉ đọc: ảnh qua web / Telegram,
+ * «Đã làm ngày này»). `noSign` = việc chờ thực hiện, đã quá giờ bắt đầu NO_SIGN_AFTER_MIN phút mà
+ * chưa có ảnh và chưa đánh dấu — chỉ là gợi ý để hỏi lại, không phải chấm công.
+ */
+export function fieldSign(bar, nowMin) {
+  const f = bar?.job?.field || {}
+  const photos = Number(f.photos) || 0
+  const dayDone = Boolean(f.day_done)
+  return {
+    photos,
+    firstAt: f.first_photo_at || null,
+    dayDone,
+    noSign: !bar?.lead && bar?.style === 'todo' && !photos && !dayDone && nowMin >= bar.range[0] + NO_SIGN_AFTER_MIN,
+  }
+}

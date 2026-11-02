@@ -139,3 +139,94 @@
   font-size: 13px;
   padding: 8px 12px !important;
 }
+
+/* Thẻ KPI + bảng "Cần điều phối" (đợt Quá hạn / Tới hạn chưa có việc) */
+.dispatch-kpi-cards,
+.dispatch-attention-alert,
+.need-dispatch-card {
+  margin-bottom: 12px;
+}
+
+.need-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.need-hint {
+  font-size: 12px;
+  margin-left: auto;
+}
+
+.need-muted {
+  color: var(--app-text-secondary);
+}
+
+.need-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.need-cell strong,
+.need-cell span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.need-cell span {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.need-state {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.need-missed {
+  font-size: 11px;
+  color: var(--app-danger);
+}
+
+.need-mobile-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.need-mobile-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid;
+  border-radius: 8px;
+  background: #fff;
+}
+
+@media (max-width: 767px) {
+  .need-hint {
+    margin-left: 0;
+  }
+}
+
+.need-scheduled {
+  color: var(--app-primary);
+  font-weight: 600;
+}
+
+.need-unplanned {
+  color: var(--app-danger);
+  font-size: 12px;
+  font-weight: 600;
+}

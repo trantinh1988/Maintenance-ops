@@ -1,89 +1,126 @@
-.revenue-page .revenue-kpi-row {
+/* Tab Doanh thu (trang Sửa chữa) — màu lấy từ biến --app-* */
+
+.revenue-page .ui-page-toolbar,
+.revenue-kpi-cards {
   margin-bottom: 12px;
 }
 
-.revenue-kpi-inner {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.revenue-kpi-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #595959;
-  margin-bottom: 4px;
-}
-
-.revenue-kpi-value {
-  font-size: 22px;
-  font-weight: 750;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-
-.revenue-kpi-hint {
-  font-size: 11px;
-  color: #8c8c8c;
-  margin-top: 2px;
-}
-
-.revenue-kpi-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  flex-shrink: 0;
+.revenue-muted {
+  color: var(--app-text-secondary);
+  font-weight: 400;
 }
 
 .revenue-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
   gap: 12px;
   align-items: start;
 }
 
-.revenue-main {
-  min-width: 0;
-}
-
+.revenue-main,
 .revenue-side {
   min-width: 0;
 }
 
+.revenue-side,
+.revenue-side-mobile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.revenue-side-mobile {
+  margin-top: 12px;
+}
+
+.revenue-side-card .ant-card-body {
+  padding: 10px 12px;
+}
+
+/* ---------- theo tháng ---------- */
+.revenue-months {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 3px;
+  height: 110px;
+}
+
+.revenue-month {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.revenue-month:hover,
+.revenue-month.is-active {
+  background: var(--app-bg-layout);
+}
+
+.revenue-month.is-dim .revenue-month-bar {
+  opacity: 0.35;
+}
+
+.revenue-month-bar {
+  width: 70%;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+}
+
+.revenue-month-label {
+  font-size: 10px;
+  color: var(--app-text-secondary);
+}
+
+.revenue-month.is-active .revenue-month-label {
+  color: var(--app-text);
+  font-weight: 700;
+}
+
+/* ---------- top công trình ---------- */
 .revenue-top-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .revenue-top-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) minmax(48px, 1.1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(40px, 0.8fr) auto;
   gap: 8px;
   align-items: center;
   width: 100%;
-  border: none;
+  border: 0;
   background: transparent;
-  padding: 4px 2px;
+  padding: 4px;
   border-radius: 6px;
   cursor: pointer;
   text-align: left;
+  font-size: 12px;
 }
 
-.revenue-top-row:hover {
-  background: rgba(9, 88, 217, 0.06);
+.revenue-top-row:hover,
+.revenue-top-row.is-active {
+  background: var(--app-bg-layout);
+}
+
+.revenue-top-row.is-active .revenue-top-name {
+  color: var(--app-primary);
 }
 
 .revenue-top-rank {
   width: 20px;
   height: 20px;
-  border-radius: 5px;
-  color: #fff;
+  border-radius: 50%;
+  background: var(--app-bg-layout);
+  color: var(--app-text-secondary);
   font-size: 11px;
   font-weight: 700;
   display: inline-flex;
@@ -92,27 +129,24 @@
 }
 
 .revenue-top-name {
-  font-size: 12px;
   font-weight: 600;
-  color: #262626;
+  color: var(--app-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .revenue-top-track {
-  height: 8px;
-  background: #f0f0f0;
-  border-radius: 999px;
+  height: 6px;
+  background: var(--app-bg-layout);
+  border-radius: 3px;
   overflow: hidden;
-  min-width: 0;
 }
 
 .revenue-top-fill {
   display: block;
   height: 100%;
-  border-radius: 999px;
-  min-width: 0;
+  border-radius: 3px;
 }
 
 .revenue-top-value {
@@ -120,18 +154,33 @@
   font-variant-numeric: tabular-nums;
 }
 
-.revenue-table .ant-table-thead > tr > th {
-  font-weight: 650;
-  background: #fafafa;
+/* ---------- theo nơi sửa ---------- */
+.revenue-loc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 36px;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  padding: 3px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.revenue-loc-row > :last-child {
+  text-align: right;
+}
+
+/* ---------- bảng ---------- */
+.revenue-table .ant-table-row {
+  cursor: pointer;
 }
 
 .revenue-table .ant-table-summary {
-  background: #f6ffed;
+  background: color-mix(in srgb, var(--app-success) 6%, #fff);
 }
 
-.revenue-table .revenue-cost-cell {
+.revenue-cost-cell {
   font-weight: 700;
-  color: #135200;
+  color: var(--app-success);
   font-variant-numeric: tabular-nums;
 }
 
@@ -144,7 +193,7 @@
 
 .revenue-title-main {
   font-weight: 600;
-  color: #141414;
+  color: var(--app-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -152,10 +201,20 @@
 
 .revenue-title-sub {
   font-size: 12px;
-  color: #595959;
+  color: var(--app-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.revenue-mobile-total {
+  display: flex;
+  justify-content: space-between;
+  background: color-mix(in srgb, var(--app-success) 6%, #fff);
+}
+
+.revenue-mobile-total strong {
+  color: var(--app-success);
 }
 
 @media (max-width: 992px) {

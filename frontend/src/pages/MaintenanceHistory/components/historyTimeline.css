@@ -446,3 +446,23 @@
 .history-tl--vertical .history-tl-card-actions {
   opacity: 1;
 }
+
+.history-tl-card-window {
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+/* Màn hình tổng hợp khi chưa chọn công trình (HistoryOverview) */
+.history-ov-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.history-ov-note {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}

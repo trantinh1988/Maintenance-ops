@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Button, Drawer, Form, Input, InputNumber, Select, Space } from 'antd'
+import { Button, Drawer, Form, Input, InputNumber, Select, Space, Tooltip } from 'antd'
 import { KeyOutlined } from '@ant-design/icons'
 import { foldSearch } from '../constants'
 
@@ -28,7 +28,7 @@ export default function SystemConfigDrawer({
       title={
         <Space>
           <KeyOutlined />
-          <span>{editing ? 'Sửa cấu hình thiết bị' : 'Thêm cấu hình thiết bị'}</span>
+          <span>{editing ? 'Sửa tài khoản thiết bị' : 'Thêm tài khoản thiết bị'}</span>
         </Space>
       }
       open={open}
@@ -39,9 +39,11 @@ export default function SystemConfigDrawer({
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onClose}>Đóng</Button>
           {!editing && (
-            <Button loading={saving} onClick={() => onSubmit({ keepOpen: true })}>
-              Thêm mới
-            </Button>
+            <Tooltip title="Lưu rồi nhập tiếp thiết bị khác cùng công trình và hệ thống">
+              <Button loading={saving} onClick={() => onSubmit({ keepOpen: true })}>
+                Lưu và thêm tiếp
+              </Button>
+            </Tooltip>
           )}
           <Button type="primary" loading={saving} onClick={() => onSubmit({ keepOpen: false })}>
             Lưu
@@ -80,16 +82,18 @@ export default function SystemConfigDrawer({
           label="Thiết bị"
           rules={[{ required: true, message: 'Vui lòng nhập thiết bị' }]}
         >
-          <Input placeholder="Ví dụ: Đầu ghi tầng 1" maxLength={255} />
+          <Input placeholder="Ví dụ: Đầu ghi NVR tầng 1, Switch lõi, Tủ báo cháy" maxLength={255} />
         </Form.Item>
         <Form.Item
           name="host"
           label="IP / Tên miền"
           rules={[{ required: true, message: 'Vui lòng nhập IP hoặc tên miền' }]}
+          normalize={(value) => String(value || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')}
+          extra="Không cần gõ http://. Port nhập ở ô bên dưới."
         >
           <Input placeholder="192.168.1.10 hoặc nvr.example.com" maxLength={255} />
         </Form.Item>
-        <Form.Item name="port" label="Port">
+        <Form.Item name="port" label="Port" extra="Port đăng nhập web / ứng dụng. Để trống nếu dùng port mặc định.">
           <InputNumber
             min={1}
             max={65535}

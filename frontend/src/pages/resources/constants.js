@@ -1,23 +1,30 @@
 export const RESOURCE_ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png'
 
+/**
+ * Ba trang tài liệu dùng chung một màn hình. Khóa `module` / `category` giữ nguyên (quyền đã lưu theo khóa),
+ * chỉ tên hiển thị đổi theo đúng nội dung từng kho.
+ */
 export const RESOURCE_PAGES = {
   '/resources/operation': {
     category: 'operation',
     module: 'resources_operation',
     title: 'Hướng dẫn vận hành',
+    hint: 'Sách hướng dẫn cài đặt, sử dụng, vận hành thiết bị — xếp theo hệ thống và hãng.',
+    scope: 'brand',
+  },
+  '/resources/system-info': {
+    category: 'system_info',
+    module: 'resources_system',
+    title: 'Tài liệu kỹ thuật',
+    hint: 'Datasheet, catalogue, chứng chỉ CO/CQ, thông số kỹ thuật — xếp theo hệ thống và hãng.',
     scope: 'brand',
   },
   '/resources/technical': {
     category: 'technical',
     module: 'resources_technical',
-    title: 'Tài liệu theo công trình',
+    title: 'Hồ sơ công trình',
+    hint: 'Bản vẽ, hồ sơ hoàn công, sơ đồ đấu nối, biên bản bàn giao — xếp theo công trình và hệ thống.',
     scope: 'building',
-  },
-  '/resources/system-info': {
-    category: 'system_info',
-    module: 'resources_system',
-    title: 'Tài liệu hệ thống',
-    scope: 'brand',
   },
 }
 

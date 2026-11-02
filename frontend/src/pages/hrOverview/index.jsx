@@ -1,266 +1,238 @@
-import { useMemo } from 'react'
+import { Alert, Card, DatePicker, Segmented, Typography } from 'antd'
 import {
-  Card, Segmented, DatePicker, Button, Typography, Space, Spin, Alert, Tag,
-} from 'antd'
-import {
-  TeamOutlined,
-  ApartmentOutlined,
-  UserOutlined,
-  StopOutlined,
   CalendarOutlined,
   CheckCircleOutlined,
   EnvironmentOutlined,
   HomeOutlined,
-  SyncOutlined,
-  SolutionOutlined,
-  ToolOutlined,
+  StopOutlined,
+  TeamOutlined,
+  UsergroupAddOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
+import { PageToolbar, ReloadButton, StatCards } from '../../components/ui'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { useHrOverview } from './hooks/useHrOverview'
-import OverviewKpiRow from './components/OverviewKpiRow'
-import KyThuatPanel from './components/KyThuatPanel'
-import QuickLists from './components/QuickLists'
+import InsightList from '../constructionOverview/components/InsightList'
+import TeamTodayCard from './components/TeamTodayCard'
+import ExternalTeamCard from './components/ExternalTeamCard'
+import DepartmentCard from './components/DepartmentCard'
 import MonthTrendChart from './components/MonthTrendChart'
-import '../constructionOverview/constructionOverview.css'
+import { useHrOverview } from './hooks/useHrOverview'
+import {
+  PATHS,
+  dayNote,
+  fmtNum,
+  insightPath,
+  leaveCount,
+  schedulePath,
+} from './overviewModel'
+import '../constructionOverview/overviewBoard.css'
 import './hrOverview.css'
-import { TONE } from '../../theme'
 
 const { Text } = Typography
 
+/**
+ * Tổng quan Nhân sự — trả lời: hôm nay ai đi làm / nghỉ / ở công trình nào,
+ * HR cần làm gì (đơn chờ duyệt, bảng công chưa khởi tạo, hợp đồng sắp hết…),
+ * và trong tháng nhân lực kỹ thuật phân bổ ra sao. Mọi số bấm được, mở đúng trang nguồn.
+ */
 const HrOverviewPage = () => {
   const isMobile = useIsMobile()
   const navigate = useNavigate()
   const {
-    canView,
-    mode,
-    setMode,
-    date,
-    setDate,
-    month,
-    setMonth,
-    loading,
-    data,
-    error,
-    refresh,
+    canView, mode, setMode, date, setDate, month, setMonth, loading, data, error, refresh,
   } = useHrOverview()
-
-  const workforce = data?.workforce || {}
-  const attendance = data?.attendance || {}
-  const kyThuat = data?.ky_thuat || {}
-  const dailySeries = data?.daily_series || []
-
-  const workforceCards = useMemo(() => [
-    { key: 'active', title: 'Đang làm việc', value: workforce.active ?? 0, color: TONE.info.color, icon: TeamOutlined, onClick: () => navigate('/hr?tab=employees') },
-    { key: 'departments', title: 'Phòng ban', value: workforce.departments ?? 0, color: TONE.neutral.color, icon: ApartmentOutlined, onClick: () => navigate('/hr?tab=departments') },
-    { key: 'probation', title: 'Thử việc', value: workforce.probation ?? 0, color: TONE.warning.color, icon: UserOutlined },
-    { key: 'terminated', title: mode === 'month' ? 'Nghỉ việc (tháng)' : 'Nghỉ việc', value: workforce.terminated ?? 0, color: TONE.neutral.color, icon: StopOutlined },
-  ], [workforce, mode, navigate])
-
-  const attendanceCards = useMemo(() => {
-    const suffix = mode === 'month' ? ' (TB/ngày)' : ''
-    return [
-      { key: 'present', title: `Đi làm${suffix}`, value: attendance.present ?? 0, color: TONE.success.color, icon: CheckCircleOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'leave_morning', title: `Nghỉ phép (S)${suffix}`, value: attendance.leave_morning ?? 0, color: TONE.warning.color, icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'leave_afternoon', title: `Nghỉ phép (C)${suffix}`, value: attendance.leave_afternoon ?? 0, color: TONE.warning.color, icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'leave', title: `Nghỉ phép${suffix}`, value: attendance.leave ?? 0, color: TONE.warning.color, icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
-    ]
-  }, [attendance, mode, navigate])
-
-  const kyThuatCards = useMemo(() => {
-    const suffix = mode === 'month' ? ' TB' : ''
-    return [
-      { key: 'total', title: 'Tổng KT', value: kyThuat.total ?? 0, color: TONE.info.color, icon: ToolOutlined },
-      { key: 'on_site', title: `Ngoài CT${suffix}`, value: kyThuat.on_site ?? 0, color: TONE.info.color, icon: EnvironmentOutlined },
-      { key: 'on_leave', title: `Nghỉ phép${suffix}`, value: kyThuat.on_leave ?? 0, color: TONE.warning.color, icon: CalendarOutlined },
-      { key: 'at_office', title: `Văn phòng${suffix}`, value: kyThuat.at_office ?? 0, color: TONE.neutral.color, icon: HomeOutlined },
-    ]
-  }, [kyThuat, mode])
-
-  const trendItems = useMemo(() => {
-    if (mode !== 'month' || !dailySeries.length) return []
-    const focusDay = data?.date ? dayjs(data.date).date() : null
-    return dailySeries.map((row) => ({
-      key: row.date,
-      label: String(row.day),
-      on_site: row.ky_thuat?.on_site ?? 0,
-      at_office: row.ky_thuat?.at_office ?? 0,
-      on_leave: row.ky_thuat?.on_leave ?? 0,
-      active: focusDay != null && row.day === focusDay,
-    }))
-  }, [mode, dailySeries, data?.date])
-
-  const afterHours = Boolean(kyThuat.after_hours)
-  const businessHourEnd = kyThuat.business_hour_end || '17:00'
-
-  const kySubtitle = useMemo(() => {
-    if (afterHours) {
-      return `Sau ${businessHourEnd}: Ngoài CT chỉ nhân sự gắn OT · Văn phòng = Hết giờ làm việc`
-    }
-    if (mode === 'day') {
-      return 'Ngoài CT = lịch còn đang làm trên Lịch công tác (không tính đã hoàn thành / tạm ngưng)'
-    }
-    const focus = kyThuat.focus_date ? dayjs(kyThuat.focus_date).format('DD/MM/YYYY') : ''
-    return `TB theo ngày trong tháng · Danh sách nhanh theo ngày ${focus}`
-  }, [mode, kyThuat.focus_date, afterHours, businessHourEnd])
 
   if (!canView) {
     return (
-      <div className="construction-overview-page hro-overview-page">
-        <Alert type="warning" showIcon message="Bạn không có quyền xem Tổng quan Nhân sự" />
-      </div>
+      <Card size="small">
+        <Text type="secondary">Bạn chưa có quyền xem Tổng quan Nhân sự.</Text>
+      </Card>
     )
   }
 
+  const monthMode = mode === 'month'
+  const workforce = data?.workforce || {}
+  const att = data?.attendance || {}
+  const kt = data?.ky_thuat || {}
+  const ext = data?.doi_ngoai
+  const info = data?.day_info
+  const offDay = info && !info.is_working_day
+  const focusDate = monthMode ? kt.focus_date : data?.date
+  const focusLabel = focusDate ? dayjs(focusDate).format('DD/MM/YYYY') : ''
+  const avgHint = monthMode
+    ? `TB/ngày · ${att.elapsed_days ?? 0}/${att.working_days ?? 0} ngày làm việc đã qua`
+    : null
+  const go = (path) => navigate(path)
+
+  const kpis = [
+    {
+      key: 'active',
+      label: 'Đang làm việc',
+      value: workforce.active,
+      tone: 'info',
+      icon: <TeamOutlined />,
+      hint: `${workforce.departments ?? 0} phòng ban · ${workforce.probation ?? 0} thử việc`,
+      go: () => go(PATHS.employees),
+    },
+    {
+      key: 'present',
+      label: monthMode ? 'Đi làm (TB/ngày)' : 'Đi làm',
+      value: fmtNum(att.present),
+      tone: 'success',
+      icon: <CheckCircleOutlined />,
+      hint: monthMode
+        ? avgHint
+        : offDay
+          ? 'Ngày nghỉ — không chấm công'
+          : att.not_marked
+            ? `${att.not_marked} người chưa có ô công`
+            : `${att.expected ?? 0} người thuộc bảng công`,
+      go: () => go(PATHS.attendance),
+    },
+    {
+      key: 'leave',
+      label: monthMode ? 'Nghỉ phép (TB/ngày)' : 'Nghỉ phép',
+      value: fmtNum(leaveCount(att)),
+      tone: leaveCount(att) > 0 ? 'warning' : 'neutral',
+      icon: <CalendarOutlined />,
+      hint: monthMode
+        ? `Tổng ${fmtNum(att.leave_days_total)} ngày phép trong kỳ đã qua`
+        : `${att.leave ?? 0} cả ngày · ${(att.leave_morning ?? 0) + (att.leave_afternoon ?? 0)} nửa buổi${att.absent ? ` · ${att.absent} vắng` : ''}`,
+      go: () => go(PATHS.leave),
+    },
+    {
+      key: 'on_site',
+      label: monthMode ? 'KT ngoài công trình (TB)' : 'Kỹ thuật ngoài công trình',
+      value: fmtNum(kt.on_site),
+      suffix: `/${kt.total ?? 0}`,
+      tone: 'info',
+      icon: <EnvironmentOutlined />,
+      hint: monthMode ? avgHint : `${(kt.on_site_list || []).length} công trình`,
+      go: () => go(schedulePath(monthMode ? null : data?.date)),
+    },
+    {
+      key: 'at_office',
+      label: monthMode ? 'KT ở văn phòng (TB)' : 'Kỹ thuật ở văn phòng',
+      value: kt.after_hours && !monthMode ? '—' : fmtNum(kt.at_office),
+      tone: 'neutral',
+      icon: <HomeOutlined />,
+      hint: kt.after_hours && !monthMode ? 'Hết giờ làm việc' : 'Không có lịch, không nghỉ',
+    },
+    ext && {
+      key: 'external',
+      label: 'Đội ngoài ở công trình',
+      value: ext.on_site,
+      suffix: `/${ext.total ?? 0}`,
+      tone: 'info',
+      icon: <UsergroupAddOutlined />,
+      hint: `${(ext.on_site_list || []).length} công trình · ${ext.after_hours ? '—' : (ext.idle ?? 0)} chưa có lịch`,
+      go: () => go(schedulePath(data?.date)),
+    },
+    {
+      key: 'terminated',
+      label: 'Nghỉ việc trong tháng',
+      value: workforce.terminated,
+      tone: 'neutral',
+      icon: <StopOutlined />,
+      go: () => go('/hr/attendance?tab=terminated'),
+    },
+  ].filter(Boolean)
+  const kpiByKey = Object.fromEntries(kpis.map((k) => [k.key, k]))
+
   return (
-    <div className={`construction-overview-page hro-overview-page${isMobile ? ' is-mobile' : ''}`}>
-      <div className="construction-overview-toolbar">
-        <Space size={8} wrap>
-          <SolutionOutlined />
-          <Text className="construction-overview-title">Tổng quan Nhân sự</Text>
-          {mode === 'day' && data?.date ? (
-            <Tag color="blue">{dayjs(data.date).format('DD/MM/YYYY')}</Tag>
-          ) : null}
-          {mode === 'month' && data?.year && data?.month ? (
-            <Tag color="blue">Tháng {data.month}/{data.year}</Tag>
-          ) : null}
-        </Space>
-        <div className="construction-overview-toolbar-filters">
-          <Segmented
-            size="small"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { label: 'Ngày', value: 'day' },
-              { label: 'Tháng', value: 'month' },
-            ]}
-          />
-          {mode === 'day' ? (
-            <DatePicker
-              size="small"
-              value={date}
-              onChange={(v) => v && setDate(v)}
-              allowClear={false}
-              format="DD/MM/YYYY"
+    <div className={`cov-page hro-page${isMobile ? ' is-mobile' : ''}`}>
+      <PageToolbar
+        left={(
+          <>
+            <Segmented
+              value={mode}
+              onChange={setMode}
+              options={[
+                { label: 'Ngày', value: 'day' },
+                { label: 'Tháng', value: 'month' },
+              ]}
             />
-          ) : (
-            <DatePicker
-              size="small"
-              picker="month"
-              value={month}
-              onChange={(v) => v && setMonth(v)}
-              allowClear={false}
-              format="MM/YYYY"
-            />
-          )}
-          <Button
-            size="small"
-            icon={<SyncOutlined spin={loading} />}
-            onClick={refresh}
-            disabled={loading}
-          >
-            {isMobile ? '' : 'Làm mới'}
-          </Button>
-        </div>
-      </div>
-
-      {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 8 }} /> : null}
-
-      <Spin spinning={loading} wrapperClassName="mo-overview-spin">
-        <div className={`construction-overview-panels is-hro${isMobile ? ' is-mobile' : ''}`}>
-          <Card
-            size="small"
-            className="construction-overview-section glass"
-            title={(
-              <Space size={6}>
-                <TeamOutlined />
-                <span>Nhân sự</span>
-              </Space>
-            )}
-            extra={(
-              <Button type="link" size="small" onClick={() => navigate('/hr?tab=employees')}>
-                Danh sách
-              </Button>
-            )}
-          >
-            <div className="construction-overview-panel-body">
-              <OverviewKpiRow cards={workforceCards} cols={4} isMobile={isMobile} compact />
-              {Array.isArray(workforce.by_department) && workforce.by_department.length > 0 ? (
-                <div className="hro-dept-chips">
-                  {workforce.by_department.map((row) => (
-                    <span key={row.department} className="hro-dept-chip">
-                      {row.department}
-                      <strong>{row.count}</strong>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </Card>
-
-          <Card
-            size="small"
-            className="construction-overview-section glass"
-            title={(
-              <Space size={6}>
-                <CalendarOutlined />
-                <span>Chấm công{mode === 'month' ? ' (TB/ngày)' : ''}</span>
-              </Space>
-            )}
-            extra={(
-              <Button type="link" size="small" onClick={() => navigate('/hr/attendance')}>
-                Bảng công
-              </Button>
-            )}
-          >
-            <div className="construction-overview-panel-body">
-              <OverviewKpiRow cards={attendanceCards} cols={4} isMobile={isMobile} compact />
-            </div>
-          </Card>
-
-          <KyThuatPanel
-            cards={kyThuatCards}
-            subtitle={kySubtitle}
-            isMobile={isMobile}
-            onOpenSchedule={() => navigate('/reports/employee')}
-            footer={(
-              <QuickLists
-                onSiteList={kyThuat.on_site_list || []}
-                atOfficeList={kyThuat.at_office_list || []}
-                onSiteCount={kyThuat.focus?.on_site ?? kyThuat.on_site}
-                atOfficeCount={kyThuat.focus?.at_office ?? kyThuat.at_office}
-                onOpenSchedule={() => navigate('/reports/employee')}
-                isMobile={isMobile}
-                afterHours={afterHours}
-                officeMessage={kyThuat.office_message}
-                onSiteEmptyText={kyThuat.on_site_empty_text}
+            {monthMode ? (
+              <DatePicker
+                picker="month"
+                value={month}
+                onChange={(v) => v && setMonth(v)}
+                allowClear={false}
+                format="MM/YYYY"
+                style={{ width: 120 }}
+              />
+            ) : (
+              <DatePicker
+                value={date}
+                onChange={(v) => v && setDate(v)}
+                allowClear={false}
+                format="DD/MM/YYYY"
+                style={{ width: 140 }}
               />
             )}
-          />
+            {!monthMode && dayNote(info) && <Text type="warning" className="cov-scope-note">{dayNote(info)}</Text>}
+            {monthMode && !isMobile && (
+              <Text type="secondary" className="cov-scope-note">
+                Trung bình chỉ tính ngày làm việc đã qua (bỏ Chủ nhật, ngày lễ)
+              </Text>
+            )}
+          </>
+        )}
+        right={<ReloadButton onClick={refresh} loading={loading} />}
+      />
 
-          {mode === 'month' ? (
-            <Card
-              size="small"
-              className="construction-overview-section glass"
-              title={(
-                <Space size={6}>
-                  <EnvironmentOutlined />
-                  <span>Xu hướng Kỹ thuật theo ngày</span>
-                </Space>
-              )}
-            >
-              <div className="construction-overview-panel-body">
-                {trendItems.length ? (
-                  <MonthTrendChart items={trendItems} fillHeight={!isMobile} />
-                ) : (
-                  <Text type="secondary">Chưa có dữ liệu tháng</Text>
-                )}
-              </div>
-            </Card>
-          ) : null}
+      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
+
+      <StatCards loading={loading && !data} items={kpis} onItemClick={(key) => kpiByKey[key]?.go?.()} />
+
+      <div className="cov-grid">
+        <div className="cov-span-8">
+          <TeamTodayCard
+            kt={kt}
+            dateLabel={focusLabel}
+            monthMode={monthMode}
+            loading={loading}
+            onOpenSchedule={() => go(schedulePath(focusDate))}
+            onOpenLeave={() => go(PATHS.leave)}
+          />
         </div>
-      </Spin>
+        <div className="cov-span-4">
+          <InsightList items={data?.insights || []} loading={loading} onOpen={(item) => go(insightPath(item))} />
+        </div>
+
+        {monthMode ? (
+          <div className="cov-span-8">
+            <MonthTrendChart
+              series={data?.daily_series || []}
+              total={kt.total || 0}
+              focusDate={focusDate}
+              loading={loading}
+              onSelectDay={(d) => {
+                setDate(dayjs(d))
+                setMode('day')
+              }}
+            />
+          </div>
+        ) : (
+          <div className="cov-span-8">
+            <ExternalTeamCard
+              ext={ext}
+              dateLabel={focusLabel}
+              loading={loading}
+              onOpenSchedule={() => go(schedulePath(data?.date))}
+            />
+          </div>
+        )}
+        <div className="cov-span-4">
+          <DepartmentCard
+            rows={workforce.by_department || []}
+            total={workforce.active || 0}
+            loading={loading}
+            onOpen={() => go(PATHS.departments)}
+          />
+        </div>
+      </div>
     </div>
   )
 }

@@ -100,6 +100,89 @@ class TelegramDispatchTests(TestCase):
         send_text.assert_not_called()
 
     @patch('app.services.telegram_service.send_text')
+    def test_maintenance_sends_immediately_to_added_worker_and_leader(self, send_text):
+        from app.models import Building, Organization, PersonnelTask, PersonnelTaskDailyStaffing, SystemType
+
+        suffix = uuid4().hex[:8]
+        org = Organization.objects.create(name=f'Org {suffix}', code=f'ORG-{suffix}')
+        building = Building.objects.create(organization=org, name='Tòa B', code=f'B-{suffix}', building_type='building')
+        system = SystemType.objects.create(name=f'Camera {suffix}', code=f'CAM-{suffix}')
+        task = PersonnelTask.objects.create(
+            building=building, system_type=system, work_type='maintenance',
+            execution_date=timezone.now(), status='pending', leader=self.leader, so_thu_tu_dot=2,
+        )
+        PersonnelTaskDailyStaffing.objects.create(personnel_task=task, user=self.worker, work_date=self.day, shift='full')
+        notify_staffing_delta('maintenance', task.id, {}, None)
+        chats = sorted(call.args[1] for call in send_text.call_args_list)
+        self.assertEqual(chats, sorted([self.worker.telegram_chat_id, self.leader.telegram_chat_id]))
+        self.assertIn('Bảo trì — Tòa B', send_text.call_args_list[0].args[2])
+        markups = {call.args[1]: call.kwargs.get('reply_markup') for call in send_text.call_args_list}
+        self.assertIsNone(markups[self.worker.telegram_chat_id])
+        self.assertTrue(markups[self.leader.telegram_chat_id]['inline_keyboard'][0][0]['callback_data'].startswith('st:s:'))
+
+        send_text.reset_mock()
+        self.settings.notify_maintenance = False
+        self.settings.save(update_fields=['notify_maintenance'])
+        notify_staffing_delta('maintenance', task.id, {}, None)
+        send_text.assert_not_called()
+
+    @patch('app.services.telegram_service.send_text')
+    def test_construction_immediate_switch(self, send_text):
+        self.settings.construction_immediate = False
+        self.settings.save(update_fields=['construction_immediate'])
+        notify_staffing_delta('construction', self.work.id, {}, None)
+        send_text.assert_not_called()
+
+        self.settings.construction_immediate = True
+        self.settings.save(update_fields=['construction_immediate'])
+        notify_staffing_delta('construction', self.work.id, {}, None)
+        self.assertEqual(
+            sorted(call.args[1] for call in send_text.call_args_list),
+            sorted([self.worker.telegram_chat_id, self.leader.telegram_chat_id]),
+        )
+        # Tắt gửi ngay không chặn tin theo giờ.
+        self.settings.construction_immediate = False
+        self.settings.save(update_fields=['construction_immediate'])
+        send_text.reset_mock()
+        self.assertEqual(send_digest_for_date(self.day, self.settings, force=True)['sent'], 2)
+
+    @patch('app.services.telegram_service.send_text')
+    def test_maintenance_and_project_immediate_switches(self, send_text):
+        from app.models import (
+            Building, Organization, PersonnelTask, PersonnelTaskDailyStaffing, Project, ProjectTask,
+            ProjectTaskDailyStaffing, SystemType,
+        )
+
+        suffix = uuid4().hex[:8]
+        org = Organization.objects.create(name=f'Org {suffix}', code=f'ORG-{suffix}')
+        building = Building.objects.create(organization=org, name='Tòa C', code=f'C-{suffix}', building_type='building')
+        system = SystemType.objects.create(name=f'PCCC {suffix}', code=f'PC-{suffix}')
+        maint = PersonnelTask.objects.create(
+            building=building, system_type=system, work_type='maintenance',
+            execution_date=timezone.now(), status='pending', leader=self.leader,
+        )
+        PersonnelTaskDailyStaffing.objects.create(personnel_task=maint, user=self.worker, work_date=self.day, shift='full')
+        project = Project.objects.create(code=f'P{suffix}', name='Dự án C', status='in_progress')
+        ptask = ProjectTask.objects.create(project=project, name='Lắp tủ')
+        ProjectTaskDailyStaffing.objects.create(task=ptask, user=self.worker, work_date=self.day, shift='full')
+
+        self.settings.maintenance_immediate = False
+        self.settings.project_immediate = False
+        self.settings.save(update_fields=['maintenance_immediate', 'project_immediate'])
+        notify_staffing_delta('maintenance', maint.id, {}, None)
+        notify_staffing_delta('project', ptask.id, {}, None)
+        send_text.assert_not_called()
+
+        self.settings.maintenance_immediate = True
+        self.settings.project_immediate = True
+        self.settings.save(update_fields=['maintenance_immediate', 'project_immediate'])
+        notify_staffing_delta('maintenance', maint.id, {}, None)
+        notify_staffing_delta('project', ptask.id, {}, None)
+        texts = ' '.join(call.args[2] for call in send_text.call_args_list)
+        self.assertIn('Bảo trì — Tòa C', texts)
+        self.assertIn('Dự án', texts)
+
+    @patch('app.services.telegram_service.send_text')
     def test_disabled_type_is_not_sent(self, send_text):
         self.settings.notify_construction = False
         self.settings.save(update_fields=['notify_construction'])

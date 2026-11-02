@@ -44,10 +44,14 @@ export const buildPersonnelTaskListParams = ({
     }
   }
 
+  // Thẻ trang Điều phối (Làm hôm nay, Quá ngày kết thúc, …): tính mọi thời điểm, khớp số trên thẻ
+  // → bỏ năm vận hành / khoảng ngày / trạng thái
+  const attention = filters.attention || null
   const params = {
     work_type: filters.work_type,
     building: filters.building || undefined,
-    status: filters.status || undefined,
+    status: attention ? undefined : (filters.status || undefined),
+    attention: attention || undefined,
     system_type: filters.system_type || undefined,
     leader: filters.leader || undefined,
     exclude_from_execution_plan: 1,
@@ -55,9 +59,9 @@ export const buildPersonnelTaskListParams = ({
     page_size: pageSize ?? pagination?.pageSize ?? 10,
   }
 
-  if (activeOperatingYear) params.operating_year = activeOperatingYear
+  if (activeOperatingYear && !attention) params.operating_year = activeOperatingYear
 
-  if (filters.date_range && filters.date_range.length === 2) {
+  if (!attention && filters.date_range && filters.date_range.length === 2) {
     params.execution_date_after = filters.date_range[0].format('YYYY-MM-DD')
     params.execution_date_before = filters.date_range[1].format('YYYY-MM-DD')
   }
@@ -105,6 +109,7 @@ export const personnelTaskRoundParams = (params) => {
   delete next.execution_date_after
   delete next.execution_date_before
   delete next.status
+  delete next.attention
   delete next.so_thu_tu_dot
   delete next.leader
   delete next.user

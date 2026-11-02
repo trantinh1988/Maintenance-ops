@@ -674,3 +674,20 @@
     grid-column: span 1;
   }
 }
+
+/* ==================== Khung trang (tab Lịch công tác / Thống kê KPI) ==================== */
+.ws-page-tabs > .ant-tabs-nav {
+  margin-bottom: 12px;
+}
+
+.ws-page .ws-filter-panel-wrap {
+  margin-bottom: 12px;
+}
+
+.ws-page .ui-bulk-bar {
+  margin-bottom: 12px;
+}
+
+.ws-list-card {
+  margin-top: 4px;
+}

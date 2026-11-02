@@ -1,0 +1,394 @@
+/* ==================== Trang Telegram ==================== */
+
+.tg-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tg-logs {
+  margin-top: 16px;
+}
+
+.tg-intro {
+  display: block;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+/* Khối con trong card: tiêu đề nhỏ + nội dung */
+.tg-section + .tg-section {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--app-border);
+}
+
+.tg-section-title {
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--app-text-secondary);
+}
+
+/* Loại công việc: ô chọn dạng lưới */
+.tg-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tg-types .tg-type {
+  margin-inline-start: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+
+.tg-types .tg-type.ant-checkbox-wrapper-checked {
+  border-color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+/* Dòng cài đặt: nhãn + mô tả · công tắc */
+.tg-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.tg-setting + .tg-setting {
+  border-top: 1px dashed var(--app-border);
+}
+
+.tg-setting:last-child {
+  margin-bottom: 4px;
+}
+
+.tg-setting-text {
+  min-width: 0;
+}
+
+.tg-setting-label {
+  font-weight: 500;
+  color: var(--app-text);
+}
+
+.tg-setting-desc {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* Nhật ký: dòng lỗi có viền trái đỏ */
+.tg-row-failed > td:first-child {
+  box-shadow: inset 3px 0 0 var(--app-danger);
+}
+
+.tg-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tg-log-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+
+.tg-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tg-log-detail {
+  font-size: 12px;
+  color: var(--app-text);
+  word-break: break-word;
+}
+
+/* Người nhận giám sát: mỗi người một khối (desktop và mobile dùng chung) */
+.tg-watch-row {
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tg-watch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tg-watch-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tg-watch-label {
+  min-width: 64px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* ==================== Bố cục theo tab (Đợt 3) ==================== */
+.tg-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tg-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tg-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--app-warning);
+}
+
+.tg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tg-section-head .tg-section-title {
+  margin-bottom: 10px;
+}
+
+/* Bảng loại việc × công tắc; mobile chuyển thành thẻ */
+.tg-matrix {
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.tg-matrix-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.2fr) 100px 150px minmax(160px, 1.6fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.tg-matrix-row + .tg-matrix-row {
+  border-top: 1px solid var(--app-border);
+}
+
+.tg-matrix-head {
+  background: var(--app-bg-layout);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+
+.tg-matrix-kind {
+  font-weight: 500;
+}
+
+@media (max-width: 767px) {
+  .tg-matrix-head {
+    display: none;
+  }
+
+  .tg-matrix-row {
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+  }
+
+  .tg-matrix-row > [data-label] {
+    display: contents;
+  }
+
+  .tg-matrix-row > [data-label]::before {
+    content: attr(data-label);
+    font-size: 12px;
+    color: var(--app-text-secondary);
+  }
+
+  .tg-matrix-kind {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Giám sát: cặp nhãn – giá trị */
+.tg-kv {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.tg-kv + .tg-kv {
+  border-top: 1px dashed var(--app-border);
+}
+
+.tg-kv-label {
+  flex: 0 0 130px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.tg-kv-value {
+  min-width: 0;
+}
+
+/* Cột tin 7 ngày */
+.tg-bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  align-items: end;
+  gap: 10px;
+  height: 160px;
+  padding-top: 18px;
+}
+
+.tg-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 4px;
+}
+
+.tg-bar {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 36px;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+  background: var(--app-border);
+}
+
+.tg-bar-part {
+  flex-basis: 0;
+}
+
+.tg-bar-sent {
+  background: var(--app-primary);
+}
+
+.tg-bar-failed {
+  background: var(--app-danger);
+}
+
+.tg-bar-skipped {
+  background: var(--app-warning);
+}
+
+.tg-bar-total,
+.tg-bar-label {
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+.tg-legend {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.tg-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+.tg-kinds {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+.tg-kind-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px dashed var(--app-border);
+  background: none;
+  font: inherit;
+  color: var(--app-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tg-kind-row:hover {
+  color: var(--app-primary);
+}
+
+.tg-failure + .tg-failure {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--app-border);
+}
+
+.tg-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--app-warning);
+}
+
+.tg-link-count {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.tg-link-big {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.tg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.tg-problems {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.tg-log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.tg-desc {
+  margin-bottom: 12px;
+}

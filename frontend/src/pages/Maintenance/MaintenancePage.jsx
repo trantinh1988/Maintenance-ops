@@ -65,7 +65,6 @@ import {
   computeRenewalContractDates,
   formatDueDaysLabel,
 } from './utils'
-import { DUE_EXPORT_HEADERS } from './export/dueExportHeaders'
 import {
   countUniqueBuildings,
   sortDueItems,
@@ -87,12 +86,10 @@ import {
 import { MaintenancePageContext } from './MaintenancePageContext'
 import BuildingsTab from './components/BuildingsTab'
 import PlanBatchesTab from './components/PlanBatchesTab'
-import DueTab from './components/DueTab'
-import OverdueTab from './components/OverdueTab'
 import CyclesTab from './components/CyclesTab'
+import RoundStatusTab from './components/RoundStatusTab'
 import ScheduleDrawer from './components/ScheduleDrawer'
 import EditBatchDrawer from './components/EditBatchDrawer'
-import DueOverdueDetailDrawer from './components/DueOverdueDetailDrawer'
 import CycleDrawer from './components/CycleDrawer'
 import TablePagination from './components/TablePagination'
 import { createBuildingColumns } from './components/columns/buildingColumns'
@@ -186,8 +183,6 @@ const MaintenancePage = () => {
   const [activeBatchTab, setActiveBatchTab] = useState(1) // Tab đợt hiện tại
   const [editBatchModalVisible, setEditBatchModalVisible] = useState(false)
   const [editingBatch, setEditingBatch] = useState(null)
-  const [dueOverdueDetailVisible, setDueOverdueDetailVisible] = useState(false)
-  const [dueOverdueDetailItem, setDueOverdueDetailItem] = useState(null)
   const [batchSaveLoading, setBatchSaveLoading] = useState(false)
   const [batchForm] = Form.useForm()
   const [editingSchedule, setEditingSchedule] = useState(null)
@@ -220,37 +215,9 @@ const MaintenancePage = () => {
     current: 1,
     pageSize: 20,
   })
-  const [duePagination, setDuePagination] = useState({
-    current: 1,
-    pageSize: 20,
-  })
-  const [overduePagination, setOverduePagination] = useState({
-    current: 1,
-    pageSize: 20,
-  })
 
-  // Bộ lọc nhanh theo card thống kê tab DUE
-  // all | in7 | in14 | in20
-  const [dueStatsFilter, setDueStatsFilter] = useState('all')
 
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
-  const [dueFilters, setDueFilters] = useState({
-    category: null,
-    zone: null,
-    building: null,
-    system_type: null,
-    search: '',
-  })
-  const [overdueFilters, setOverdueFilters] = useState({
-    category: null,
-    zone: null,
-    building: null,
-    system_type: null,
-    search: '',
-  })
-  // Bộ lọc nhanh theo card thống kê tab OVERDUE
-  // all | under7 | between7and30 | over30
-  const [overdueStatsFilter, setOverdueStatsFilter] = useState('all')
   const [batchFilters, setBatchFilters] = useState({
     category: null,
     zone: null,
@@ -296,10 +263,24 @@ const MaintenancePage = () => {
     })
   }, [searchParams])
 
-  // Dashboard KPI -> tab Danh sách công trình bảo trì (?hd_status=expired|inactive|renewed)
+  // Trang Công trình bảo trì → "Kế hoạch" (?tab=plan&all_dots=1&building=ID): lọc đợt theo công trình
+  useEffect(() => {
+    const b = Number(searchParams.get('building'))
+    if (!Number.isFinite(b) || b <= 0) return
+    if (searchParams.get('tab') && searchParams.get('tab') !== TAB_KEYS.PLAN) return
+    const st = Number(searchParams.get('system_type'))
+    const systems = Number.isFinite(st) && st > 0 ? [st] : []
+    setBatchFilters((prev) =>
+      prev.building === b && String(prev.system_type) === String(systems)
+        ? prev
+        : { ...prev, category: null, zone: null, building: b, system_type: systems }
+    )
+  }, [searchParams])
+
+  // Dashboard KPI -> tab Danh sách công trình bảo trì (?hd_status=expired|expiring|inactive|renewed)
   useEffect(() => {
     const hdStatus = String(searchParams.get('hd_status') || '').toLowerCase()
-    if (!['expired', 'inactive', 'active', 'renewed'].includes(hdStatus)) return
+    if (!['expired', 'expiring', 'inactive', 'active', 'renewed'].includes(hdStatus)) return
     setFilters((prev) => (prev.status === hdStatus ? prev : { ...prev, status: hdStatus }))
     setFilterVisible(true)
   }, [searchParams])
@@ -396,23 +377,67 @@ const MaintenancePage = () => {
     return sortedSchedules.slice(start, end)
   }, [sortedSchedules, buildingsPagination.current, buildingsPagination.pageSize])
 
-  // currentTime chỉ cần cho Due/Overdue; refresh batches tối đa 5 phút/lần khi tab Plan/Due/Overdue.
+  // Refresh batches tối đa 5 phút/lần khi tab Plan/Due/Overdue (tab Tới hạn / Quá hạn tải lại theo batches).
   useEffect(() => {
-    let clearClock = null
-    if (activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE) {
-      clearClock = setInterval(() => setCurrentTime(dayjs()), 60000)
-    }
     const clearBatchPoll = setVisibleInterval(() => {
       if (activeTab === TAB_KEYS.PLAN || activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE) {
         if (!batchesFetchingRef.current) fetchBatches({ silent: true })
       }
     }, 5 * 60 * 1000)
-
-    return () => {
-      if (clearClock) clearInterval(clearClock)
-      clearBatchPoll()
-    }
+    return () => clearBatchPoll()
   }, [activeTab])
+
+  // Trạng thái theo khung đợt (tab Tới hạn / Quá hạn) — backend services/maintenance_overview.py,
+  // cùng nguồn với Tổng quan. Tải lại mỗi khi danh sách đợt đổi.
+  const [roundStates, setRoundStates] = useState(null)
+  const [roundStatesLoading, setRoundStatesLoading] = useState(false)
+  const roundStatesSeqRef = useRef(0)
+  const loadRoundStates = useCallback(async ({ force = false } = {}) => {
+    const seq = ++roundStatesSeqRef.current
+    setRoundStatesLoading(true)
+    try {
+      const res = await api.get('/maintenance-overview/states/', {
+        params: force ? { cache_ttl: 0 } : undefined,
+        timeout: 60000,
+      })
+      if (seq === roundStatesSeqRef.current) setRoundStates(res.data || null)
+    } catch (error) {
+      if (seq === roundStatesSeqRef.current) {
+        message.error(getApiErrorMessage(error, 'Không tải được danh sách tới hạn / quá hạn'))
+      }
+    } finally {
+      if (seq === roundStatesSeqRef.current) setRoundStatesLoading(false)
+    }
+  }, [])
+  useEffect(() => {
+    loadRoundStates()
+  }, [batches, loadRoundStates])
+  const reloadRoundStates = () => {
+    loadRoundStates({ force: true })
+  }
+
+  // "Xem các đợt" từ tab Tới hạn / Quá hạn → tab Đợt bảo trì lọc đúng công trình + hệ thống, mọi đợt
+  const openRoundInPlan = (row) => {
+    setBatchFilters((prev) => ({
+      ...prev,
+      category: null,
+      zone: null,
+      building: row.building_id,
+      system_type: row.system_type_id ? [row.system_type_id] : [],
+      dot: null,
+      trang_thai: null,
+      month: null,
+      search: '',
+    }))
+    setActiveTab(TAB_KEYS.PLAN)
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', TAB_KEYS.PLAN)
+      next.set('all_dots', '1')
+      ;['month', 'trang_thai', 'status', 'due_bucket', 'overdue_bucket', 'building'].forEach((k) => next.delete(k))
+      return next
+    })
+  }
 
   // Helper để lấy danh sách công trình theo khu vực (cần khai báo trước các useMemo dùng nó)
   const getBuildingsByZoneId = (zoneId) => {
@@ -426,477 +451,59 @@ const MaintenancePage = () => {
     return filterBatchesExcludingStopped(batches, enrichedRawSchedules)
   }, [batches, enrichedRawSchedules])
 
-  const filteredDueBatches = useMemo(() => {
-    if (!buildingsTree || !Array.isArray(buildingsTree)) return batchesExcludingStopped
-    let filtered = [...batchesExcludingStopped]
 
-    if (dueFilters.category) {
-      const categoryBuildings = getBuildingsByCategory(buildingsTree, dueFilters.category).map((b) => b.id)
-      filtered = filtered.filter((batch) => categoryBuildings.includes(batch.building_id))
-    }
 
-    if (dueFilters.zone) {
-      const zoneBuildings = getBuildingsByZoneId(dueFilters.zone).map((b) => b.id)
-      filtered = filtered.filter((batch) => zoneBuildings.includes(batch.building_id))
-    }
 
-    if (dueFilters.building) {
-      filtered = filtered.filter((batch) => batch.building_id === dueFilters.building)
-    }
 
-    if (dueFilters.system_type) {
-      filtered = filtered.filter((batch) => batch.system_type_id === dueFilters.system_type)
-    }
 
-    return filtered
-  }, [batchesExcludingStopped, buildingsTree, dueFilters.category, dueFilters.zone, dueFilters.building, dueFilters.system_type])
 
-  const filteredOverdueBatches = useMemo(() => {
-    if (!buildingsTree || !Array.isArray(buildingsTree)) return batchesExcludingStopped
-    let filtered = [...batchesExcludingStopped]
 
-    if (overdueFilters.category) {
-      const categoryBuildings = getBuildingsByCategory(buildingsTree, overdueFilters.category).map((b) => b.id)
-      filtered = filtered.filter((batch) => categoryBuildings.includes(batch.building_id))
-    }
 
-    if (overdueFilters.zone) {
-      const zoneBuildings = getBuildingsByZoneId(overdueFilters.zone).map((b) => b.id)
-      filtered = filtered.filter((batch) => zoneBuildings.includes(batch.building_id))
-    }
-
-    if (overdueFilters.building) {
-      filtered = filtered.filter((batch) => batch.building_id === overdueFilters.building)
-    }
-
-    if (overdueFilters.system_type) {
-      filtered = filtered.filter((batch) => batch.system_type_id === overdueFilters.system_type)
-    }
-
-    return filtered
-  }, [batchesExcludingStopped, buildingsTree, overdueFilters.category, overdueFilters.zone, overdueFilters.building, overdueFilters.system_type])
-
-  const dueItems = useMemo(() => {
-    // Luôn compute khi có data — badge tab không phụ thuộc activeTab (L1)
-    if (!buildingsTree || !Array.isArray(buildingsTree)) return []
-
-    const today = currentTime.startOf('day')
-    let filteredBatches = [...filteredDueBatches]
-
-    filteredBatches = filteredBatches.map((batch) => ({
-      ...batch,
-      category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
-    }))
-
-    if (dueFilters.search) {
-      const searchLower = dueFilters.search.toLowerCase()
-      filteredBatches = filteredBatches.filter((batch) =>
-        (batch.category_name && batch.category_name.toLowerCase().includes(searchLower)) ||
-        (batch.zone_name && batch.zone_name.toLowerCase().includes(searchLower)) ||
-        (batch.building_name && batch.building_name.toLowerCase().includes(searchLower)) ||
-        (batch.system_type_name && batch.system_type_name.toLowerCase().includes(searchLower))
-      )
-    }
-
-    const parseToStartOfDay = (v) => {
-      if (!v) return null
-      const d = dayjs(v).startOf('day')
-      return d.isValid() ? d : null
-    }
-
-    const bySchedule = new Map()
-    filteredBatches.forEach((b) => {
-      const scheduleKey = `${b.schedule_id || 'no-schedule'}-${b.building_id}-${b.system_type_id}`
-      if (!bySchedule.has(scheduleKey)) bySchedule.set(scheduleKey, [])
-      bySchedule.get(scheduleKey).push(b)
-    })
-
-    const due = []
-
-    bySchedule.forEach((items) => {
-      if (!items || items.length === 0) return
-
-      const cycleMonthsRaw =
-        items.find((x) => Number(x?.chu_ky_thang) > 0)?.chu_ky_thang ??
-        items.find((x) => Number(x?.cycle_months) > 0)?.cycle_months ??
-        3
-      const cycleMonths = Number(cycleMonthsRaw) > 0 ? Number(cycleMonthsRaw) : 3
-
-      const doneItems = items
-        .filter((x) => String(x?.trang_thai || '').toLowerCase() === 'done')
-        .map((x) => {
-          const baseStr = x.ngay_thuc_hien || x.ngay_du_kien || x.ngay_bat_dau
-          const baseDay = parseToStartOfDay(baseStr)
-          return { x, baseStr, baseDay }
-        })
-        .filter((r) => !!r.baseDay)
-        .sort((a, b) => b.baseDay.valueOf() - a.baseDay.valueOf())
-
-      const lastDone = doneItems[0] || null
-      if (!lastDone?.baseDay) return
-
-      const baseStartDateStr = lastDone.baseStr
-      const dueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
-      const nextDot = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
-      const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === nextDot) || null
-      const representative = nextDotItem || lastDone.x
-
-      if (!dueDate || !dueDate.isValid()) return
-
-      const positiveDots = items
-        .map((x) => Number(x?.so_thu_tu_dot))
-        .filter((n) => Number.isFinite(n) && n > 0)
-      const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
-      const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
-      if (maxContractDot > 0 && nextDot > maxContractDot) return
-      if (endHd && dueDate.isAfter(endHd)) return
-
-      const daysUntil = dueDate.diff(today, 'days')
-      if (daysUntil >= 0 && daysUntil <= DUE_DAYS_THRESHOLD) {
-        due.push({
-          ...representative,
-          category_name: representative?.category_name || getCategoryNameByBuildingId(representative?.building_id),
-          so_thu_tu_dot: nextDot,
-          daysUntil,
-          ngay_toi_han: dueDate.format('YYYY-MM-DD'),
-          ngay_bat_dau_dot_cu: baseStartDateStr,
-        })
-      }
-    })
-
-    const uniqueDueMap = new Map()
-    due.forEach((item) => {
-      const buildingId = String(item.building_id || '').trim()
-      const systemTypeId = String(item.system_type_id || '').trim()
-      const uniqueKey = `${buildingId}-${systemTypeId}`
-
-      if (!uniqueDueMap.has(uniqueKey)) {
-        uniqueDueMap.set(uniqueKey, item)
-      } else {
-        const existingItem = uniqueDueMap.get(uniqueKey)
-
-        if (item.daysUntil < existingItem.daysUntil) {
-          uniqueDueMap.set(uniqueKey, item)
-        } else if (item.daysUntil === existingItem.daysUntil && item.so_thu_tu_dot < existingItem.so_thu_tu_dot) {
-          uniqueDueMap.set(uniqueKey, item)
-        }
-      }
-    })
-
-    const uniqueDue = Array.from(uniqueDueMap.values())
-    uniqueDue.sort((a, b) => {
-      if (a.daysUntil !== b.daysUntil) {
-        return (a.daysUntil || 0) - (b.daysUntil || 0)
-      }
-      return (a.so_thu_tu_dot || 0) - (b.so_thu_tu_dot || 0)
-    })
-
-    return uniqueDue
-  }, [buildingsTree, currentTime, filteredDueBatches, dueFilters.search])
-
-  const overdueItems = useMemo(() => {
-    // Luôn compute khi có data — badge tab không phụ thuộc activeTab (L1)
-    if (!buildingsTree || !Array.isArray(buildingsTree)) return []
-
-    const today = currentTime.startOf('day')
-    let filteredBatches = [...filteredOverdueBatches]
-
-    filteredBatches = filteredBatches.map((batch) => ({
-      ...batch,
-      category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
-    }))
-
-    if (overdueFilters.search) {
-      const searchLower = overdueFilters.search.toLowerCase()
-      filteredBatches = filteredBatches.filter((batch) =>
-        (batch.category_name && batch.category_name.toLowerCase().includes(searchLower)) ||
-        (batch.zone_name && batch.zone_name.toLowerCase().includes(searchLower)) ||
-        (batch.building_name && batch.building_name.toLowerCase().includes(searchLower)) ||
-        (batch.system_type_name && batch.system_type_name.toLowerCase().includes(searchLower))
-      )
-    }
-
-    const parseToStartOfDay = (v) => {
-      if (!v) return null
-      const d = dayjs(v).startOf('day')
-      return d.isValid() ? d : null
-    }
-
-    const cutoffDate = dayjs('2025-12-31').startOf('day')
-    const bySchedule = new Map()
-    filteredBatches.forEach((b) => {
-      const scheduleKey = `${b.schedule_id || 'no-schedule'}-${b.building_id}-${b.system_type_id}`
-      if (!bySchedule.has(scheduleKey)) bySchedule.set(scheduleKey, [])
-      bySchedule.get(scheduleKey).push(b)
-    })
-
-    const overdue = []
-
-    bySchedule.forEach((items) => {
-      if (!items || items.length === 0) return
-
-      const cycleMonthsRaw =
-        items.find((x) => Number(x?.chu_ky_thang) > 0)?.chu_ky_thang ??
-        items.find((x) => Number(x?.cycle_months) > 0)?.cycle_months ??
-        3
-      const cycleMonths = Number(cycleMonthsRaw) > 0 ? Number(cycleMonthsRaw) : 3
-
-      const doneItems = items
-        .filter((x) => String(x?.trang_thai || '').toLowerCase() === 'done')
-        .map((x) => {
-          const baseStr = x.ngay_thuc_hien || x.ngay_du_kien || x.ngay_bat_dau
-          const baseDay = parseToStartOfDay(baseStr)
-          return { x, baseStr, baseDay }
-        })
-        .filter((r) => !!r.baseDay)
-        .sort((a, b) => b.baseDay.valueOf() - a.baseDay.valueOf())
-
-      const lastDone = doneItems[0] || null
-
-      let dueDate = null
-      let representative = items[0]
-      let baseStartDateStr = null
-      let dotNum = Number(representative?.so_thu_tu_dot || 1)
-
-      if (lastDone?.baseDay) {
-        baseStartDateStr = lastDone.baseStr
-        dueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
-        dotNum = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
-
-        const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === dotNum) || null
-        representative = nextDotItem || lastDone.x
-
-        const positiveDots = items
-          .map((x) => Number(x?.so_thu_tu_dot))
-          .filter((n) => Number.isFinite(n) && n > 0)
-        const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
-        const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
-        if (maxContractDot > 0 && dotNum > maxContractDot) return
-        if (endHd && dueDate.isAfter(endHd)) return
-      } else {
-        const candidatesPast = items
-          .filter((x) => String(x?.trang_thai || '').toLowerCase() !== 'done')
-          .map((x) => {
-            const dStr = x.ngay_du_kien || x.ngay_bat_dau
-            const d = parseToStartOfDay(dStr)
-            return { x, dStr, d }
-          })
-          .filter((r) => !!r.d)
-          .filter((r) => r.d.diff(today, 'days') < 0)
-          .sort((a, b) => a.d.valueOf() - b.d.valueOf())
-
-        const overdueCandidate = candidatesPast[0] || null
-        if (!overdueCandidate?.d) return
-        dueDate = overdueCandidate.d
-        representative = overdueCandidate.x
-        baseStartDateStr = null
-        dotNum = Number(overdueCandidate?.x?.so_thu_tu_dot || 1)
-      }
-
-      if (!dueDate || !dueDate.isValid()) return
-
-      const daysUntil = dueDate.diff(today, 'days')
-      if (daysUntil < 0) {
-        if (
-          dueDate.isBefore(cutoffDate.add(1, 'day')) &&
-          String(representative?.trang_thai || '').toLowerCase() === 'done'
-        ) {
-          return
-        }
-
-        const daysOverdue = Math.abs(daysUntil)
-
-        overdue.push({
-          ...representative,
-          so_thu_tu_dot: dotNum,
-          category_name: representative?.category_name || getCategoryNameByBuildingId(representative?.building_id),
-          cycle_months: representative?.cycle_months || representative?.chu_ky_thang || cycleMonths,
-          daysOverdue,
-          daysUntil,
-          ngay_toi_han: dueDate.format('YYYY-MM-DD'),
-          ngay_bat_dau_dot_cu: baseStartDateStr,
-          ngay_du_kien: representative?.ngay_du_kien || representative?.ngay_bat_dau || dueDate.format('YYYY-MM-DD'),
-        })
-      }
-    })
-
-    const uniqueOverdueMap = new Map()
-    overdue.forEach((item) => {
-      const buildingId = String(item.building_id || '').trim()
-      const systemTypeId = String(item.system_type_id || '').trim()
-      const uniqueKey = `${buildingId}-${systemTypeId}`
-
-      if (!uniqueOverdueMap.has(uniqueKey)) {
-        uniqueOverdueMap.set(uniqueKey, item)
-      } else {
-        const existingItem = uniqueOverdueMap.get(uniqueKey)
-
-        if (item.daysOverdue > existingItem.daysOverdue) {
-          uniqueOverdueMap.set(uniqueKey, item)
-        } else if (item.daysOverdue === existingItem.daysOverdue && item.so_thu_tu_dot < existingItem.so_thu_tu_dot) {
-          uniqueOverdueMap.set(uniqueKey, item)
-        }
-      }
-    })
-
-    const uniqueOverdue = Array.from(uniqueOverdueMap.values())
-    const sorted = sortOverdueItemsByExpectedDate(uniqueOverdue)
-    const linkMonth = parseInt(searchParams.get('overdue_month') || '', 10)
-    const linkYear = parseInt(searchParams.get('overdue_year') || '', 10)
-    const linkBefore = searchParams.get('overdue_before') === '1'
-    const linkStatus = String(searchParams.get('overdue_status') || '').toLowerCase()
-    const hasMonth = Number.isFinite(linkMonth) && linkMonth >= 1 && linkMonth <= 12
-    const hasStatus = linkStatus === 'planned' || linkStatus === 'in_progress'
-    if (!hasMonth && !hasStatus) return sorted
-
-    const buildingKeyOf = (item) => {
-      const name = String(item?.building_name || '').trim().toLowerCase()
-      if (name) return name
-      const id = String(item?.building_id ?? '').trim()
-      return id ? `id:${id}` : ''
-    }
-    const isInProgress = (item) => {
-      const raw = String(item?.trang_thai || '').toLowerCase()
-      return raw === 'in_progress' || raw === 'doing'
-    }
-    const groups = new Map()
-    sorted.forEach((item) => {
-      const key = buildingKeyOf(item)
-      if (!key) return
-      const list = groups.get(key) || []
-      list.push(item)
-      groups.set(key, list)
-    })
-    const matched = new Set()
-    groups.forEach((items, key) => {
-      const rep = items.reduce((best, item) => (
-        (item?.daysOverdue ?? 0) > (best?.daysOverdue ?? 0) ? item : best
-      ), items[0])
-      const st = items.some(isInProgress) ? 'in_progress' : 'planned'
-      if (hasStatus && st !== linkStatus) return
-      if (hasMonth) {
-        const rawDate = rep?.ngay_toi_han || rep?.dueDate || rep?.ngay_du_kien
-        const d = dayjs(rawDate)
-        if (!d.isValid()) return
-        const y = Number.isFinite(linkYear) ? linkYear : d.year()
-        const inRange = linkBefore
-          ? d.year() < y || (d.year() === y && d.month() + 1 < linkMonth)
-          : d.year() === y && d.month() + 1 === linkMonth
-        if (!inRange) return
-      }
-      matched.add(key)
-    })
-    return sorted.filter((item) => matched.has(buildingKeyOf(item)))
-  }, [buildingsTree, currentTime, filteredOverdueBatches, overdueFilters.search, searchParams])
-
-  // Base list cho tab DUE: khớp dueItems (dedupe building_id + system_type_id — giống Dashboard)
-  const dueItemsStatsBase = useMemo(() => {
-    const map = new Map()
-    ;(Array.isArray(dueItems) ? dueItems : []).forEach((item) => {
-      const buildingId = String(item?.building_id ?? '').trim()
-      const systemTypeId = String(item?.system_type_id ?? '').trim()
-      if (!buildingId || !systemTypeId) return
-      const key = `${buildingId}-${systemTypeId}`
-
-      if (!map.has(key)) {
-        map.set(key, item)
-        return
-      }
-
-      const existing = map.get(key)
-      const newDays = item?.daysUntil ?? 0
-      const existingDays = existing?.daysUntil ?? 0
-      if (newDays < existingDays) {
-        map.set(key, item)
-      } else if (
-        newDays === existingDays &&
-        Number(item?.so_thu_tu_dot || 0) < Number(existing?.so_thu_tu_dot || 0)
-      ) {
-        map.set(key, item)
-      }
-    })
-    return Array.from(map.values())
-  }, [dueItems])
-
-  // Nhóm đếm thống kê card: mỗi công trình tới hạn = 1, dù nhiều hệ thống.
-  // Ngày đại diện là ngày đến hạn sớm nhất.
-  const dueStatsGrouped = useMemo(() => {
-    const map = new Map()
-    ;(Array.isArray(dueItemsStatsBase) ? dueItemsStatsBase : []).forEach((item) => {
-      const buildingName = String(item?.building_name ?? '').trim().toLowerCase()
-      const buildingId = String(item?.building_id ?? '').trim()
-      const key = buildingName || (buildingId ? `id:${buildingId}` : '')
-      if (!key) return
-      const days = item?.daysUntil ?? 0
-      const existing = map.get(key)
-      if (!existing || days < (existing.daysUntil ?? 0)) {
-        map.set(key, { daysUntil: days })
-      }
-    })
-    return Array.from(map.values())
-  }, [dueItemsStatsBase])
-
-  // Danh sách DUE sau khi áp dụng filter theo card thống kê.
-  // Mốc ngày là ngày sớm nhất của công trình, để card và danh sách cùng một tập công trình.
-  const dueItemsFiltered = useMemo(() => {
-    const arr = Array.isArray(dueItemsStatsBase) ? dueItemsStatsBase : []
-    const inBucket = (d) => {
-      switch (dueStatsFilter) {
-        case 'in7':
-          return d <= 7
-        case 'in14':
-          return d > 7 && d <= 14
-        case 'in20':
-          return d > 14 && d <= 20
-        case 'all':
-        default:
-          return true
-      }
-    }
-    if (!dueStatsFilter || dueStatsFilter === 'all') return arr
-
-    const buildingKeyOf = (item) => {
-      const name = String(item?.building_name || '').trim().toLowerCase()
-      if (name) return name
-      const id = String(item?.building_id ?? '').trim()
-      return id ? `id:${id}` : ''
-    }
-    const groups = new Map()
-    arr.forEach((item) => {
-      const key = buildingKeyOf(item)
-      if (!key) return
-      const list = groups.get(key) || []
-      list.push(item)
-      groups.set(key, list)
-    })
-    const matched = new Set()
-    groups.forEach((items, key) => {
-      const days = Math.min(...items.map((item) => item?.daysUntil ?? 0))
-      if (inBucket(days)) matched.add(key)
-    })
-    return arr.filter((item) => matched.has(buildingKeyOf(item)))
-  }, [dueItemsStatsBase, dueStatsFilter])
-
-  // Reset page khi đổi filter theo card
-  useEffect(() => {
-    setDuePagination((p) => ({ ...p, current: 1 }))
-  }, [dueStatsFilter])
-
-  // Phân trang thủ công cho tab "Bảo trì tới hạn"
-  const paginatedDueItems = useMemo(() => {
-    const start = (duePagination.current - 1) * duePagination.pageSize
-    return dueItemsFiltered.slice(start, start + duePagination.pageSize)
-  }, [dueItemsFiltered, duePagination.current, duePagination.pageSize])
 
   // Lọc batches theo năm vận hành (đợt bảo trì thuộc năm được chọn)
+  // Đợt của HĐ cũ: cùng công trình + hệ thống đã có HĐ hiện tại (HĐ chứa hôm nay, không có thì HĐ bắt đầu
+  // muộn nhất) và HĐ này kết thúc trước HĐ hiện tại → ẩn mặc định ở tab Đợt để không lẫn "Đợt 1" của hai HĐ.
+  const [showOldContracts, setShowOldContracts] = useState(false)
+  const oldContractScheduleIds = useMemo(() => {
+    const today = dayjs().startOf('day')
+    const byPair = new Map()
+    ;(batchesExcludingStopped || []).forEach((b) => {
+      const key = `${b.building_id}-${b.system_type_id}`
+      const list = byPair.get(key) || new Map()
+      if (!list.has(b.schedule_id)) {
+        list.set(b.schedule_id, {
+          id: b.schedule_id,
+          start: b.start_date_hd ? dayjs(b.start_date_hd) : null,
+          end: b.end_date_hd ? dayjs(b.end_date_hd) : null,
+        })
+      }
+      byPair.set(key, list)
+    })
+    const old = new Set()
+    byPair.forEach((list) => {
+      const contracts = [...list.values()]
+      if (contracts.length < 2) return
+      const current =
+        contracts.find((c) => c.start && !c.start.isAfter(today) && (!c.end || !c.end.isBefore(today))) ||
+        contracts.reduce((a, c) => (c.start && (!a.start || c.start.isAfter(a.start)) ? c : a), contracts[0])
+      contracts.forEach((c) => {
+        if (c.id !== current.id && c.end && current.start && c.end.isBefore(current.start)) old.add(c.id)
+      })
+    })
+    return old
+  }, [batchesExcludingStopped])
+
   const batchesFilteredByYear = useMemo(() => {
     if (!batchesExcludingStopped || batchesExcludingStopped.length === 0) return []
+    const base = batchesExcludingStopped
+      .filter((b) => showOldContracts || !oldContractScheduleIds.has(b.schedule_id))
+      .map((b) => (oldContractScheduleIds.has(b.schedule_id) ? { ...b, is_old_contract: true } : b))
     // "Tất cả năm" / chưa chọn năm → không lọc (L3)
-    if (activeOperatingYear == null) return batchesExcludingStopped
+    if (activeOperatingYear == null) return base
     const Y = activeOperatingYear
     const yearStart = dayjs(`${Y}-01-01`)
     const yearEnd = dayjs(`${Y}-12-31`)
-    return batchesExcludingStopped.filter(b => {
+    return base.filter(b => {
       const start = b.ngay_bat_dau || b.ngay_du_kien
       const end = b.ngay_ket_thuc
       if (!start && !end) return false
@@ -909,7 +516,19 @@ const MaintenancePage = () => {
       if (startDate) return startDate.year() === Y
       return false
     })
-  }, [batchesExcludingStopped, activeOperatingYear])
+  }, [batchesExcludingStopped, activeOperatingYear, showOldContracts, oldContractScheduleIds])
+
+  // Số đợt HĐ cũ trong năm đang xem (hiện trên công tắc "Gồm đợt HĐ cũ")
+  const oldContractBatchCount = useMemo(() => {
+    if (!oldContractScheduleIds.size) return 0
+    return (batchesExcludingStopped || []).filter((b) => {
+      if (!oldContractScheduleIds.has(b.schedule_id)) return false
+      if (activeOperatingYear == null) return true
+      const s = b.ngay_bat_dau ? dayjs(b.ngay_bat_dau) : null
+      const e = b.ngay_ket_thuc ? dayjs(b.ngay_ket_thuc) : s
+      return s && e && s.year() <= activeOperatingYear && e.year() >= activeOperatingYear
+    }).length
+  }, [batchesExcludingStopped, oldContractScheduleIds, activeOperatingYear])
 
   // Tính toán danh sách các đợt từ batches (đã lọc theo năm)
   const batchDots = useMemo(() => {
@@ -1172,106 +791,11 @@ const MaintenancePage = () => {
     }
   }, [batchesFilteredByYear])
 
-  // Thống kê cho tab DUE — mỗi công trình = 1 (ngày sớm nhất)
-  const dueStats = useMemo(() => {
-    const base = Array.isArray(dueStatsGrouped) ? dueStatsGrouped : []
 
-    let in7Days = 0
-    let in14Days = 0
-    let in20Days = 0
 
-    base.forEach((item) => {
-      const d = item?.daysUntil ?? 0
-      if (d <= 7) {
-        in7Days += 1
-      } else if (d > 7 && d <= 14) {
-        in14Days += 1
-      } else if (d > 14 && d <= 20) {
-        in20Days += 1
-      }
-    })
 
-    return {
-      total: base.length,
-      in7Days,
-      in14Days,
-      in20Days,
-    }
-  }, [dueStatsGrouped])
 
-  // Nhóm đếm thống kê card OVERDUE: mỗi công trình = 1, dù nhiều hệ thống.
-  const overdueStatsGrouped = useMemo(() => {
-    const map = new Map()
-    ;(Array.isArray(overdueItems) ? overdueItems : []).forEach((item) => {
-      const buildingName = String(item?.building_name ?? '').trim().toLowerCase()
-      const buildingId = String(item?.building_id ?? '').trim()
-      const key = buildingName || (buildingId ? `id:${buildingId}` : '')
-      if (!key) return
-      const days = item?.daysOverdue ?? 0
-      const existing = map.get(key)
-      if (!existing || days > (existing.daysOverdue ?? 0)) {
-        map.set(key, { daysOverdue: days })
-      }
-    })
-    return Array.from(map.values())
-  }, [overdueItems])
 
-  const overdueStats = useMemo(() => {
-    const base = Array.isArray(overdueStatsGrouped) ? overdueStatsGrouped : []
-
-    let under7Days = 0
-    let between7And30Days = 0
-    let over30Days = 0
-
-    base.forEach((item) => {
-      const d = item?.daysOverdue || 0
-      if (d > 0 && d <= 7) {
-        under7Days += 1
-      } else if (d > 7 && d <= 30) {
-        between7And30Days += 1
-      } else if (d > 30) {
-        over30Days += 1
-      }
-    })
-
-    return {
-      total: base.length,
-      under7Days,
-      between7And30Days,
-      over30Days,
-    }
-  }, [overdueStatsGrouped])
-
-  // Danh sách OVERDUE sau khi áp dụng filter theo card thống kê
-  const overdueItemsFiltered = useMemo(() => {
-    const allItems = Array.isArray(overdueItems) ? overdueItems : []
-
-    return allItems.filter((item) => {
-      const d = item?.daysOverdue || 0
-      switch (overdueStatsFilter) {
-        case 'under7':
-          return d > 0 && d <= 7
-        case 'between7and30':
-          return d > 7 && d <= 30
-        case 'over30':
-          return d > 30
-        case 'all':
-        default:
-          return d > 0
-      }
-    })
-  }, [overdueStatsFilter, overdueItems])
-
-  // Reset page khi đổi filter theo card
-  useEffect(() => {
-    setOverduePagination((p) => ({ ...p, current: 1 }))
-  }, [overdueStatsFilter])
-
-  // Phân trang thủ công cho tab "Bảo trì quá hạn" sau khi lọc theo card
-  const paginatedOverdueItemsFiltered = useMemo(() => {
-    const start = (overduePagination.current - 1) * overduePagination.pageSize
-    return overdueItemsFiltered.slice(start, start + overduePagination.pageSize)
-  }, [overdueItemsFiltered, overduePagination.current, overduePagination.pageSize])
 
   // Thống kê cho tab CYCLES
   const cycleStats = useMemo(() => {
@@ -1798,23 +1322,7 @@ const MaintenancePage = () => {
     return getZones(buildingsTree)
   }
 
-  // Helper function để lấy zones list cho due filters
-  const getZonesListForDue = () => {
-    if (!buildingsTree || !Array.isArray(buildingsTree)) return []
-    if (dueFilters.category) {
-      return getZonesByCategory(buildingsTree, dueFilters.category)
-    }
-    return getZones(buildingsTree)
-  }
 
-  // Helper function để lấy zones list cho overdue filters
-  const getZonesListForOverdue = () => {
-    if (!buildingsTree || !Array.isArray(buildingsTree)) return []
-    if (overdueFilters.category) {
-      return getZonesByCategory(buildingsTree, overdueFilters.category)
-    }
-    return getZones(buildingsTree)
-  }
 
   const handleCreate = () => {
     setEditingSchedule(null)
@@ -2118,66 +1626,11 @@ const MaintenancePage = () => {
     }
   }
 
-  const handleDueFilterChange = (key, value) => {
-    setDueFilters(prev => {
-      const newFilters = { ...prev, [key]: value === 'all' ? undefined : value }
-      if (key === 'category') {
-        // Khi đổi category, reset zone và building
-        newFilters.zone = null
-        newFilters.building = null
-      } else if (key === 'zone') {
-        // Khi đổi zone, reset building
-        newFilters.building = null
-      }
-      return newFilters
-    })
-  }
 
-  const handleOverdueFilterChange = (key, value) => {
-    setOverdueFilters(prev => {
-      const newFilters = { ...prev, [key]: value === 'all' ? undefined : value }
-      if (key === 'category') {
-        // Khi đổi category, reset zone và building
-        newFilters.zone = null
-        newFilters.building = null
-      } else if (key === 'zone') {
-        // Khi đổi zone, reset building
-        newFilters.building = null
-      }
-      return newFilters
-    })
-  }
 
-  const handleResetDueFilters = () => {
-    setDueFilters({
-      category: null,
-      zone: null,
-      building: null,
-      system_type: null,
-      search: '',
-    })
-  }
 
-  const handleResetOverdueFilters = () => {
-    setOverdueFilters({
-      category: null,
-      zone: null,
-      building: null,
-      system_type: null,
-      search: '',
-    })
-  }
 
-  const handleViewDetail = (item) => {
-    if (!item) return
-    setDueOverdueDetailItem(item)
-    setDueOverdueDetailVisible(true)
-  }
 
-  const closeDueOverdueDetailDrawer = () => {
-    setDueOverdueDetailVisible(false)
-    setDueOverdueDetailItem(null)
-  }
 
   const handleViewSystemDetails = (record) => {
     const buildingId = record?.building ?? record?.building_id
@@ -2329,34 +1782,7 @@ const MaintenancePage = () => {
     search: batchFilters.search?.trim() || null,
   })
 
-  const buildDueFilterLabels = () => ({
-    operatingYear: activeOperatingYear,
-    category: resolveNameById(getCategories(buildingsTree), dueFilters.category),
-    zone: resolveNameById(
-      dueFilters.category
-        ? getZonesByCategory(buildingsTree, dueFilters.category)
-        : getZones(buildingsTree),
-      dueFilters.zone,
-    ),
-    buildings: resolveBuildingNames(dueFilters.building),
-    systems: resolveSystemNames(dueFilters.system_type),
-    search: dueFilters.search?.trim() || null,
-  })
 
-  const buildOverdueFilterLabels = () => ({
-    operatingYear: activeOperatingYear,
-    overdueBucket: overdueBucketLabel(overdueStatsFilter),
-    category: resolveNameById(getCategories(buildingsTree), overdueFilters.category),
-    zone: resolveNameById(
-      overdueFilters.category
-        ? getZonesByCategory(buildingsTree, overdueFilters.category)
-        : getZones(buildingsTree),
-      overdueFilters.zone,
-    ),
-    buildings: resolveBuildingNames(overdueFilters.building),
-    systems: resolveSystemNames(overdueFilters.system_type),
-    search: overdueFilters.search?.trim() || null,
-  })
 
   const runMaintenanceExcel = async (kind, items, extra = {}) => {
     if (!items?.length) {
@@ -2417,44 +1843,9 @@ const MaintenancePage = () => {
     return d.isValid() ? d.format('DD/MM/YYYY') : '-'
   }
 
-  const getDueDateForExport = (record) => {
-    let dateStr = '-'
-    if (record?.ngay_toi_han) {
-      dateStr = formatDueExportDate(record.ngay_toi_han)
-    } else if (record?.ngay_bat_dau_dot_cu) {
-      const cycleMonths = record.chu_ky_thang || record.cycle_months || 3
-      dateStr = dayjs(record.ngay_bat_dau_dot_cu).add(cycleMonths, 'month').format('DD/MM/YYYY')
-    }
-    if (dateStr === '-') return '-'
-    if (record?.daysUntil !== undefined && record?.daysUntil !== null) {
-      return `${dateStr} - ${formatDueDaysLabel(record.daysUntil)}`
-    }
-    return dateStr
-  }
 
-  const getDueDateSortValue = (record) => {
-    if (record?.ngay_toi_han && dayjs(record.ngay_toi_han).isValid()) {
-      return dayjs(record.ngay_toi_han)
-    }
-    if (record?.ngay_bat_dau_dot_cu && dayjs(record.ngay_bat_dau_dot_cu).isValid()) {
-      const cycleMonths = record.chu_ky_thang || record.cycle_months || 3
-      return dayjs(record.ngay_bat_dau_dot_cu).add(cycleMonths, 'month')
-    }
-    return null
-  }
 
-  const mapDueItemToExportRow = (item, index) => [
-    index + 1,
-    item.category_name || '-',
-    item.zone_name || '-',
-    item.building_name || '-',
-    formatDueExportDate(item.ngay_bat_dau_dot_cu),
-    getDueDateForExport(item),
-    item.system_type_name || '-',
-  ]
 
-  const getSortedDueReportItems = () => sortDueItems(dueItemsFiltered)
-  const getSortedOverdueReportItems = () => sortOverdueItemsByExpectedDate(overdueItemsFiltered)
   const getSortedPlanBatchesForExport = () =>
     sortPlanBatches(currentBatches, { isAllDotsBatchView })
   const getUniqueBuildingsCount = (batches) => countUniqueBuildings(batches)
@@ -2476,27 +1867,7 @@ const MaintenancePage = () => {
       activeContractKeys,
     })
 
-  // Due tab
-  const handleExportDueExcel = () =>
-    runMaintenanceExcel('due', dueItemsFiltered, { filterLabels: buildDueFilterLabels() })
-  const handleExportDuePDF = () =>
-    runMaintenancePrint('due', dueItemsFiltered, 'pdf', { filterLabels: buildDueFilterLabels() })
-  const handlePrintDue = () =>
-    runMaintenancePrint('due', dueItemsFiltered, 'print', { filterLabels: buildDueFilterLabels() })
 
-  // Overdue tab
-  const handleExportOverdueExcel = () =>
-    runMaintenanceExcel('overdue', overdueItemsFiltered, {
-      filterLabels: buildOverdueFilterLabels(),
-    })
-  const handleExportOverduePDF = () =>
-    runMaintenancePrint('overdue', overdueItemsFiltered, 'pdf', {
-      filterLabels: buildOverdueFilterLabels(),
-    })
-  const handlePrintOverdue = () =>
-    runMaintenancePrint('overdue', overdueItemsFiltered, 'print', {
-      filterLabels: buildOverdueFilterLabels(),
-    })
 
   // Plan tab
   const handleExportPlanExcel = () =>
@@ -2619,9 +1990,7 @@ const MaintenancePage = () => {
   const tabExportActions = useMemo(() => ({
     [TAB_KEYS.BUILDINGS]: { print: handlePrint, excel: handleExportExcel, pdf: handleExportPDF },
     [TAB_KEYS.PLAN]: { print: handlePrintPlan, excel: handleExportPlanExcel, pdf: handleExportPlanPDF },
-    [TAB_KEYS.DUE]: { print: handlePrintDue, excel: handleExportDueExcel, pdf: handleExportDuePDF },
-    [TAB_KEYS.OVERDUE]: { print: handlePrintOverdue, excel: handleExportOverdueExcel, pdf: handleExportOverduePDF },
-  }[activeTab]), [activeTab, handlePrint, handleExportExcel, handleExportPDF, handlePrintPlan, handleExportPlanExcel, handleExportPlanPDF, handlePrintDue, handleExportDueExcel, handleExportDuePDF, handlePrintOverdue, handleExportOverduePDF, handleExportOverdueExcel])
+  }[activeTab]), [activeTab, handlePrint, handleExportExcel, handleExportPDF, handlePrintPlan, handleExportPlanExcel, handleExportPlanPDF])
 
   const planBatchStatusFilterLabel = useMemo(() => ({
     planned: 'Chưa làm',
@@ -2666,7 +2035,6 @@ const MaintenancePage = () => {
   }, [currentBatches, loading, paginatedCurrentBatches, planBatchTableColumns, planPagination.current, planPagination.pageSize, isAllDotsBatchView, setPlanPagination])
 
   const maintenancePageCtx = {
-    DUE_EXPORT_HEADERS,
     activeBatchTab,
     activeContractKeys,
     activeOperatingYear,
@@ -2692,7 +2060,6 @@ const MaintenancePage = () => {
     canEdit,
     clearAllDotsSearchParam,
     closeCycleDrawer,
-    closeDueOverdueDetailDrawer,
     closeScheduleDrawer,
     currentBatches,
     currentTime,
@@ -2703,16 +2070,6 @@ const MaintenancePage = () => {
     cyclesByMonths,
     cyclesEnabled,
     dueDaysThreshold,
-    dueFilters,
-    dueItems,
-    dueItemsFiltered,
-    dueItemsStatsBase,
-    dueOverdueDetailItem,
-    dueOverdueDetailVisible,
-    duePagination,
-    dueStats,
-    dueStatsFilter,
-    dueStatsGrouped,
     editBatchModalVisible,
     editingBatch,
     editingCycle,
@@ -2721,8 +2078,6 @@ const MaintenancePage = () => {
     exportLoading,
     fetchBatches,
     filterVisible,
-    filteredDueBatches,
-    filteredOverdueBatches,
     filteredPlanBatches,
     filteredSchedules,
     filters,
@@ -2732,72 +2087,45 @@ const MaintenancePage = () => {
     getCategoriesList,
     getCategoryNameByBuildingId,
     getCompletedPhases,
-    getDueDateForExport,
-    getDueDateSortValue,
     getInitialOperatingYear,
-    getSortedDueReportItems,
-    getSortedOverdueReportItems,
     getSortedPlanBatchesForExport,
     getUniqueBuildingsCount,
     getZoneNameByBuildingId,
     getZonesList,
     getZonesListForBatch,
-    getZonesListForDue,
-    getZonesListForOverdue,
     handleCreate,
     handleCreateCycle,
     handleDelete,
     handleDeleteCycle,
     handleDeleteSelected,
-    handleDueFilterChange,
     handleEdit,
     handleEditBatch,
     handleEditCycle,
-    handleExportDueExcel,
-    handleExportDuePDF,
     handleExportExcel,
-    handleExportOverdueExcel,
-    handleExportOverduePDF,
-    handlePrintOverdue,
     handleExportPDF,
     handleExportPlanExcel,
     handleExportPlanPDF,
     handleFilterChange,
-    handleOverdueFilterChange,
     handlePrint,
-    handlePrintDue,
     handlePrintPlan,
     handleRenewContract,
-    handleResetDueFilters,
     handleResetFilters,
-    handleResetOverdueFilters,
     handleSaveBatch,
     handleStatusChange,
     handleSubmit,
     handleSubmitCycle,
     handleSyncMissingSchedules,
-    handleViewDetail,
     handleViewSystemDetails,
     initialTab,
     isAllDotsBatchView,
     loading,
-    mapDueItemToExportRow,
     modalVisible,
     navigate,
     openScheduleModalFromRecord,
     operatingYearSelectOptions,
     operatingYearsByBuilding,
     operatingYearsList,
-    overdueFilters,
-    overdueItems,
-    overdueItemsFiltered,
-    overduePagination,
-    overdueStats,
-    overdueStatsFilter,
-    overdueStatsGrouped,
     paginatedCurrentBatches,
-    paginatedDueItems,
-    paginatedOverdueItemsFiltered,
     paginatedSchedules,
     planBatchScopeLabel,
     planBatchStatusFilterLabel,
@@ -2834,9 +2162,6 @@ const MaintenancePage = () => {
     setBuildingsPagination,
     setCurrentTime,
     setCycleModalVisible,
-    setDueFilters,
-    setDuePagination,
-    setDueStatsFilter,
     setEditBatchModalVisible,
     setEditingBatch,
     setEditingCycle,
@@ -2846,9 +2171,6 @@ const MaintenancePage = () => {
     setFilters,
     setLoading,
     setModalVisible,
-    setOverdueFilters,
-    setOverduePagination,
-    setOverdueStatsFilter,
     setPlanPagination,
     setRenewalSourceSchedule,
     setSearchParams,
@@ -2860,6 +2182,13 @@ const MaintenancePage = () => {
     sortedSchedules,
     syncSchedulesLoading,
     systemTypes,
+    roundStates,
+    roundStatesLoading,
+    showOldContracts,
+    setShowOldContracts,
+    oldContractBatchCount,
+    reloadRoundStates,
+    openRoundInPlan,
     tabExportActions,
     tabFromUrl,
     totalBatchesCount,
@@ -2908,19 +2237,19 @@ const MaintenancePage = () => {
               key: TAB_KEYS.DUE,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-due btn-ripple">
-                  <TabLabel icon={<WarningOutlined />} label="Bảo trì tới hạn" count={dueStats.total} tone="warning" />
+                  <TabLabel icon={<WarningOutlined />} label="Bảo trì tới hạn" count={roundStates?.summary?.due_buildings ?? null} tone="warning" />
                 </div>
               ),
-              children: <DueTab />,
+              children: <RoundStatusTab mode="due" />,
             },
             {
               key: TAB_KEYS.OVERDUE,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-overdue btn-ripple">
-                  <TabLabel icon={<ExclamationCircleOutlined />} label="Bảo trì quá hạn" count={overdueStats.total} tone="danger" />
+                  <TabLabel icon={<ExclamationCircleOutlined />} label="Bảo trì quá hạn" count={roundStates?.summary?.overdue_buildings ?? null} tone="danger" />
                 </div>
               ),
-              children: <OverdueTab />,
+              children: <RoundStatusTab mode="overdue" />,
             },
             {
               key: TAB_KEYS.CYCLES,
@@ -2938,8 +2267,6 @@ const MaintenancePage = () => {
       <ScheduleDrawer />
 
       <EditBatchDrawer />
-
-      <DueOverdueDetailDrawer />
 
       <CycleDrawer />
     </div>

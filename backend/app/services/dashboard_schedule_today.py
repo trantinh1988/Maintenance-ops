@@ -430,7 +430,7 @@ def _collect_construction_items(day: date) -> List[dict]:
     daily_by_work = load_daily_user_ids_by_work_date(work_ids)
     works_with_daily = {wid for wid, days in daily_by_work.items() if days}
 
-    # Staffing đúng ngày kèm ca (F/S/C) — khớp personnel maintenance.
+    # Staffing đúng ngày kèm ca (N/S/C) — khớp personnel maintenance.
     today_staffing: Dict[int, List[dict]] = defaultdict(list)
     for row in ConstructionWorkDailyStaffing.objects.filter(
         construction_work_id__in=work_ids,
@@ -868,6 +868,17 @@ def _group_items(raw_items: List[dict], day: date) -> List[dict]:
     return result[:MAX_ITEMS]
 
 
+def _attach_field_marks(items: List[dict], day: date) -> None:
+    """`field` = ảnh hiện trường + «Đã làm ngày này» của các phiếu trong dòng (chỉ đọc, services/field_presence.py)."""
+    from app.services.field_presence import merge_marks, presence_marks, schedule_ref_keys
+
+    keys_by_item = [schedule_ref_keys(item.get('task_refs')) for item in items]
+    marks = presence_marks(set().union(*keys_by_item) if keys_by_item else set(), day)
+    iso = day.isoformat()
+    for item, keys in zip(items, keys_by_item):
+        item['field'] = merge_marks(marks, keys, iso)
+
+
 def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
     """
     Payload cho GET /dashboard/schedule-today/.
@@ -881,6 +892,7 @@ def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
     raw.extend(_collect_project_items(target, user))
 
     items = _group_items(raw, target)
+    _attach_field_marks(items, target)
     return {
         'date': target.isoformat(),
         'updated_at': timezone.now().isoformat(timespec='seconds'),

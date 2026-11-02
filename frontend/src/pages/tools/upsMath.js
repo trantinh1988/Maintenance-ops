@@ -2,10 +2,26 @@
  * Tính cỡ UPS và thời gian chạy khi mất điện.
  *
  * VA thiết bị = W / hệ số công suất thiết bị.
- * Cỡ UPS lấy theo số lớn hơn giữa tổng VA và (tổng W / hệ số của UPS), rồi cộng % dự phòng.
- * Giờ chạy = (điện áp một dãy × Ah mỗi bình × số dãy × hiệu suất) / tổng W.
- * Một dãy = các bình nối tiếp. Điện áp dãy = điện áp mỗi bình × số bình. Ah không cộng khi nối tiếp.
+ * Cỡ UPS = số lớn nhất của: tổng VA · tổng W / hệ số của UPS · đỉnh lúc motor khởi động / khả năng quá tải;
+ * rồi cộng % chừa thêm và làm tròn lên cỡ máy bán trên thị trường.
+ *
+ * Giờ chạy theo định luật Peukert: dung lượng Ah ghi trên bình đo ở chế độ xả 20 giờ (C20).
+ * Xả nhanh (vài chục phút) thì bình cho ít Ah hơn nhiều, nên không chia thẳng Wh cho W.
+ *   I mỗi dãy = W / (điện áp dãy × hiệu suất × số dãy)
+ *   t = 20 × (C / (I × 20))^k,   C = Ah × % dung lượng còn lại
+ * Một dãy = các bình nối tiếp: cộng điện áp, Ah giữ nguyên. Thêm dãy song song thì chia dòng.
  */
+
+export const RATED_HOURS = 20
+// UPS online chịu quá tải khoảng 125–150% trong vài giây; lấy 130% cho an toàn khi motor khởi động.
+export const OVERLOAD_RATIO = 1.3
+export const STANDARD_KVA = [0.6, 1, 1.5, 2, 3, 6, 10, 15, 20, 30, 40, 60, 80, 100, 120, 160, 200]
+
+export const BATTERY_TYPES = [
+  { value: 'vrla', label: 'Ắc quy kín khí AGM / VRLA (phổ biến)', peukert: 1.2 },
+  { value: 'gel', label: 'Ắc quy GEL', peukert: 1.15 },
+  { value: 'lithium', label: 'Pin Lithium LiFePO4', peukert: 1.05 },
+]
 
 export function formatNumber(value, digits = 0) {
   if (value == null || !Number.isFinite(value)) return '—'
@@ -18,6 +34,7 @@ export function formatNumber(value, digits = 0) {
 export function formatDuration(hours) {
   if (hours == null || !Number.isFinite(hours) || hours < 0) return '—'
   const totalMinutes = Math.round(hours * 60)
+  if (totalMinutes < 1) return 'dưới 1 phút'
   const h = Math.floor(totalMinutes / 60)
   const m = totalMinutes % 60
   if (h === 0) return `${m} phút`
@@ -28,6 +45,23 @@ export function formatDuration(hours) {
 function positive(value) {
   const n = Number(value)
   return Number.isFinite(n) && n > 0 ? n : null
+}
+
+export function standardKvaFor(kva) {
+  if (!(kva > 0)) return null
+  return STANDARD_KVA.find((size) => size + 1e-9 >= kva) ?? null
+}
+
+/** Giờ chạy (Peukert) của một dãy bình với dòng xả I. */
+export function peukertHours(capacityAh, currentA, k) {
+  if (!(capacityAh > 0) || !(currentA > 0) || !(k > 0)) return null
+  return RATED_HOURS * ((capacityAh / (currentA * RATED_HOURS)) ** k)
+}
+
+/** Ah mỗi bình (trước khi trừ hao mòn) để chạy đủ `hours` với dòng xả I. */
+export function peukertCapacity(hours, currentA, k) {
+  if (!(hours > 0) || !(currentA > 0) || !(k > 0)) return null
+  return currentA * RATED_HOURS * ((hours / RATED_HOURS) ** (1 / k))
 }
 
 function verdictFor(loadPercent) {
@@ -52,7 +86,7 @@ function verdictFor(loadPercent) {
       key: 'spare',
       alert: 'info',
       label: 'UPS đang dư',
-      detail: 'Tải dưới 30% công suất máy. UPS lớn hơn nhu cầu hiện tại.',
+      detail: 'Tải dưới 30% công suất máy. UPS lớn hơn nhu cầu hiện tại; thời gian chạy ắc quy sẽ dài hơn.',
     }
   }
   return {
@@ -83,6 +117,7 @@ export function calcUps({
         error: 'Chọn loại thiết bị. Nếu không thấy hệ phù hợp, chọn Hệ khác và nhập phần trăm UPS phải chịu thêm.',
       }
     }
+    const surge = positive(load.surge) ?? 1
     const wattsTotal = qty * watts
     rows.push({
       name: String(load.name || '').trim() || `Thiết bị ${rows.length + 1}`,
@@ -90,6 +125,7 @@ export function calcUps({
       qty,
       watts,
       pf,
+      surge,
       wattsTotal,
       va: wattsTotal / pf,
     })
@@ -109,16 +145,30 @@ export function calcUps({
 
   const upsPf = positive(upsPowerFactor)
   if (upsPf == null || upsPf > 1) {
-    return { ok: false, error: 'Chưa rõ UPS nuôi được bao nhiêu Watt. Không thấy trên nhãn thì chọn 1.000 W mỗi kVA.' }
+    return { ok: false, error: 'Chưa rõ UPS nuôi được bao nhiêu Watt. Không thấy trên nhãn thì chọn 900 W mỗi kVA.' }
   }
 
   const totalW = rows.reduce((sum, row) => sum + row.wattsTotal, 0)
   const totalVA = rows.reduce((sum, row) => sum + row.va, 0)
   const wattLimitedVA = totalW / upsPf
-  const sizingVA = Math.max(totalVA, wattLimitedVA)
-  const sizingBy = wattLimitedVA > totalVA ? 'watt' : 'va'
+
+  // Đỉnh khởi động: nhóm motor lớn nhất khởi động cùng lúc, các tải khác đang chạy.
+  const surgeRow = rows
+    .filter((row) => row.surge > 1)
+    .reduce((best, row) => {
+      const extra = row.va * (row.surge - 1)
+      return !best || extra > best.extra ? { row, extra } : best
+    }, null)
+  const peakVA = surgeRow ? totalVA + surgeRow.extra : totalVA
+  const surgeVA = surgeRow ? peakVA / OVERLOAD_RATIO : 0
+
+  const sizingVA = Math.max(totalVA, wattLimitedVA, surgeVA)
+  let sizingBy = 'va'
+  if (sizingVA === surgeVA && surgeVA > Math.max(totalVA, wattLimitedVA)) sizingBy = 'surge'
+  else if (wattLimitedVA > totalVA) sizingBy = 'watt'
   const recommendedVA = sizingVA * (1 + margin / 100)
   const recommendedKVA = recommendedVA / 1000
+  const standardKVA = standardKvaFor(recommendedKVA)
 
   const existingKva = positive(upsKva)
   let loadPercent = null
@@ -127,6 +177,7 @@ export function calcUps({
   let vaLimit = null
   let wattLimit = null
   let verdict = null
+  let surgeOk = null
   if (existingKva != null) {
     vaLimit = existingKva * 1000
     wattLimit = vaLimit * upsPf
@@ -134,8 +185,10 @@ export function calcUps({
     wattPercent = (totalW / wattLimit) * 100
     loadPercent = Math.max(vaPercent, wattPercent)
     verdict = verdictFor(loadPercent)
+    if (surgeRow) surgeOk = peakVA <= vaLimit * OVERLOAD_RATIO
   }
 
+  const type = BATTERY_TYPES.find((item) => item.value === battery?.type) || BATTERY_TYPES[0]
   const cellVoltage = positive(battery?.cellVoltage)
   const cellAmpHours = positive(battery?.cellAmpHours)
   const seriesCount = positive(battery?.seriesCount)
@@ -146,21 +199,32 @@ export function calcUps({
   if (efficiency != null && (eff == null || eff <= 0 || eff > 1)) {
     return { ok: false, error: 'Hiệu suất UPS phải từ 1% đến 100%.' }
   }
+  const healthRaw = battery?.healthPercent
+  const health = healthRaw == null || healthRaw === '' ? 100 : Number(healthRaw)
+  if (!Number.isFinite(health) || health < 10 || health > 100) {
+    return { ok: false, error: 'Dung lượng còn lại của bình phải từ 10% đến 100%.' }
+  }
+  const healthRatio = health / 100
 
   const bankVoltage = cellVoltage && seriesCount ? cellVoltage * seriesCount : null
-  const batteryReady = Boolean(bankVoltage && cellAmpHours && parallelCount && eff && totalW > 0)
+  const currentReady = Boolean(bankVoltage && parallelCount && eff && totalW > 0)
+  const stringCurrent = currentReady ? totalW / (bankVoltage * eff * parallelCount) : null
+  const batteryReady = Boolean(currentReady && cellAmpHours)
 
   let runtimeHours = null
-  let usableWh = null
+  let linearHours = null
+  let cRate = null
   if (batteryReady) {
-    usableWh = bankVoltage * cellAmpHours * parallelCount * eff
-    runtimeHours = usableWh / totalW
+    const capacity = cellAmpHours * healthRatio
+    runtimeHours = peukertHours(capacity, stringCurrent, type.peukert)
+    linearHours = (bankVoltage * capacity * parallelCount * eff) / totalW
+    cRate = stringCurrent / cellAmpHours
   }
 
   const minutes = positive(runtimeMinutes)
   let requiredAh = null
-  if (minutes && bankVoltage && parallelCount && eff && totalW > 0) {
-    requiredAh = (totalW * (minutes / 60)) / (bankVoltage * parallelCount * eff)
+  if (minutes && currentReady) {
+    requiredAh = peukertCapacity(minutes / 60, stringCurrent, type.peukert) / healthRatio
   }
 
   return {
@@ -171,10 +235,14 @@ export function calcUps({
     margin,
     upsPf,
     wattLimitedVA,
+    surgeRow: surgeRow?.row || null,
+    peakVA,
+    surgeVA,
     sizingVA,
     sizingBy,
     recommendedVA,
     recommendedKVA,
+    standardKVA,
     existingKva,
     vaLimit,
     wattLimit,
@@ -182,14 +250,19 @@ export function calcUps({
     wattPercent,
     loadPercent,
     verdict,
+    surgeOk,
+    batteryType: type,
     cellVoltage,
     cellAmpHours,
     seriesCount,
     parallelCount,
     bankVoltage,
     efficiencyPercent: Number.isFinite(efficiency) ? efficiency : null,
-    usableWh,
+    healthPercent: health,
+    stringCurrent,
+    cRate,
     runtimeHours,
+    linearHours,
     requiredAh,
     minutes,
     batteryReady,

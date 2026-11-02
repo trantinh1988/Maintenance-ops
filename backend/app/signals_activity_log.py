@@ -1055,8 +1055,8 @@ def equipment_movement_delete_activity(sender, instance, **kwargs):
 
 _RESOURCE_CATEGORY_LABEL = {
     'operation': 'Hướng dẫn vận hành',
-    'technical': 'Tài liệu theo công trình',
-    'system_info': 'Tài liệu hệ thống',
+    'technical': 'Hồ sơ công trình',
+    'system_info': 'Tài liệu kỹ thuật',
 }
 
 

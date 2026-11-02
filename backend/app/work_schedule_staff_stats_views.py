@@ -6,6 +6,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from app.permissions import user_has_module_action
+
 from app.services.staff_assignment_stats_service import (
     StaffAssignmentStatsService,
     parse_stats_query,
@@ -14,10 +16,19 @@ from app.services.staff_assignment_stats_service import (
 logger = logging.getLogger(__name__)
 
 
+class CanViewWorkSchedule(IsAuthenticated):
+    """Thống kê KPI nhân sự: quyền xem Lịch công tác (hr_schedule.view)."""
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        return user_has_module_action(request.user, 'hr_schedule', 'view')
+
+
 class StaffAssignmentStatsView(APIView):
     """GET /api/work-schedule/staff-assignment-stats/ — metrics + bảng NV."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CanViewWorkSchedule]
 
     def get(self, request):
         try:
@@ -39,7 +50,7 @@ class StaffAssignmentStatsView(APIView):
 class StaffAssignmentStatsDetailsView(APIView):
     """GET /api/work-schedule/staff-assignment-stats/details/ — drill-down list."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CanViewWorkSchedule]
 
     def get(self, request):
         try:

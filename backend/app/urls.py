@@ -3,6 +3,19 @@ URL Configuration for app
 """
 import logging
 
+from .construction_overview_views import ConstructionOverviewView
+from .incidents_repairs_overview_views import IncidentsRepairsOverviewView
+from .maintenance_overview_views import (
+    EquipmentCoverageView,
+    MaintenanceBuildingDetailView,
+    MaintenanceBuildingsHealthView,
+    MaintenanceOverviewView,
+    MaintenanceReportsCoverageView,
+    MaintenanceDispatchSummaryView,
+    MaintenanceRoundStatesView,
+)
+from .staffing_busy_views import StaffingBusyView
+from .quick_search_views import BuildingActivityView, QuickSearchView
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
@@ -13,9 +26,6 @@ from rest_framework.response import Response
 from .auth_views import CustomTokenObtainPairView
 from .admin_activity_views import AdminActivityFeedView
 from .bell_views import BellFeedView
-from .maintenance_overview_views import MaintenanceDispatchSummaryView
-from .staffing_busy_views import StaffingBusyView
-from .search_index_views import SearchIndexView, SearchLiveView
 from .views import (
     UserViewSet, RoleViewSet, DepartmentViewSet, OrganizationViewSet, BuildingViewSet, SystemTypeViewSet,
     EquipmentViewSet, MaintenanceScheduleViewSet, MaintenanceLogViewSet,
@@ -41,13 +51,36 @@ from .host_status_views import HostStatusView, JobListView, JobRunNowView, JobRu
 from .telegram_views import (
     TelegramAlertTestView,
     TelegramCheckView,
+    TelegramHealthView,
     TelegramLogView,
     TelegramSendNowView,
     TelegramSettingsView,
+    TelegramWatchersView,
+    TelegramWatcherTestView,
+    TelegramWebhookAdminView,
+    TelegramWebhookView,
 )
 from .resource_views import ResourceBrandViewSet, ResourceFileViewSet
 from .system_config_views import SystemDeviceConfigViewSet
 from .xlsx_download import XlsxDownloadFileView, XlsxDownloadTicketView
+from .pdf_convert_views import (
+    PdfConvertDownloadView,
+    PdfConvertOptionsView,
+    PdfConvertStartView,
+    PdfConvertStatusView,
+    PdfConvertUploadView,
+    PdfConvertView,
+)
+from .system_settings_views import GeminiCheckView, SystemSettingsView
+from .assistant_views import (
+    AssistantAskView,
+    AssistantConversationView,
+    AssistantJobCancelView,
+    AssistantJobView,
+    AssistantLogView,
+    AssistantResultView,
+    AssistantStatusView,
+)
 from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
 from .work_schedule_project_views import WorkScheduleProjectEntriesView
@@ -55,12 +88,16 @@ from .work_schedule_staff_stats_views import (
     StaffAssignmentStatsView,
     StaffAssignmentStatsDetailsView,
 )
+from .work_schedule_board_views import WorkScheduleBoardView
 from .hr_views import (
     TimesheetViewSet, LeaveRequestViewSet,
     EmployeeKPIViewSet, LeaveBalanceViewSet, OvertimeRecordViewSet,
     PublicHolidayViewSet, HROverviewView,
 )
 from .staff_task_views import StaffTaskViewSet
+from .overtime_views import OvertimeReviewViewSet
+from .ot_settings_views import OvertimePayRateSaveView, OvertimePolicySaveView, OvertimeSettingsPageView
+from .ot_plan_views import OvertimePlanTemplateView, OvertimePlanView
 from .warehouse_views import (
     EquipmentAssetCategoryViewSet,
     EquipmentAssetViewSet,
@@ -224,6 +261,7 @@ router.register(r'hr/leave-requests', LeaveRequestViewSet,   basename='hr-leave-
 router.register(r'hr/kpis',          EmployeeKPIViewSet,     basename='hr-kpi')
 router.register(r'hr/leave-balances', LeaveBalanceViewSet,   basename='hr-leave-balance')
 router.register(r'hr/overtime',       OvertimeRecordViewSet, basename='hr-overtime')
+router.register(r'hr/overtime-review', OvertimeReviewViewSet, basename='hr-overtime-review')
 router.register(r'hr/holidays',       PublicHolidayViewSet,  basename='hr-holiday')
 
 # ── Quản lý vật tư (kho) ─────────────────────────────────────────────────────
@@ -240,20 +278,18 @@ urlpatterns = [
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('admin-activity-feed/', AdminActivityFeedView.as_view(), name='admin-activity-feed'),
     path('bell-feed/', BellFeedView.as_view(), name='bell-feed'),
-    path('search-index/', SearchIndexView.as_view(), name='search-index'),
-    path('search/', SearchLiveView.as_view(), name='search-live'),
     path('dashboard/home/', DashboardView.as_view({'get': 'home'}), name='dashboard-home'),
+    path('dashboard/overview/', DashboardView.as_view({'get': 'overview'}), name='dashboard-overview'),
     path(
         'dashboard/schedule-today/',
         DashboardView.as_view({'get': 'schedule_today'}),
         name='dashboard-schedule-today',
     ),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
-    path('maintenance-overview/dispatch/', MaintenanceDispatchSummaryView.as_view(), name='maintenance-dispatch-summary'),
-    path('staffing-busy/', StaffingBusyView.as_view(), name='staffing-busy'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
     path('work-schedule/settings/', WorkScheduleSettingsView.as_view(), name='work-schedule-settings'),
     path('work-schedule/project-entries/', WorkScheduleProjectEntriesView.as_view(), name='work-schedule-project-entries'),
+    path('work-schedule/board/', WorkScheduleBoardView.as_view(), name='work-schedule-board'),
     path(
         'work-schedule/staff-assignment-stats/',
         StaffAssignmentStatsView.as_view(),
@@ -265,6 +301,24 @@ urlpatterns = [
         name='work-schedule-staff-assignment-stats-details',
     ),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
+    path('construction-overview/', ConstructionOverviewView.as_view(), name='construction-overview'),
+    path('tools/pdf-convert/', PdfConvertView.as_view(), name='pdf-convert'),
+    path('tools/pdf-convert/options/', PdfConvertOptionsView.as_view(), name='pdf-convert-options'),
+    path('tools/pdf-convert/upload/', PdfConvertUploadView.as_view(), name='pdf-convert-upload'),
+    path('tools/pdf-convert/<str:job_id>/', PdfConvertStatusView.as_view(), name='pdf-convert-status'),
+    path('tools/pdf-convert/<str:job_id>/download/', PdfConvertDownloadView.as_view(), name='pdf-convert-download'),
+    path('tools/pdf-convert/<str:job_id>/start/', PdfConvertStartView.as_view(), name='pdf-convert-start'),
+    path('maintenance-overview/', MaintenanceOverviewView.as_view(), name='maintenance-overview'),
+    path('maintenance-overview/buildings/', MaintenanceBuildingsHealthView.as_view(), name='maintenance-buildings-health'),
+    path('maintenance-overview/buildings/<int:building_id>/', MaintenanceBuildingDetailView.as_view(), name='maintenance-building-detail'),
+    path('maintenance-overview/states/', MaintenanceRoundStatesView.as_view(), name='maintenance-round-states'),
+    path('maintenance-overview/dispatch/', MaintenanceDispatchSummaryView.as_view(), name='maintenance-dispatch-summary'),
+    path('incidents-repairs-overview/', IncidentsRepairsOverviewView.as_view(), name='incidents-repairs-overview'),
+    path('maintenance-overview/reports-coverage/', MaintenanceReportsCoverageView.as_view(), name='maintenance-reports-coverage'),
+    path('maintenance-overview/equipment-coverage/', EquipmentCoverageView.as_view(), name='maintenance-equipment-coverage'),
+    path('staffing-busy/', StaffingBusyView.as_view(), name='staffing-busy'),
+    path('quick-search/', QuickSearchView.as_view(), name='quick-search'),
+    path('buildings/<int:building_id>/activity/', BuildingActivityView.as_view(), name='building-activity'),
     path('system/host/', HostStatusView.as_view(), name='system-host'),
     path('backup-drive/', DriveSettingsView.as_view(), name='backup-drive'),
     path('backup-drive/check/', DriveCheckView.as_view(), name='backup-drive-check'),
@@ -284,6 +338,25 @@ urlpatterns = [
     path('system/telegram/send-now/', TelegramSendNowView.as_view(), name='system-telegram-send-now'),
     path('system/telegram/logs/', TelegramLogView.as_view(), name='system-telegram-logs'),
     path('system/telegram/alert-test/', TelegramAlertTestView.as_view(), name='system-telegram-alert-test'),
+    path('system/telegram/webhook/', TelegramWebhookAdminView.as_view(), name='system-telegram-webhook'),
+    path('hr/ot-settings/', OvertimeSettingsPageView.as_view(), name='hr-ot-settings'),
+    path('ot-plan/', OvertimePlanView.as_view(), name='ot-plan'),
+    path('ot-plan/template/', OvertimePlanTemplateView.as_view(), name='ot-plan-template'),
+    path('hr/ot-settings/policy/', OvertimePolicySaveView.as_view(), name='hr-ot-settings-policy'),
+    path('hr/ot-settings/pay/', OvertimePayRateSaveView.as_view(), name='hr-ot-settings-pay'),
+    path('system/telegram/health/', TelegramHealthView.as_view(), name='system-telegram-health'),
+    path('system/telegram/watchers/', TelegramWatchersView.as_view(), name='system-telegram-watchers'),
+    path('system/telegram/watchers/test/', TelegramWatcherTestView.as_view(), name='system-telegram-watchers-test'),
+    path('telegram/webhook/', TelegramWebhookView.as_view(), name='telegram-webhook'),
+    path('system/settings/', SystemSettingsView.as_view(), name='system-settings'),
+    path('system/settings/gemini-check/', GeminiCheckView.as_view(), name='system-settings-gemini-check'),
+    path('assistant/status/', AssistantStatusView.as_view(), name='assistant-status'),
+    path('assistant/ask/', AssistantAskView.as_view(), name='assistant-ask'),
+    path('assistant/jobs/<str:job_id>/', AssistantJobView.as_view(), name='assistant-job'),
+    path('assistant/jobs/<str:job_id>/cancel/', AssistantJobCancelView.as_view(), name='assistant-job-cancel'),
+    path('assistant/conversation/', AssistantConversationView.as_view(), name='assistant-conversation'),
+    path('assistant/results/<str:result_id>/', AssistantResultView.as_view(), name='assistant-result'),
+    path('assistant/logs/', AssistantLogView.as_view(), name='assistant-logs'),
     path('downloads/xlsx-ticket/', XlsxDownloadTicketView.as_view(), name='xlsx-download-ticket'),
     path('downloads/xlsx-file/<str:ticket>/', XlsxDownloadFileView.as_view(), name='xlsx-download-file'),
     path('', include(router.urls)),

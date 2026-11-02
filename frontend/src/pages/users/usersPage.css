@@ -520,3 +520,19 @@ button.role-stat:not(:disabled):hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.role-detail__scope {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+
+.role-detail__scope > span:not(.role-section-title) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

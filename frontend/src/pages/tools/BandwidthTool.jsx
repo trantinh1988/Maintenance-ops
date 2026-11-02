@@ -2,32 +2,66 @@ import { useMemo, useState } from 'react'
 import {
   Alert,
   Button,
+  Input,
   InputNumber,
   Segmented,
+  Select,
+  Table,
   message,
 } from 'antd'
-import { FilePdfOutlined } from '@ant-design/icons'
+import {
+  CloudDownloadOutlined,
+  CloudServerOutlined,
+  DeleteOutlined,
+  FilePdfOutlined,
+  GlobalOutlined,
+  PlusOutlined,
+  SwapOutlined,
+  VideoCameraOutlined,
+} from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { readToolDraft, sanitizeBandwidthDraft } from '../../utils/toolDraft'
 import {
   BYTE_UNITS,
+  CAMERA_CODECS,
+  CAMERA_RESOLUTIONS,
   DATA_UNITS,
+  DISK_SIZES_TB,
   RATE_UNITS,
+  STORAGE_RESERVE,
   VIEW_PERIODS,
+  calcCamera,
   calcConvert,
   calcDownload,
   calcHosting,
   calcWebsite,
   formatQuantity,
+  peakBitrate,
+  suggestedBitrate,
 } from './bandwidthMath'
 import { openToolReport } from './exportToolReport'
 import { useSaveToolDraft } from './useToolDraft'
 
 const MODE_HINT = {
-  convert: 'Đổi một lượng dữ liệu sang bit, byte và các bội số thập phân. 1 KB = 1.000 byte, 1 byte = 8 bit.',
+  camera: 'Tính băng thông camera về đầu ghi và dung lượng ổ cứng để lưu đủ số ngày. Bitrate gợi ý theo độ phân giải và chuẩn nén, sửa được theo cấu hình thực tế.',
+  convert: 'Đổi một lượng dữ liệu giữa bit, byte, hệ thập phân (KB = 1.000 B) và nhị phân (KiB = 1.024 B — Windows, đầu ghi dùng hệ này).',
   download: 'Ước lượng thời gian tải lên hoặc tải xuống từ dung lượng tệp và tốc độ đường truyền.',
   website: 'Ước lượng băng thông website từ lượt xem, dung lượng trang và hệ số dự phòng. Một tháng tính 30,4375 ngày.',
   hosting: 'Đổi lượng dùng trong tháng sang tốc độ đường truyền, hoặc ngược lại. Nhập một trong hai ô.',
+}
+
+const MODES = [
+  { value: 'camera', label: 'Camera', icon: <VideoCameraOutlined /> },
+  { value: 'convert', label: 'Đổi đơn vị', icon: <SwapOutlined /> },
+  { value: 'download', label: 'Thời gian tải', icon: <CloudDownloadOutlined /> },
+  { value: 'website', label: 'Website', icon: <GlobalOutlined /> },
+  { value: 'hosting', label: 'Hosting', icon: <CloudServerOutlined /> },
+]
+
+const DEFAULT_CAMERA_GROUP = { id: 1, name: '', count: null, resolution: '2mp', codec: 'h265', bitrate: null }
+
+function nextRowId(rows) {
+  return rows.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1
 }
 
 function readInitial() {
@@ -82,7 +116,12 @@ function FactList({ rows }) {
 export default function BandwidthTool() {
   const preparedBy = useAuthStore((state) => state.user?.full_name || state.user?.username || '')
   const [initial] = useState(readInitial)
-  const [mode, setMode] = useState(initial?.mode ?? 'convert')
+  const [mode, setMode] = useState(initial?.mode ?? 'camera')
+  const [camGroups, setCamGroups] = useState(initial?.camera?.groups ?? [DEFAULT_CAMERA_GROUP])
+  const [camDays, setCamDays] = useState(initial?.camera?.days ?? 30)
+  const [camHours, setCamHours] = useState(initial?.camera?.hoursPerDay ?? 24)
+  const [camMotion, setCamMotion] = useState(initial?.camera?.motionPercent ?? 100)
+  const [camDisk, setCamDisk] = useState(initial?.camera?.diskTb ?? 4)
   const [amount, setAmount] = useState(initial?.amount ?? null)
   const [amountUnit, setAmountUnit] = useState(initial?.amountUnit ?? 'MB')
   const [fileSize, setFileSize] = useState(initial?.fileSize ?? null)
@@ -104,9 +143,15 @@ export default function BandwidthTool() {
     mode, amount, amountUnit, fileSize, fileUnit, rate, rateUnit,
     views, viewPeriod, pageSize, pageUnit, factor,
     usage, usageUnit, hostRate, hostRateUnit, hostingSource,
+    camera: { groups: camGroups, days: camDays, hoursPerDay: camHours, motionPercent: camMotion, diskTb: camDisk },
   })
 
   const result = useMemo(() => {
+    if (mode === 'camera') {
+      return calcCamera({
+        groups: camGroups, days: camDays, hoursPerDay: camHours, motionPercent: camMotion, diskTb: camDisk,
+      })
+    }
     if (mode === 'convert') return calcConvert(amount, amountUnit)
     if (mode === 'download') return calcDownload(fileSize, fileUnit, rate, rateUnit)
     if (mode === 'website') return calcWebsite(views, viewPeriod, pageSize, pageUnit, factor)
@@ -119,14 +164,21 @@ export default function BandwidthTool() {
     mode, amount, amountUnit, fileSize, fileUnit, rate, rateUnit,
     views, viewPeriod, pageSize, pageUnit, factor,
     usage, usageUnit, hostRate, hostRateUnit, hostingSource,
+    camGroups, camDays, camHours, camMotion, camDisk,
   ])
 
-  const blank = (mode === 'convert' && amount == null)
+  const updateGroup = (id, patch) => {
+    setCamGroups((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+  }
+
+  const blank = (mode === 'camera' && camGroups.every((row) => row.count == null))
+    || (mode === 'convert' && amount == null)
     || (mode === 'download' && fileSize == null && rate == null)
     || (mode === 'website' && views == null && pageSize == null && factor == null)
     || (mode === 'hosting' && usage == null && hostRate == null)
 
   const clearForm = () => {
+    if (mode === 'camera') setCamGroups([DEFAULT_CAMERA_GROUP])
     if (mode === 'convert') setAmount(null)
     if (mode === 'download') {
       setFileSize(null)
@@ -152,11 +204,31 @@ export default function BandwidthTool() {
         value: formatQuantity(row.value),
       }))
     }
+    if (result.kind === 'camera') {
+      return [
+        { label: 'Số camera', value: formatQuantity(result.cameraCount) },
+        ...(result.hasSmart
+          ? [
+            { label: 'Băng thông đỉnh về đầu ghi (tính mạng)', value: `${formatQuantity(Math.round(result.totalMbps * 10) / 10)} Mbps` },
+            { label: 'Bitrate trung bình (tính ổ cứng)', value: `${formatQuantity(Math.round(result.avgMbps * 10) / 10)} Mbps` },
+          ]
+          : [{ label: 'Băng thông ghi về đầu ghi', value: `${formatQuantity(Math.round(result.totalMbps * 10) / 10)} Mbps` }]),
+        { label: 'Đường uplink switch → đầu ghi', value: result.uplink },
+        { label: 'Dữ liệu mỗi ngày', value: `${formatQuantity(Math.round(result.perDayGb))} GB` },
+        { label: `Lưu ${formatQuantity(result.days)} ngày`, value: `${formatQuantity(Math.round(result.storageTb * 100) / 100)} TB` },
+        { label: `Cần ổ cứng (+${STORAGE_RESERVE * 100}% dự phòng)`, value: `${formatQuantity(Math.round(result.neededTb * 100) / 100)} TB` },
+        {
+          label: 'Số ổ cứng',
+          value: result.diskCount != null ? `${formatQuantity(result.diskCount)} ổ ${formatQuantity(result.diskTb)} TB` : '—',
+        },
+      ]
+    }
     if (result.kind === 'download') {
       return [
         { label: 'Dung lượng tệp', value: result.file },
         { label: 'Băng thông', value: result.rate },
-        { label: 'Thời gian', value: result.duration },
+        { label: 'Thời gian lý thuyết', value: result.duration },
+        { label: 'Thời gian thực tế (≈ 90% tốc độ)', value: result.realDuration },
       ]
     }
     if (result.kind === 'website') {
@@ -187,6 +259,7 @@ export default function BandwidthTool() {
   const exportPdf = () => {
     if (!result.ok) return
     const heading = {
+      camera: 'Băng thông và lưu trữ camera',
       convert: 'Đổi đơn vị dữ liệu',
       download: 'Thời gian tải',
       website: 'Băng thông website',
@@ -195,7 +268,34 @@ export default function BandwidthTool() {
     const printed = openToolReport({
       title: 'Báo cáo tính băng thông',
       preparedBy,
-      sections: [{ type: 'pairs', heading, rows: factRows() }],
+      sections: [
+        { type: 'pairs', heading, rows: factRows() },
+        ...(result.kind === 'camera'
+          ? [{
+            type: 'table',
+            heading: 'Các nhóm camera',
+            columns: [
+              { key: 'name', label: 'Nhóm' },
+              { key: 'count', label: 'Số camera' },
+              { key: 'resolution', label: 'Độ phân giải' },
+              { key: 'codec', label: 'Chuẩn nén' },
+              { key: 'bitrate', label: 'Mbps TB / camera' },
+              { key: 'peak', label: 'Mbps đỉnh / camera' },
+              { key: 'mbps', label: 'Tổng Mbps TB' },
+            ],
+            rows: result.rows.map((row) => ({
+              ...row,
+              count: formatQuantity(row.count),
+              bitrate: formatQuantity(row.bitrate),
+              peak: formatQuantity(row.peak),
+              mbps: formatQuantity(row.mbps),
+            })),
+          }, {
+            type: 'note',
+            text: `Ghi ${formatQuantity(result.hours)} giờ/ngày, ${formatQuantity(result.motion)}% thời gian có ghi. Ổ cứng tính theo bitrate trung bình, mạng tính theo bitrate đỉnh.${result.hasSmart ? ' H.265+ chỉ tiết kiệm nhiều khi cảnh ít chuyển động; cảnh đông người, đường phố thì bitrate gần bằng H.265.' : ''} Nên xem bitrate thực trên đầu ghi sau vài ngày chạy để chỉnh lại.`,
+          }]
+          : []),
+      ],
     })
     if (!printed.ok) message.error(printed.error)
     else message.success('Đang mở cửa sổ in PDF...')
@@ -203,12 +303,17 @@ export default function BandwidthTool() {
 
   let hero = 'Chưa có kết quả'
   let sub = ''
-  if (result.ok && result.kind === 'convert') {
+  if (result.ok && result.kind === 'camera') {
+    hero = result.diskCount != null
+      ? `${formatQuantity(result.diskCount)} ổ ${formatQuantity(result.diskTb)} TB`
+      : `${formatQuantity(Math.round(result.neededTb * 100) / 100)} TB`
+    sub = `${formatQuantity(result.cameraCount)} camera · ${formatQuantity(Math.round(result.totalMbps * 10) / 10)} Mbps · cần ${formatQuantity(Math.round(result.neededTb * 100) / 100)} TB cho ${formatQuantity(result.days)} ngày`
+  } else if (result.ok && result.kind === 'convert') {
     hero = result.entered
     sub = 'Quy đổi sang các đơn vị còn lại'
   } else if (result.ok && result.kind === 'download') {
-    hero = result.duration
-    sub = `${result.file} qua ${result.rate}`
+    hero = result.realDuration
+    sub = `${result.file} qua ${result.rate} — lý thuyết ${result.duration}`
   } else if (result.ok && result.kind === 'website') {
     const shown = result.showReserved ? result.reserved : result.actual
     hero = `${formatQuantity(shown.mbit)} Mbit/s`
@@ -221,18 +326,130 @@ export default function BandwidthTool() {
   return (
     <div className="tool-layout">
       <div className="tool-form">
-        <Segmented
-          block
-          value={mode}
-          onChange={setMode}
-          options={[
-            { label: 'Đổi đơn vị', value: 'convert' },
-            { label: 'Thời gian tải', value: 'download' },
-            { label: 'Website', value: 'website' },
-            { label: 'Hosting', value: 'hosting' },
-          ]}
-        />
+        {/* 5 chế độ không vừa một dòng trong cột 400px → lưới nút tự xuống dòng, luôn đủ chữ. */}
+        <div className="tool-mode-grid" role="radiogroup" aria-label="Chế độ tính">
+          {MODES.map((item) => (
+            <Button
+              key={item.value}
+              role="radio"
+              aria-checked={mode === item.value}
+              type={mode === item.value ? 'primary' : 'default'}
+              icon={item.icon}
+              onClick={() => setMode(item.value)}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
         <p className="tool-hint">{MODE_HINT[mode]}</p>
+
+        {mode === 'camera' && (
+          <>
+            <div className="load-list">
+              {camGroups.map((row) => (
+                <div className="load-card" key={row.id}>
+                  <div className="load-card-top">
+                    <Input
+                      value={row.name}
+                      placeholder="Tên nhóm, ví dụ Camera hành lang"
+                      onChange={(event) => updateGroup(row.id, { name: event.target.value })}
+                    />
+                    <Button
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      disabled={camGroups.length === 1}
+                      onClick={() => setCamGroups((rows) => rows.filter((item) => item.id !== row.id))}
+                      aria-label="Xóa nhóm"
+                    />
+                  </div>
+                  <div className="tool-pair">
+                    <label className="tool-field">
+                      <span>Số camera</span>
+                      <InputNumber
+                        min={1}
+                        precision={0}
+                        value={row.count}
+                        onChange={(value) => updateGroup(row.id, { count: value })}
+                      />
+                    </label>
+                    <label className="tool-field">
+                      <span>Độ phân giải</span>
+                      <Select
+                        value={row.resolution}
+                        options={CAMERA_RESOLUTIONS.map((item) => ({ value: item.value, label: item.label }))}
+                        onChange={(value) => updateGroup(row.id, { resolution: value, bitrate: null })}
+                      />
+                    </label>
+                  </div>
+                  <label className="tool-field">
+                    <span>Chuẩn nén</span>
+                    <Segmented
+                      block
+                      value={row.codec}
+                      options={CAMERA_CODECS}
+                      onChange={(value) => updateGroup(row.id, { codec: value, bitrate: null })}
+                    />
+                  </label>
+                  <label className="tool-field">
+                    <span>{row.codec === 'h265plus' ? 'Bitrate trung bình (Mbps)' : 'Bitrate mỗi camera (Mbps)'}</span>
+                    <InputNumber
+                      min={0.1}
+                      step={0.5}
+                      value={row.bitrate ?? suggestedBitrate(row.resolution, row.codec)}
+                      onChange={(value) => updateGroup(row.id, { bitrate: value })}
+                    />
+                    {row.codec === 'h265plus' && (
+                      <p className="tool-help">
+                        Đỉnh khi có chuyển động ≈ {formatQuantity(peakBitrate(
+                          row.resolution,
+                          row.codec,
+                          Number(row.bitrate ?? suggestedBitrate(row.resolution, row.codec)) || 0,
+                        ))} Mbps — dùng để tính mạng.
+                      </p>
+                    )}
+                  </label>
+                </div>
+              ))}
+              <Button
+                className="tool-add"
+                type="link"
+                icon={<PlusOutlined />}
+                onClick={() => setCamGroups((rows) => [...rows, { ...DEFAULT_CAMERA_GROUP, id: nextRowId(rows) }])}
+              >
+                Thêm nhóm camera
+              </Button>
+            </div>
+            <div className="tool-pair">
+              <label className="tool-field">
+                <span>Số ngày cần lưu</span>
+                <InputNumber min={1} precision={0} value={camDays} onChange={setCamDays} />
+              </label>
+              <label className="tool-field">
+                <span>Ổ cứng định dùng</span>
+                <Select
+                  value={camDisk}
+                  options={DISK_SIZES_TB.map((size) => ({ value: size, label: `${size} TB` }))}
+                  onChange={setCamDisk}
+                />
+              </label>
+            </div>
+            <div className="tool-pair">
+              <label className="tool-field">
+                <span>Giờ ghi mỗi ngày</span>
+                <InputNumber min={1} max={24} precision={0} value={camHours} onChange={setCamHours} />
+              </label>
+              <label className="tool-field">
+                <span>Thời gian có ghi (%)</span>
+                <InputNumber min={1} max={100} precision={0} value={camMotion} onChange={setCamMotion} />
+              </label>
+            </div>
+            <p className="tool-help">
+              Ghi liên tục = 24 giờ, 100%. Ghi theo chuyển động thường chỉ 30–50% thời gian — nhưng nên tính 100% khi
+              hợp đồng yêu cầu lưu đủ ngày.
+            </p>
+          </>
+        )}
 
         {mode === 'convert' && (
           <AmountField
@@ -319,7 +536,7 @@ export default function BandwidthTool() {
           </>
         )}
 
-        <Button type="link" className="tool-add" onClick={clearForm}>Xóa</Button>
+        <Button className="tool-clear" onClick={clearForm}>Xóa dữ liệu nhập</Button>
       </div>
 
       <div className="tool-result">
@@ -337,6 +554,23 @@ export default function BandwidthTool() {
         {blank && <Alert type="info" showIcon message="Nhập thông số để xem kết quả." />}
         {!blank && !result.ok && <Alert type="warning" showIcon message={result.error} />}
         {result.ok && <FactList rows={factRows()} />}
+        {result.ok && result.kind === 'camera' && result.rows.length > 1 && (
+          <Table
+            size="small"
+            rowKey="name"
+            pagination={false}
+            dataSource={result.rows}
+            scroll={{ x: 520 }}
+            columns={[
+              { title: 'Nhóm', dataIndex: 'name' },
+              { title: 'Camera', dataIndex: 'count', align: 'right', render: formatQuantity },
+              { title: 'Chuẩn nén', dataIndex: 'codec' },
+              { title: 'Mbps TB/cam', dataIndex: 'bitrate', align: 'right', render: formatQuantity },
+              { title: 'Mbps đỉnh/cam', dataIndex: 'peak', align: 'right', render: formatQuantity },
+              { title: 'Tổng Mbps TB', dataIndex: 'mbps', align: 'right', render: formatQuantity },
+            ]}
+          />
+        )}
       </div>
     </div>
   )

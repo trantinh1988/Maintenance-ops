@@ -1,18 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Drawer, Empty, Table, Tooltip, Typography, message } from 'antd'
-import {
-  AlertOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
-  HistoryOutlined,
-  PauseCircleOutlined,
-  PlayCircleOutlined,
-} from '@ant-design/icons'
+import { useState } from 'react'
+import { Alert, Card, Drawer, Empty, Space, Table, Tooltip, Typography, message } from 'antd'
+import { HistoryOutlined, PlayCircleOutlined, ScheduleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
 import useIsMobile from '../../hooks/useIsMobile'
-import { setVisibleInterval } from '../../utils/visibilityPoll'
-import { PageToolbar, ReloadButton, RowActions, StatCards, StatusTag } from '../../components/ui'
+import { RowActions, StatusTag } from '../../components/ui'
 
 const { Text } = Typography
 
@@ -26,7 +18,7 @@ const RUN_STATUS = {
 
 const TRIGGER_LABEL = { schedule: 'Theo lịch', manual: 'Chạy tay' }
 
-const formatTime = (value) => (value ? dayjs(value).format('HH:mm DD/MM/YYYY') : '—')
+export const formatTime = (value) => (value ? dayjs(value).format('HH:mm DD/MM/YYYY') : '—')
 
 const formatDuration = (ms) => {
   const n = Number(ms)
@@ -53,40 +45,24 @@ const JobState = ({ row }) => {
 
 const everyLabel = (seconds) => `mỗi ${Math.max(1, Math.round(Number(seconds || 60) / 60))} phút`
 
-/** Tác vụ nền (backup, Telegram, nạp cache, theo dõi hệ thống) và cảnh báo đang mở. */
-const JobsPanel = ({ refreshKey }) => {
+/** Tác vụ có vấn đề lên đầu: ngừng chạy → lỗi → còn lại. */
+const jobRank = (row) => {
+  if (row.stale) return 0
+  if (row.last_run?.status === 'failed') return 1
+  return 2
+}
+
+/** Bảng tác vụ nền (backup, Telegram, nạp cache, theo dõi hệ thống). Dữ liệu từ useSystemJobs. */
+const JobsPanel = ({ jobs, loading, error, onReload }) => {
   const isMobile = useIsMobile()
-  const [loading, setLoading] = useState(true)
-  const [jobs, setJobs] = useState([])
-  const [alerts, setAlerts] = useState([])
-  const [error, setError] = useState('')
   const [history, setHistory] = useState(null)
   const [historyLoading, setHistoryLoading] = useState(false)
-
-  const load = useCallback(async () => {
-    try {
-      const response = await api.get('/system/jobs/')
-      setJobs(response.data?.jobs || [])
-      setAlerts(response.data?.alerts || [])
-      setError('')
-    } catch {
-      setError('Không tải được tác vụ nền.')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    load()
-  }, [load, refreshKey])
-
-  useEffect(() => setVisibleInterval(load, 30000), [load])
 
   const runNow = async (job) => {
     try {
       await api.post(`/system/jobs/${job}/run/`)
       message.success('Đã bắt đầu chạy. Kết quả cập nhật sau vài giây.')
-      setTimeout(load, 3000)
+      setTimeout(onReload, 3000)
     } catch (err) {
       message.error(err?.response?.data?.detail || 'Không chạy được tác vụ')
     }
@@ -105,17 +81,9 @@ const JobsPanel = ({ refreshKey }) => {
     }
   }
 
-  const stats = useMemo(() => {
-    const healthy = jobs.filter((row) => row.last_run?.status === 'ok' && !row.stale).length
-    const failed = jobs.reduce((sum, row) => sum + (Number(row.failed_24h) || 0), 0)
-    const stale = jobs.filter((row) => row.stale).length
-    return [
-      { key: 'healthy', label: 'Tác vụ ổn định', value: `${healthy}/${jobs.length}`, tone: healthy === jobs.length ? 'success' : 'warning', icon: <CheckCircleOutlined /> },
-      { key: 'failed', label: 'Lỗi trong 24 giờ', value: failed, tone: failed ? 'danger' : 'neutral', icon: <CloseCircleOutlined /> },
-      { key: 'stale', label: 'Ngừng chạy', value: stale, tone: stale ? 'danger' : 'neutral', icon: <PauseCircleOutlined /> },
-      { key: 'alerts', label: 'Cảnh báo đang mở', value: alerts.length, tone: alerts.length ? 'warning' : 'neutral', icon: <AlertOutlined /> },
-    ]
-  }, [jobs, alerts])
+  const sorted = [...jobs].sort((a, b) => jobRank(a) - jobRank(b))
+  const healthy = jobs.filter((row) => row.last_run?.status === 'ok' && !row.stale).length
+  const failed24h = jobs.reduce((sum, row) => sum + (Number(row.failed_24h) || 0), 0)
 
   const actionsFor = (row) => [
     { key: 'history', label: 'Lịch sử chạy', icon: <HistoryOutlined />, onClick: () => openHistory(row) },
@@ -136,7 +104,7 @@ const JobsPanel = ({ refreshKey }) => {
       dataIndex: 'label',
       render: (label, row) => (
         <div>
-          <div className="host-menu-name">{label}</div>
+          <div className="host-strong">{label}</div>
           <Text type="secondary" style={{ fontSize: 12 }}>
             {row.worker} · {everyLabel(row.interval_seconds)}
             {row.note ? ` · ${row.note}` : ''}
@@ -199,38 +167,31 @@ const JobsPanel = ({ refreshKey }) => {
   ]
 
   return (
-    <div className="host-panel">
-      <PageToolbar
-        left={(
-          <div>
-            <div className="host-panel-title">Tác vụ nền</div>
-            <div className="host-panel-note">
-              Việc chạy định kỳ trong worker backup-cron và plan-cache-warmer, tự cập nhật mỗi 30 giây.
-              {' '}Cảnh báo qua Telegram cấu hình ở Hệ thống → Telegram.
-            </div>
-          </div>
-        )}
-        right={<ReloadButton onClick={load} loading={loading} />}
-      />
-      <StatCards items={stats} loading={loading && jobs.length === 0} />
-      {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
-      {alerts.map((item) => (
-        <Alert
-          key={item.key}
-          type="warning"
-          showIcon
-          style={{ marginBottom: 8 }}
-          message={item.message}
-          description={`Từ ${formatTime(item.first_seen_at)}${item.last_sent_at ? ` · đã báo Telegram lúc ${formatTime(item.last_sent_at)}` : ''}`}
-        />
-      ))}
+    <Card
+      className="glass"
+      title={(
+        <Space size={8} wrap>
+          <ScheduleOutlined />
+          <span>Tác vụ nền</span>
+          {jobs.length > 0 ? (
+            <StatusTag tone={healthy === jobs.length ? 'success' : 'warning'}>
+              {healthy}/{jobs.length} ổn định
+            </StatusTag>
+          ) : null}
+          {failed24h ? <StatusTag tone="danger">{failed24h} lỗi / 24 giờ</StatusTag> : null}
+        </Space>
+      )}
+      extra={isMobile ? null : <Text type="secondary">Tự cập nhật mỗi 30 giây</Text>}
+      styles={{ body: { padding: isMobile ? 12 : '0 0 8px' } }}
+    >
+      {error ? <Alert type="error" showIcon message={error} style={{ margin: isMobile ? 0 : 12 }} /> : null}
       {isMobile ? (
         <div className="host-job-list">
           {jobs.length === 0 && !loading ? <Empty description="Chưa có tác vụ" /> : null}
-          {jobs.map((row) => (
+          {sorted.map((row) => (
             <div className="host-job-card" key={row.job}>
               <div className="host-job-card-head">
-                <div className="host-menu-name">{row.label}</div>
+                <div className="host-strong">{row.label}</div>
                 <RowActions actions={actionsFor(row)} />
               </div>
               <JobState row={row} />
@@ -248,14 +209,14 @@ const JobsPanel = ({ refreshKey }) => {
         </div>
       ) : (
         <Table
-          className="host-table"
           rowKey="job"
           size="middle"
-          loading={loading}
+          loading={loading && jobs.length === 0}
           columns={columns}
-          dataSource={jobs}
+          dataSource={sorted}
           pagination={false}
           scroll={{ x: 900 }}
+          rowClassName={(row) => (row.stale || row.last_run?.status === 'failed' ? 'host-row-bad' : '')}
         />
       )}
       <Drawer
@@ -275,7 +236,7 @@ const JobsPanel = ({ refreshKey }) => {
           locale={{ emptyText: 'Chưa có lần chạy nào' }}
         />
       </Drawer>
-    </div>
+    </Card>
   )
 }
 

@@ -1,0 +1,571 @@
+/* Layout trang hàng đợi (wqp-*): PageHeader, KpiFilterCards, SummaryList, SuggestionBar, ViewSwitch,
+   StepQueue, StepProgress, DetailPanel. Màu chỉ qua biến --app-* (index.css) và TONE (inline style). */
+
+.wqp-muted {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.wqp-ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── PageHeader ── */
+.wqp-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wqp-header-text {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wqp-headline {
+  margin: 0;
+  font-size: 14px;
+  color: var(--app-text-secondary);
+}
+
+.wqp-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── KpiFilterCards ── */
+.wqp-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.wqp-kpi {
+  flex: 1 1 200px;
+  min-height: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 16px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.wqp-kpi:hover {
+  border-color: var(--app-primary-hover);
+}
+
+.wqp-kpi:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+
+.wqp-kpi.is-active {
+  border-color: var(--app-primary);
+  box-shadow: 0 0 0 3px var(--app-primary-soft);
+}
+
+.wqp-kpi-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+}
+
+.wqp-kpi-value {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.wqp-kpi-hint {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* ── SummaryList ── */
+.wqp-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.wqp-sum-item,
+.wqp-sum-chip {
+  font: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+}
+
+button.wqp-sum-item,
+button.wqp-sum-chip {
+  cursor: pointer;
+}
+
+.wqp-sum-item b {
+  color: var(--wqp-sum-tone, var(--app-text));
+  font-variant-numeric: tabular-nums;
+}
+
+button.wqp-sum-item:hover,
+.wqp-sum-item.is-active {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.wqp-sum-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.wqp-sum-chip.is-active {
+  box-shadow: 0 0 0 2px currentColor;
+}
+
+/* ── SuggestionBar ── */
+.wqp-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-primary-soft);
+  border-radius: 12px;
+}
+
+.wqp-suggest-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+.wqp-suggest-text {
+  flex: 1 1 300px;
+  font-size: 14px;
+}
+
+/* ── ViewSwitch ── */
+.wqp-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wqp-viewbar-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wqp-viewbar-extra .ant-input-affix-wrapper,
+.wqp-viewbar-extra .ant-input-search {
+  width: 290px;
+  max-width: 100%;
+}
+
+/* ── StepProgress ── */
+.wqp-steps {
+  min-width: 0;
+}
+
+.wqp-steps-bar {
+  display: flex;
+  gap: 3px;
+}
+
+.wqp-step {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--app-border);
+}
+
+.wqp-step.is-done {
+  background: var(--app-success);
+}
+
+.wqp-step.is-current {
+  background: var(--app-primary);
+}
+
+.wqp-steps-caption {
+  margin-top: 3px;
+}
+
+.wqp-steps-labels {
+  display: grid;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* ── StepQueue ── */
+.wqp-queue {
+  min-width: 0;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.wqp-queue-loading,
+.wqp-queue-empty {
+  padding: 24px;
+}
+
+.wqp-queue-scroll {
+  overflow-x: auto;
+}
+
+.wqp-queue-inner {
+  min-width: 960px;
+}
+
+.wqp-row {
+  display: grid;
+  grid-template-columns: minmax(300px, 2.4fr) 150px 210px 170px 130px;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 16px;
+  border-top: 1px solid var(--app-border);
+  background: var(--app-surface);
+  cursor: pointer;
+}
+
+.wqp-row:hover {
+  background: var(--app-bg-layout);
+}
+
+.wqp-row.is-selected {
+  background: var(--app-primary-soft);
+}
+
+.wqp-row-head {
+  border-top: 0;
+  padding-block: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--app-text-secondary);
+  cursor: default;
+}
+
+.wqp-row-head:hover {
+  background: var(--app-surface);
+}
+
+.wqp-group {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--app-text);
+  background: var(--app-bg-layout);
+  border: 0;
+  border-top: 1px solid var(--app-border);
+  cursor: pointer;
+}
+
+.wqp-group-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.wqp-group-count {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 6px;
+  color: var(--app-text-secondary);
+  background: var(--app-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.wqp-group-hint {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+}
+
+.wqp-cell-main {
+  min-width: 0;
+}
+
+.wqp-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wqp-title-line .ant-tag {
+  margin-inline-end: 0;
+}
+
+.wqp-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--app-text);
+  cursor: pointer;
+}
+
+.wqp-title:hover,
+.wqp-title:focus-visible {
+  color: var(--app-primary);
+  text-decoration: underline;
+}
+
+.wqp-desc {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--app-text);
+}
+
+.wqp-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wqp-person-text {
+  min-width: 0;
+}
+
+.wqp-person-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wqp-avatar.ant-avatar {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--app-primary-active);
+  background: var(--app-primary-soft);
+}
+
+.wqp-avatar.ant-avatar.is-none {
+  color: var(--app-warning);
+  background: var(--app-surface);
+  border: 1px dashed var(--app-warning);
+}
+
+.wqp-due-sub {
+  margin-top: 3px;
+}
+
+.wqp-row-actions {
+  text-align: right;
+}
+
+.wqp-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Mobile: thẻ */
+.wqp-queue.is-mobile {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wqp-queue.is-mobile .wqp-group {
+  border: 0;
+  border-radius: 8px;
+}
+
+.wqp-cards {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wqp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.wqp-card.is-selected {
+  background: var(--app-primary-soft);
+}
+
+.wqp-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.wqp-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.wqp-card .wqp-actions {
+  justify-content: flex-start;
+}
+
+/* ── DetailPanel (cột cạnh danh sách ≥ 1200px) ── */
+.wqp-detail {
+  flex: 0 0 420px;
+  max-width: 440px;
+  position: sticky;
+  top: 80px;
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.wqp-detail > .ant-spin-nested-loading {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wqp-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.wqp-detail-title {
+  font-size: 15px;
+}
+
+.wqp-detail-extra {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wqp-detail .wqp-detail-body {
+  padding: 12px 16px 16px;
+}
+
+.wqp-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wqp-detail-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--app-border);
+}
+
+.wqp-detail-foot.is-drawer {
+  padding: 0;
+  border: 0;
+}
+
+.wqp-section-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .wqp-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .wqp-kpi {
+    min-height: 0;
+    padding: 10px 12px;
+  }
+
+  .wqp-kpi-value {
+    font-size: 24px;
+  }
+
+  .wqp-viewbar-extra,
+  .wqp-viewbar-extra .ant-input-affix-wrapper,
+  .wqp-viewbar-extra .ant-input-search {
+    width: 100%;
+  }
+}

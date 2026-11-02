@@ -1,0 +1,280 @@
+/* Dashboard công trình + Chi tiết hệ thống (dd-*) — dựa trên lưới cov-* của overviewBoard.css */
+
+.dd-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dd-body .ui-stat-cards {
+  margin-bottom: 0;
+}
+
+.dd-card {
+  height: 100%;
+}
+
+.dd-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dd-stack > .dd-card {
+  height: auto;
+}
+
+.dd-pill {
+  margin-inline-start: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--app-bg-layout);
+  font-size: 12px;
+}
+
+.dd-label {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  font-weight: 600;
+}
+
+.dd-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+/* ---------- chú thích màu ---------- */
+.dd-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+.dd-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+}
+
+/* ---------- danh sách hệ thống ---------- */
+.dd-systems {
+  display: flex;
+  flex-direction: column;
+}
+
+.dd-system {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.dd-system:last-child {
+  border-bottom: 0;
+}
+
+.dd-system-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dd-system-main:hover .dd-system-name,
+.dd-system-main:focus-visible .dd-system-name {
+  color: var(--app-primary);
+}
+
+.dd-system-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.dd-system-line {
+  font-size: 13px;
+}
+
+.dd-system-meta {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dd-system-track {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dd-system-progress {
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .dd-system {
+    grid-template-columns: minmax(0, 1fr) 28px;
+  }
+  .dd-system-track {
+    grid-column: 1 / 2;
+  }
+}
+
+/* ---------- dải tiến độ các đợt ---------- */
+.dd-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dd-round {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border: 1.5px solid var(--tone);
+  border-radius: 6px;
+  background: var(--app-surface);
+  color: var(--tone);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dd-round.is-filled {
+  background: var(--tone);
+  color: #fff;
+}
+
+.dd-round:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 1px;
+}
+
+.dd-track--large .dd-round {
+  min-width: 56px;
+  height: 46px;
+  font-size: 14px;
+}
+
+.dd-round-date {
+  font-size: 10px;
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+.dd-round-flag {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  font-size: 12px;
+  color: var(--app-warning);
+  background: var(--app-surface);
+  border-radius: 999px;
+}
+
+.dd-round-ok {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 10px;
+}
+
+.dd-track-wrap {
+  margin-bottom: 12px;
+}
+
+.dd-row-alert > td {
+  background: color-mix(in srgb, var(--app-danger) 4%, transparent);
+}
+
+/* ---------- việc cần làm ---------- */
+.dd-todo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.dd-todo li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0 8px 10px;
+  border-left: 3px solid var(--tone);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.dd-todo li:last-child {
+  border-bottom: 0;
+}
+
+.dd-todo-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dd-todo-body strong {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.dd-todo-body span {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* ---------- thông tin hợp đồng ---------- */
+.dd-facts {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 6px 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.dd-facts dt {
+  color: var(--app-text-secondary);
+}
+
+.dd-facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.dd-notes {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+}

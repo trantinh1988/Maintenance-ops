@@ -10,6 +10,7 @@ import {
   Space,
   Steps,
   Collapse,
+  Radio,
   Row,
   Col,
   Tag,
@@ -299,6 +300,7 @@ export default function RepairDrawer({
     }
     const leaderId = values.leader_id
     formData.append('leader', leaderId != null && leaderId !== '' ? String(leaderId) : '')
+    if (values.execution_mode) formData.append('execution_mode', values.execution_mode)
 
     const staffingStart = values.receive_date || receiveDate
     const staffingEnd =
@@ -760,6 +762,22 @@ export default function RepairDrawer({
                 ? `Lưới theo ngày nhận ${dayjs(receiveDate).format('DD/MM/YYYY')} → ${dayjs(staffingEndDate || receiveDate).format('DD/MM/YYYY')} (ngày trả / dự kiến xong)`
                 : 'Nhập Ngày nhận ở bước 1 để lập phân công theo ngày'}
             >
+              {!['completed', 'returned', 'cancelled'].includes(status) ? (
+                <Form.Item
+                  name="execution_mode"
+                  label="Chế độ thực hiện"
+                  initialValue="scheduled"
+                  extra="Xử lý ngay lúc ngoài giờ hành chính: tự tạo phiếu OT (duyệt sau) và báo người phụ trách qua Telegram."
+                >
+                  <Radio.Group
+                    optionType="button"
+                    options={[
+                      { value: 'urgent', label: '⚡ Xử lý ngay' },
+                      { value: 'scheduled', label: '📅 Lên lịch' },
+                    ]}
+                  />
+                </Form.Item>
+              ) : null}
               <Form.Item name="leader_id" label="Người phụ trách">
                 <Select
                   allowClear={!lockOwnLeader}
@@ -788,6 +806,7 @@ export default function RepairDrawer({
                 checked={dailyStaffingChecked}
                 onChange={setDailyStaffingChecked}
                 canEdit={!readOnly}
+                otSource={currentRepair?.id ? { sourceType: 'repair', sourceId: currentRepair.id } : null}
               />
 
               <Form.Item name="technical_report" label="Báo cáo kỹ thuật" style={{ marginTop: 16 }}>

@@ -25,7 +25,7 @@ from io import StringIO
 
 from .models import Backup, BackupSchedule
 from .serializers import BackupSerializer, BackupScheduleSerializer
-from .permissions import IsAdminUser
+from .permissions import HasModulePermission, IsAdminUser
 
 logger = logging.getLogger(__name__)
 
@@ -584,12 +584,22 @@ def _restore_media_from_zip(zipf):
 class BackupViewSet(viewsets.ModelViewSet):
     queryset = Backup.objects.all()
     serializer_class = BackupSerializer
-    permission_classes = [IsAdminUser]
+    # Quyền system_backup theo ma trận. Khôi phục (ghi đè toàn bộ DB) giữ riêng cho admin;
+    # tải bản backup (chứa toàn bộ dữ liệu, kể cả mật khẩu đã băm) cần quyền Sửa.
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
+    module_action_map = {
+        'test': 'view',
+        'create_backup': 'create',
+        'download': 'edit',
+        'restore': 'edit',
+        'restore_from_file': 'edit',
+    }
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'backup'
     
-    @action(detail=False, methods=['get'], permission_classes=[IsAdminUser])
+    @action(detail=False, methods=['get'])
     def test(self, request):
         """Test endpoint để kiểm tra kết nối"""
         try:
@@ -659,7 +669,7 @@ class BackupViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=True, methods=['post'])
+    @action(detail=True, methods=['post'], permission_classes=[HasModulePermission, IsAdminUser])
     def restore(self, request, pk=None):
         """
         Khôi phục dữ liệu từ backup
@@ -842,7 +852,10 @@ class BackupViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['post'], parser_classes=[MultiPartParser, FormParser])
+    @action(
+        detail=False, methods=['post'], parser_classes=[MultiPartParser, FormParser],
+        permission_classes=[HasModulePermission, IsAdminUser],
+    )
     def restore_from_file(self, request):
         """
         Khôi phục dữ liệu từ file backup được upload

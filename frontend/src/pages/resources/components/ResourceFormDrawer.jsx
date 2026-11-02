@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Drawer, Form, Input, Select, Space, Upload, message } from 'antd'
+import { Alert, Button, Drawer, Form, Input, Select, Space, Upload, message } from 'antd'
 import { InboxOutlined } from '@ant-design/icons'
 import { RESOURCE_ACCEPT, foldSearch, groupBrandOptions, resourceFileExt } from '../constants'
 import api, { getResponseData } from '../../../utils/api'
@@ -14,6 +14,7 @@ export default function ResourceFormDrawer({
   open,
   editing,
   scope = 'building',
+  hint = '',
   buildings = [],
   systems = [],
   form,
@@ -77,21 +78,6 @@ export default function ResourceFormDrawer({
     }
   }, [open, byBrand, systemTypeId])
 
-  useEffect(() => {
-    if (!open || editing) return
-    if (!byBrand) {
-      const current = form.getFieldValue('system_type')
-      if (current && !systemOptions.some((item) => item.value === current)) {
-        form.setFieldValue('system_type', undefined)
-      }
-      return
-    }
-    const currentBrand = form.getFieldValue('brand')
-    if (currentBrand && !brands.some((item) => item.id === currentBrand)) {
-      form.setFieldValue('brand', undefined)
-    }
-  }, [open, editing, byBrand, form, systemOptions, brands])
-
   return (
     <Drawer
       className="mnt-form-drawer"
@@ -110,6 +96,15 @@ export default function ResourceFormDrawer({
       }
     >
       <Form form={form} layout="vertical" preserve={false}>
+        {!editing && hint ? <Alert type="info" showIcon message={hint} style={{ marginBottom: 16 }} /> : null}
+        {editing ? (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="Không đổi được file đã tải lên. Cần thay file thì tải file mới rồi xóa bản cũ."
+          />
+        ) : null}
         {!byBrand && (
           <Form.Item
             name="building"
@@ -120,8 +115,16 @@ export default function ResourceFormDrawer({
               showSearch
               placeholder="Chọn công trình"
               options={buildingOptions}
-              disabled={Boolean(editing)}
               filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
+              onChange={(value) => {
+                // Đổi công trình: bỏ hệ thống nếu công trình mới không có hệ thống đó.
+                const site = buildings.find((item) => item.name === value)
+                const linked = Array.isArray(site?.system_types) ? site.system_types : []
+                const current = form.getFieldValue('system_type')
+                if (current && site?.in_catalog && !linked.some((item) => item.id === current)) {
+                  form.setFieldValue('system_type', undefined)
+                }
+              }}
             />
           </Form.Item>
         )}
@@ -140,7 +143,10 @@ export default function ResourceFormDrawer({
             optionFilterProp="label"
             placeholder="Chọn hệ thống"
             options={systemOptions}
-            disabled={Boolean(editing) || (!byBrand && !buildingId)}
+            disabled={!byBrand && !buildingId}
+            onChange={() => {
+              if (byBrand) form.setFieldValue('brand', undefined)
+            }}
           />
         </Form.Item>
         {byBrand && (
@@ -153,12 +159,12 @@ export default function ResourceFormDrawer({
               showSearch
               placeholder={systemTypeId ? 'Chọn hãng (A–Z)' : 'Chọn hệ thống trước'}
               options={brandOptions}
-              disabled={Boolean(editing) || !systemTypeId}
+              disabled={!systemTypeId}
               filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
             />
           </Form.Item>
         )}
-        {byBrand && canCreate && !editing && (
+        {byBrand && canCreate && (
           <div style={{ marginTop: -8, marginBottom: 16 }}>
             <AddBrandButton
               systemTypeId={systemTypeId}
@@ -177,7 +183,7 @@ export default function ResourceFormDrawer({
           </div>
         )}
         <Form.Item name="name" label="Tên tài liệu">
-          <Input placeholder="Để trống sẽ lấy tên file" maxLength={255} />
+          <Input placeholder={editing ? '' : 'Để trống sẽ lấy tên file'} maxLength={255} />
         </Form.Item>
         <Form.Item name="notes" label="Ghi chú">
           <Input.TextArea rows={3} maxLength={2000} />

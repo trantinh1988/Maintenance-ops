@@ -1,4 +1,4 @@
-import { Button, Drawer, Form, Input, Space } from 'antd'
+import { Button, Checkbox, Drawer, Form, Input, Space } from 'antd'
 
 const CategoryFormModal = ({ open, editing, form, onOk, onCancel }) => (
   <Drawer
@@ -26,6 +26,13 @@ const CategoryFormModal = ({ open, editing, form, onOk, onCancel }) => (
       </Form.Item>
       <Form.Item name="description" label="Mô tả">
         <Input.TextArea rows={2} />
+      </Form.Item>
+      <Form.Item
+        name="stays_on_site"
+        valuePropName="checked"
+        extra="Dùng cho thang, giàn giáo, máy lớn: khi xuất, thiết bị mặc định cố định tại công trình trên phiếu thay vì đi theo người mượn."
+      >
+        <Checkbox>Để tại công trình</Checkbox>
       </Form.Item>
     </Form>
   </Drawer>

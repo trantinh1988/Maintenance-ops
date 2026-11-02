@@ -8,7 +8,7 @@ Chiều 1 (LeaveRequest → Timesheet):
 Chiều 2 (Timesheet → LeaveRequest):
   Khi Admin sửa một ô Timesheet thành LEAVE → tự động tạo LeaveRequest
   với status=APPROVED, source=TIMESHEET_SYNC.
-  Khi Admin đổi ô về FULL (V) → xóa/tái tạo đơn TIMESHEET_SYNC cho đúng
+  Khi Admin đổi ô về FULL (N) → xóa/tái tạo đơn TIMESHEET_SYNC cho đúng
   các ngày nghỉ còn lại trên bảng công.
 
 Tránh vòng lặp vô hạn bằng cờ thread-local _hr_sync_in_progress.
@@ -117,6 +117,7 @@ def sync_leave_to_timesheet(sender, instance, created, **kwargs):
 def _stamp_leave_on_timesheet(leave, Timesheet):
     """Tô trạng thái đúng vào Timesheet dựa theo leave_type:
     MORNING → S, AFTERNOON → C, FULL_DAY/MULTI_DAY → LEAVE (X).
+    Bỏ Chủ nhật, ngày lễ và ngày từ lúc nghỉ việc (giống bảng công).
     """
     leave_type_to_status = {
         'MORNING':   'MORNING',
@@ -124,9 +125,21 @@ def _stamp_leave_on_timesheet(leave, Timesheet):
         'FULL_DAY':  'LEAVE',
         'MULTI_DAY': 'LEAVE',
     }
+    from app.models import PublicHoliday
+
     ts_status = leave_type_to_status.get(leave.leave_type, 'LEAVE')
-    days = _iter_leave_days(leave)
+    days = list(_iter_leave_days(leave))
+    if not days:
+        return
+    # Ngày lễ và ngày từ lúc nghỉ việc không có ô công → không tạo ô nghỉ phép
+    holidays = set(
+        PublicHoliday.objects.filter(date__gte=days[0], date__lte=days[-1]).values_list('date', flat=True)
+    )
+    employee = leave.employee
+    cutoff = employee.termination_date if employee.is_terminated else None
     for d in days:
+        if d in holidays or (cutoff and d >= cutoff):
+            continue
         Timesheet.objects.update_or_create(
             employee=leave.employee,
             year=d.year,

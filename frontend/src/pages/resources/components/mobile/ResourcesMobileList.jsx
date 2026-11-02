@@ -1,12 +1,16 @@
 import { Button, Empty, Popconfirm, Tag } from 'antd'
 import { DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import { BRAND } from '../../../../theme'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { formatFileSize, resourceKindLabel } from '../../constants'
+import ResourceKindIcon from '../ResourceKindIcon'
 
 export default function ResourcesMobileList({
   items = [],
   loading = false,
+  filtering = false,
+  hint = '',
   canEdit = false,
   canDelete = false,
   onView,
@@ -17,7 +21,12 @@ export default function ResourcesMobileList({
 }) {
   if (!items.length) {
     if (loading) return <div style={{ minHeight: 120 }} />
-    return <Empty description="Chưa có tài liệu" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+    return (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={filtering ? 'Không có tài liệu phù hợp bộ lọc' : (hint ? `Chưa có tài liệu. ${hint}` : 'Chưa có tài liệu')}
+      />
+    )
   }
 
   return (
@@ -25,7 +34,7 @@ export default function ResourcesMobileList({
       {items.map((record) => (
         <MaintenanceMobileCard
           key={record.id}
-          borderColor="#1677ff"
+          borderColor={BRAND.primary}
           onClick={() => onView?.(record)}
           actions={
             <>
@@ -57,7 +66,9 @@ export default function ResourcesMobileList({
           }
         >
           <div className="mnt-m-card-header">
-            <span className="mnt-m-card-title">{record.name}</span>
+            <span className="mnt-m-card-title">
+              <ResourceKindIcon name={record.name} /> {record.name}
+            </span>
             <Tag style={{ margin: 0 }}>{resourceKindLabel(record.name)}</Tag>
           </div>
           <div className="mnt-m-card-subtitle">

@@ -74,9 +74,9 @@ export function sanitizeSubnetDraft(value) {
   }
 }
 
-const BANDWIDTH_MODES = ['convert', 'download', 'website', 'hosting']
-const DATA_CODES = ['b', 'kb', 'mb', 'gb', 'tb', 'B', 'KB', 'MB', 'GB', 'TB']
-const BYTE_CODES = ['B', 'KB', 'MB', 'GB', 'TB']
+const BANDWIDTH_MODES = ['camera', 'convert', 'download', 'website', 'hosting']
+const DATA_CODES = ['b', 'kb', 'mb', 'gb', 'tb', 'B', 'KB', 'MB', 'GB', 'TB', 'KiB', 'MiB', 'GiB', 'TiB']
+const BYTE_CODES = ['B', 'KB', 'MB', 'GB', 'TB', 'KiB', 'MiB', 'GiB', 'TiB']
 const RATE_CODES = ['b', 'kb', 'mb', 'gb', 'tb']
 const PERIOD_CODES = ['second', 'minute', 'hour', 'day', 'week', 'month', 'year']
 
@@ -84,10 +84,31 @@ function oneOf(value, allowed, fallback) {
   return allowed.includes(value) ? value : fallback
 }
 
+function sanitizeCameraDraft(value) {
+  if (!value || typeof value !== 'object') return null
+  const groups = Array.isArray(value.groups) && value.groups.length
+    ? value.groups.map((row, index) => ({
+      id: Number(row?.id) > 0 ? Number(row.id) : index + 1,
+      name: String(row?.name || ''),
+      count: nullableNumber(row?.count),
+      resolution: String(row?.resolution || '2mp'),
+      codec: ['h264', 'h265', 'h265plus'].includes(row?.codec) ? row.codec : 'h265',
+      bitrate: nullableNumber(row?.bitrate),
+    }))
+    : null
+  return {
+    groups,
+    days: nullableNumber(value.days),
+    hoursPerDay: nullableNumber(value.hoursPerDay),
+    motionPercent: nullableNumber(value.motionPercent),
+    diskTb: nullableNumber(value.diskTb),
+  }
+}
+
 export function sanitizeBandwidthDraft(value) {
   if (!value || typeof value !== 'object') return null
   return {
-    mode: oneOf(value.mode, BANDWIDTH_MODES, 'convert'),
+    mode: oneOf(value.mode, BANDWIDTH_MODES, 'camera'),
     amount: nullableNumber(value.amount),
     amountUnit: oneOf(value.amountUnit, DATA_CODES, 'MB'),
     fileSize: nullableNumber(value.fileSize),
@@ -104,6 +125,7 @@ export function sanitizeBandwidthDraft(value) {
     hostRate: nullableNumber(value.hostRate),
     hostRateUnit: oneOf(value.hostRateUnit, RATE_CODES, 'mb'),
     hostingSource: value.hostingSource === 'rate' ? 'rate' : 'usage',
+    camera: sanitizeCameraDraft(value.camera),
   }
 }
 
@@ -130,5 +152,10 @@ export function sanitizeUpsDraft(value) {
     seriesCount: nullableNumber(value.seriesCount),
     parallelCount: nullableNumber(value.parallelCount),
     efficiencyPercent: nullableNumber(value.efficiencyPercent),
+    batteryType: oneOf(value.batteryType, ['vrla', 'gel', 'lithium'], 'vrla'),
+    healthPercent: (() => {
+      const next = nullableNumber(value.healthPercent)
+      return next != null && next >= 10 && next <= 100 ? next : 100
+    })(),
   }
 }

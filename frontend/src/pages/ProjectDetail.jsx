@@ -32,11 +32,12 @@ import {
   SafetyCertificateOutlined,
   FilePdfOutlined,
   MoreOutlined,
+  PlayCircleOutlined,
+  SendOutlined,
 } from '@ant-design/icons'
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import dayjs from 'dayjs'
-import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../utils/api'
-import { canOpenProjectDocument, openProjectDocument } from '../utils/documentUrl'
+import api, { getApiErrorMessage, getResponseData, getResponseObject, getAllPaginatedData } from '../utils/api'
 import { useAuthStore } from '../store/authStore'
 import {
   PROJECT_STATUS_OPTIONS,
@@ -44,7 +45,6 @@ import {
   TASK_PRIORITY_OPTIONS,
   PROJECT_ROLE_OPTIONS,
   ITEM_STATUS_OPTIONS,
-  DOC_TYPE_OPTIONS,
   getOptionLabel,
   getOptionColor,
 } from './projects/constants'
@@ -65,6 +65,10 @@ import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import ProjectOverviewTab from './projects/ProjectOverviewTab'
 import ProjectTeamTab from './projects/ProjectTeamTab'
 import ProjectStaffingTab from './projects/staffing/ProjectStaffingTab'
+import ProjectDocumentsTab from './projects/ProjectDocumentsTab'
+import ProjectAttentionPanel from './projects/ProjectAttentionPanel'
+import ProjectSummaryStrip from './projects/workspace/ProjectSummaryStrip'
+import { buildProjectInsights } from './projects/projectInsights'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
 import './projects/staffing/projectStaffing.css'
@@ -141,7 +145,6 @@ const ProjectDetail = () => {
 
   const [warrantyModalOpen, setWarrantyModalOpen] = useState(false)
   const [taskModalParent, setTaskModalParent] = useState(null)
-  const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
   const [scheduleDependencies, setScheduleDependencies] = useState([])
   const [staffingPlan, setStaffingPlan] = useState(null)
@@ -392,36 +395,12 @@ const ProjectDetail = () => {
 
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])
 
-  const loadProjectDocuments = useCallback(async () => {
-    if (!id) return
-    const taskIds = new Set(tasks.map((t) => t.id))
-    try {
-      const [taskDocs, projectFiles] = await Promise.all([
-        taskIds.size
-          ? getAllPaginatedData(
-              '/project-task-documents/',
-              { task__project: id },
-              { maxPages: 20 }
-            )
-          : Promise.resolve([]),
-        getAllPaginatedData('/project-files/', { project: id }, { maxPages: 20 }),
-      ])
-      const filteredTaskDocs = taskDocs.filter((d) => taskIds.has(d.task))
-      const mappedProjectFiles = projectFiles.map((file) => ({
-        ...file,
-        doc_type: 'file',
-        task_name: project?.name,
-        _downloadEndpoint: 'project-files',
-      }))
-      setAllDocuments([...mappedProjectFiles, ...filteredTaskDocs])
-    } catch (e) {
-      console.error(e)
-    }
-  }, [id, tasks, project?.name])
-
-  useEffect(() => {
-    if (project) loadProjectDocuments()
-  }, [project, loadProjectDocuments])
+  /** Việc cần xử lý (quá hạn, đến hạn, chưa phân công…) — dùng cho dải tóm tắt và tab Tổng quan */
+  const insights = useMemo(
+    () => buildProjectInsights({ tasks, staffingPlan, wbsTree }),
+    [tasks, staffingPlan, wbsTree]
+  )
+  const [attentionGroup, setAttentionGroup] = useState(null)
 
   // Reset sang workspace nếu vai trò bị hạn chế đang ở tab không được phép (phải ở trước early return)
   useEffect(() => {
@@ -473,7 +452,7 @@ const ProjectDetail = () => {
       setPhaseModalOpen(false)
       await refreshWorkspaceData()
     } catch (error) {
-      message.error('Lỗi khi lưu giai đoạn')
+      message.error(getApiErrorMessage(error, 'Lỗi khi lưu giai đoạn'))
     }
   }
 
@@ -487,7 +466,7 @@ const ProjectDetail = () => {
       }
       await refreshAfterDelete()
     } catch (error) {
-      message.error('Không thể xóa giai đoạn')
+      message.error(getApiErrorMessage(error, 'Không thể xóa giai đoạn'))
       throw error
     }
   }
@@ -543,7 +522,7 @@ const ProjectDetail = () => {
       setItemModalOpen(false)
       await refreshWorkspaceData()
     } catch (error) {
-      message.error('Lỗi khi lưu hạng mục')
+      message.error(getApiErrorMessage(error, 'Lỗi khi lưu hạng mục'))
     }
   }
 
@@ -557,7 +536,7 @@ const ProjectDetail = () => {
       }
       await refreshAfterDelete()
     } catch (error) {
-      message.error('Không thể xóa hạng mục')
+      message.error(getApiErrorMessage(error, 'Không thể xóa hạng mục'))
       throw error
     }
   }
@@ -621,26 +600,31 @@ const ProjectDetail = () => {
     ) {
       return
     }
+    let taskId
     try {
-      let taskId
       if (editingTask) {
         await api.patch(`/project-tasks/${editingTask.id}/`, payload)
         taskId = editingTask.id
-        message.success('Cập nhật công việc thành công')
       } else {
         const res = await api.post('/project-tasks/', payload)
         taskId = getResponseObject(res)?.id
-        message.success('Thêm công việc thành công')
       }
-      if (taskId) {
-        await syncTaskAssignees(taskId, values.assignee_ids || [])
-      }
-      setTaskModalOpen(false)
-      setTaskModalParent(null)
-      await refreshWorkspaceData()
     } catch (error) {
-      message.error('Lỗi khi lưu công việc')
+      message.error(getApiErrorMessage(error, 'Lỗi khi lưu công việc'))
+      return
     }
+    // Công việc đã lưu; lỗi đồng bộ người thực hiện báo riêng để không hiểu nhầm là chưa lưu
+    try {
+      if (taskId) await syncTaskAssignees(taskId, values.assignee_ids || [])
+      message.success(editingTask ? 'Cập nhật công việc thành công' : 'Thêm công việc thành công')
+    } catch (error) {
+      message.warning(
+        `Đã lưu công việc nhưng chưa cập nhật được người thực hiện: ${getApiErrorMessage(error, 'lỗi không xác định')}`
+      )
+    }
+    setTaskModalOpen(false)
+    setTaskModalParent(null)
+    await refreshWorkspaceData()
   }
 
   const deleteTask = async (taskId) => {
@@ -654,7 +638,7 @@ const ProjectDetail = () => {
       }
       await refreshAfterDelete()
     } catch (error) {
-      message.error('Không thể xóa công việc')
+      message.error(getApiErrorMessage(error, 'Không thể xóa công việc'))
       throw error
     }
   }
@@ -760,6 +744,15 @@ const ProjectDetail = () => {
     await refreshWorkspaceData()
   }, [refreshWorkspaceData])
 
+  const openTaskFromAttention = (task) => {
+    setAttentionGroup(null)
+    if (task && canEditTask(access, task, user?.id)) {
+      openTaskModal(task)
+    } else {
+      setActiveTab('workspace')
+    }
+  }
+
   const handleOpenStaffing = useCallback((nodeOrTaskId) => {
     const taskId =
       typeof nodeOrTaskId === 'object' && nodeOrTaskId != null
@@ -833,18 +826,45 @@ const ProjectDetail = () => {
       loadAssignments()
       setTeamRefreshToken((t) => t + 1)
     } catch (error) {
-      message.error(error.response?.data?.detail || 'Lỗi khi lưu thành viên')
+      message.error(getApiErrorMessage(error, 'Lỗi khi lưu thành viên'))
     }
   }
 
-  const deleteMember = async (memberId) => {
+  /**
+   * Xóa thành viên. Còn lịch phân công từ hôm nay → backend trả 409; hỏi lại rồi gửi
+   * cut_schedule=1 để rút người đó khỏi lưới (có báo Telegram) trước khi xóa.
+   */
+  const deleteMember = async (memberId, { cutSchedule = false } = {}) => {
     try {
-      await api.delete(`/project-assignments/${memberId}/`)
-      message.success('Đã xóa thành viên')
+      await api.delete(`/project-assignments/${memberId}/`, {
+        params: cutSchedule ? { cut_schedule: 1 } : undefined,
+      })
+      message.success(cutSchedule ? 'Đã rút khỏi lưới phân công và xóa thành viên' : 'Đã xóa thành viên')
       loadAssignments()
-      setTeamRefreshToken((t) => t + 1)
+      if (cutSchedule) await refreshWorkspaceData()
+      else setTeamRefreshToken((t) => t + 1)
     } catch (error) {
-      message.error('Không thể xóa thành viên')
+      const data = error?.response?.data
+      if (error?.response?.status === 409 && data?.code === 'has_future_schedule') {
+        Modal.confirm({
+          title: 'Thành viên còn lịch phân công',
+          content: (
+            <div>
+              <p>{data.detail}</p>
+              {data.tasks?.length > 0 && (
+                <p style={{ marginBottom: 0 }}>Công việc: {data.tasks.slice(0, 5).join(', ')}{data.tasks.length > 5 ? '…' : ''}</p>
+              )}
+              <p style={{ marginTop: 8 }}>Rút người này khỏi các ngày từ hôm nay rồi xóa khỏi nhóm?</p>
+            </div>
+          ),
+          okText: 'Rút lịch và xóa',
+          okButtonProps: { danger: true },
+          cancelText: 'Giữ lại',
+          onOk: () => deleteMember(memberId, { cutSchedule: true }),
+        })
+        return
+      }
+      message.error(getApiErrorMessage(error, 'Không thể xóa thành viên'))
     }
   }
 
@@ -882,6 +902,17 @@ const ProjectDetail = () => {
       role: record.project_role || 'technician',
     })
     setMemberModalOpen(true)
+  }
+
+  /** Bắt đầu thực hiện / Gửi nghiệm thu — backend kiểm tra bước chuyển (services/project_lifecycle.py) */
+  const handleProjectStatusStep = async (status, successText) => {
+    try {
+      await api.patch(`/projects/${id}/`, { status })
+      message.success(successText)
+      loadDashboard()
+    } catch (error) {
+      message.error(getApiErrorMessage(error, 'Không thể cập nhật trạng thái'))
+    }
   }
 
   const handleAcceptProject = async () => {
@@ -941,14 +972,23 @@ const ProjectDetail = () => {
     setWarrantyModalOpen(true)
   }
 
+  const taskFormPhase = Form.useWatch('phase', taskForm)
+  /** Hạng mục chỉ trong giai đoạn đã chọn (chưa chọn giai đoạn thì hiện tất cả kèm tên giai đoạn) */
   const phaseItemsOptions = useMemo(() => {
     const opts = []
     phases.forEach((ph) => {
+      if (taskFormPhase && ph.id !== taskFormPhase) return
       ;(ph.items || itemsByPhase[ph.id] || []).forEach((it) => {
-        opts.push({ value: it.id, label: `${ph.name} → ${it.name}` })
+        opts.push({ value: it.id, label: taskFormPhase ? it.name : `${ph.name} → ${it.name}`, phaseId: ph.id })
       })
     })
     return opts
+  }, [phases, itemsByPhase, taskFormPhase])
+
+  const itemPhaseId = useMemo(() => {
+    const map = {}
+    phases.forEach((ph) => (ph.items || itemsByPhase[ph.id] || []).forEach((it) => { map[it.id] = ph.id }))
+    return map
   }, [phases, itemsByPhase])
 
   if (loading && !project) {
@@ -1021,13 +1061,13 @@ const ProjectDetail = () => {
         <ProjectOverviewTab
           project={project}
           stats={stats}
-          phases={phases}
           loading={loading}
           access={access}
           workloadByUser={workloadByUser}
-          wbsTree={wbsTree}
+          insights={insights}
           onGoWorkspace={() => setActiveTab('workspace')}
           onGoStaffing={() => setActiveTab('staffing')}
+          onOpenTask={openTaskFromAttention}
         />
       ),
     },
@@ -1056,75 +1096,14 @@ const ProjectDetail = () => {
     {
       key: 'documents',
       label: 'Tài liệu',
-      children: isMobile ? (
-        <div className="project-mobile-docs">
-          {!allDocuments?.length ? (
-            <Empty description="Chưa có tài liệu">
-              <div style={{ color: '#64748b', fontSize: 12 }}>
-                Thêm tài liệu khi sửa công việc trên Bảng tiến độ
-              </div>
-              <Button type="primary" style={{ marginTop: 8 }} onClick={() => setActiveTab('workspace')}>
-                Mở Bảng tiến độ
-              </Button>
-            </Empty>
-          ) : (
-            allDocuments.map((row) => (
-              <div key={row.id} className="project-mobile-doc-card">
-                <div className="project-mobile-doc-card__title">{row.name || '—'}</div>
-                <div className="project-mobile-doc-card__meta">
-                  <Tag>{getOptionLabel(DOC_TYPE_OPTIONS, row.doc_type)}</Tag>
-                  <span>{row.task_name || 'Không gắn công việc'}</span>
-                </div>
-                <div className="project-mobile-doc-card__actions">
-                  {canOpenProjectDocument(row) ? (
-                    <Button
-                      type="primary"
-                      size="small"
-                      onClick={() => openProjectDocument(row, api, message)}
-                    >
-                      Mở tài liệu
-                    </Button>
-                  ) : (
-                    <span style={{ color: '#94a3b8', fontSize: 12 }}>Không có liên kết</span>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      ) : (
-        <Table
-          className="project-data-table"
-          size="small"
-          rowKey="id"
-          bordered
-          dataSource={allDocuments}
-          pagination={{ pageSize: 20 }}
-          columns={[
-            {
-              title: 'Loại',
-              dataIndex: 'doc_type',
-              render: (t) => getOptionLabel(DOC_TYPE_OPTIONS, t),
-            },
-            { title: 'Tên', dataIndex: 'name' },
-            { title: 'Công việc', dataIndex: 'task_name' },
-            {
-              title: 'Liên kết',
-              render: (_, row) =>
-                canOpenProjectDocument(row) ? (
-                  <Button
-                    type="link"
-                    size="small"
-                    style={{ padding: 0, color: '#000000' }}
-                    onClick={() => openProjectDocument(row, api, message)}
-                  >
-                    Mở
-                  </Button>
-                ) : (
-                  '—'
-                ),
-            },
-          ]}
+      children: (
+        <ProjectDocumentsTab
+          projectId={id}
+          tasks={tasks}
+          phases={phases}
+          canEdit={access.canEditProject}
+          isMobile={isMobile}
+          refreshToken={teamRefreshToken}
         />
       ),
     },
@@ -1190,6 +1169,22 @@ const ProjectDetail = () => {
                     label: 'Xuất báo cáo',
                     onClick: () => setReportModalOpen(true),
                   },
+                  ...(project.status === 'planning' && access.canEditProject
+                    ? [{
+                        key: 'start',
+                        icon: <PlayCircleOutlined />,
+                        label: 'Bắt đầu thực hiện',
+                        onClick: () => handleProjectStatusStep('in_progress', 'Dự án đã chuyển sang Đang thực hiện'),
+                      }]
+                    : []),
+                  ...(project.status === 'in_progress' && access.canEditProject
+                    ? [{
+                        key: 'submit',
+                        icon: <SendOutlined />,
+                        label: 'Gửi nghiệm thu',
+                        onClick: () => handleProjectStatusStep('pending_acceptance', 'Đã chuyển sang Chờ nghiệm thu'),
+                      }]
+                    : []),
                   ...(project.status === 'accepted' && !project.converted_to_warranty && access.canEditProject
                     ? [{
                         key: 'warranty',
@@ -1258,6 +1253,27 @@ const ProjectDetail = () => {
             <Button type="primary" icon={<FilePdfOutlined />} onClick={() => setReportModalOpen(true)}>
               Xuất báo cáo
             </Button>
+            {project.status === 'planning' && access.canEditProject && (
+              <Popconfirm
+                title="Bắt đầu thực hiện dự án?"
+                description="Ngày bắt đầu để trống sẽ được ghi là hôm nay."
+                okText="Bắt đầu"
+                cancelText="Hủy"
+                onConfirm={() => handleProjectStatusStep('in_progress', 'Dự án đã chuyển sang Đang thực hiện')}
+              >
+                <Button icon={<PlayCircleOutlined />}>Bắt đầu thực hiện</Button>
+              </Popconfirm>
+            )}
+            {project.status === 'in_progress' && access.canEditProject && (
+              <Popconfirm
+                title="Gửi nghiệm thu dự án?"
+                okText="Gửi nghiệm thu"
+                cancelText="Hủy"
+                onConfirm={() => handleProjectStatusStep('pending_acceptance', 'Đã chuyển sang Chờ nghiệm thu')}
+              >
+                <Button icon={<SendOutlined />}>Gửi nghiệm thu</Button>
+              </Popconfirm>
+            )}
             {project.status === 'accepted' && !project.converted_to_warranty && access.canEditProject && (
               <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={openWarrantyModal}>
                 Chuyển bảo hành
@@ -1287,6 +1303,29 @@ const ProjectDetail = () => {
           </Space>
         ) : null}
       </div>
+      <ProjectSummaryStrip
+        project={project}
+        stats={stats}
+        insights={insights}
+        onOpenAttention={setAttentionGroup}
+        onOpenStaffing={() => setActiveTab('staffing')}
+      />
+      <Drawer
+        title="Công việc cần xử lý"
+        open={!!attentionGroup}
+        onClose={() => setAttentionGroup(null)}
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '80%' : undefined}
+        width={isMobile ? '100%' : 'min(640px, 96vw)'}
+      >
+        <ProjectAttentionPanel
+          insights={insights}
+          group={attentionGroup || 'overdue'}
+          onGroupChange={setAttentionGroup}
+          onOpenTask={openTaskFromAttention}
+          maxHeight="none"
+        />
+      </Drawer>
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}
@@ -1516,12 +1555,22 @@ const ProjectDetail = () => {
                 <Select
                   allowClear
                   options={phases.map((p) => ({ value: p.id, label: p.name }))}
+                  onChange={(phaseId) => {
+                    const item = taskForm.getFieldValue('item')
+                    if (item && itemPhaseId[item] !== phaseId) taskForm.setFieldsValue({ item: undefined })
+                  }}
                 />
               </Form.Item>
             </Col>
             <Col xs={24} sm={12}>
               <Form.Item name="item" label="Hạng mục">
-                <Select allowClear options={phaseItemsOptions} />
+                <Select
+                  allowClear
+                  options={phaseItemsOptions}
+                  onChange={(itemId) => {
+                    if (itemId && itemPhaseId[itemId]) taskForm.setFieldsValue({ phase: itemPhaseId[itemId] })
+                  }}
+                />
               </Form.Item>
             </Col>
           </Row>

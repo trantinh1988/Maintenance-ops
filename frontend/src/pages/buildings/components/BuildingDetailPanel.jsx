@@ -1,5 +1,6 @@
 import { Button, Empty, Popconfirm, Space, Tag, Tooltip } from 'antd'
 import {
+  CalendarOutlined,
   CloseOutlined,
   DashboardOutlined,
   DeleteOutlined,
@@ -7,7 +8,7 @@ import {
   EnvironmentOutlined,
   HomeOutlined,
 } from '@ant-design/icons'
-import BuildingDashboardPreview from './BuildingDashboardPreview'
+import BuildingMaintenancePanel from './BuildingMaintenancePanel'
 
 const BuildingDetailPanel = ({
   building = null,
@@ -19,6 +20,9 @@ const BuildingDetailPanel = ({
   canEdit = false,
   canDelete = false,
   showHeader = true,
+  health = null,
+  healthLoading = false,
+  onOpenPlans,
 }) => {
   if (!open) return null
 
@@ -45,7 +49,7 @@ const BuildingDetailPanel = ({
       {showHeader && (
         <div className="buildings-detail-panel__header">
           <Space>
-            <HomeOutlined style={{ color: '#722ed1' }} />
+            <HomeOutlined />
             <span className="buildings-detail-panel__title">{building.name}</span>
           </Space>
           <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
@@ -92,14 +96,16 @@ const BuildingDetailPanel = ({
           )}
         </div>
 
-        <BuildingDashboardPreview
-          buildingId={building.id}
-          onOpenDashboard={() => onOpenDashboard?.(building)}
-        />
+        <BuildingMaintenancePanel building={building} health={health} loading={healthLoading} />
       </div>
 
       <div className="buildings-detail-panel__footer">
         <Space wrap>
+          {onOpenPlans && health?.systems?.length > 0 && (
+            <Button icon={<CalendarOutlined />} onClick={() => onOpenPlans(building)}>
+              Kế hoạch
+            </Button>
+          )}
           {onOpenDashboard && (
             <Tooltip title="Mở trang Dashboard đầy đủ">
               <Button

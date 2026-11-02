@@ -1,0 +1,123 @@
+/* Tổng hợp công trình (BuildingActivityPage) — bact-* */
+
+.bact-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bact-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bact-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: var(--app-surface);
+}
+
+.bact-list > li + li {
+  border-top: 1px solid var(--app-border);
+}
+
+.bact-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--app-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.bact-row:hover,
+.bact-row:focus-visible {
+  background: var(--app-bg-layout);
+  outline: none;
+}
+
+.bact-row-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bact-row-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bact-row-sub {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bact-row-right {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.bact-row-right .ui-status-tag {
+  margin: 0;
+}
+
+.bact-row-date {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bact-month + .bact-month {
+  margin-top: 4px;
+}
+
+.bact-month-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.bact-month-title span {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--app-text-secondary);
+}
+
+.bact-note {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* Loại việc = phân loại: nhãn trung tính có icon (màu dành cho trạng thái) */
+.bact-type.ant-tag {
+  flex-shrink: 0;
+  margin: 0;
+  background: var(--app-bg-layout);
+  color: var(--app-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .bact-row .bact-type {
+    display: none;
+  }
+}

@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
-import api, { getResponseObject } from '../../../utils/api'
+import api, { getApiErrorMessage } from '../../../utils/api'
 import { useAuthStore } from '../../../store/authStore'
 import { canViewModule } from '../../../utils/permissions'
-import {
-  fetchDashboardSummary,
-  getStoredOperatingYear,
-  invalidateDashboardSummaryCache,
-} from '../../../utils/apiCache'
+import { getStoredOperatingYear } from '../../../utils/apiCache'
 import { OPERATING_YEAR_STORAGE_KEY } from '../../Maintenance/hooks'
-
-const YEAR_KEY = OPERATING_YEAR_STORAGE_KEY
 
 export const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
   value: i + 1,
@@ -19,30 +13,27 @@ export const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
 
 function persistOperatingYear(year) {
   try {
-    if (year != null && year !== '') {
-      localStorage.setItem(YEAR_KEY, String(year))
-    }
-  } catch (_) {
-    // ignore
+    if (year != null && year !== '') localStorage.setItem(OPERATING_YEAR_STORAGE_KEY, String(year))
+  } catch {
+    // trình duyệt chặn localStorage — bỏ qua
   }
 }
 
+/** Một lần gọi GET /maintenance-overview/ cho cả trang (services/maintenance_overview.py). */
 export function useMaintenanceOverview() {
   const user = useAuthStore((s) => s.user)
-  const canViewOverview = canViewModule(user, 'maintenance_overview')
   const canViewBuildings = canViewModule(user, 'buildings')
   const canViewPlans = canViewModule(user, 'maintenance_plans')
+  const canViewOverview = canViewModule(user, 'maintenance_overview')
+  const canViewReports = canViewModule(user, 'maintenance_reports')
 
   const currentYear = dayjs().year()
-  const currentMonth = dayjs().month() + 1
   const [year, setYearState] = useState(() => getStoredOperatingYear(true) || currentYear)
-  const [month, setMonth] = useState(currentMonth)
+  const [month, setMonth] = useState(null)
   const [loading, setLoading] = useState(false)
-  const [buildingsKpi, setBuildingsKpi] = useState(null)
-  const [plansSummary, setPlansSummary] = useState(null)
-  // Đổi năm liên tục: chỉ nhận kết quả của lần tải mới nhất
-  const requestSeqRef = useRef(0)
-  const [loadError, setLoadError] = useState(false)
+  const [error, setError] = useState(null)
+  const [data, setData] = useState(null)
+  const seqRef = useRef(0)
 
   const setYear = useCallback((next) => {
     setYearState(next)
@@ -50,103 +41,37 @@ export function useMaintenanceOverview() {
   }, [])
 
   const yearOptions = useMemo(() => {
-    const years = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1]
+    const years = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
     if (year && !years.includes(year)) years.push(year)
     return [...new Set(years)].sort((a, b) => b - a).map((y) => ({ label: String(y), value: y }))
   }, [currentYear, year])
 
-  const monthBucket = useMemo(() => {
-    if (!month || !plansSummary?.by_month) return null
-    return plansSummary.by_month.find((row) => row.month === month) || null
-  }, [month, plansSummary])
-
-  /** KPI trạng thái CT theo tháng đang chọn; cùng tên CT trong tháng = 1. */
-  const planStatusKpi = useMemo(() => {
-    if (month) {
-      const bucket = monthBucket || { total: 0, planned: 0, in_progress: 0, done: 0 }
-      return {
-        total_batches: bucket.total ?? 0,
-        by_status: {
-          planned: bucket.planned ?? 0,
-          in_progress: bucket.in_progress ?? 0,
-          done: bucket.done ?? 0,
-        },
-      }
-    }
-    return {
-      total_batches: plansSummary?.total_batches ?? 0,
-      by_status: plansSummary?.by_status || { planned: 0, in_progress: 0, done: 0 },
-    }
-  }, [month, monthBucket, plansSummary])
-
-  const fetchOverview = useCallback(
+  const load = useCallback(
     async ({ force = false } = {}) => {
-      if (!canViewOverview && !canViewBuildings && !canViewPlans) {
-        setBuildingsKpi(null)
-        setPlansSummary(null)
-        return
-      }
-
-      const seq = ++requestSeqRef.current
-      const isLatest = () => seq === requestSeqRef.current
+      if (!canViewOverview && !canViewBuildings && !canViewPlans) return
+      const seq = ++seqRef.current
       setLoading(true)
-      setLoadError(false)
+      setError(null)
       try {
-        const tasks = []
-
-        if (canViewBuildings) {
-          tasks.push(
-            api
-              .get('/buildings/kpi-summary/', { params: force ? { cache_ttl: 0 } : undefined })
-              .then((res) => {
-                if (isLatest()) setBuildingsKpi(getResponseObject(res))
-              })
-              .catch((err) => {
-                console.error('[MaintenanceOverview] buildings kpi:', err)
-                if (isLatest()) {
-                  setBuildingsKpi(null)
-                  setLoadError(true)
-                }
-              })
-          )
-        } else {
-          setBuildingsKpi(null)
+        const params = { year }
+        if (month) params.month = month
+        if (force) params.cache_ttl = 0
+        const res = await api.get('/maintenance-overview/', { params, timeout: 60000 })
+        if (seq === seqRef.current) setData(res.data || null)
+      } catch (err) {
+        if (seq === seqRef.current) {
+          setError(getApiErrorMessage(err, 'Không tải được số liệu tổng quan bảo trì.'))
         }
-
-        if (canViewPlans) {
-          if (force) invalidateDashboardSummaryCache()
-          tasks.push(
-            fetchDashboardSummary(api, {
-              operating_year: year,
-              force,
-              timeout: 60000,
-            })
-              .then((res) => {
-                if (isLatest()) setPlansSummary(res?.data || null)
-              })
-              .catch((err) => {
-                console.error('[MaintenanceOverview] dashboard-summary:', err)
-                if (isLatest()) {
-                  setPlansSummary(null)
-                  setLoadError(true)
-                }
-              })
-          )
-        } else {
-          setPlansSummary(null)
-        }
-
-        await Promise.all(tasks)
       } finally {
-        if (isLatest()) setLoading(false)
+        if (seq === seqRef.current) setLoading(false)
       }
     },
-    [canViewOverview, canViewBuildings, canViewPlans, year]
+    [canViewOverview, canViewBuildings, canViewPlans, year, month]
   )
 
   useEffect(() => {
-    fetchOverview()
-  }, [fetchOverview])
+    load()
+  }, [load])
 
   return {
     year,
@@ -156,13 +81,11 @@ export function useMaintenanceOverview() {
     yearOptions,
     monthOptions: MONTH_OPTIONS,
     loading,
-    loadError,
-    buildingsKpi,
-    plansSummary,
-    planStatusKpi,
-    canViewOverview,
-    canViewBuildings,
-    canViewPlans,
-    refresh: () => fetchOverview({ force: true }),
+    error,
+    data,
+    canViewBuildings: canViewBuildings || canViewOverview,
+    canViewPlans: canViewPlans || canViewOverview,
+    canViewReports,
+    refresh: () => load({ force: true }),
   }
 }

@@ -1,0 +1,705 @@
+"""API phiên OT cho web / mobile (Bảng công việc → chi tiết việc). Luật nằm ở services.overtime_sessions.
+
+Gắn vào StaffTaskViewSet (staff_task_views.py) qua OvertimeActionsMixin:
+    GET  staff-tasks/overtime/?source_type=&source_id=[&project_task_id=]   trạng thái + ứng viên + phiên gần đây
+    POST staff-tasks/overtime/start/      multipart: source_type, source_id, member_ids (a,b,c), photo[, project_task_id]
+    POST staff-tasks/overtime/<id>/leave/ {user_id}
+    POST staff-tasks/overtime/<id>/end/   multipart: photo
+    POST staff-tasks/overtime/<id>/cancel/ {reason}
+    POST staff-tasks/overtime/members/<id>/confirm/ {agreed, note}
+Giờ = lúc máy chủ nhận yêu cầu; web không gửi giờ. Bật / tắt ở Cài đặt OT (services.overtime_settings).
+
+OvertimeReviewViewSet (hr/overtime-review/) = quản lý duyệt / từ chối / chỉnh giờ; chạy cả khi công tắc tắt
+(phiên đã có vẫn cần duyệt).
+"""
+import logging
+import os
+from datetime import timedelta
+
+from django.db.models import Q
+from django.http import FileResponse, Http404
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from app.models import (
+    OvertimeSession,
+    OvertimeSessionEvent,
+    OvertimeSessionMember,
+    ProjectTask,
+    ProjectTaskDailyStaffing,
+    StaffTask,
+    User,
+    WorkPhoto,
+)
+from app.permissions import user_has_module_action
+from app.services import ot_policy, ot_requests, overtime_sessions as ot
+from app.services.overtime_settings import get_ot_settings, lead_allowed, start_block_reason
+from app.services.staff_task_service import SOURCE_LABELS, StaffTaskError, task_subject_ids, user_can_see_source
+from app.services.telegram_overtime import enabled
+
+logger = logging.getLogger(__name__)
+
+RECENT_DAYS = 14
+RECENT_LIMIT = 10
+OVERTIME_ACTIONS = {
+    'overtime': 'view',
+    'overtime_start': 'view',
+    'overtime_request': 'view',
+    'overtime_stay': 'view',
+    'overtime_leave': 'view',
+    'overtime_end': 'view',
+    'overtime_cancel': 'view',
+    'overtime_confirm': 'view',
+}
+
+
+def _bad(text, code=status.HTTP_400_BAD_REQUEST):
+    return Response({'detail': text}, status=code)
+
+
+def _iso(value):
+    return timezone.localtime(value).isoformat() if value else None
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def serialize_member(member):
+    return {
+        'id': member.id,
+        'user_id': member.user_id,
+        'name': (member.user.full_name or member.user.username or '').strip(),
+        'started_at': _iso(member.started_at),
+        'left_at': _iso(member.left_at),
+        'ended_at': _iso(member.left_at or member.session.ended_at),
+        'ot_minutes': member.ot_minutes,
+        'actual_minutes': member.actual_minutes,
+        'bonus_minutes': member.bonus_minutes,
+        'night_minutes': member.night_minutes,
+        'break_minutes': member.break_minutes,
+        'confirm_status': member.confirm_status,
+        'review_status': member.review_status,
+        'flags': list(member.flags or []),
+        'flag_labels': [ot.FLAG_LABELS.get(flag, flag) for flag in member.flags or []],
+    }
+
+
+def ticket_fields(session):
+    """Phần phiếu OT dùng chung (đặc tả 10.1): nguồn, duyệt, trạng thái tổng hợp, giờ dự kiến."""
+    summary = ot.summary_status(session)
+    return {
+        'ot_source': session.ot_source,
+        'ot_source_label': session.get_ot_source_display(),
+        'approval': session.approval,
+        'approval_label': session.get_approval_display(),
+        'summary': summary,
+        'summary_label': ot.SUMMARY_LABELS.get(summary, ''),
+        'planned_start': _iso(session.planned_start),
+        'planned_end': _iso(session.planned_end),
+        'reason': session.reason,
+        'must_travel': session.must_travel,
+        'cancel_reason': session.cancel_reason,
+    }
+
+
+def serialize_session(session, *, viewer=None):
+    members = list(session.members.select_related('user').order_by('id'))
+    is_lead = viewer is not None and session.lead_id in task_subject_ids(viewer)
+    return {
+        'id': session.id,
+        'status': session.status,
+        'status_label': session.get_status_display(),
+        'work_date': session.work_date.isoformat(),
+        'started_at': _iso(session.started_at),
+        'ended_at': _iso(session.ended_at),
+        'lead_id': session.lead_id,
+        'lead_name': (session.lead.full_name or session.lead.username or '').strip(),
+        'label': ot.source_label(session),
+        'project_task_id': session.project_task_id,
+        'start_photo_id': session.start_photo_id,
+        'end_photo_id': session.end_photo_id,
+        'channel': session.channel,
+        'is_lead': is_lead,
+        'can_cancel': is_lead and session.status == OvertimeSession.STATUS_OPEN
+        and timezone.now() - session.started_at <= timedelta(minutes=ot.CANCEL_MINUTES),
+        'can_cancel_plan': viewer is not None and ot.can_cancel_planned(viewer, session),
+        'members': [serialize_member(member) for member in members],
+        **ticket_fields(session),
+    }
+
+
+def _source(request):
+    data = request.query_params if request.method.lower() == 'get' else request.data
+    source_type = (data.get('source_type') or '').strip()
+    source_id = _int(data.get('source_id'))
+    if source_type not in SOURCE_LABELS or not source_id:
+        return None, None, _bad('Thiếu phiếu nguồn.')
+    if not user_can_see_source(request.user, source_type, source_id):
+        return None, None, _bad('Bạn không có việc trên phiếu này.', status.HTTP_404_NOT_FOUND)
+    return source_type, source_id, None
+
+
+def _project_tasks_today(project_id):
+    today = timezone.localdate()
+    ids = ProjectTaskDailyStaffing.objects.filter(task__project_id=project_id, work_date=today).values_list('task_id', flat=True)
+    tasks = ProjectTask.objects.filter(pk__in=set(ids)).exclude(status='completed').order_by('name')
+    return [{'id': task.id, 'name': task.name} for task in tasks if int(task.progress_percent or 0) < 100]
+
+
+class OvertimeActionsMixin:
+    """Các action OT trên StaffTaskViewSet (quyền module tasks.view; luật người phụ trách ở service)."""
+
+    @action(detail=False, methods=['get'], url_path='overtime')
+    def overtime(self, request):
+        if not enabled():
+            return Response({'enabled': False})
+        source_type, source_id, error = _source(request)
+        if error:
+            return error
+        user = request.user
+        settings = ot.work_settings()
+        now = timezone.now()
+        subjects = task_subject_ids(user)
+        lead_task = StaffTask.objects.filter(
+            source_type=source_type, source_id=source_id, assignee_id__in=subjects, status__in=StaffTask.OPEN_STATUSES,
+        ).first()
+        sessions = OvertimeSession.objects.filter(
+            source_type=source_type, source_id=source_id, work_date__gte=timezone.localdate() - timedelta(days=RECENT_DAYS),
+        ).select_related('lead', 'staff_task', 'project_task').order_by('-started_at')[:RECENT_LIMIT]
+        open_sessions = [s for s in sessions if s.status == OvertimeSession.STATUS_OPEN]
+        planned = [s for s in sessions if s.status == OvertimeSession.STATUS_PLANNED
+                   and s.approval != OvertimeSession.APPROVAL_REJECTED and s.work_date >= timezone.localdate()]
+        mine_today = [s for s in planned if s.lead_id in subjects and s.work_date == timezone.localdate()]
+        start_block = start_block_reason(now)
+        if mine_today:
+            # Phiếu đã tạo trước (B1 / B2 / B3) cho hôm nay: được bắt đầu cả trong giờ hành chính.
+            start_block = ot.start_block_for_ticket(mine_today[0], now)
+        pending = OvertimeSessionMember.objects.filter(
+            user_id__in=subjects, confirm_status=OvertimeSessionMember.CONFIRM_PENDING,
+            session__source_type=source_type, session__source_id=source_id, session__status__in=ot.CLOSED_STATUSES,
+        ).select_related('user', 'session')
+        payload = {
+            'enabled': True,
+            'is_lead': lead_task is not None and lead_allowed(user),
+            'start_block': start_block,
+            'can_request': ot_requests.can_request(user),
+            # Người phụ trách (không có quyền yêu cầu) tự «Xin tăng ca» trước → Chờ duyệt
+            'can_ask': lead_task is not None and lead_allowed(user) and not ot_requests.can_request(user),
+            'business_end': settings.business_hour_end.strftime('%H:%M'),
+            'open_sessions': [serialize_session(s, viewer=user) for s in open_sessions],
+            'planned': [serialize_session(s, viewer=user) for s in planned],
+            'recent': [serialize_session(s, viewer=user) for s in sessions
+                       if s.status not in (OvertimeSession.STATUS_OPEN, OvertimeSession.STATUS_PLANNED)],
+            'my_pending': [serialize_member(m) for m in pending],
+            'project_tasks': [],
+            'candidates': [],
+            'next_step': _next_step_payload(user, source_type, source_id, request, now),
+            'stay_reasons': ot_requests.STAY_REASONS,
+            'quick_hours': ot_policy.policy_for(timezone.localdate()).quick_hours or [],
+        }
+        if not payload['is_lead'] and not payload['can_request']:
+            return Response(payload)
+        project_task_id = None
+        if source_type == StaffTask.SOURCE_PROJECT:
+            payload['project_tasks'] = _project_tasks_today(source_id)
+            project_task_id = _int(request.query_params.get('project_task_id'))
+            if not project_task_id:
+                return Response(payload)
+        try:
+            lead = user if payload['is_lead'] else ot_requests.lead_for_source(source_type, source_id)
+            people = ot.candidates(lead, source_type, source_id, project_task_id=project_task_id, now=now) if lead else []
+        except StaffTaskError:
+            people = []
+        payload['candidates'] = [{'id': p.id, 'name': (p.full_name or p.username or '').strip()} for p in people]
+        return Response(payload)
+
+    @action(detail=False, methods=['post'], url_path='overtime/start')
+    def overtime_start(self, request):
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        source_type, source_id, error = _source(request)
+        if error:
+            return error
+        photo = request.FILES.get('photo')
+        if photo is None:
+            return _bad('Chụp ảnh tại hiện trường để bắt đầu OT.')
+        raw = request.data.get('member_ids') or ''
+        member_ids = [_int(part) for part in str(raw).split(',') if _int(part)]
+        try:
+            session = ot.open_session(
+                request.user, source_type=source_type, source_id=source_id, member_ids=member_ids, photo=photo,
+                project_task_id=_int(request.data.get('project_task_id')), channel=OvertimeSession.CHANNEL_WEB,
+            )
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        _telegram_after(session, started=True)
+        return Response(serialize_session(session, viewer=request.user), status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path='overtime/stay')
+    def overtime_stay(self, request):
+        """B2 «Cần ở lại» trên web (đặc tả 7.3): cùng luật với bot — phiếu bắt đầu dự kiến từ giờ kết thúc hành chính."""
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        source_type, source_id, error = _source(request)
+        if error:
+            return error
+        task = StaffTask.objects.filter(
+            source_type=source_type, source_id=source_id, assignee_id__in=task_subject_ids(request.user),
+            status=StaffTask.STATUS_IN_PROGRESS,
+        ).select_related('assignee').order_by('-id').first()
+        if task is None:
+            return _bad('Chỉ người phụ trách việc đang làm mới xin ở lại.')
+        raw = request.data.get('member_ids') or []
+        if isinstance(raw, str):
+            raw = raw.split(',')
+        try:
+            ticket = ot_requests.stay_ticket(
+                request.user, task, member_ids=[_int(part) for part in raw if _int(part)],
+                planned_end=_parse_moment(request.data.get('planned_end')),
+                reason=(request.data.get('reason') or '').strip()[:500] or 'Khác',
+            )
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        try:
+            from app.services.telegram_overtime import notify_ticket
+            notify_ticket(ticket)
+        except Exception:
+            logger.warning('notify B2 ticket failed', exc_info=True)
+        return Response(serialize_session(ticket, viewer=request.user), status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path='overtime/request')
+    def overtime_request(self, request):
+        """B3 (đặc tả OT 7.4): quản lý yêu cầu tăng ca — phiếu Đã duyệt trước, báo người phụ trách qua Telegram."""
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        source_type, source_id, error = _source(request)
+        if error:
+            return error
+        data = request.data
+        raw = data.get('member_ids') or []
+        if isinstance(raw, str):
+            raw = raw.split(',')
+        member_ids = [_int(part) for part in raw if _int(part)]
+        start = _parse_moment(data.get('planned_start'))
+        end = _parse_moment(data.get('planned_end'))
+        if start is None:
+            return _bad('Chọn giờ bắt đầu dự kiến.')
+        if end is not None and end <= start:
+            return _bad('Giờ dự kiến xong phải sau giờ bắt đầu.')
+        try:
+            if ot_requests.can_request(request.user):
+                ticket = ot_requests.request_ticket(
+                    request.user, source_type=source_type, source_id=source_id,
+                    work_date=timezone.localtime(start).date(), member_ids=member_ids, planned_start=start,
+                    planned_end=end, must_travel=str(data.get('must_travel')).lower() in ('1', 'true', 'yes'),
+                    note=(data.get('note') or '').strip()[:500], project_task_id=_int(data.get('project_task_id')),
+                )
+            else:
+                ticket = ot_requests.lead_request_ticket(
+                    request.user, source_type=source_type, source_id=source_id,
+                    work_date=timezone.localtime(start).date(), member_ids=member_ids, planned_start=start,
+                    planned_end=end, reason=(data.get('note') or '').strip()[:500],
+                    project_task_id=_int(data.get('project_task_id')),
+                )
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        try:
+            from app.services.telegram_overtime import notify_ticket
+            notify_ticket(ticket)
+        except Exception:
+            logger.warning('notify B3 ticket failed', exc_info=True)
+        return Response(serialize_session(ticket, viewer=request.user), status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/leave')
+    def overtime_leave(self, request, session_id=None):
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        try:
+            member = ot.member_leave(request.user, int(session_id), _int(request.data.get('user_id')))
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        _telegram_after(member.session)
+        return Response(serialize_session(member.session, viewer=request.user))
+
+    @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/end')
+    def overtime_end(self, request, session_id=None):
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        photo = request.FILES.get('photo')
+        if photo is None:
+            return _bad('Chụp ảnh tại hiện trường để kết thúc OT.')
+        try:
+            session = ot.close_session(request.user, int(session_id), photo=photo)
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        _send_confirmations(session)
+        _telegram_after(session)
+        return Response(serialize_session(session, viewer=request.user))
+
+    @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/cancel')
+    def overtime_cancel(self, request, session_id=None):
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        try:
+            session = ot.cancel_session(request.user, int(session_id), reason=request.data.get('reason') or '')
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        _telegram_after(session)
+        return Response(serialize_session(session, viewer=request.user))
+
+    @action(detail=False, methods=['post'], url_path=r'overtime/members/(?P<member_id>[0-9]+)/confirm')
+    def overtime_confirm(self, request, member_id=None):
+        agreed = str(request.data.get('agreed')).lower() in ('1', 'true', 'yes')
+        try:
+            member = ot.confirm(request.user, int(member_id), agreed=agreed, note=request.data.get('note') or '')
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        return Response(serialize_member(member))
+
+
+def _next_step_payload(user, source_type, source_id, request, now):
+    from app.services.ot_flow import next_step
+
+    try:
+        step = next_step(user, source_type, source_id, project_task_id=_int(request.query_params.get('project_task_id')),
+                         now=now)
+    except Exception:
+        logger.warning('ot next_step failed', exc_info=True)
+        return None
+    if step is None:
+        return None
+    return {
+        'step': step['step'],
+        'label': step['label'],
+        'block': step.get('block') or '',
+        'session_id': (step.get('session') or step.get('ticket')).id if (step.get('session') or step.get('ticket')) else None,
+        'member_id': step['member'].id if step.get('member') else None,
+    }
+
+
+def _telegram_after(session, *, started=False):
+    """Thao tác trên web → sửa tin bảng điều khiển trên Telegram (đặc tả 8.2); bắt đầu thì báo thành viên 👍 Có mặt."""
+    from app.services import telegram_overtime
+    try:
+        telegram_overtime.sync_panel(session.id)
+        if started and telegram_overtime.enabled():
+            token = telegram_overtime._bot()
+            if token:
+                telegram_overtime.notify_started(token, session)
+    except Exception:
+        logger.warning('telegram ot sync after web action failed', exc_info=True)
+
+
+def _send_confirmations(session):
+    """Kết thúc trên web vẫn gửi tin xác nhận Telegram cho từng người (lỗi gửi không ảnh hưởng phiên)."""
+    from app.services.telegram_overtime import _bot, send_confirmations
+    try:
+        token = _bot()
+        if token:
+            send_confirmations(token, session)
+    except Exception:
+        logger.warning('overtime web confirmations failed', exc_info=True)
+
+
+# ---------------------------------------------------------------- duyệt OT (Chấm công → Ngoài giờ)
+
+REVIEW_FILTERS = ('flagged', 'pending', 'awaiting', 'all')
+
+
+def _name(user):
+    return (user.full_name or user.username or '').strip() if user else ''
+
+
+def _review_row(member, events):
+    session = member.session
+    row = serialize_member(member)
+    row.update({
+        'session_id': session.id,
+        'session_status': session.status,
+        'session_status_label': session.get_status_display(),
+        'work_date': session.work_date.isoformat(),
+        'label': ot.source_label(session),
+        'source_type': session.source_type,
+        'source_id': session.source_id,
+        'lead_name': _name(session.lead),
+        'channel': session.channel,
+        'start_photo_id': session.start_photo_id,
+        'end_photo_id': session.end_photo_id,
+        'session_started_at': _iso(session.started_at),
+        'session_ended_at': _iso(session.ended_at),
+        'dispute_note': member.dispute_note,
+        'review_note': member.review_note,
+        'reviewed_by_name': _name(member.reviewed_by) if member.reviewed_by_id else '',
+        'reviewed_at': _iso(member.reviewed_at),
+        'weekday_minutes': member.ot_weekday_minutes,
+        'rest_day_minutes': member.ot_rest_day_minutes,
+        'holiday_minutes': member.ot_holiday_minutes,
+        'gross_minutes': member.gross_minutes,
+        **ticket_fields(session),
+        'member_summary': ot.summary_status(session, member),
+        'member_summary_label': ot.SUMMARY_LABELS.get(ot.summary_status(session, member), ''),
+        'events': [
+            {
+                'kind': event.kind,
+                'kind_label': event.get_kind_display(),
+                'at': _iso(event.at),
+                'actor_name': _name(event.actor) if event.actor_id else 'Hệ thống',
+                'data': event.data or {},
+            }
+            for event in events
+            if event.member_id in (None, member.id)
+        ],
+    })
+    return row
+
+
+def _needs_look(member):
+    """Quản lý xem lại (đặc tả 10.1): đã xong mà còn cờ, báo sai, thiếu ảnh xong hoặc phiếu chưa được duyệt."""
+    return member.review_status == OvertimeSessionMember.REVIEW_PENDING and (
+        ot.summary_status(member.session, member) == 'manager_review'
+    )
+
+
+def _parse_moment(value):
+    moment = parse_datetime(str(value or ''))
+    if moment is None:
+        return None
+    if timezone.is_naive(moment):
+        moment = timezone.make_aware(moment, timezone.get_current_timezone())
+    return moment
+
+
+REVIEW_RELATED = ('user', 'reviewed_by', 'session', 'session__lead', 'session__staff_task', 'session__project_task')
+
+
+class OvertimeSettingsMixin:
+    """Cài đặt OT: GET (hr_attendance.view) / PUT (hr_attendance.edit) tại hr/overtime-review/settings/."""
+
+    @action(detail=False, methods=['get', 'put'], url_path='settings')
+    def ot_settings(self, request):
+        from app.services import overtime_settings as ots
+
+        if not (user_has_module_action(request.user, 'hr_attendance', 'view')
+                or user_has_module_action(request.user, 'ot_settings', 'view')):
+            return _bad('Không có quyền.', status.HTTP_403_FORBIDDEN)
+        # Sửa Cài đặt OT, hoặc người duyệt OT (Sửa Chấm công) như trước khi gộp về trang Cài đặt OT
+        can_edit = user_has_module_action(request.user, 'ot_settings', 'edit') or ot.can_review(request.user)
+        if request.method.lower() == 'put':
+            if not can_edit:
+                return _bad('Cần quyền Sửa Cài đặt OT (hoặc Sửa Chấm công).', status.HTTP_403_FORBIDDEN)
+            _saved, error = ots.save(request.user, request.data)
+            if error:
+                return _bad(error)
+        values = ots.get_ot_settings()
+        work = ot.work_settings()
+        # Người phụ trách = ai từng có việc trên Bảng công việc (+ người đang trong danh sách thử).
+        assignees = StaffTask.objects.values_list('assignee_id', flat=True).distinct()
+        leads = User.objects.filter(
+            Q(pk__in=assignees, status='active', is_terminated=False) | Q(pk__in=values.pilot_lead_ids),
+        ).order_by('full_name', 'id')
+        return Response({
+            'settings': ots.serialize(values),
+            'can_edit': can_edit,
+            'work_hours': {
+                'start': work.business_hour_start.strftime('%H:%M'),
+                'end': work.business_hour_end.strftime('%H:%M'),
+                'saturday_off': bool(work.saturday_off),
+                'sunday_off': bool(work.sunday_off),
+            },
+            'lead_options': [
+                {'id': person.id, 'name': (person.full_name or person.username or '').strip(),
+                 'department': person.department or ''}
+                for person in leads
+            ],
+        })
+
+
+class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
+    """
+    Trang Nhân sự → Duyệt OT (module ot_review; quyền Chấm công cũ vẫn dùng được).
+    GET  hr/overtime-review/?year=&month=&filter=flagged|awaiting|pending|all   (ot_review.view / hr_attendance.view)
+    POST hr/overtime-review/<member>/approve|reject|adjust/            (ot_review.edit / hr_attendance.edit, ở service)
+    POST hr/overtime-review/bulk-approve/ {ids}                        duyệt hàng loạt
+    GET  hr/overtime-review/photos/<photo>/?variant=thumb|full         chỉ ảnh Bắt đầu / Kết thúc OT
+    GET / PUT hr/overtime-review/settings/                              Cài đặt OT (OvertimeSettingsMixin)
+    """
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def _can_view(request):
+        return user_has_module_action(request.user, 'ot_review', 'view') \
+            or user_has_module_action(request.user, 'hr_attendance', 'view')
+
+    def list(self, request):
+        if not self._can_view(request):
+            return _bad('Không có quyền.', status.HTTP_403_FORBIDDEN)
+        today = timezone.localdate()
+        year = _int(request.query_params.get('year')) or today.year
+        month = _int(request.query_params.get('month')) or today.month
+        mode = request.query_params.get('filter') or 'flagged'
+        if mode not in REVIEW_FILTERS:
+            mode = 'flagged'
+        members = list(
+            OvertimeSessionMember.objects.filter(session__work_date__year=year, session__work_date__month=month)
+            .exclude(session__status=OvertimeSession.STATUS_CANCELLED)
+            .select_related(*REVIEW_RELATED)
+            .order_by('-session__work_date', '-session__started_at', 'user__full_name')
+        )
+        closed = [m for m in members if m.session.status in ot.CLOSED_STATUSES]
+        pending = [m for m in closed if m.review_status == OvertimeSessionMember.REVIEW_PENDING]
+        flagged = [m for m in pending if _needs_look(m)]
+        awaiting = [m for m in members if ot.summary_status(m.session, m) == 'pending_approval']
+        picked = {'flagged': flagged, 'pending': pending, 'awaiting': awaiting, 'all': members}[mode]
+        events = {}
+        for event in OvertimeSessionEvent.objects.filter(
+            session_id__in={m.session_id for m in picked},
+        ).select_related('actor').order_by('at', 'id'):
+            events.setdefault(event.session_id, []).append(event)
+        return Response({
+            'counts': {
+                'flagged': len(flagged),
+                'pending': len(pending),
+                'open': sum(1 for m in members if m.session.status == OvertimeSession.STATUS_OPEN),
+                'awaiting': len({m.session_id for m in awaiting}),
+                'all': len(members),
+            },
+            'can_review': ot.can_review(request.user),
+            # Không còn tự duyệt sau N ngày (đặc tả OT 13.1): nhắc lại / chuyển cấp trên theo Cài đặt OT.
+            'review_remind_hours': ot_policy.policy_for().review_remind_hours,
+            'escalate_hours': ot_policy.policy_for().escalate_hours,
+            'results': [_review_row(m, events.get(m.session_id, [])) for m in picked],
+        })
+
+    @staticmethod
+    def _result(member):
+        member = OvertimeSessionMember.objects.select_related(*REVIEW_RELATED).get(pk=member.pk)
+        events = OvertimeSessionEvent.objects.filter(session_id=member.session_id).select_related('actor').order_by('at', 'id')
+        return Response(_review_row(member, list(events)))
+
+    @action(detail=True, methods=['post'])
+    def approve(self, request, pk=None):
+        try:
+            member = ot.review(request.user, _int(pk), approve=True, note=request.data.get('note') or '')
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        return self._result(member)
+
+    @action(detail=True, methods=['post'])
+    def reject(self, request, pk=None):
+        try:
+            member = ot.review(request.user, _int(pk), approve=False, note=request.data.get('note') or '')
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        return self._result(member)
+
+    @action(detail=False, methods=['post'], url_path='bulk-approve')
+    def bulk_approve(self, request):
+        """Duyệt các dòng đã chọn trên trang Duyệt OT."""
+        ids = request.data.get('ids') or []
+        if not isinstance(ids, list) or not ids:
+            return _bad('Chọn ít nhất một dòng.')
+        try:
+            result = ot.bulk_approve(request.user, ids)
+        except StaffTaskError as exc:
+            return _bad(exc.message, status.HTTP_403_FORBIDDEN)
+        return Response(result)
+
+    @action(detail=False, methods=['post'], url_path=r'tickets/(?P<session_id>[0-9]+)/(?P<decision>approve|reject)')
+    def ticket_decision(self, request, session_id=None, decision=None):
+        """Duyệt / từ chối cả phiếu OT (một lần cho mọi người trong phiếu)."""
+        try:
+            session = ot.approve_ticket(request.user, _int(session_id), approve=decision == 'approve',
+                                        note=request.data.get('note') or '')
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        session = OvertimeSession.objects.select_related('lead').get(pk=session.pk)
+        return Response(serialize_session(session, viewer=request.user))
+
+    @action(detail=True, methods=['post'])
+    def adjust(self, request, pk=None):
+        try:
+            member = ot.adjust(
+                request.user, _int(pk),
+                started_at=_parse_moment(request.data.get('started_at')),
+                ended_at=_parse_moment(request.data.get('ended_at')),
+                reason=request.data.get('reason') or '',
+            )
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        return self._result(member)
+
+    @action(detail=False, methods=['get'], url_path='schedule')
+    def schedule(self, request):
+        """
+        GET hr/overtime-review/schedule/?from=YYYY-MM-DD&to=YYYY-MM-DD — giờ OT thực tế của phiên cho Lịch công tác.
+        Khóa khớp dòng lịch: kind (maintenance | incident | construction | repair | project_task) + id + work_date.
+        Quyền: hr_schedule.view hoặc hr_attendance.view. Không trả phiên đã hủy.
+        """
+        user = request.user
+        if not (user_has_module_action(user, 'hr_schedule', 'view') or self._can_view(request)):
+            return _bad('Không có quyền.', status.HTTP_403_FORBIDDEN)
+        start = parse_date(request.query_params.get('from') or '')
+        end = parse_date(request.query_params.get('to') or '')
+        if not start or not end or end < start or (end - start).days > 400:
+            return _bad('Khoảng ngày không hợp lệ.')
+        sessions = (
+            OvertimeSession.objects.filter(work_date__gte=start, work_date__lte=end)
+            .exclude(status=OvertimeSession.STATUS_CANCELLED)
+            .select_related('lead', 'staff_task', 'project_task')
+            .prefetch_related('members__user')
+            .order_by('work_date', 'started_at')
+        )
+        items = []
+        for session in sessions:
+            kind = 'project_task' if session.source_type == StaffTask.SOURCE_PROJECT else session.source_type
+            items.append({
+                'kind': kind,
+                'id': session.project_task_id if kind == 'project_task' else session.source_id,
+                'work_date': session.work_date.isoformat(),
+                'session_id': session.id,
+                'status': session.status,
+                'status_label': session.get_status_display(),
+                'started_at': _iso(session.started_at),
+                'ended_at': _iso(session.ended_at),
+                'lead_name': _name(session.lead),
+                'members': [
+                    {
+                        'user_id': m.user_id,
+                        'name': _name(m.user),
+                        'started_at': _iso(m.started_at),
+                        'ended_at': _iso(m.left_at or session.ended_at),
+                        'ot_minutes': m.ot_minutes,
+                        'night_minutes': m.night_minutes,
+                        'review_status': m.review_status,
+                        'review_label': m.get_review_status_display(),
+                    }
+                    for m in session.members.all()
+                ],
+            })
+        return Response(items)
+
+    @action(detail=False, methods=['get'], url_path=r'photos/(?P<photo_id>[0-9]+)')
+    def photo(self, request, photo_id=None):
+        if not self._can_view(request):
+            raise Http404('Không có ảnh')
+        photo = WorkPhoto.objects.filter(pk=photo_id, phase__in=WorkPhoto.OT_PHASES, deleted_at__isnull=True).first()
+        image = None
+        if photo is not None:
+            image = photo.thumb if request.query_params.get('variant') == 'thumb' and photo.thumb else photo.file
+        try:
+            path = image.path if image else ''
+        except Exception:
+            path = ''
+        if not path or not os.path.isfile(path):
+            raise Http404('Không có ảnh')
+        response = FileResponse(open(path, 'rb'), content_type='image/jpeg')
+        response['Cache-Control'] = 'private, max-age=3600'
+        return response

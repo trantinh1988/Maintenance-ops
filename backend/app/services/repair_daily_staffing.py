@@ -284,6 +284,7 @@ def bulk_set_repair_daily_staffing(
             assert_users_assignable(day_ids, on_date=work_date, field='user_ids')
 
     dates_in_payload = {wd for wd, _ in parsed_days}
+    from app.services.dashboard_schedule_cache import mark_dashboard_changed
     from app.services.telegram_service import queue_staffing_delta, snapshot_staffing
     before_staffing = snapshot_staffing(RepairDailyStaffing.objects.filter(repair_id=repair.id))
 
@@ -322,6 +323,7 @@ def bulk_set_repair_daily_staffing(
         sync_assigned_to_ids_from_daily_staffing(repair)
 
     queue_staffing_delta('repair', repair.id, before_staffing, getattr(created_by, 'pk', None))
+    mark_dashboard_changed()
     return get_repair_daily_staffing(repair, date_from=date_from, date_to=date_to)
 
 

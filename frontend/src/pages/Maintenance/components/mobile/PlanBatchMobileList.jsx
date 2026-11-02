@@ -38,6 +38,9 @@ const PlanBatchMobileList = ({
         const statusKey = record.trang_thai || 'planned'
         const statusInfo = STATUS_MAP[statusKey] || { color: 'default', text: statusKey, border: '#d9d9d9' }
         const key = `${record.schedule_id}-${record.so_thu_tu_dot}-${record.system_type_id || ''}`
+        // Chưa làm mà đã qua Ngày bắt đầu đợt (ngày đến hạn) → quá hạn (cùng luật tab Quá hạn)
+        const start = record.ngay_bat_dau ? dayjs(record.ngay_bat_dau) : null
+        const lateDays = statusKey === 'planned' && start?.isValid() ? dayjs().startOf('day').diff(start, 'day') : 0
 
         return (
           <MaintenanceMobileCard key={key} borderColor={statusInfo.border}>
@@ -45,9 +48,16 @@ const PlanBatchMobileList = ({
               <span className="mnt-m-card-title">
                 <HomeOutlined /> {record.building_name || '—'}
               </span>
-              <Tag color={statusInfo.color} style={{ margin: 0 }}>
-                {statusInfo.text}
-              </Tag>
+              <span>
+                <Tag color={statusInfo.color} style={{ margin: 0 }}>
+                  {statusInfo.text}
+                </Tag>
+                {lateDays > 0 && (
+                  <Tag color="error" style={{ margin: '0 0 0 4px' }}>
+                    Quá {lateDays} ngày
+                  </Tag>
+                )}
+              </span>
             </div>
             <div className="mnt-m-card-subtitle">
               <ToolOutlined /> {record.system_type_name || '—'}

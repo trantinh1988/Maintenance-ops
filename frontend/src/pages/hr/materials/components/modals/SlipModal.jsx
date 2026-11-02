@@ -1,5 +1,5 @@
 import { Button, Drawer, Space, Table, Tag, Typography } from 'antd'
-import { FileExcelOutlined, FilePdfOutlined } from '@ant-design/icons'
+import { FileExcelOutlined, FilePdfOutlined, ImportOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   CONDITION_LABELS,
@@ -11,7 +11,8 @@ import { exportSlipExcel, exportSlipPdf } from '../../utils/exportMaterials'
 
 const { Text } = Typography
 
-const SlipModal = ({ open, loading, data, onCancel }) => (
+/** onReturnOpen(items): nhận trả các thiết bị còn đang mượn trên phiếu mượn. */
+const SlipModal = ({ open, loading, data, onCancel, canEdit = false, onReturnOpen }) => (
   <Drawer
     rootClassName="materials-drawer"
     title={
@@ -28,6 +29,14 @@ const SlipModal = ({ open, loading, data, onCancel }) => (
     footer={
       <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
         <Button onClick={onCancel}>Đóng</Button>
+        {canEdit && onReturnOpen && data?.slip_type === 'borrow' && data?.open_count > 0 && (
+          <Button
+            icon={<ImportOutlined />}
+            onClick={() => onReturnOpen((data.items || []).filter((m) => m.status === 'open'))}
+          >
+            Nhận trả {data.open_count} thiết bị còn mượn
+          </Button>
+        )}
         <Button
           icon={<FileExcelOutlined />}
           disabled={!data?.items?.length}

@@ -1,0 +1,58 @@
+"""Nhận update Telegram liên tục (long polling) để nút bấm trên tin phản hồi ngay khi chưa đặt webhook.
+
+Chạy trong container telegram-poller. Khi tiến trình này sống, telegram_tick không gọi getUpdates nữa
+(hai nơi cùng gọi thì Telegram ngắt nhau); dừng quá POLLER_TTL giây thì telegram_tick tự nhận thay.
+"""
+import logging
+import time
+
+from django.core.management.base import BaseCommand
+from django.db import close_old_connections
+
+from app.services.telegram_service import mark_poller_alive, poll_once
+from app.services.telegram_photos import close_expired
+from app.services.telegram_watch import dispatch_due
+
+logger = logging.getLogger(__name__)
+
+LONG_POLL_SECONDS = 25
+IDLE_SECONDS = 30
+
+
+class Command(BaseCommand):
+    help = 'Long polling getUpdates cho bot Telegram (nút bấm, /start)'
+
+    def add_arguments(self, parser):
+        parser.add_argument('--once', action='store_true', help='Chạy một vòng rồi thoát (kiểm tra)')
+
+    def handle(self, *args, **options):
+        self.stdout.write('Telegram poller starting...')
+        while True:
+            close_old_connections()
+            mark_poller_alive()
+            pause = 0
+            try:
+                result = poll_once(timeout=LONG_POLL_SECONDS, from_poller=True)
+                if result.get('handled'):
+                    self.stdout.write(str(result))
+                # Chưa có token / webhook đang bật / máy khác đang nhận: không cần hỏi dồn dập.
+                if result.get('mode') in ('webhook', 'conflict', 'no_token'):
+                    pause = IDLE_SECONDS
+            except Exception:
+                logger.exception('telegram poller failed')
+                pause = 5
+            try:
+                close_expired()
+            except Exception:
+                logger.exception('telegram photo session sweep failed')
+            try:
+                watch = dispatch_due()
+                if watch.get('sent'):
+                    self.stdout.write(f'watch {watch}')
+            except Exception:
+                logger.exception('telegram watch dispatch failed')
+            if options['once']:
+                return
+            if pause:
+                mark_poller_alive()
+                time.sleep(pause)

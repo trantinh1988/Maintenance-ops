@@ -1,7 +1,13 @@
-import { Alert, Button, Checkbox, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
+import { Alert, Button, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
-import { CHECKOUT_DEST_COLORS, CHECKOUT_DEST_OPTIONS } from '../../constants'
+import {
+  CHECKOUT_DEST_COLORS,
+  CHECKOUT_DEST_OPTIONS,
+  CONDITION_OPTIONS,
+  LOCATION_MODE_OPTIONS,
+  REPAIR_STATUS_LABELS,
+} from '../../constants'
 import {
   atExpectedReturnDefaultTime,
   clampExpectedReturn,
@@ -10,9 +16,16 @@ import {
   expectedReturnShowTime,
 } from '../../utils/expectedReturnRules'
 
+/**
+ * Xuất kho một hoặc nhiều thiết bị cho một người — cùng một phiếu mượn, một tin Telegram xác nhận.
+ * inStockAssets: thiết bị đang trong kho để chọn thêm.
+ */
 const CheckoutModal = ({
   open,
-  asset,
+  inStockAssets = [],
+  categories = [],
+  buildings = [],
+  submitting = false,
   form,
   onCancel,
   onOk,
@@ -29,12 +42,34 @@ const CheckoutModal = ({
   const destType = Form.useWatch('destination_type', form)
   const checkoutAt = Form.useWatch('checkout_at', form)
   const siteRef = Form.useWatch('site_ref', form)
+  const assetIds = Form.useWatch('asset_ids', form) || []
+  const borrowerId = Form.useWatch('borrower_id', form)
+  const buildingId = Form.useWatch('building_id', form)
+  const locationMode = Form.useWatch('location_mode', form) || 'auto'
+  const onSiteCategoryIds = new Set(categories.filter((c) => c.stays_on_site).map((c) => c.id))
+  const selectedAssets = inStockAssets.filter((a) => assetIds.includes(a.id))
+  const lockedCount = selectedAssets.filter((a) => onSiteCategoryIds.has(a.category)).length
+  const locationModeHint = {
+    auto: !selectedAssets.length
+      ? 'Loại vật tư đánh dấu «Để tại công trình» sẽ cố định tại công trình; còn lại đi theo người mượn.'
+      : lockedCount === selectedAssets.length
+        ? 'Tất cả thiết bị đã chọn thuộc loại «Để tại công trình» → cố định tại công trình.'
+        : lockedCount
+          ? `${lockedCount}/${selectedAssets.length} thiết bị thuộc loại «Để tại công trình» được cố định; còn lại đi theo người mượn.`
+          : 'Thiết bị đi theo người mượn; trang Đang mượn gợi ý khi người mượn làm ở nơi khác phiếu.',
+    lock: 'Thiết bị ở đúng công trình trên phiếu cho tới khi trả.',
+    follow: 'Thiết bị đi theo người mượn; trang Đang mượn gợi ý khi người mượn làm ở nơi khác phiếu.',
+  }[locationMode]
+  const borrower = borrowerUsers.find((u) => u.id === borrowerId)
 
-  const activeProjects = projects.filter((p) => ['in_progress', 'planning'].includes(p.status))
-  const activeConstructionWorks = constructionWorks.filter((w) =>
-    ['in_progress', 'pending'].includes(w.status),
-  )
-  const activeIncidents = incidents.filter((i) => ['open', 'in_progress'].includes(i.status))
+  const assetOptions = inStockAssets.map((a) => ({
+    value: a.id,
+    label: `${a.asset_code ? `${a.asset_code} · ` : ''}${a.name}${a.category_name ? ` (${a.category_name})` : ''}`,
+  }))
+
+  const activeProjects = projects
+  const activeConstructionWorks = constructionWorks
+  const activeIncidents = incidents
 
   const constructionSiteOptions = [
     ...activeProjects.map((p) => ({
@@ -79,7 +114,9 @@ const CheckoutModal = ({
     })),
     ...repairs.map((r) => ({
       value: `repair:${r.id}`,
-      label: `[Sửa chữa] #${r.id} – ${r.equipment_name || r.building_name || 'Sửa chữa'} (${r.status})`,
+      label: `[Sửa chữa] #${r.id} – ${r.equipment_name || r.building_name || 'Sửa chữa'} (${
+        REPAIR_STATUS_LABELS[r.status] || r.status
+      })`,
     })),
   ]
 
@@ -90,6 +127,7 @@ const CheckoutModal = ({
       project_id: undefined,
       construction_work_id: undefined,
       repair_id: undefined,
+      incident_id: undefined,
     }
     if (!ref || typeof ref !== 'string') {
       form.setFieldsValue({
@@ -153,6 +191,7 @@ const CheckoutModal = ({
       const inc = incidents.find((x) => x.id === id)
       form.setFieldsValue({
         ...clearIds,
+        incident_id: id,
         expected_return_at: undefined,
         purpose_label: inc
           ? `SC ${inc.title || `#${inc.id}`}${
@@ -162,15 +201,15 @@ const CheckoutModal = ({
             }`
           : 'Sự cố',
       })
-      if (all.borrower_id) onFetchBorrowerContext(all.borrower_id, 'incident')
-      else setBorrowerHint(null)
+      // Đã chọn đúng sự cố → công trình lấy theo sự cố, không đoán theo Điều phối
+      setBorrowerHint(null)
     }
   }
 
   return (
     <Drawer
       rootClassName={`materials-drawer materials-drawer--checkout${isMobile ? ' materials-drawer--mobile' : ''}`}
-      title={`Xuất kho — ${asset?.name || ''}`}
+      title={assetIds.length > 1 ? `Xuất kho — ${assetIds.length} thiết bị` : 'Xuất kho'}
       open={open}
       onClose={onCancel}
       width={isMobile ? '100%' : 'min(560px, 96vw)'}
@@ -178,8 +217,8 @@ const CheckoutModal = ({
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onCancel}>Đóng</Button>
-          <Button type="primary" onClick={onOk}>
-            Xác nhận xuất
+          <Button type="primary" onClick={onOk} loading={submitting} disabled={!assetIds.length}>
+            {assetIds.length > 1 ? `Xác nhận xuất ${assetIds.length} thiết bị` : 'Xác nhận xuất'}
           </Button>
         </Space>
       }
@@ -197,7 +236,7 @@ const CheckoutModal = ({
               site_ref: undefined,
               expected_return_at: undefined,
               purpose_label: changed.destination_type === 'personal' ? 'Cá nhân' : undefined,
-              location_locked: changed.destination_type === 'personal' ? false : all.location_locked,
+              building_id: undefined,
             })
             if (all.borrower_id && changed.destination_type === 'maintenance') {
               onFetchBorrowerContext(all.borrower_id, 'maintenance')
@@ -210,12 +249,6 @@ const CheckoutModal = ({
               onFetchBorrowerContext(changed.borrower_id, 'maintenance')
             } else if (all.destination_type === 'construction_site') {
               onFetchBorrowerContext(changed.borrower_id, 'construction')
-            } else if (
-              all.destination_type === 'incident_repair' &&
-              typeof all.site_ref === 'string' &&
-              all.site_ref.startsWith('incident:')
-            ) {
-              onFetchBorrowerContext(changed.borrower_id, 'incident')
             }
           }
           if (changed.checkout_at) {
@@ -229,25 +262,24 @@ const CheckoutModal = ({
           if (changed.site_ref !== undefined) {
             applySiteSelection(changed.site_ref, all)
           }
-          if (
-            changed.location_locked !== undefined &&
-            borrowerHint &&
-            (all.destination_type === 'maintenance' ||
-              (all.destination_type === 'incident_repair' &&
-                typeof all.site_ref === 'string' &&
-                all.site_ref.startsWith('incident:')))
-          ) {
-            const raw = changed.location_locked
-              ? borrowerHint.current_expected_return_at || borrowerHint.expected_return_at
-              : borrowerHint.expected_return_at
-            if (raw) {
-              form.setFieldsValue({
-                expected_return_at: clampExpectedReturn(raw, all.checkout_at),
-              })
-            }
-          }
         }}
       >
+        <Form.Item
+          name="asset_ids"
+          label="Thiết bị"
+          rules={[{ required: true, type: 'array', min: 1, message: 'Chọn ít nhất một thiết bị trong kho' }]}
+          extra={assetIds.length > 1 ? 'Các thiết bị được ghi chung một phiếu mượn.' : undefined}
+        >
+          <Select
+            mode="multiple"
+            showSearch
+            optionFilterProp="label"
+            placeholder="Chọn thiết bị trong kho"
+            options={assetOptions}
+            maxTagCount="responsive"
+          />
+        </Form.Item>
+
         <Form.Item name="destination_type" label="Xuất tới" rules={[{ required: true }]}>
           <Select
             options={CHECKOUT_DEST_OPTIONS}
@@ -272,6 +304,9 @@ const CheckoutModal = ({
           <Input />
         </Form.Item>
         <Form.Item name="repair_id" hidden>
+          <Input />
+        </Form.Item>
+        <Form.Item name="incident_id" hidden>
           <Input />
         </Form.Item>
 
@@ -320,7 +355,27 @@ const CheckoutModal = ({
           />
         )}
 
-        {destType === 'maintenance' && borrowerHint && (
+        {destType === 'maintenance' && (
+          <Form.Item
+            name="building_id"
+            label="Công trình"
+            extra={
+              buildingId
+                ? 'Chọn tay — không gắn việc trên Điều phối.'
+                : 'Để trống = lấy theo việc đang làm của người mượn trên Điều phối.'
+            }
+          >
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Theo Điều phối"
+              options={buildings.map((b) => ({ value: b.id, label: b.region ? `${b.name} (${b.region})` : b.name }))}
+            />
+          </Form.Item>
+        )}
+
+        {destType === 'maintenance' && borrowerHint && !buildingId && (
           <Alert
             type="info"
             showIcon
@@ -342,36 +397,33 @@ const CheckoutModal = ({
           />
         )}
 
-        {destType === 'incident_repair' && isIncidentSite && borrowerHint && (
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 12 }}
-            message="Công trình sự cố lấy tự động từ Điều phối theo người mượn"
-            description={
-              <div>
-                <strong>Đang tại:</strong> {borrowerHint.building_name || '—'}
-                {borrowerHint.region ? ` (${borrowerHint.region})` : ''}
-              </div>
-            }
-          />
-        )}
 
         {destType && destType !== 'personal' && (
-          <Form.Item
-            name="location_locked"
-            valuePropName="checked"
-            extra="Thiết bị ở đúng công trình này cho đến khi trả. Người mượn sang công trình khác thì thiết bị không đi theo."
-          >
-            <Checkbox>Cố định tại công trình</Checkbox>
+          <Form.Item name="location_mode" label="Vị trí thiết bị" extra={locationModeHint}>
+            <Select options={LOCATION_MODE_OPTIONS} />
           </Form.Item>
         )}
 
-        <Form.Item name="borrower_id" label="Người mượn" rules={[{ required: true, message: 'Chọn người mượn' }]}>
+        <Form.Item
+          name="borrower_id"
+          label="Người mượn"
+          rules={[{ required: true, message: 'Chọn người mượn' }]}
+          extra={
+            borrower
+              ? borrower.telegram_linked
+                ? 'Người mượn sẽ nhận tin Telegram xác nhận danh sách thiết bị.'
+                : 'Người này chưa liên kết Telegram nên không nhận được tin xác nhận.'
+              : undefined
+          }
+        >
           <Select
             showSearch
             optionFilterProp="label"
-            options={borrowerUsers.map((u) => ({ value: u.id, label: u.full_name || u.username }))}
+            placeholder="Chọn nhân viên kỹ thuật"
+            options={borrowerUsers.map((u) => ({
+              value: u.id,
+              label: `${u.full_name || u.username}${u.employee_code ? ` · ${u.employee_code}` : ''}`,
+            }))}
           />
         </Form.Item>
 
@@ -416,13 +468,7 @@ const CheckoutModal = ({
         )}
 
         <Form.Item name="condition_out" label="Tình trạng bàn giao" initialValue="good">
-          <Select
-            options={[
-              { value: 'good', label: 'Tốt' },
-              { value: 'fair', label: 'Khá' },
-              { value: 'damaged', label: 'Hư hỏng' },
-            ]}
-          />
+          <Select options={CONDITION_OPTIONS} />
         </Form.Item>
         <Form.Item name="handover_notes_out" label="Ghi chú bàn giao">
           <Input.TextArea rows={2} />

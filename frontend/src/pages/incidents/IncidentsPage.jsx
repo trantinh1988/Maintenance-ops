@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
+  Alert,
   Table,
   Tag,
   Button,
-  Card,
+  Grid,
+  Input,
   Select,
   Form,
   Tooltip,
@@ -25,7 +27,6 @@ import dayjs from 'dayjs'
 import api, { getAllPaginatedData } from '../../utils/api'
 import { reportsCacheManager } from '../../utils/reportsCacheManager'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
-import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
 import { ExportMenu, FilterButton, ReloadButton, RowActions } from '../../components/ui'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
 import FilterDateModeControl from '../../components/incidentsRepairs/FilterDateModeControl'
@@ -50,15 +51,30 @@ import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import useIsMobile from '../../hooks/useIsMobile'
 import { useModulePermission } from '../../hooks/useModulePermission'
-import IncidentStatusStrip from './components/IncidentStatusStrip'
+import { incidentKpiKey } from './components/IncidentKpiCards'
 import IncidentFilters from './components/IncidentFilters'
 import IncidentFormDrawer from './components/IncidentFormDrawer'
 import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
 import IncidentsMobileList from './components/mobile/IncidentsMobileList'
-import IncidentWorkBoard, { IncidentViewSwitch } from './components/IncidentWorkBoard'
+import IncidentWorkBoard from './components/IncidentWorkBoard'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
 import { useIncidentKpi } from './hooks/useIncidentKpi'
+import { describeIncidentDeadline } from './incidentBoardModel'
+import {
+  INCIDENT_QUEUE_HINTS,
+  INCIDENT_QUEUE_LABELS,
+  fetchIncidentQueue,
+  toIncidentQueueItem,
+  toIncidentStepItem,
+} from './incidentQueueModel'
+import { useWorkQueue } from '../../components/workQueue/useWorkQueue'
+import PageHeader from '../../components/workQueue/PageHeader'
+import KpiFilterCards from '../../components/workQueue/KpiFilterCards'
+import SummaryList from '../../components/workQueue/SummaryList'
+import SuggestionBar from '../../components/workQueue/SuggestionBar'
+import ViewSwitch from '../../components/workQueue/ViewSwitch'
+import StepQueue from '../../components/workQueue/StepQueue'
 import {
   exportIncidentsListExcel,
   exportIncidentsListPdf,
@@ -68,6 +84,7 @@ import {
 import { generateIncidentCode } from './incidentCode'
 import {
   EMPTY_FILTERS,
+  INCIDENT_ATTENTION_LABELS,
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
   buildYearOptions,
@@ -136,7 +153,14 @@ const IncidentsPage = () => {
   const [filters, setFilters] = useState(() => parseIncidentFiltersFromSearchParams(searchParams))
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
-  const [incidentView, setIncidentView] = useState('board')
+  // Mặc định Hàng đợi; link có bộ lọc (Tổng quan, ?attention=, ?view=list) mở Danh sách
+  const [incidentView, setIncidentView] = useState(() => (
+    ['view', 'attention', 'status', 'start_date', 'building_ids'].some((k) => searchParams.has(k)) ? 'table' : 'queue'
+  ))
+  const { records: queueRecords, loading: queueLoading, reload: reloadQueue } = useWorkQueue(
+    fetchIncidentQueue,
+    incidentView === 'queue',
+  )
   const [boardItems, setBoardItems] = useState([])
   const [boardRounds, setBoardRounds] = useState([])
   const [boardPage, setBoardPage] = useState({ current: 1, pageSize: 6 })
@@ -147,6 +171,10 @@ const IncidentsPage = () => {
   const bypassCacheOnceRef = useRef(false)
   const [filterVisible, setFilterVisible] = useState(false)
   const [exportLoading, setExportLoading] = useState(false)
+  // State giao diện của layout hàng đợi (không ảnh hưởng dữ liệu)
+  const screens = Grid.useBreakpoint()
+  const [queueKeyword, setQueueKeyword] = useState('')
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(['done']))
 
   const [activeOperatingYear, setActiveOperatingYear] = useState(() =>
     parseOperatingYearFromSearchParams(searchParams, getStoredOperatingYear()),
@@ -264,16 +292,20 @@ const IncidentsPage = () => {
       page_size: pageSize,
       cache_ttl: bypassCache ? 0 : 60,
     }
-    if (yearRef.current) params.operating_year = yearRef.current
-    if (f.status && f.status !== 'all') params.status = f.status
+    // Thẻ tồn đọng tính mọi thời điểm (khớp số trên thẻ) → bỏ năm / ngày / trạng thái
+    if (f.attention) params.attention = f.attention
+    else {
+      if (yearRef.current) params.operating_year = yearRef.current
+      if (f.status && f.status !== 'all') params.status = f.status
+      const dateBounds = resolveDateFilterBounds(f)
+      if (dateBounds) {
+        params.start_date = dateBounds.start
+        params.end_date = dateBounds.end
+      }
+    }
     if (f.priority && f.priority !== 'all') params.priority = f.priority
     const buildingIds = resolveBuildingIdsForFilters()
     if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
-    const dateBounds = resolveDateFilterBounds(f)
-    if (dateBounds) {
-      params.start_date = dateBounds.start
-      params.end_date = dateBounds.end
-    }
     if (f.search?.trim()) params.search = f.search.trim()
     return params
   }
@@ -335,6 +367,7 @@ const IncidentsPage = () => {
 
   /** Làm mới danh sách ngay sau tạo/sửa/xóa/chuyển — bỏ cache server */
   const refreshIncidentsList = (page = 1) => {
+    reloadQueue()
     bypassCacheOnceRef.current = true
     setBoardTick((n) => n + 1)
     setPagination((p) => ({ ...p, current: page }))
@@ -422,7 +455,7 @@ const IncidentsPage = () => {
     if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
   }, [searchParams])
 
-  // Deep-link: /incidents?create=1 → mở form ghi nhận sự cố (Quick Action FAB)
+  // Deep-link: /incidents?create=1 → mở form ghi nhận sự cố
   useEffect(() => {
     if (searchParams.get('create') !== '1') return
     if (searchParams.has('id')) return
@@ -908,12 +941,21 @@ const IncidentsPage = () => {
     setFilters({ ...EMPTY_FILTERS })
   }
 
-  const handleSelectStatus = (status) => {
-    setFilters((prev) => ({
-      ...prev,
-      status: status || null,
-    }))
+  /** Bấm thẻ KPI: attention:* lọc việc tồn đọng, status:resolved lọc trong kỳ, period:all bỏ hai lọc này */
+  const handleSelectKpi = (key) => {
+    const current = incidentKpiKey(filters)
+    if (key !== current && key !== 'period:all') setIncidentView((v) => (v === 'queue' ? 'table' : v))
+    setFilters((prev) => {
+      const next = { ...prev, attention: null, status: null }
+      if (key === current || key === 'period:all') return next
+      const [kind, value] = key.split(':')
+      if (kind === 'attention') next.attention = value
+      if (kind === 'status') next.status = value
+      return next
+    })
   }
+
+  const clearAttention = () => setFilters((prev) => ({ ...prev, attention: null }))
 
   const buildIncidentFilterLabels = () => {
     const buildingNames =
@@ -1054,6 +1096,15 @@ const IncidentsPage = () => {
       ),
     },
     {
+      title: 'Hạn xử lý',
+      key: 'deadline',
+      width: 112,
+      render: (_, record) => {
+        const info = describeIncidentDeadline(record)
+        return info ? <span className={`incidents-deadline is-${info.tone}`} title={info.title}>{info.text}</span> : '—'
+      },
+    },
+    {
       title: 'Mức độ',
       dataIndex: 'priority',
       key: 'priority',
@@ -1098,8 +1149,7 @@ const IncidentsPage = () => {
   ]
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
-  const activeStatus =
-    filters.status && filters.status !== 'all' ? filters.status : null
+  const kpiPeriodLabel = kpiMonth ? `T${kpiMonth}/${activeOperatingYear}` : `năm ${activeOperatingYear || ''}`.trim()
 
   const activeFilterCount = useMemo(() => {
     let n = 0
@@ -1108,10 +1158,12 @@ const IncidentsPage = () => {
     if (filters.status && filters.status !== 'all') n += 1
     if (filters.search?.trim()) n += 1
     if (filters.building && filters.building !== 'all') n += 1
+    if (filters.attention) n += 1
     return n
   }, [filters])
 
   const reloadList = () => {
+    reloadQueue()
     setBoardTick((n) => n + 1)
     fetchIncidents(true, pagination.current, pagination.pageSize, true)
     refreshKpi()
@@ -1131,255 +1183,376 @@ const IncidentsPage = () => {
     />
   )
 
-  return (
-    <div className="incidents-page">
-      <Card className="fade-in glass incidents-page-card">
-        <IncidentStatusStrip
-          kpi={kpi}
-          loading={kpiLoading}
-          activeStatus={activeStatus}
-          onSelectStatus={handleSelectStatus}
+  const toggleQueueGroup = (key) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  // ≥ 1200px: chi tiết nằm cạnh hàng đợi; nhỏ hơn hoặc chế độ khác: Drawer
+  const inlineDetail = Boolean(screens.xl) && incidentView === 'queue'
+
+  const attention = kpi?.attention || {}
+  const headline = kpi
+    ? (attention.open
+      ? `${attention.open} sự cố đang mở · ${attention.overdue ?? 0} quá hạn · ${attention.unassigned ?? 0} chưa phân công`
+      : 'Không có sự cố đang mở')
+    : null
+
+  const kpiTiles = [
+    {
+      key: 'attention:open',
+      label: 'Đang mở',
+      value: attention.open,
+      tone: 'neutral',
+      hint: `${attention.pending ?? 0} chờ · ${attention.in_progress ?? 0} đang làm`,
+    },
+    {
+      key: 'attention:unassigned',
+      label: 'Chưa phân công',
+      value: attention.unassigned,
+      tone: attention.unassigned ? 'warning' : 'neutral',
+      hint: 'Chưa có người phụ trách',
+    },
+    {
+      key: 'attention:overdue',
+      label: 'Quá hạn',
+      value: attention.overdue,
+      tone: attention.overdue ? 'danger' : 'neutral',
+      hint: 'Quá giờ hẹn / thời hạn theo mức độ',
+    },
+    {
+      key: 'attention:urgent',
+      label: 'Mức cao / khẩn',
+      value: attention.urgent,
+      tone: attention.urgent ? 'warning' : 'neutral',
+      hint: 'Đang mở, mức Cao hoặc Khẩn cấp',
+    },
+  ]
+
+  const periodTitle = kpiPeriodLabel.charAt(0).toUpperCase() + kpiPeriodLabel.slice(1)
+  const summaryItems = [
+    {
+      key: 'period:all',
+      label: <>{periodTitle}: <b>{kpi?.total ?? 0}</b> phát sinh</>,
+    },
+    {
+      key: 'status:resolved',
+      tone: 'success',
+      label: <><b>{(kpi?.by_status?.resolved || 0) + (kpi?.by_status?.closed || 0)}</b> hoàn thành</>,
+    },
+    {
+      key: 'attention:repeat',
+      chip: true,
+      tone: 'warning',
+      label: `Lặp lại 90 ngày: ${attention.repeat_pairs ?? 0} hệ thống · ${attention.repeat ?? 0} sự cố →`,
+    },
+  ]
+
+  // Hạn xử lý của phiếu đang xem: API chi tiết không trả `deadline` → lấy từ dòng hàng đợi / danh sách
+  const detailRow = selectedIncident?.id
+    ? queueRecords.find((r) => r.id === selectedIncident.id) || incidents.find((r) => r.id === selectedIncident.id)
+    : null
+  const detailDue = selectedIncident
+    ? describeIncidentDeadline(detailRow ? { ...selectedIncident, deadline: detailRow.deadline } : selectedIncident)
+    : null
+
+  const resolveFromDetail = async (incident) => {
+    await handleQuickResolve(incident)
+    if (incident?.id) handleViewDetail({ id: incident.id })
+  }
+
+  const detailPanel = (
+    <IncidentDetailDrawer
+      open={detailOpen}
+      inline={inlineDetail}
+      incident={selectedIncident}
+      due={detailDue}
+      loading={detailLoading}
+      canEdit={canEdit}
+      onClose={() => {
+        setDetailOpen(false)
+        if (!transferOpen) setSelectedIncident(null)
+      }}
+      onEdit={handleEdit}
+      onTransfer={openTransfer}
+      onResolve={resolveFromDetail}
+    />
+  )
+
+  const queueView = (
+    <div className="incidents-queue-layout">
+      <StepQueue
+        items={queueRecords.map((r) => toIncidentStepItem(toIncidentQueueItem(r, {
+          canEdit,
+          onAssign: openTransfer,
+          onResolve: handleQuickResolve,
+        })))}
+        loading={queueLoading}
+        labels={INCIDENT_QUEUE_LABELS}
+        hints={INCIDENT_QUEUE_HINTS}
+        keyword={queueKeyword}
+        collapsed={collapsedGroups}
+        onToggleGroup={toggleQueueGroup}
+        selectedKey={detailOpen ? selectedIncident?.id : null}
+        columns={['Sự cố', 'Tiến độ', 'Phụ trách · nhân viên', 'Hạn xử lý']}
+        emptyText="Không có sự cố đang mở"
+        onOpen={handleViewDetail}
+      />
+      {inlineDetail && detailPanel}
+    </div>
+  )
+
+  const boardView = (
+    <section className="incidents-view-card">
+      <p className="incidents-view-hint">
+        Công trình đang xử lý nằm trên. Mở dòng để xem đủ phiếu — phiếu đã xử lý trước có màu tím.
+      </p>
+      <Spin spinning={boardLoading}>
+        <IncidentWorkBoard
+          items={boardItems}
+          rounds={boardRounds}
+          loading={boardLoading}
+          page={boardPage.current}
+          pageSize={boardPage.pageSize}
+          onPageChange={(nextPage, nextSize) => {
+            setBoardPage({ current: nextPage, pageSize: nextSize || boardPage.pageSize })
+          }}
+          compact={isMobile}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onView={handleViewDetail}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          onResolve={handleQuickResolve}
+          onResolveAll={handleQuickResolveMany}
+          onExportBuilding={handleExportBuilding}
         />
+      </Spin>
+    </section>
+  )
 
-        <div className="iwb-switch-row">
-          <IncidentViewSwitch value={incidentView} onChange={setIncidentView} />
-          <span className="iwb-switch-hint">
-            {incidentView === 'board'
-              ? 'Công trình đang xử lý nằm trên. Mở dòng để xem đủ phiếu — phiếu đã xử lý trước có màu tím.'
-              : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
-          </span>
-        </div>
+  const listView = isMobile ? (
+    <section className="incidents-view-card">
+      <Spin spinning={loading}>
+        <IncidentsMobileList
+          items={incidents}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onView={handleViewDetail}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          onQuickResolve={handleQuickResolve}
+        />
+      </Spin>
+      {paginationBar}
+    </section>
+  ) : (
+    <section className="incidents-view-card">
+      <Table
+        className="incidents-page-table"
+        columns={columns}
+        dataSource={incidents}
+        rowKey="id"
+        loading={loading}
+        sticky={{ offsetHeader: 64 }}
+        pagination={false}
+        tableLayout="fixed"
+        scroll={{ x: 1230 }}
+        rowClassName={(record) => (describeIncidentDeadline(record)?.tone === 'danger' ? 'incidents-row-overdue' : '')}
+        onRow={(record) => ({
+          onClick: () => handleViewDetail(record),
+        })}
+        locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
+      />
+      {paginationBar}
+    </section>
+  )
 
-        {isMobile ? (
-          <>
-            <div className="mnt-m-toolbar">
-              <div className="mnt-m-toolbar-row">
-                {canCreate && (
-                  <Tooltip title="Thêm">
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={handleCreate}
-                      className="mnt-m-btn-icon mnt-m-btn-add"
-                      aria-label="Thêm"
-                    />
-                  </Tooltip>
-                )}
-                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                    Lọc
-                  </Button>
-                </Badge>
-                <Select
-                  value={activeOperatingYear}
-                  onChange={setActiveOperatingYear}
-                  style={{ minWidth: 96, flex: '0 0 auto' }}
-                  options={yearOptions}
-                />
-                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                  <Tooltip title="Làm mới">
-                    <Button
-                      icon={<ReloadOutlined />}
-                      onClick={reloadList}
-                      className="mnt-m-btn-icon mnt-m-btn-reload"
-                      aria-label="Làm mới"
-                    />
-                  </Tooltip>
-                  <ExportMenuButton
-                    iconOnly
-                    onPrint={() => handleExportIncidents('print')}
-                    onExcel={() => handleExportIncidents('excel')}
-                    onPdf={() => handleExportIncidents('pdf')}
-                    loading={exportLoading}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <MaintenanceFilterDrawer
-              open={filterOpen}
-              onClose={() => setFilterOpen(false)}
-              activeCount={activeFilterCount}
-              onClear={handleResetFilters}
-            >
-              <div className="mnt-m-filter-field">
-                <label>Thời gian</label>
-                <FilterDateModeControl
-                  compact
-                  size="middle"
-                  dateMode={filters.dateMode || 'day'}
-                  filterDate={filters.filterDate}
-                  filterMonth={filters.filterMonth}
-                  onChange={handleFilterChange}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Từ khóa</label>
-                <FilterKeywordSuggest
-                  value={filters.search}
-                  options={keywordSuggestOptions}
-                  placeholder="Mã sự cố / công trình / người phụ trách / nhân viên"
-                  onCommit={(value) => handleFilterChange('search', value || '')}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Mức độ</label>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="Chọn mức độ"
-                  allowClear
-                  value={filters.priority}
-                  onChange={(value) => handleFilterChange('priority', value)}
-                  options={[{ value: 'all', label: 'Tất cả' }, ...PRIORITY_OPTIONS]}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Trạng thái</label>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="Chọn trạng thái"
-                  allowClear
-                  value={filters.status}
-                  onChange={(value) => handleFilterChange('status', value)}
-                  options={[{ value: 'all', label: 'Tất cả' }, ...STATUS_OPTIONS]}
-                />
-              </div>
-            </MaintenanceFilterDrawer>
-
-            {incidentView === 'board' ? (
-              <Spin spinning={boardLoading}>
-                <IncidentWorkBoard
-                  items={boardItems}
-                  rounds={boardRounds}
-                  loading={boardLoading}
-                  page={boardPage.current}
-                  pageSize={boardPage.pageSize}
-                  onPageChange={(nextPage, nextSize) => {
-                    setBoardPage({ current: nextPage, pageSize: nextSize || boardPage.pageSize })
-                  }}
-                  compact
-                  canEdit={canEdit}
-                  canDelete={canDelete}
-                  onView={handleViewDetail}
-                  onEdit={handleEdit}
-                  onDelete={handleDelete}
-                  onResolve={handleQuickResolve}
-                  onResolveAll={handleQuickResolveMany}
-                  onExportBuilding={handleExportBuilding}
-                />
-              </Spin>
-            ) : (
-              <>
-                <Spin spinning={loading}>
-                  <IncidentsMobileList
-                    items={incidents}
-                    canEdit={canEdit}
-                    canDelete={canDelete}
-                    onView={handleViewDetail}
-                    onEdit={handleEdit}
-                    onDelete={handleDelete}
-                    onQuickResolve={handleQuickResolve}
-                  />
-                </Spin>
-                {paginationBar}
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <ModuleActionBar
-              left={(
-                <>
-                  {canCreate && (
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={handleCreate}
-                    >
-                      Ghi nhận sự cố
-                    </Button>
-                  )}
-                </>
-              )}
-              center={(
-                <>
-                  <span className="ui-toolbar-count">Năm:</span>
-                  <Select
-                    value={activeOperatingYear}
-                    onChange={setActiveOperatingYear}
-                    style={{ minWidth: 130 }}
-                    options={yearOptions}
-                  />
-                </>
-              )}
-              right={(
-                <>
-                  <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
-                  <ReloadButton onClick={reloadList} />
-                  <ExportMenu
-                    loading={exportLoading}
-                    items={[
-                      { key: 'excel', label: 'Xuất Excel', onClick: () => handleExportIncidents('excel') },
-                      { key: 'pdf', label: 'Xuất PDF', onClick: () => handleExportIncidents('pdf') },
-                      { key: 'print', label: 'In', onClick: () => handleExportIncidents('print') },
-                    ]}
-                  />
-                </>
-              )}
+  const mobileToolbar = (
+    <div className="mnt-m-toolbar">
+      <div className="mnt-m-toolbar-row">
+        {canCreate && (
+          <Tooltip title="Thêm">
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={handleCreate}
+              className="mnt-m-btn-icon mnt-m-btn-add"
+              aria-label="Thêm"
             />
-
-            <IncidentFilters
-              visible={filterVisible}
-              filters={filters}
-              keywordOptions={keywordSuggestOptions}
-              onFilterChange={handleFilterChange}
-              onReset={handleResetFilters}
-            />
-
-            {incidentView === 'board' ? (
-              <Spin spinning={boardLoading}>
-                <IncidentWorkBoard
-                  items={boardItems}
-                  rounds={boardRounds}
-                  loading={boardLoading}
-                  page={boardPage.current}
-                  pageSize={boardPage.pageSize}
-                  onPageChange={(nextPage, nextSize) => {
-                    setBoardPage({ current: nextPage, pageSize: nextSize || boardPage.pageSize })
-                  }}
-                  canEdit={canEdit}
-                  canDelete={canDelete}
-                  onView={handleViewDetail}
-                  onEdit={handleEdit}
-                  onDelete={handleDelete}
-                  onResolve={handleQuickResolve}
-                  onResolveAll={handleQuickResolveMany}
-                  onExportBuilding={handleExportBuilding}
-                />
-              </Spin>
-            ) : (
-              <>
-                <Table
-                  className="incidents-page-table"
-                  columns={columns}
-                  dataSource={incidents}
-                  rowKey="id"
-                  loading={loading}
-                  sticky={{ offsetHeader: 64 }}
-                  pagination={false}
-                  tableLayout="fixed"
-                  scroll={{ x: 1120 }}
-                  onRow={(record) => ({
-                    onClick: () => handleViewDetail(record),
-                  })}
-                  locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
-                />
-                {paginationBar}
-              </>
-            )}
-          </>
+          </Tooltip>
         )}
-      </Card>
+        <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+          <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+            Lọc
+          </Button>
+        </Badge>
+        <Select
+          value={activeOperatingYear}
+          onChange={setActiveOperatingYear}
+          style={{ minWidth: 96, flex: '0 0 auto' }}
+          options={yearOptions}
+        />
+        <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+          <Tooltip title="Làm mới">
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={reloadList}
+              className="mnt-m-btn-icon mnt-m-btn-reload"
+              aria-label="Làm mới"
+            />
+          </Tooltip>
+          <ExportMenuButton
+            iconOnly
+            onPrint={() => handleExportIncidents('print')}
+            onExcel={() => handleExportIncidents('excel')}
+            onPdf={() => handleExportIncidents('pdf')}
+            loading={exportLoading}
+          />
+        </div>
+      </div>
+    </div>
+  )
+
+  const desktopActions = (
+    <>
+      <span className="ui-toolbar-count">Năm</span>
+      <Select
+        value={activeOperatingYear}
+        onChange={setActiveOperatingYear}
+        style={{ minWidth: 110 }}
+        options={yearOptions}
+      />
+      <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
+      <ReloadButton onClick={reloadList} />
+      <ExportMenu
+        loading={exportLoading}
+        items={[
+          { key: 'excel', label: 'Xuất Excel', onClick: () => handleExportIncidents('excel') },
+          { key: 'pdf', label: 'Xuất PDF', onClick: () => handleExportIncidents('pdf') },
+          { key: 'print', label: 'In', onClick: () => handleExportIncidents('print') },
+        ]}
+      />
+      {canCreate && (
+        <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
+          Ghi nhận sự cố
+        </Button>
+      )}
+    </>
+  )
+
+  return (
+    <div className="incidents-page fade-in">
+      <PageHeader headline={headline} actions={isMobile ? null : desktopActions}>
+        {isMobile && mobileToolbar}
+      </PageHeader>
+
+      {isMobile ? (
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={activeFilterCount}
+          onClear={handleResetFilters}
+        >
+          <div className="mnt-m-filter-field">
+            <label>Thời gian</label>
+            <FilterDateModeControl
+              compact
+              size="middle"
+              dateMode={filters.dateMode || 'day'}
+              filterDate={filters.filterDate}
+              filterMonth={filters.filterMonth}
+              onChange={handleFilterChange}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Từ khóa</label>
+            <FilterKeywordSuggest
+              value={filters.search}
+              options={keywordSuggestOptions}
+              placeholder="Mã sự cố / công trình / người phụ trách / nhân viên"
+              onCommit={(value) => handleFilterChange('search', value || '')}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Mức độ</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn mức độ"
+              allowClear
+              value={filters.priority}
+              onChange={(value) => handleFilterChange('priority', value)}
+              options={[{ value: 'all', label: 'Tất cả' }, ...PRIORITY_OPTIONS]}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Trạng thái</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn trạng thái"
+              allowClear
+              value={filters.status}
+              onChange={(value) => handleFilterChange('status', value)}
+              options={[{ value: 'all', label: 'Tất cả' }, ...STATUS_OPTIONS]}
+            />
+          </div>
+        </MaintenanceFilterDrawer>
+      ) : (
+        <IncidentFilters
+          visible={filterVisible}
+          filters={filters}
+          keywordOptions={keywordSuggestOptions}
+          onFilterChange={handleFilterChange}
+          onReset={handleResetFilters}
+        />
+      )}
+
+      <KpiFilterCards
+        items={kpiTiles}
+        loading={kpiLoading && !kpi}
+        activeKey={incidentKpiKey(filters)}
+        onSelect={handleSelectKpi}
+      />
+
+      <SummaryList items={summaryItems} activeKey={incidentKpiKey(filters)} onSelect={handleSelectKpi} />
+
+      {filters.attention && (
+        <Alert
+          type="info"
+          showIcon
+          className="incidents-attention-alert"
+          message={`Đang xem: ${INCIDENT_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / ngày / trạng thái.`}
+          action={<Button size="small" onClick={clearAttention}>Bỏ lọc</Button>}
+        />
+      )}
+
+      {/* Gợi ý phân công — giai đoạn sau */}
+      <SuggestionBar visible={false} />
+
+      <ViewSwitch
+        value={incidentView}
+        onChange={setIncidentView}
+        options={[
+          { label: 'Hàng đợi', value: 'queue' },
+          { label: 'Theo công trình', value: 'board' },
+          { label: 'Danh sách', value: 'table' },
+        ]}
+        extra={incidentView === 'queue' ? (
+          <Input.Search
+            allowClear
+            placeholder="Tìm mã / công trình / người phụ trách…"
+            value={queueKeyword}
+            onChange={(e) => setQueueKeyword(e.target.value)}
+            aria-label="Tìm sự cố trong hàng đợi"
+          />
+        ) : null}
+      />
+
+      {incidentView === 'queue' ? queueView : incidentView === 'board' ? boardView : listView}
 
       <IncidentFormDrawer
         open={formOpen}
@@ -1404,18 +1577,7 @@ const IncidentsPage = () => {
         onSaved={handleIncidentSaved}
       />
 
-      <IncidentDetailDrawer
-        open={detailOpen}
-        incident={selectedIncident}
-        loading={detailLoading}
-        canEdit={canEdit}
-        onClose={() => {
-          setDetailOpen(false)
-          if (!transferOpen) setSelectedIncident(null)
-        }}
-        onEdit={handleEdit}
-        onTransfer={openTransfer}
-      />
+      {!inlineDetail && detailPanel}
 
       <IncidentTransferModal
         open={transferOpen}

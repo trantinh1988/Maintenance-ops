@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Alert,
   Button,
   Checkbox,
   DatePicker,
@@ -8,14 +9,21 @@ import {
   Image,
   Input,
   Modal,
+  Segmented,
   Select,
-  Space,
   Tag,
   Upload,
   message,
 } from 'antd'
 import { Link } from 'react-router-dom'
-import { CameraOutlined, DeleteOutlined, DownloadOutlined, SwapOutlined } from '@ant-design/icons'
+import {
+  CameraOutlined,
+  CheckCircleFilled,
+  DeleteOutlined,
+  DownloadOutlined,
+  ExportOutlined,
+  SwapOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../hooks/useIsMobile'
 import {
@@ -29,98 +37,54 @@ import {
   updateStaffTaskStatus,
   uploadWorkPhoto,
 } from './api'
-import { PHOTO_PHASES, PROJECT_STATUS_ACTIONS, ROLE_LABELS, SOURCE_META, displayStatus } from './constants'
-
-const STATUS_ACTIONS = [
-  { value: 'assigned', label: 'Chờ thực hiện' },
-  { value: 'in_progress', label: 'Đang làm' },
-  { value: 'done', label: 'Hoàn thành' },
-]
-
-function focusDay(task, dayKey) {
-  if (!task) return ''
-  const today = dayjs().format('YYYY-MM-DD')
-  if (dayKey === 'today') return today
-  if (/^\d{4}-\d{2}-\d{2}$/.test(dayKey || '')) return dayKey
-  const days = [...new Set([
-    ...(task.work_dates || []),
-    ...Object.keys(task.executors_by_date || {}),
-  ])].filter(Boolean).sort()
-  if (dayKey === 'later') {
-    const horizon = dayjs().add(14, 'day').format('YYYY-MM-DD')
-    return days.find((day) => day > horizon) || days[days.length - 1] || ''
-  }
-  if (dayKey === 'unstaffed') return ''
-  if (dayKey === 'overdue' || dayKey === 'past') {
-    return [...days].reverse().find((day) => day < today) || days[0] || ''
-  }
-  if (days.includes(today)) return today
-  return days.find((day) => day >= today) || days[days.length - 1] || ''
-}
-
-function formatRange(task, dayKey) {
-  if (dayKey === 'unstaffed') {
-    const start = task.start_at ? dayjs(task.start_at) : null
-    const due = task.due_at ? dayjs(task.due_at) : null
-    const span = start && due
-      ? `${start.format('DD/MM/YYYY')} → ${due.format('DD/MM/YYYY')}`
-      : due
-        ? `đến ${due.format('DD/MM/YYYY')}`
-        : ''
-    return span
-      ? `Trong hạn ${span}. Tuần này chưa phân công theo ngày.`
-      : 'Tuần này chưa phân công theo ngày.'
-  }
-  const focus = focusDay(task, dayKey)
-  if (focus) return `Ngày phân công: ${dayjs(focus).format('DD/MM/YYYY')}`
-  const dates = [...(task.work_dates || [])].filter(Boolean).sort()
-  if (dates.length) {
-    const shown = dates.slice(0, 8).map((day) => dayjs(day).format('DD/MM'))
-    const extra = dates.length - shown.length
-    const label = extra > 0 ? `${shown.join(', ')} +${extra}` : shown.join(', ')
-    return `Ngày phân công: ${label}`
-  }
-  const start = task.start_at ? dayjs(task.start_at) : null
-  const due = task.due_at ? dayjs(task.due_at) : null
-  if (start && due) return `${start.format('DD/MM/YYYY HH:mm')} → ${due.format('DD/MM/YYYY HH:mm')}`
-  if (start) return start.format('DD/MM/YYYY HH:mm')
-  if (due) return `Hạn ${due.format('DD/MM/YYYY HH:mm')}`
-  return 'Chưa xếp ngày'
-}
-
-function ExecutorByDay({ task, dayKey }) {
-  if (dayKey === 'unstaffed') {
-    return <div>Người thực hiện: Chưa phân công theo ngày trong tuần này</div>
-  }
-  const byDate = task.executors_by_date || {}
-  const focus = focusDay(task, dayKey)
-  const days = focus ? (byDate[focus] ? [focus] : []) : Object.keys(byDate).sort()
-  if (focus && !days.length) {
-    return <div>Người thực hiện {dayjs(focus).format('DD/MM/YYYY')}: Chưa phân công theo ngày</div>
-  }
-  if (!days.length) return <div>Người thực hiện: Chưa phân công theo ngày</div>
-  return (
-    <div>
-      {days.map((day) => (
-        <div key={day}>
-          Người thực hiện {dayjs(day).format('DD/MM/YYYY')}: {(byDate[day] || []).join(', ')}
-        </div>
-      ))}
-    </div>
-  )
-}
+import OvertimePanel from './components/OvertimePanel'
+import {
+  OT_PHOTO_PHASES,
+  PHOTO_PHASES,
+  PROJECT_STATUS_ACTIONS,
+  ROLE_LABELS,
+  STATUS_ACTIONS,
+  displayStatus,
+  sourceMeta,
+} from './constants'
+import {
+  WEEKDAYS,
+  executorsOn,
+  isIsoDay,
+  isOpenTask,
+  lastWorkDay,
+  scheduleInfo,
+  todayKey,
+  workDates,
+} from './taskModel'
 
 const PHOTO_BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
-function photoStamp(photo) {
-  const raw = photo?.created_at || photo?.taken_at
-  if (!raw) return ''
-  const at = dayjs(raw)
-  return at.isValid() ? at.format('DD/MM/YYYY - HH:mm:ss') : ''
+/** Ngày mở sẵn khi vào chi tiết: ngày bấm trên lịch, hôm nay, ngày làm kế tiếp hoặc ngày cuối. */
+function initialDay(task, dayKey) {
+  const today = todayKey()
+  if (isIsoDay(dayKey)) return dayKey
+  const dates = workDates(task)
+  if (dayKey === 'overdue') return [...dates].reverse().find((day) => day < today) || dates[0] || today
+  if (dates.includes(today)) return today
+  return dates.find((day) => day >= today) || dates[dates.length - 1] || today
 }
 
-function phaseLabel(photo) {
-  return PHOTO_PHASES.find((item) => item.value === photo?.phase)?.label || photo?.phase || ''
+function photoStamp(photo) {
+  const at = dayjs(photo?.created_at || photo?.taken_at)
+  return at.isValid() ? at.format('DD/MM/YYYY HH:mm:ss') : ''
+}
+
+const phaseLabel = (photo) => [...PHOTO_PHASES, ...OT_PHOTO_PHASES].find((item) => item.value === photo?.phase)?.label || photo?.phase || ''
+
+function rangeText(task) {
+  const start = task.start_at ? dayjs(task.start_at) : null
+  const due = task.due_at ? dayjs(task.due_at) : null
+  if (start && due) return `${start.format('DD/MM/YYYY')} → ${due.format('DD/MM/YYYY')}`
+  if (start) return `Từ ${start.format('DD/MM/YYYY')}`
+  if (due) return `Hạn ${due.format('DD/MM/YYYY')}`
+  return 'Chưa có thời gian'
 }
 
 function PhotoTile({ photo, onOpen, onDelete }) {
@@ -142,18 +106,73 @@ function PhotoTile({ photo, onOpen, onDelete }) {
   }, [photo.id])
 
   return (
-    <figure className="task-photo-tile">
-      {src ? <img src={src} alt={photo.caption || 'Ảnh hiện trường'} onClick={() => onOpen(photo)} /> : <div style={{ height: 110 }} />}
+    <figure className="task-photo">
+      <button type="button" className="task-photo__img" onClick={() => onOpen(photo)} aria-label="Xem ảnh">
+        {src ? <img src={src} alt={photo.caption || 'Ảnh hiện trường'} /> : null}
+      </button>
       <figcaption>
-        {photoStamp(photo) ? <div>{photoStamp(photo)}</div> : null}
-        <div>{PHOTO_PHASES.find((item) => item.value === photo.phase)?.label || photo.phase}</div>
-        <div>{photo.uploaded_by_name || '—'}</div>
-        {photo.caption ? <div>{photo.caption}</div> : null}
-        {onDelete ? (
-          <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => onDelete(photo)} />
-        ) : null}
+        <b>{phaseLabel(photo)}</b>
+        <span>{dayjs(photo.created_at || photo.taken_at).format('HH:mm')} · {photo.uploaded_by_name || '—'}</span>
+        {photo.caption ? <span className="task-photo__caption">{photo.caption}</span> : null}
       </figcaption>
+      {onDelete ? (
+        <Button
+          className="task-photo__delete"
+          size="small"
+          type="text"
+          danger
+          icon={<DeleteOutlined />}
+          aria-label="Xóa ảnh"
+          onClick={() => Modal.confirm({
+            title: 'Xóa ảnh này?',
+            okText: 'Xóa',
+            okButtonProps: { danger: true },
+            cancelText: 'Hủy',
+            onOk: () => onDelete(photo),
+          })}
+        />
+      ) : null}
     </figure>
+  )
+}
+
+function DayStrip({ days, selected, scheduled, doneDays, noteDays, photoDays, onSelect }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const node = ref.current?.querySelector('.is-selected')
+    node?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+  }, [selected])
+  const today = todayKey()
+  return (
+    <div className="task-daystrip" ref={ref} role="listbox" aria-label="Chọn ngày">
+      {days.map((day) => {
+        const date = dayjs(day)
+        return (
+          <button
+            key={day}
+            type="button"
+            role="option"
+            aria-selected={day === selected}
+            className={[
+              'task-daystrip__day',
+              day === selected && 'is-selected',
+              day === today && 'is-today',
+              doneDays[day] && 'is-done',
+              !scheduled.has(day) && 'is-off',
+            ].filter(Boolean).join(' ')}
+            onClick={() => onSelect(day)}
+          >
+            <span>{day === today ? 'Hôm nay' : WEEKDAYS[date.day()]}</span>
+            <strong>{date.format('DD/MM')}</strong>
+            <span className="task-daystrip__marks">
+              {doneDays[day] ? <CheckCircleFilled className="is-done" /> : null}
+              {noteDays[day] ? <i className="is-note" /> : null}
+              {photoDays[day] ? <i className="is-photo" /> : null}
+            </span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -164,121 +183,99 @@ export default function TaskDetailDrawer({
   onClose,
   assignees,
   currentUserId,
-  viewerOwns = false,
-  canEdit,
+  canAct = false,
+  canManage = false,
   onChanged,
 }) {
   const isMobile = useIsMobile()
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState('')
   const [savedNotes, setSavedNotes] = useState({})
   const [doneDays, setDoneDays] = useState({})
   const [drafts, setDrafts] = useState({})
-  const [pendingStatus, setPendingStatus] = useState('')
+  const [photos, setPhotos] = useState([])
+  const [selectedDay, setSelectedDay] = useState(todayKey())
+  const [phase, setPhase] = useState('during')
+  const [caption, setCaption] = useState('')
+  const [uploading, setUploading] = useState(0)
   const [handoverOpen, setHandoverOpen] = useState(false)
   const [recipientId, setRecipientId] = useState(null)
   const [reason, setReason] = useState('')
   const [handoverNote, setHandoverNote] = useState('')
-  const [photos, setPhotos] = useState([])
-  const [photoDate, setPhotoDate] = useState(() => dayjs())
-  const [phase, setPhase] = useState('during')
-  const [caption, setCaption] = useState('')
   const [viewer, setViewer] = useState(null)
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
+  const uploadChain = useRef(Promise.resolve())
+  const pendingUploads = useRef(0)
   viewerRef.current = viewer
 
-  const focusedDay = focusDay(task, dayKey)
-  const scheduleKey = [...(task?.work_dates || [])].join(',')
-
-  const noteDay = photoDate.format('YYYY-MM-DD')
-  const note = Object.prototype.hasOwnProperty.call(drafts, noteDay) ? drafts[noteDay] : (savedNotes[noteDay] || '')
+  const taskId = task?.id
+  const sourceType = task?.source_type
+  const sourceId = task?.source_id
+  const startDay = task ? initialDay(task, dayKey) : ''
 
   useEffect(() => {
+    setDrafts({})
+    setCaption('')
     setHandoverOpen(false)
+    setRecipientId(null)
     setReason('')
     setHandoverNote('')
-    setRecipientId(null)
-    if (focusedDay) {
-      setPhotoDate(dayjs(focusedDay))
-      return
-    }
-    const dates = scheduleKey ? scheduleKey.split(',') : []
-    if (!dates.length) return
-    const today = dayjs().format('YYYY-MM-DD')
-    const next = dates.includes(today) ? today : (dates.find((day) => day >= today) || dates[dates.length - 1])
-    setPhotoDate(dayjs(next))
-  }, [focusedDay, scheduleKey, task?.id, task?.progress_note])
+  }, [taskId])
 
   useEffect(() => {
-    if (!open || !task) return undefined
-    let alive = true
-    fetchWorkPhotos(task.source_type, task.source_id)
-      .then((rows) => {
-        if (alive) setPhotos(rows)
-      })
-      .catch(() => {
-        if (alive) setPhotos([])
-      })
-    return () => {
-      alive = false
-    }
-  }, [open, task])
+    if (startDay) setSelectedDay(startDay)
+  }, [startDay, taskId])
 
   useEffect(() => {
-    if (!open || !task) return undefined
+    if (!open || !sourceType || !sourceId) return undefined
     let alive = true
-    fetchDailyNotes(task.source_type, task.source_id)
+    fetchWorkPhotos(sourceType, sourceId)
+      .then((rows) => alive && setPhotos(rows))
+      .catch(() => alive && setPhotos([]))
+    fetchDailyNotes(sourceType, sourceId)
       .then((rows) => {
         if (!alive) return
-        const next = {}
+        const notes = {}
         const marked = {}
         rows.forEach((row) => {
           const day = String(row.work_date || '').slice(0, 10)
           if (!day) return
-          next[day] = row.body || ''
+          notes[day] = row.body || ''
           if (row.done) marked[day] = true
         })
-        setSavedNotes(next)
+        setSavedNotes(notes)
         setDoneDays(marked)
       })
       .catch(() => {
-        if (alive) {
-          setSavedNotes({})
-          setDoneDays({})
-        }
+        if (!alive) return
+        setSavedNotes({})
+        setDoneDays({})
       })
     return () => {
       alive = false
     }
-  }, [open, task?.id, task?.source_id, task?.source_type])
+  }, [open, sourceType, sourceId])
 
-  useEffect(() => {
-    setDrafts({})
-  }, [task?.id])
-
-  const grouped = useMemo(() => {
-    const map = new Map()
+  const photosByDay = useMemo(() => {
+    const map = {}
     photos.forEach((photo) => {
       const day = String(photo.work_date || '').slice(0, 10)
       if (!day) return
-      const list = map.get(day) || []
-      if (!list.some((item) => item.id === photo.id)) list.push(photo)
-      map.set(day, list)
+      if (!map[day]) map[day] = []
+      map[day].push(photo)
     })
-    return Array.from(map.entries()).sort((left, right) => left[0].localeCompare(right[0]))
+    return map
   }, [photos])
 
   const orderedPhotos = useMemo(
-    () => grouped.flatMap(([, items]) => items),
-    [grouped],
+    () => Object.keys(photosByDay).sort().flatMap((day) => photosByDay[day]),
+    [photosByDay],
   )
 
   const closeViewer = () => {
     viewerGen.current += 1
     setViewer((current) => {
-      current?.urls.forEach((url) => {
-        if (url) URL.revokeObjectURL(url)
-      })
+      current?.urls.forEach((url) => url && URL.revokeObjectURL(url))
       return null
     })
   }
@@ -289,177 +286,217 @@ export default function TaskDetailDrawer({
 
   useEffect(() => () => {
     viewerGen.current += 1
-    viewerRef.current?.urls.forEach((url) => {
-      if (url) URL.revokeObjectURL(url)
-    })
+    viewerRef.current?.urls.forEach((url) => url && URL.revokeObjectURL(url))
   }, [])
 
   if (!task) return null
-  const source = SOURCE_META[task.source_type] || { label: task.source_label, color: '#1677ff' }
-  const workDates = [...(task.work_dates || [])].filter(Boolean)
-  const projectTask = task.source_type === 'project'
+
+  const today = todayKey()
+  const source = sourceMeta(task.source_type, task.source_label)
   const status = displayStatus(task)
+  const dates = workDates(task)
+  const scheduled = new Set(dates)
+  const projectTask = task.source_type === 'project'
+  const openTask = isOpenTask(task)
+  const executorView = task.viewer_role === 'executor'
   const statusActions = projectTask ? PROJECT_STATUS_ACTIONS : STATUS_ACTIONS
   const currentStatus = projectTask ? task.source_status : task.status
-  const openTask = task.status === 'assigned' || task.status === 'in_progress'
-  const canChangeStatus = projectTask
+  const canChangeStatus = canAct && (projectTask
     ? statusActions.some((item) => item.value === task.source_status)
-    : openTask || task.status === 'done'
-  const executorView = task.viewer_role === 'executor'
-  const mine = !executorView && (viewerOwns || Number(task.assignee_id) === Number(currentUserId))
-  const canOperate = !executorView && (mine || canEdit)
+    : openTask || task.status === 'done')
+  const canWriteNote = canAct && (openTask || canManage)
+  const canUpload = canAct && (openTask || canManage)
+  const canMarkDay = canAct && openTask && selectedDay <= today && (!dates.length || scheduled.has(selectedDay))
+  const info = scheduleInfo(task, today)
 
-  const canWriteNote = canOperate && (openTask || canChangeStatus)
-  const todayKey = dayjs().format('YYYY-MM-DD')
-  const sortedDates = [...workDates].sort()
-  const lastWorkDay = sortedDates[sortedDates.length - 1] || ''
-  const dayOnSchedule = dayKey === 'unstaffed'
-    ? sortedDates.includes(noteDay)
-    : (!sortedDates.length || sortedDates.includes(noteDay))
-  const canMarkDay = canOperate && openTask && noteDay <= todayKey && dayOnSchedule
-  const dayDone = Boolean(doneDays[noteDay])
-  const otherDays = [...new Set([...Object.keys(savedNotes), ...Object.keys(doneDays)])]
-    .filter((day) => day !== noteDay && (savedNotes[day] || doneDays[day]))
-    .sort()
+  const noteDays = Object.fromEntries(Object.entries(savedNotes).filter(([, body]) => body))
+  const photoDays = Object.fromEntries(Object.keys(photosByDay).map((day) => [day, true]))
+  const stripDays = [...new Set([...dates, ...Object.keys(noteDays), ...Object.keys(doneDays), ...Object.keys(photoDays)])].sort()
+  const hasDraft = Object.prototype.hasOwnProperty.call(drafts, selectedDay)
+  const note = hasDraft ? drafts[selectedDay] : (savedNotes[selectedDay] || '')
+  const noteDirty = hasDraft && drafts[selectedDay] !== (savedNotes[selectedDay] || '')
+  const dirtyDays = Object.keys(drafts).filter((day) => drafts[day] !== (savedNotes[day] || ''))
+  const dayPhotos = photosByDay[selectedDay] || []
+  const crew = executorsOn(task, selectedDay)
+  const history = stripDays
+    .filter((day) => day !== selectedDay && (noteDays[day] || doneDays[day] || photoDays[day]))
+    .reverse()
+
+  const requestClose = () => {
+    if (!dirtyDays.length) {
+      onClose()
+      return
+    }
+    Modal.confirm({
+      title: 'Ghi chú chưa lưu',
+      content: `Bạn có ghi chú chưa lưu (${dirtyDays.map((day) => dayjs(day).format('DD/MM')).join(', ')}). Đóng sẽ bỏ các thay đổi này.`,
+      okText: 'Bỏ thay đổi',
+      okButtonProps: { danger: true },
+      cancelText: 'Ở lại',
+      onOk: onClose,
+    })
+  }
+
+  const reloadPhotos = async () => {
+    setPhotos(await fetchWorkPhotos(task.source_type, task.source_id))
+  }
+
+  const persistNote = async (day, body) => {
+    const saved = await saveDailyNote({ sourceType: task.source_type, sourceId: task.source_id, workDate: day, body })
+    setSavedNotes((current) => ({ ...current, [day]: saved?.body || '' }))
+    setDrafts((current) => {
+      const next = { ...current }
+      delete next[day]
+      return next
+    })
+  }
+
+  const saveNote = async () => {
+    if (!canWriteNote || saving) return
+    setSaving('note')
+    try {
+      await persistNote(selectedDay, note)
+      message.success('Đã lưu ghi chú ngày này')
+      onChanged()
+    } catch (err) {
+      message.error(errorText(err, 'Không lưu được ghi chú'))
+    } finally {
+      setSaving('')
+    }
+  }
 
   const applyDayMark = async (done) => {
-    if (saving) return
-    setSaving(true)
+    setSaving('day')
     try {
+      if (noteDirty) await persistNote(selectedDay, note)
       const saved = await markWorkDay({
         sourceType: task.source_type,
         sourceId: task.source_id,
-        workDate: noteDay,
+        workDate: selectedDay,
         done,
       })
       setDoneDays((current) => {
         const next = { ...current }
-        if (saved?.done) next[noteDay] = true
-        else delete next[noteDay]
+        if (saved?.done) next[selectedDay] = true
+        else delete next[selectedDay]
         return next
       })
-      if (saved?.body !== undefined) {
-        setSavedNotes((current) => ({ ...current, [noteDay]: saved.body || '' }))
-      }
+      if (saved?.body !== undefined) setSavedNotes((current) => ({ ...current, [selectedDay]: saved.body || '' }))
       if (saved?.task) {
-        message.success('Đã xác nhận đã làm ngày này và hoàn thành phiếu')
+        message.success('Đã làm ngày cuối, phiếu đã hoàn thành')
         onChanged(saved.task)
       } else {
         message.success(done ? 'Đã xác nhận đã làm ngày này' : 'Đã bỏ đánh dấu ngày này')
         onChanged()
       }
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không đánh dấu được ngày này')
+      message.error(errorText(err, 'Không đánh dấu được ngày này'))
     } finally {
-      setSaving(false)
+      setSaving('')
     }
   }
 
   const toggleDayDone = (done) => {
     if (!canMarkDay || saving) return
-    const closesTicket = done && !projectTask && lastWorkDay && noteDay === lastWorkDay
-    if (!closesTicket) {
-      applyDayMark(done)
+    if (done && !projectTask && selectedDay === lastWorkDay(task)) {
+      Modal.confirm({
+        title: 'Ngày làm cuối của phiếu',
+        content: 'Xác nhận đã làm ngày này sẽ hoàn thành phiếu ở trang nguồn.',
+        okText: 'Xác nhận hoàn thành',
+        cancelText: 'Để sau',
+        onOk: () => applyDayMark(true),
+      })
       return
     }
-    Modal.confirm({
-      title: 'Hoàn thành phiếu',
-      content: 'Đây là ngày làm cuối. Đánh dấu sẽ hoàn thành phiếu.',
-      okText: 'Đã làm ngày này',
-      cancelText: 'Để sau',
-      onOk: () => applyDayMark(true),
-    })
+    applyDayMark(done)
   }
 
-  const saveNote = async () => {
-    if (!canWriteNote || saving) return
-    setSaving(true)
+  const applyStatus = async (next) => {
+    setSaving(`status:${next}`)
     try {
-      const saved = await saveDailyNote({
-        sourceType: task.source_type,
-        sourceId: task.source_id,
-        workDate: noteDay,
-        body: note,
+      if (noteDirty && canWriteNote) await persistNote(selectedDay, note)
+      const progressNote = (note || '').trim()
+      const updated = await updateStaffTaskStatus(task.id, {
+        status: next,
+        ...(progressNote ? { progress_note: progressNote } : {}),
       })
-      setSavedNotes((current) => ({ ...current, [noteDay]: saved?.body || '' }))
-      setDrafts((current) => {
-        const next = { ...current }
-        delete next[noteDay]
-        return next
-      })
-      message.success('Đã lưu ghi chú ngày này')
-    } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không lưu được ghi chú')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const reloadPhotos = async () => {
-    const rows = await fetchWorkPhotos(task.source_type, task.source_id)
-    setPhotos(rows)
-  }
-
-  const changeStatus = async (next) => {
-    if (!next || next === currentStatus || saving) return
-    setSaving(true)
-    setPendingStatus(next)
-    try {
-      await saveDailyNote({
-        sourceType: task.source_type,
-        sourceId: task.source_id,
-        workDate: noteDay,
-        body: note,
-      })
-      setSavedNotes((current) => ({ ...current, [noteDay]: note }))
-      const updated = await updateStaffTaskStatus(task.id, { status: next, progress_note: note })
       const label = statusActions.find((item) => item.value === next)?.label || 'trạng thái mới'
       message.success(next === 'done' ? 'Đã xác nhận hoàn thành' : `Đã chuyển sang ${label}`)
       onChanged(updated)
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không cập nhật được trạng thái')
+      message.error(errorText(err, 'Không cập nhật được trạng thái'))
     } finally {
-      setSaving(false)
-      setPendingStatus('')
+      setSaving('')
     }
   }
 
+  const changeStatus = (next) => {
+    if (!next || next === currentStatus || saving) return
+    if (next !== 'done' || projectTask) {
+      applyStatus(next)
+      return
+    }
+    Modal.confirm({
+      title: 'Xác nhận hoàn thành',
+      content: task.source_type === 'incident'
+        ? 'Phiếu sự cố sẽ chuyển sang Hoàn thành. Ghi chú ngày đang chọn được lưu làm nội dung xử lý.'
+        : `Phiếu ${source.label} sẽ chuyển sang Hoàn thành ở trang nguồn.`,
+      okText: 'Hoàn thành',
+      cancelText: 'Hủy',
+      onOk: () => applyStatus('done'),
+    })
+  }
+
   const submitHandover = async () => {
-    setSaving(true)
+    if (!recipientId) {
+      message.warning('Chọn người nhận bàn giao')
+      return
+    }
+    if (!reason.trim()) {
+      message.warning('Nhập lý do bàn giao')
+      return
+    }
+    setSaving('handover')
     try {
-      await handoverStaffTask(task.id, {
-        to_user_id: recipientId,
-        reason,
-        note: handoverNote,
-      })
+      await handoverStaffTask(task.id, { to_user_id: recipientId, reason, note: handoverNote })
       message.success('Đã bàn giao việc')
       setHandoverOpen(false)
       onChanged()
       onClose()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không bàn giao được')
+      message.error(errorText(err, 'Không bàn giao được'))
     } finally {
-      setSaving(false)
+      setSaving('')
     }
   }
 
-  const beforeUpload = async (file) => {
-    try {
-      await uploadWorkPhoto({
-        sourceType: task.source_type,
-        sourceId: task.source_id,
-        workDate: photoDate.format('YYYY-MM-DD'),
-        phase,
-        caption,
-        file,
-      })
-      message.success('Đã tải ảnh hiện trường')
-      setCaption('')
-      await reloadPhotos()
-      onChanged()
-    } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không tải được ảnh')
-    }
+  const beforeUpload = (file) => {
+    const day = selectedDay
+    pendingUploads.current += 1
+    setUploading(pendingUploads.current)
+    uploadChain.current = uploadChain.current.then(async () => {
+      try {
+        await uploadWorkPhoto({
+          sourceType: task.source_type,
+          sourceId: task.source_id,
+          workDate: day,
+          phase,
+          caption,
+          file,
+        })
+        message.success(`Đã tải ảnh ${file.name}`)
+      } catch (err) {
+        message.error(errorText(err, `Không tải được ảnh ${file.name}`))
+      } finally {
+        pendingUploads.current -= 1
+        setUploading(pendingUploads.current)
+        if (pendingUploads.current === 0) {
+          setCaption('')
+          reloadPhotos().catch(() => {})
+          onChanged()
+        }
+      }
+    })
     return false
   }
 
@@ -469,32 +506,28 @@ export default function TaskDetailDrawer({
       await reloadPhotos()
       onChanged()
     } catch (err) {
-      message.error(err?.response?.data?.detail || 'Không xóa được ảnh')
+      message.error(errorText(err, 'Không xóa được ảnh'))
     }
   }
 
-  const ensureViewerUrl = async (list, index, gen) => {
-    const photo = list[index]
+  const canDeletePhoto = (photo) => {
+    if (executorView) return false
+    if (canManage) return true
+    return photo.uploaded_by_id === currentUserId && dayjs(photo.created_at).isSame(dayjs(), 'day')
+  }
+
+  const ensureViewerUrl = async (index, gen) => {
+    const photo = orderedPhotos[index]
     if (!photo) return
     let url = ''
     try {
       url = await fetchWorkPhotoBlob(photo.id, 'full')
     } catch {
-      if (viewerGen.current === gen && viewerRef.current?.index === index) {
-        message.error('Không mở được ảnh')
-      }
-      return
-    }
-    if (viewerGen.current !== gen) {
-      URL.revokeObjectURL(url)
+      if (viewerGen.current === gen && viewerRef.current?.index === index) message.error('Không mở được ảnh')
       return
     }
     setViewer((current) => {
-      if (!current || current.gen !== gen) {
-        URL.revokeObjectURL(url)
-        return current
-      }
-      if (current.urls[index]) {
+      if (!current || current.gen !== gen || current.urls[index]) {
         URL.revokeObjectURL(url)
         return current
       }
@@ -508,21 +541,14 @@ export default function TaskDetailDrawer({
     const index = Math.max(0, orderedPhotos.findIndex((item) => item.id === photo.id))
     const gen = viewerGen.current + 1
     viewerGen.current = gen
-    setViewer({
-      gen,
-      index,
-      urls: orderedPhotos.map(() => null),
-    })
-    orderedPhotos.forEach((_, itemIndex) => {
-      ensureViewerUrl(orderedPhotos, itemIndex, gen)
-    })
+    setViewer({ gen, index, urls: orderedPhotos.map(() => null) })
+    orderedPhotos.forEach((_, itemIndex) => ensureViewerUrl(itemIndex, gen))
   }
 
   const downloadViewerPhoto = () => {
     const current = viewerRef.current
-    if (!current) return
-    const url = current.urls[current.index]
-    const photo = orderedPhotos[current.index]
+    const url = current?.urls[current.index]
+    const photo = orderedPhotos[current?.index]
     if (!url || !photo) return
     const stamp = dayjs(photo.created_at || photo.taken_at)
     const link = document.createElement('a')
@@ -533,191 +559,226 @@ export default function TaskDetailDrawer({
     link.remove()
   }
 
-  const canDelete = (photo) => {
-    if (executorView) return false
-    if (canEdit) return true
-    if (photo.uploaded_by_id !== currentUserId) return false
-    return dayjs(photo.created_at).isSame(dayjs(), 'day')
-  }
+  const selectedLabel = dayjs(selectedDay).format('DD/MM/YYYY')
 
   return (
     <>
       <Drawer
-        title={task.title || source.label}
+        title={(
+          <div className="task-drawer__title">
+            <span className="task-card__source" style={{ '--task-accent': source.color }}><i />{source.label}</span>
+            <strong>{task.title || source.label}</strong>
+          </div>
+        )}
         open={open}
-        onClose={onClose}
-        width={isMobile ? '100%' : 520}
+        onClose={requestClose}
+        width={isMobile ? '100%' : 560}
         destroyOnClose
-        className="mnt-form-drawer"
+        className="task-drawer"
+        extra={task.source_path ? (
+          <Link to={task.source_path}>
+            <Button size="small" icon={<ExportOutlined />}>{isMobile ? 'Phiếu' : 'Mở phiếu'}</Button>
+          </Link>
+        ) : null}
       >
-        <Space direction="vertical" size={14} style={{ width: '100%' }}>
-          <div>
-            <Tag color={source.color}>{source.label}</Tag>
-            <Tag color={status.color}>{status.label}</Tag>
-            {executorView ? <Tag color="orange">Thực hiện</Tag> : <Tag>{ROLE_LABELS[task.role] || 'Thực hiện'}</Tag>}
-          </div>
-          {executorView ? (
-            <div className="source-task-strip__hint">
-              Bạn là người thực hiện. Chỉ xem theo ngày, không đổi trạng thái hay thêm ảnh.
+        <div className="task-drawer__body">
+          <section className="task-drawer__summary">
+            <div className="task-drawer__tags">
+              <Tag color={status.color}>{status.label}</Tag>
+              {executorView ? <Tag color="orange">Bạn thực hiện</Tag> : <Tag>{ROLE_LABELS[task.role] || 'Phụ trách'}</Tag>}
+              <span className={`task-card__when is-${info.tone}`}>{info.label}</span>
             </div>
-          ) : null}
-          <div className="task-drawer-meta">
-            <div>
-              <span>Công trình</span>
-              <strong>{task.site_name || 'Chưa có công trình'}</strong>
-            </div>
-            {task.system_name ? (
-              <div>
-                <span>Hệ thống</span>
-                <strong>{task.system_name}</strong>
-              </div>
-            ) : null}
-            <div>
-              <span>Lịch</span>
-              <strong>{formatRange(task, dayKey)}</strong>
-            </div>
-            {task.assignee_name ? (
-              <div>
-                <span>Người phụ trách</span>
-                <strong>{task.assignee_name}</strong>
-              </div>
-            ) : null}
-            <ExecutorByDay task={task} dayKey={dayKey} />
-            {task.status === 'handed_over' ? (
-              <div>
-                <span>Bàn giao</span>
-                <strong>
-                  {task.handed_over_to_name || '—'}
-                  {task.handover_reason ? ` — ${task.handover_reason}` : ''}
-                </strong>
-              </div>
-            ) : null}
-          </div>
-          {task.summary ? <div>{task.summary}</div> : null}
-          {task.source_path ? (
-            <Link className="task-drawer-link" to={task.source_path}>Mở phiếu {source.label}</Link>
-          ) : null}
-          {task.status === 'done' && task.source_type === 'incident' ? (
-            <div className="source-task-strip__hint">
-              Phiếu sự cố đã chuyển sang Hoàn thành.
-            </div>
-          ) : null}
-          {task.status === 'done' && task.source_type !== 'incident' && task.source_open_count === 0 ? (
-            <div className="source-task-strip__hint">
-              Mọi phần việc trên phiếu đã xong. Cập nhật trạng thái phiếu ở trang nguồn.
-            </div>
-          ) : null}
-
-          {projectTask ? (
-            <div className="source-task-strip__hint">
-              Dự án giữ trạng thái riêng. Nghiệm thu và đóng dự án làm trên trang dự án.
-            </div>
-          ) : null}
-          <div>
-            <div className="task-photo-day__label">Ghi chú tiến độ · {dayjs(noteDay).format('DD/MM/YYYY')}</div>
-            <DatePicker
-              value={photoDate}
-              onChange={(value) => value && setPhotoDate(value)}
-              format="DD/MM/YYYY"
-              style={{ marginBottom: 8 }}
-              disabledDate={(current) => {
-                if (!current || !workDates.length) return false
-                return !workDates.includes(current.format('YYYY-MM-DD'))
-              }}
-            />
-            {canWriteNote ? (
-              <Space direction="vertical" style={{ width: '100%' }}>
-                <Input.TextArea
-                  value={note}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    setDrafts((current) => ({ ...current, [noteDay]: value }))
-                  }}
-                  rows={3}
-                  placeholder="Vui lòng cập nhật công việc theo ngày"
-                />
-                <Button loading={saving && !pendingStatus} onClick={saveNote}>Lưu ghi chú</Button>
-              </Space>
-            ) : (
-              <div>{note || 'Chưa có ghi chú ngày này'}</div>
-            )}
-            {canMarkDay || dayDone ? (
-              <Checkbox
-                className="task-day-done"
-                checked={dayDone}
-                disabled={!canMarkDay || saving}
-                onChange={(event) => toggleDayDone(event.target.checked)}
-              >
-                Đã làm ngày này
-              </Checkbox>
-            ) : null}
-            {openTask && dayOnSchedule && noteDay > todayKey ? (
-              <div className="task-day-done__hint">Chỉ đánh dấu được hôm nay và các ngày đã qua.</div>
-            ) : null}
-            {otherDays.map((day) => (
-              <div key={day} style={{ color: 'rgba(0,0,0,0.55)', marginTop: 6 }}>
-                {dayjs(day).format('DD/MM/YYYY')}
-                {savedNotes[day] ? `: ${savedNotes[day]}` : ''}
-                {doneDays[day] ? ' · Đã làm' : ''}
-              </div>
-            ))}
-          </div>
-          {canChangeStatus && canOperate ? (
-            <>
-              <Space wrap>
-                {statusActions.map((item) => (
-                  <Button
-                    key={item.value}
-                    type={currentStatus === item.value ? 'primary' : 'default'}
-                    disabled={saving || currentStatus === item.value}
-                    loading={pendingStatus === item.value}
-                    onClick={() => changeStatus(item.value)}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
-                {openTask && !projectTask ? (
-                  <Button icon={<SwapOutlined />} onClick={() => setHandoverOpen(true)}>Bàn giao</Button>
-                ) : null}
-              </Space>
-            </>
-          ) : null}
-
-          <div>
-            <div className="task-photo-day__label">Nhật ký ảnh theo ngày</div>
-            {openTask && canOperate ? (
-              <Space direction="vertical" style={{ width: '100%', marginBottom: 12 }}>
-                <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} style={{ width: 180 }} />
-                <Input
-                  value={caption}
-                  onChange={(event) => setCaption(event.target.value)}
-                  placeholder="Chú thích (không bắt buộc)"
-                  maxLength={300}
-                />
-                <Upload accept="image/jpeg,image/png,image/webp" showUploadList={false} beforeUpload={beforeUpload}>
-                  <Button icon={<CameraOutlined />}>Thêm ảnh ngày đã chọn</Button>
-                </Upload>
-              </Space>
-            ) : null}
-            {grouped.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ảnh hiện trường" />
-            ) : grouped.map(([day, items]) => (
-              <section key={day} className="task-photo-day">
-                <div className="task-photo-day__label">{dayjs(day).format('DD/MM/YYYY')}</div>
-                <div className="task-photo-grid">
-                  {items.map((photo) => (
-                    <PhotoTile
-                      key={photo.id}
-                      photo={photo}
-                      onOpen={openFull}
-                      onDelete={canDelete(photo) ? removePhoto : null}
-                    />
-                  ))}
+            <dl className="task-drawer__meta">
+              <div><dt>Công trình</dt><dd>{task.site_name || 'Chưa có công trình'}</dd></div>
+              {task.system_name ? <div><dt>Hệ thống</dt><dd>{task.system_name}</dd></div> : null}
+              <div><dt>Thời gian phiếu</dt><dd>{rangeText(task)}</dd></div>
+              {task.assignee_name ? <div><dt>Người phụ trách</dt><dd>{task.assignee_name}</dd></div> : null}
+              {task.status === 'handed_over' ? (
+                <div>
+                  <dt>Bàn giao cho</dt>
+                  <dd>
+                    {task.handed_over_to_name || '—'}
+                    {task.handover_reason ? ` — ${task.handover_reason}` : ''}
+                    {task.handover_note ? <small>Đã làm: {task.handover_note}</small> : null}
+                  </dd>
                 </div>
-              </section>
-            ))}
-          </div>
-        </Space>
+              ) : null}
+            </dl>
+            {task.summary ? <p className="task-drawer__desc">{task.summary}</p> : null}
+            {executorView ? (
+              <Alert type="info" showIcon message="Bạn là người thực hiện ngày này. Người phụ trách cập nhật trạng thái, ghi chú và ảnh." />
+            ) : null}
+            {projectTask ? (
+              <Alert type="info" showIcon message="Dự án giữ trạng thái riêng. Nghiệm thu và đóng dự án làm trên trang dự án." />
+            ) : null}
+            {task.status === 'done' && task.source_type !== 'incident' && task.source_open_count === 0 ? (
+              <Alert type="success" showIcon message="Mọi phần việc trên phiếu đã xong." />
+            ) : null}
+          </section>
+
+          {canChangeStatus ? (
+            <section className="task-drawer__section">
+              <div className="task-drawer__label">Trạng thái</div>
+              <div className="task-drawer__status">
+                <Segmented
+                  block={isMobile}
+                  value={currentStatus}
+                  disabled={Boolean(saving)}
+                  options={statusActions}
+                  onChange={changeStatus}
+                />
+                {openTask && !projectTask ? (
+                  <Button icon={<SwapOutlined />} disabled={Boolean(saving)} onClick={() => setHandoverOpen(true)}>
+                    Bàn giao
+                  </Button>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          <OvertimePanel
+            task={task}
+            open={open}
+            canAct={canAct && !executorView}
+            onPhotosChanged={() => reloadPhotos().catch(() => {})}
+          />
+
+          <section className="task-drawer__section">
+            <div className="task-drawer__label">Theo ngày</div>
+            {stripDays.length ? (
+              <DayStrip
+                days={stripDays}
+                selected={selectedDay}
+                scheduled={scheduled}
+                doneDays={doneDays}
+                noteDays={noteDays}
+                photoDays={photoDays}
+                onSelect={setSelectedDay}
+              />
+            ) : (
+              <DatePicker
+                value={dayjs(selectedDay)}
+                onChange={(value) => value && setSelectedDay(value.format('YYYY-MM-DD'))}
+                format="DD/MM/YYYY"
+                allowClear={false}
+                inputReadOnly
+              />
+            )}
+
+            <div className="task-day">
+              <div className="task-day__head">
+                <strong>{selectedDay === today ? `Hôm nay · ${selectedLabel}` : selectedLabel}</strong>
+                {!scheduled.has(selectedDay) && dates.length ? <Tag>Ngoài lịch phân công</Tag> : null}
+              </div>
+              <div className="task-day__crew">
+                Người làm: {crew.length ? crew.join(', ') : <span className="task-muted">Chưa phân công theo ngày</span>}
+              </div>
+
+              {canWriteNote ? (
+                <div className="task-day__note">
+                  <Input.TextArea
+                    value={note}
+                    autoSize={{ minRows: 3, maxRows: 8 }}
+                    maxLength={2000}
+                    placeholder="Hôm nay đã làm gì, còn vướng gì…"
+                    onChange={(event) => {
+                      const value = event.target.value
+                      setDrafts((current) => ({ ...current, [selectedDay]: value }))
+                    }}
+                  />
+                  <div className="task-day__note-actions">
+                    {noteDirty ? <span className="task-muted">Chưa lưu</span> : null}
+                    <Button
+                      type={noteDirty ? 'primary' : 'default'}
+                      loading={saving === 'note'}
+                      disabled={!noteDirty || Boolean(saving)}
+                      onClick={saveNote}
+                    >
+                      Lưu ghi chú
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="task-day__note-text">{note || <span className="task-muted">Chưa có ghi chú ngày này</span>}</div>
+              )}
+
+              {canMarkDay || doneDays[selectedDay] ? (
+                <Checkbox
+                  className="task-day__done"
+                  checked={Boolean(doneDays[selectedDay])}
+                  disabled={!canMarkDay || Boolean(saving)}
+                  onChange={(event) => toggleDayDone(event.target.checked)}
+                >
+                  Đã làm ngày này
+                </Checkbox>
+              ) : null}
+              {canAct && openTask && selectedDay > today && (!dates.length || scheduled.has(selectedDay)) ? (
+                <div className="task-muted task-day__hint">Chỉ đánh dấu được hôm nay và các ngày đã qua.</div>
+              ) : null}
+
+              <div className="task-day__photos">
+                <div className="task-day__photos-head">
+                  <span>Ảnh hiện trường · {dayPhotos.length}</span>
+                </div>
+                {canUpload ? (
+                  <div className="task-day__upload">
+                    <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} className="task-day__phase" />
+                    <Input
+                      value={caption}
+                      onChange={(event) => setCaption(event.target.value)}
+                      placeholder="Chú thích (không bắt buộc)"
+                      maxLength={300}
+                    />
+                    <Upload
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      showUploadList={false}
+                      beforeUpload={beforeUpload}
+                    >
+                      <Button type="primary" ghost icon={<CameraOutlined />} loading={uploading > 0}>
+                        {uploading > 0 ? `Đang tải ${uploading} ảnh` : 'Thêm ảnh'}
+                      </Button>
+                    </Upload>
+                  </div>
+                ) : null}
+                {dayPhotos.length ? (
+                  <div className="task-photo-grid">
+                    {dayPhotos.map((photo) => (
+                      <PhotoTile
+                        key={photo.id}
+                        photo={photo}
+                        onOpen={openFull}
+                        onDelete={canDeletePhoto(photo) ? removePhoto : null}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ảnh ngày này" />
+                )}
+              </div>
+            </div>
+          </section>
+
+          {history.length ? (
+            <section className="task-drawer__section">
+              <div className="task-drawer__label">Nhật ký các ngày khác</div>
+              <ol className="task-history">
+                {history.map((day) => (
+                  <li key={day}>
+                    <button type="button" onClick={() => setSelectedDay(day)}>
+                      <span className="task-history__day">
+                        {WEEKDAYS[dayjs(day).day()]} {dayjs(day).format('DD/MM/YYYY')}
+                        {doneDays[day] ? <Tag color="success">Đã làm</Tag> : null}
+                        {photoDays[day] ? <Tag icon={<CameraOutlined />}>{photosByDay[day].length}</Tag> : null}
+                      </span>
+                      {noteDays[day] ? <span className="task-history__note">{noteDays[day]}</span> : null}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+        </div>
       </Drawer>
 
       <Modal
@@ -726,34 +787,40 @@ export default function TaskDetailDrawer({
         onCancel={() => setHandoverOpen(false)}
         onOk={submitHandover}
         okText="Bàn giao"
-        confirmLoading={saving}
+        cancelText="Hủy"
+        confirmLoading={saving === 'handover'}
         destroyOnClose
-        width={640}
+        width={isMobile ? '100%' : 560}
       >
-        <Space direction="vertical" style={{ width: '100%' }} size={12}>
+        <div className="task-handover">
+          <p className="task-muted">
+            Người nhận trở thành người phụ trách phiếu. Lịch phân công theo ngày và ảnh, ghi chú đã có được giữ nguyên.
+          </p>
+          <label>Người nhận</label>
           <Select
             showSearch
-            placeholder="Người nhận"
+            placeholder="Chọn nhân viên"
             value={recipientId}
             onChange={setRecipientId}
             optionFilterProp="label"
             style={{ width: '100%' }}
-            popupMatchSelectWidth
-            listHeight={360}
+            listHeight={320}
             options={assignees
-              .filter((user) => user.id !== task.assignee_id)
-              .map((user) => {
-                const code = user.employee_code ? ` [${user.employee_code}]` : ''
-                const department = user.department ? ` · ${user.department}` : ''
-                return {
-                  value: user.id,
-                  label: `${user.full_name || ''}${code}${department}`.trim(),
-                }
-              })}
+              .filter((person) => person.id !== task.assignee_id)
+              .map((person) => ({
+                value: person.id,
+                label: [
+                  person.full_name,
+                  person.employee_code ? `[${person.employee_code}]` : '',
+                  person.department ? `· ${person.department}` : '',
+                ].filter(Boolean).join(' '),
+              }))}
           />
-          <Input.TextArea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Lý do bàn giao" />
-          <Input.TextArea rows={3} value={handoverNote} onChange={(event) => setHandoverNote(event.target.value)} placeholder="Phần đã làm" />
-        </Space>
+          <label>Lý do bàn giao</label>
+          <Input.TextArea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={2000} />
+          <label>Phần đã làm</label>
+          <Input.TextArea rows={3} value={handoverNote} onChange={(event) => setHandoverNote(event.target.value)} maxLength={2000} />
+        </div>
       </Modal>
 
       <Image.PreviewGroup
@@ -764,21 +831,17 @@ export default function TaskDetailDrawer({
         preview={{
           visible: Boolean(viewer),
           current: viewer?.index || 0,
-          onChange: (index) => {
-            setViewer((current) => (current ? { ...current, index } : current))
-          },
+          onChange: (index) => setViewer((current) => (current ? { ...current, index } : current)),
           onVisibleChange: (visible) => {
             if (!visible) closeViewer()
           },
           countRender: (current, total) => {
             const photo = orderedPhotos[current - 1]
-            const status = phaseLabel(photo)
-            const stamp = photoStamp(photo)
             return (
               <span className="task-photo-preview__meta">
                 {total > 1 ? <span>{current} / {total}</span> : null}
-                {status ? <b>{status}</b> : null}
-                {stamp ? <span>{stamp}</span> : null}
+                {phaseLabel(photo) ? <b>{phaseLabel(photo)}</b> : null}
+                {photoStamp(photo) ? <span>{photoStamp(photo)}</span> : null}
                 <button
                   type="button"
                   className="task-photo-preview__download"

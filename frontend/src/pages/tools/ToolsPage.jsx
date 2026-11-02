@@ -1,19 +1,40 @@
 import { useState } from 'react'
-import { Tabs, Typography } from 'antd'
-import { ApartmentOutlined, KeyOutlined, PercentageOutlined, ThunderboltOutlined, WifiOutlined } from '@ant-design/icons'
+import { Card, Tabs } from 'antd'
+import {
+  ApartmentOutlined,
+  FileSyncOutlined,
+  KeyOutlined,
+  PercentageOutlined,
+  ThunderboltOutlined,
+  VideoCameraOutlined,
+} from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { readToolDraft } from '../../utils/toolDraft'
 import BandwidthTool from './BandwidthTool'
 import PasswordTool from './PasswordTool'
+import PdfConvertTool from './pdfConvert'
 import SubnetTool from './SubnetTool'
 import TaxTool from './TaxTool'
 import UpsTool from './UpsTool'
 import { useSaveToolDraft } from './useToolDraft'
 import './tools.css'
 
+/**
+ * Công cụ tính trên trình duyệt (thông số nhập giữ trong phiên đăng nhập).
+ * Riêng chuyển PDF gửi file lên máy chủ (pdf2docx / pdfplumber), file xóa sau 1 giờ.
+ */
+const TOOLS = [
+  { key: 'subnet', icon: <ApartmentOutlined />, label: 'Mạng IP', Component: SubnetTool },
+  { key: 'ups', icon: <ThunderboltOutlined />, label: 'UPS & ắc quy', Component: UpsTool },
+  { key: 'bandwidth', icon: <VideoCameraOutlined />, label: 'Băng thông & lưu trữ', Component: BandwidthTool },
+  { key: 'tax', icon: <PercentageOutlined />, label: 'Tính VAT', Component: TaxTool },
+  { key: 'password', icon: <KeyOutlined />, label: 'Tạo mật khẩu', Component: PasswordTool },
+  { key: 'pdf', icon: <FileSyncOutlined />, label: 'PDF sang Word / Excel', Component: PdfConvertTool },
+]
+
 function readTab() {
   const saved = readToolDraft(useAuthStore.getState().user?.id, 'tab')
-  return saved === 'ups' || saved === 'tax' || saved === 'password' || saved === 'bandwidth' ? saved : 'subnet'
+  return TOOLS.some((tool) => tool.key === saved) ? saved : 'subnet'
 }
 
 export default function ToolsPage() {
@@ -21,65 +42,21 @@ export default function ToolsPage() {
   useSaveToolDraft('tab', tab)
 
   return (
-    <div className="tools-page">
-      <div className="tools-header">
-        <Typography.Title level={4}>Công cụ</Typography.Title>
-        <Typography.Text type="secondary">
-          Tính subnet, băng thông, công suất UPS, thuế VAT và tạo mật khẩu. Mỗi kết quả xuất được báo cáo PDF.
-        </Typography.Text>
-      </div>
+    <Card className="tools-page">
       <Tabs
         className="tools-tabs"
         activeKey={tab}
         onChange={setTab}
-        items={[
-          {
-            key: 'subnet',
-            label: (
-              <span>
-                <ApartmentOutlined /> Chia subnet IP
-              </span>
-            ),
-            children: <SubnetTool />,
-          },
-          {
-            key: 'ups',
-            label: (
-              <span>
-                <ThunderboltOutlined /> Công suất UPS
-              </span>
-            ),
-            children: <UpsTool />,
-          },
-          {
-            key: 'tax',
-            label: (
-              <span>
-                <PercentageOutlined /> Tính thuế ngược
-              </span>
-            ),
-            children: <TaxTool />,
-          },
-          {
-            key: 'bandwidth',
-            label: (
-              <span>
-                <WifiOutlined /> Tính băng thông
-              </span>
-            ),
-            children: <BandwidthTool />,
-          },
-          {
-            key: 'password',
-            label: (
-              <span>
-                <KeyOutlined /> Tạo Password
-              </span>
-            ),
-            children: <PasswordTool />,
-          },
-        ]}
+        items={TOOLS.map(({ key, icon, label, Component }) => ({
+          key,
+          label: (
+            <span>
+              {icon} {label}
+            </span>
+          ),
+          children: <Component />,
+        }))}
       />
-    </div>
+    </Card>
   )
 }

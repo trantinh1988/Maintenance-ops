@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
 import { DEST_TYPE_COLORS, DEST_TYPE_LABELS, MOVEMENT_STATUS_LABELS } from '../../constants'
 import { assetHistoryColumns } from '../historyColumns'
+import MovementTimeline from '../MovementTimeline'
 
 const { Text } = Typography
 
@@ -89,6 +90,12 @@ function AssetHistoryCardList({ rows, loading }) {
                 <span>{returnOrDue}</span>
               </div>
             </div>
+            {r.events?.length > 0 && (
+              <details className="materials-m-timeline">
+                <summary>Nhật ký phiếu ({r.events.length})</summary>
+                <MovementTimeline events={r.events} />
+              </details>
+            )}
           </div>
         )
       })}
@@ -124,7 +131,11 @@ const AssetHistoryModal = ({ open, asset, rows, loading, onCancel }) => {
           dataSource={rows}
           size="small"
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          scroll={{ y: 360 }}
+          scroll={{ y: 420 }}
+          expandable={{
+            expandedRowRender: (r) => <MovementTimeline events={r.events || []} />,
+            rowExpandable: () => true,
+          }}
           tableLayout="fixed"
           locale={{ emptyText: 'Chưa có lịch sử' }}
         />

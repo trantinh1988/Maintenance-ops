@@ -52,6 +52,7 @@ import HistoryBuildingTimeline, {
   groupHistoryBySystem,
   HistorySystemPager,
 } from './MaintenanceHistory/components/HistoryBuildingTimeline'
+import HistoryOverview from './MaintenanceHistory/components/HistoryOverview'
 import './Maintenance/maintenance.css'
 import { flattenBuildingsFromTree, useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
 import * as MaintenanceUtils from './Maintenance/utils'
@@ -1042,9 +1043,9 @@ const MaintenanceHistory = () => {
         ) : null}
       </div>
       {!buildingSelected ? (
-        <Empty
-          description="Chọn công trình để xem lịch sử theo từng hệ"
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
+        <HistoryOverview
+          isMobile={isMobile}
+          onSelectBuilding={(id) => handleFilterChange('building_id', id)}
         />
       ) : (loading && historyList.length === 0) || (contractPeriods.length > 0 && !selectedContract) ? (
         <div style={{ textAlign: 'center', padding: 40 }}>

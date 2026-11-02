@@ -1,16 +1,15 @@
 import { useMemo, useState } from 'react'
 import {
   Button,
-  Collapse,
   Descriptions,
-  Drawer,
+  Popconfirm,
   Space,
-  Spin,
   Tag,
   Tooltip,
   message,
 } from 'antd'
 import {
+  CheckOutlined,
   EditOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
@@ -19,10 +18,11 @@ import {
   ToolOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import useIsMobile from '../../../hooks/useIsMobile'
+import DetailPanel from '../../../components/workQueue/DetailPanel'
+import StepProgress from '../../../components/workQueue/StepProgress'
+import { StatusTag } from '../../../components/ui'
 import {
   colorIncidentPriority,
-  colorIncidentStatus,
   labelIncidentPriority,
   labelIncidentStatus,
 } from '../../../constants/incidentRepairLabels'
@@ -32,6 +32,7 @@ import { printIncidentDetail, exportIncidentDetailExcel } from '../exportHelpers
 import IncidentAssignmentTimeline from './IncidentAssignmentTimeline'
 import IncidentTransferHistory from './IncidentTransferHistory'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
+import { INCIDENT_STEPS, incidentStep } from '../incidentQueueModel'
 
 function staffNamesFromDailyPool(incident) {
   // Nhân viên = người thực hiện trên lưới Phân công theo ngày (có thể trùng Người phụ trách)
@@ -52,11 +53,13 @@ export default function IncidentDetailDrawer({
   incident,
   loading = false,
   canEdit = false,
+  inline = false,
+  due = null,
   onClose,
   onEdit,
   onTransfer,
+  onResolve,
 }) {
-  const isMobile = useIsMobile()
   const [openingPdf, setOpeningPdf] = useState(false)
   const equipmentList = incident?.equipment_list || []
   const handlerName = resolveIncidentHandlerName(incident)
@@ -127,153 +130,141 @@ export default function IncidentDetailDrawer({
     </Descriptions>
   )
 
+  const step = incidentStep(incident?.status)
+  const canResolve = canEdit && incident && onResolve && incident.status === 'in_progress'
+
+  const extra = incident ? (
+    <Space wrap size={6}>
+      {isCompleted && (
+        <>
+          <Button size="small" icon={<PrinterOutlined />} onClick={() => printIncidentDetail(incident)}>
+            In
+          </Button>
+          <Button size="small" icon={<FileExcelOutlined />} onClick={() => exportIncidentDetailExcel(incident)}>
+            Excel
+          </Button>
+          <Button size="small" icon={<FilePdfOutlined />} onClick={() => printIncidentDetail(incident)}>
+            PDF
+          </Button>
+        </>
+      )}
+      {canEdit && (
+        <Button size="small" icon={<EditOutlined />} onClick={() => onEdit?.(incident)}>
+          Sửa
+        </Button>
+      )}
+    </Space>
+  ) : null
+
+  // Nút chính theo bước: Đang làm → Hoàn thành; chưa xong → Phân công (cùng handler với hàng đợi)
+  const footer = canResolve || canAssign ? (
+    <>
+      {canResolve && (
+        <Popconfirm
+          title="Xác nhận đã xử lý xong sự cố?"
+          description="Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận."
+          okText="Xác nhận"
+          cancelText="Hủy"
+          onConfirm={() => onResolve(incident)}
+        >
+          <Button type="primary" icon={<CheckOutlined />}>Hoàn thành</Button>
+        </Popconfirm>
+      )}
+      {canAssign && (
+        <Tooltip title="Phân công người phụ trách và lịch theo ngày">
+          <Button type={canResolve ? 'default' : 'primary'} icon={<TeamOutlined />} onClick={() => onTransfer?.(incident)}>
+            Phân công
+          </Button>
+        </Tooltip>
+      )}
+    </>
+  ) : null
+
   return (
-    <Drawer
+    <DetailPanel
+      inline={inline}
       title={incident?.title ? `Chi tiết: ${incident.title}` : 'Chi tiết sự cố'}
       open={open}
       onClose={onClose}
-      width={isMobile ? '100%' : 640}
-      className="incident-detail-drawer mnt-form-drawer"
-      extra={(
-        <Space wrap>
-          {isCompleted && incident && (
-            <>
-              <Button
-                size="small"
-                icon={<PrinterOutlined />}
-                onClick={() => printIncidentDetail(incident)}
-              >
-                In
-              </Button>
-              <Button
-                size="small"
-                icon={<FileExcelOutlined />}
-                onClick={() => exportIncidentDetailExcel(incident)}
-              >
-                Excel
-              </Button>
-              <Button
-                size="small"
-                icon={<FilePdfOutlined />}
-                onClick={() => printIncidentDetail(incident)}
-              >
-                PDF
-              </Button>
-            </>
-          )}
-          {canEdit && incident && (
-            <Tooltip title="Sửa">
-              <Button icon={<EditOutlined />} onClick={() => onEdit?.(incident)}>
-                Sửa
-              </Button>
-            </Tooltip>
-          )}
-          {canAssign && (
-            <Tooltip title="Phân công người phụ trách và lịch theo ngày">
-              <Button icon={<TeamOutlined />} onClick={() => onTransfer?.(incident)}>
-                Phân công
-              </Button>
-            </Tooltip>
-          )}
-        </Space>
-      )}
+      loading={loading}
+      extra={extra}
+      footer={footer}
+      className="incident-detail-drawer"
     >
-      <Spin spinning={loading}>
-        {incident && (
-          <div className="incident-detail-body">
-            {incident?.id ? <SourceTaskStrip sourceType="incident" sourceId={incident.id} /> : null}
-            <div className="incident-detail-status-row">
-              <Tag color={colorIncidentStatus(incident.status)} className="incident-status-tag">
-                {labelIncidentStatus(incident.status)}
-              </Tag>
-              <Tag color={colorIncidentPriority(incident.priority)}>
-                {labelIncidentPriority(incident.priority)}
-              </Tag>
-              {handlerName ? (
-                <Tag icon={<UserOutlined />} color={isCompleted ? 'success' : 'processing'}>
-                  {isCompleted ? `Hoàn thành bởi: ${handlerName}` : `Phụ trách: ${handlerName}`}
-                </Tag>
-              ) : (
-                <Tag icon={<UserOutlined />}>Chưa phân công</Tag>
-              )}
-              <span className="incident-detail-reported">
-                Báo lúc {formatDateTime(incident.reported_at)}
-              </span>
-            </div>
-
-            <Descriptions
-              bordered
-              size="small"
-              column={1}
-              className="incident-detail-section"
-            >
-              <Descriptions.Item label="Mã Sự Cố">
-                {incident.title || '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Người phụ trách">
-                {handlerName || '— (chưa phân công)'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Nhân viên">
-                {assigneeNames.length ? assigneeNames.join(', ') : '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Công trình">
-                {incident.building_name || '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Hệ thống">
-                {incident.system_type_name || '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Thiết bị">
-                {equipmentList.length === 0 ? (
-                  '-'
-                ) : (
-                  <Space wrap size={[4, 4]}>
-                    {equipmentList.map((item, index) => {
-                      const name =
-                        item.equipment_name
-                        || `Thiết bị #${item.equipment ?? item.equipment_id ?? index + 1}`
-                      const label = item.equipment_model ? `${name} - ${item.equipment_model}` : name
-                      return (
-                        <Tag key={item.id ?? item.equipment ?? index} icon={<ToolOutlined />}>
-                          {label}
-                        </Tag>
-                      )
-                    })}
-                  </Space>
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label="Thời gian thực hiện">
-                {incident.execution_start
-                  ? `${formatDateTime(incident.execution_start)}${
-                    incident.execution_end ? ` → ${formatDateTime(incident.execution_end)}` : ''
-                  }`
-                  : '—'}
-              </Descriptions.Item>
-            </Descriptions>
-
-            <Collapse
-              className="incident-detail-collapse incident-detail-section"
-              defaultActiveKey={[]}
-              items={[
-                {
-                  key: 'contact',
-                  label: 'Thông tin liên hệ',
-                  children: contactPanel,
-                },
-                {
-                  key: 'result',
-                  label: 'Lỗi và kết quả xử lý',
-                  children: resultPanel,
-                },
-              ]}
-            />
-
-            <IncidentTransferHistory transfers={incident.transfers || []} />
-            <IncidentAssignmentTimeline
-              assignments={incident.assignments || []}
-            />
+      {incident && (
+        <>
+          <div className="incident-detail-status-row">
+            <StatusTag status={incident.status}>{labelIncidentStatus(incident.status)}</StatusTag>
+            <Tag bordered={false} color={colorIncidentPriority(incident.priority)}>
+              {labelIncidentPriority(incident.priority)}
+            </Tag>
+            {due && <StatusTag tone={due.tone} title={due.title}>{due.text}</StatusTag>}
+            <span className="incident-detail-reported">
+              Báo lúc {formatDateTime(incident.reported_at)}
+            </span>
           </div>
-        )}
-      </Spin>
-    </Drawer>
+
+          <StepProgress steps={INCIDENT_STEPS} current={step} showLabels />
+
+          {incident?.id ? <SourceTaskStrip sourceType="incident" sourceId={incident.id} /> : null}
+
+          <Descriptions bordered size="small" column={1} className="incident-detail-kv">
+            <Descriptions.Item label="Công trình">
+              {incident.building_name || '-'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Hệ thống">
+              {incident.system_type_name || '-'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Thiết bị">
+              {equipmentList.length === 0 ? (
+                '-'
+              ) : (
+                <Space wrap size={[4, 4]}>
+                  {equipmentList.map((item, index) => {
+                    const name =
+                      item.equipment_name
+                      || `Thiết bị #${item.equipment ?? item.equipment_id ?? index + 1}`
+                    const label = item.equipment_model ? `${name} - ${item.equipment_model}` : name
+                    return (
+                      <Tag key={item.id ?? item.equipment ?? index} icon={<ToolOutlined />}>
+                        {label}
+                      </Tag>
+                    )
+                  })}
+                </Space>
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="Người phụ trách">
+              {handlerName ? (
+                <span>
+                  <UserOutlined /> {isCompleted ? `${handlerName} (hoàn thành)` : handlerName}
+                </span>
+              ) : '— (chưa phân công)'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Nhân viên">
+              {assigneeNames.length ? assigneeNames.join(', ') : '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Thời gian thực hiện">
+              {incident.execution_start
+                ? `${formatDateTime(incident.execution_start)}${
+                  incident.execution_end ? ` → ${formatDateTime(incident.execution_end)}` : ''
+                }`
+                : '—'}
+            </Descriptions.Item>
+          </Descriptions>
+
+          <div className="wqp-section-title">Thông tin liên hệ</div>
+          {contactPanel}
+
+          <div className="wqp-section-title">Lỗi và kết quả xử lý</div>
+          {resultPanel}
+
+          <IncidentTransferHistory transfers={incident.transfers || []} />
+          <IncidentAssignmentTimeline
+            assignments={incident.assignments || []}
+          />
+        </>
+      )}
+    </DetailPanel>
   )
 }

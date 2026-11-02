@@ -1,8 +1,13 @@
-import { Badge, Button, Empty, Table, Typography } from 'antd'
+import { Badge, Button, Empty, Table, Tooltip, Typography } from 'antd'
 import { HistoryOutlined } from '@ant-design/icons'
+import { StatusTag } from '../../../components/ui'
 import { STAFF_STATS_SOURCES } from './constants'
+import { GRADE_TONE, fmtKpi, kpiBreakdownLines } from './kpiModel'
 
 const { Text } = Typography
+
+// Tô màu tỉ lệ: ≥ 90% xanh lá · ≥ 60% bình thường · < 60% cam
+const rateTone = (pct) => (pct == null ? 'neutral' : pct >= 90 ? 'good' : pct >= 60 ? 'neutral' : 'low')
 
 const SOURCE_COL_SHORT = {
   project: 'Dự án',
@@ -137,7 +142,7 @@ export default function StaffAssignSummaryTable({
       ),
     },
     {
-      title: 'Ngày PC',
+      title: <Tooltip title="Ngày có việc trong khoảng lọc — mỗi ngày tối đa 1 (ca sáng / chiều 0,5), nhiều việc cùng ngày không cộng dồn">Ngày PC</Tooltip>,
       dataIndex: 'assigned_days',
       key: 'assigned_days',
       width: 90,
@@ -149,21 +154,61 @@ export default function StaffAssignSummaryTable({
       },
     },
     {
-      title: 'Điểm KPI',
-      dataIndex: 'kpi_score',
-      key: 'kpi_score',
-      width: 100,
+      title: <Tooltip title="Công TH / chuẩn (1 công × ngày công khả dụng), dòng dưới: công PT (điều phối đội). Mỗi việc = số ngày làm (tối thiểu 1 ca = 0,5) × hệ số. Bằng tổng các thẻ trong Chi tiết">Công TH · PT</Tooltip>,
+      key: 'output_points',
+      width: 110,
       align: 'center',
-      sorter: (a, b) => (Number(a.kpi_score) || 0) - (Number(b.kpi_score) || 0),
-      defaultSortOrder: 'descend',
-      render: (score) => {
-        const value = Number(score) || 0
+      sorter: (a, b) => (a.kpi_detail?.output_points || 0) - (b.kpi_detail?.output_points || 0),
+      render: (_, row) => {
+        const d = row.kpi_detail
+        if (!d) return '—'
         return (
-          <Text strong style={{ color: value ? '#1677ff' : undefined }}>
-            {value.toFixed(2)}
-          </Text>
+          <span className="sas-cong">
+            <span className={`sas-rate is-${rateTone(d.output_rate)}`}>
+              {d.worker_points}<Text type="secondary">/{d.output_target}</Text>
+            </span>
+            {d.lead_points > 0 && <span className="sas-cong-lead">+{d.lead_points} PT</span>}
+          </span>
         )
       },
+    },
+    {
+      title: <Tooltip title="Phiếu / Công việc có hạn trong kỳ (tới hôm nay) đã xong / tổng. Dự án tính theo hạn của từng Công việc; điểm dùng tỉ lệ theo ngày công">Hoàn thành</Tooltip>,
+      key: 'completion',
+      width: 100,
+      align: 'center',
+      render: (_, row) => {
+        const d = row.kpi_detail
+        if (!d || !d.due_total) return <Text type="secondary">—</Text>
+        return (
+          <Tooltip title={`${d.completion_rate}% theo ngày công`}>
+            <span className={`sas-rate is-${rateTone(d.completion_rate)}`}>{d.due_done}/{d.due_total}</span>
+          </Tooltip>
+        )
+      },
+    },
+    {
+      title: 'KPI',
+      dataIndex: 'kpi_score',
+      key: 'kpi_score',
+      width: 120,
+      align: 'center',
+      sorter: (a, b) => (a.kpi_score ?? -1) - (b.kpi_score ?? -1),
+      defaultSortOrder: 'descend',
+      render: (score, row) => (
+        <Tooltip
+          title={(
+            <div className="sas-kpi-tip">
+              {kpiBreakdownLines(row.kpi_detail).map((line) => <div key={line}>{line}</div>)}
+            </div>
+          )}
+        >
+          <span className="sas-kpi-cell">
+            <Text strong>{fmtKpi(score)}</Text>
+            {row.kpi_grade && <StatusTag tone={GRADE_TONE[row.kpi_grade]}>{row.kpi_grade}</StatusTag>}
+          </span>
+        </Tooltip>
+      ),
     },
     {
       title: 'Thao tác',
@@ -196,7 +241,7 @@ export default function StaffAssignSummaryTable({
         showSizeChanger: true,
         showTotal: (total) => `${total} nhân viên`,
       }}
-      scroll={{ x: isMobile ? 1150 : 1290 }}
+      scroll={{ x: isMobile ? 1360 : 1500 }}
       locale={{
         emptyText: (
           <Empty

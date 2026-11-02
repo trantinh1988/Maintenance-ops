@@ -1,6 +1,5 @@
 /**
  * Deep-link từ card Lịch công tác Dashboard → trang Chi tiết phân công
- * (cùng pattern bot FAB / navigateToEntity).
  */
 
 const WORK_TYPE_NAV = {

@@ -1261,3 +1261,157 @@
     min-height: 64px;
   }
 }
+
+/* ===== Đang mượn (gom theo người) ===== */
+.materials-loan-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.materials-loan-group {
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  overflow: hidden;
+}
+
+.materials-loan-group.has-overdue {
+  border-left: 3px solid var(--app-danger);
+}
+
+.materials-loan-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--app-bg-layout);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.materials-loan-group-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.materials-loan-items {
+  display: flex;
+  flex-direction: column;
+}
+
+.materials-loan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+.materials-loan-item:first-child {
+  border-top: 0;
+}
+
+.materials-loan-item.is-overdue {
+  background: #fff7ed;
+}
+
+.materials-loan-item-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ===== Drawer nhận trả ===== */
+.materials-field {
+  margin-bottom: 14px;
+}
+
+.materials-field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 500;
+  color: var(--app-text);
+}
+
+.materials-return-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.materials-return-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--app-border);
+}
+
+.materials-return-item:first-child {
+  border-top: 0;
+}
+
+.materials-return-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.materials-return-outcome {
+  width: 210px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .materials-return-item {
+    flex-wrap: wrap;
+  }
+
+  .materials-return-outcome {
+    width: 100%;
+  }
+}
+
+/* Cột thao tác thiết bị: nút chính + menu ⋯ */
+.materials-asset-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+/* Nơi dùng theo phiếu + gợi ý theo lịch */
+.materials-place-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Nhật ký phiếu */
+.materials-timeline {
+  padding: 8px 4px 0;
+}
+
+.materials-timeline .ant-timeline-item {
+  padding-bottom: 10px;
+}
+
+.materials-m-timeline {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.materials-m-timeline > summary {
+  cursor: pointer;
+  color: var(--app-primary);
+  margin-bottom: 6px;
+}

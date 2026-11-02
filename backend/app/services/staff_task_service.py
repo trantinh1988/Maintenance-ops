@@ -82,7 +82,8 @@ PROJECT_STATUS_LABELS = {
     'cancelled': 'Đã hủy',
 }
 
-PHASES = {choice[0] for choice in WorkPhoto.PHASE_CHOICES}
+# Ảnh OT chỉ đi qua phiên ngoài giờ (in dấu giờ máy chủ), không nhận qua tải ảnh thường.
+PHASES = {choice[0] for choice in WorkPhoto.PHASE_CHOICES} - WorkPhoto.OT_PHASES
 
 
 class StaffTaskError(Exception):
@@ -103,8 +104,22 @@ def user_can_edit_tasks(user):
 
 
 def user_oversees_tasks(user):
-    """Admin và quản lý xem toàn bộ WorkFlow. Người phụ trách chỉ thấy việc của mình."""
-    return getattr(user, 'role', None) in (UserRole.ADMIN, UserRole.MANAGER)
+    """Xem việc của mọi người: quyền «Xem tất cả» (tasks.view_all) trên tab Vai trò.
+
+    Không có quyền đó thì chỉ thấy việc mình phụ trách hoặc thực hiện. Kỹ thuật viên /
+    QL dự án (SCOPED_ROLES) luôn chỉ thấy việc của mình.
+    """
+    from app.permissions import is_scoped_role
+    return (
+        not is_scoped_role(user)
+        and user_has_module_action(user, 'tasks', 'view')
+        and user_has_module_action(user, 'tasks', 'view_all')
+    )
+
+
+def user_manages_tasks(user):
+    """Cập nhật việc của người khác: xem được mọi việc và có quyền Sửa trên Bảng công việc."""
+    return user_oversees_tasks(user) and user_can_edit_tasks(user)
 
 
 def linked_staff_user_id(user):
@@ -584,6 +599,63 @@ def assignment_staff():
     return picked
 
 
+def executor_rows(ids, *, work_date=None):
+    """(khóa (nguồn, id), ngày, user_id) trên lưới phân công theo ngày.
+
+    ids = {source_type: set(source_id)}; work_date lọc một ngày (None = mọi ngày).
+    """
+    day_filter = {'work_date': work_date} if work_date else {}
+    construction_ids = ids.get(StaffTask.SOURCE_CONSTRUCTION)
+    if construction_ids:
+        for source_id, user_id, day in ConstructionWorkDailyStaffing.objects.filter(
+            **day_filter,
+            construction_work_id__in=construction_ids,
+        ).values_list('construction_work_id', 'user_id', 'work_date'):
+            yield (StaffTask.SOURCE_CONSTRUCTION, source_id), day, user_id
+
+    maintenance_ids = ids.get(StaffTask.SOURCE_MAINTENANCE)
+    if maintenance_ids:
+        for source_id, user_id, day in PersonnelTaskDailyStaffing.objects.filter(
+            **day_filter,
+            personnel_task_id__in=maintenance_ids,
+        ).values_list('personnel_task_id', 'user_id', 'work_date'):
+            yield (StaffTask.SOURCE_MAINTENANCE, source_id), day, user_id
+
+    incident_ids = ids.get(StaffTask.SOURCE_INCIDENT)
+    if incident_ids:
+        link = {}
+        for task_id, incident_id in PersonnelTask.objects.filter(
+            incident_id__in=incident_ids,
+            work_type='incident',
+        ).exclude(status__in=['cancelled', 'deleted', 'inactive']).order_by('id').values_list('id', 'incident_id'):
+            link[incident_id] = task_id
+        if link:
+            task_to_incident = {task_id: incident_id for incident_id, task_id in link.items()}
+            for task_id, user_id, day in PersonnelTaskDailyStaffing.objects.filter(
+                **day_filter,
+                personnel_task_id__in=set(task_to_incident),
+            ).values_list('personnel_task_id', 'user_id', 'work_date'):
+                incident_id = task_to_incident.get(task_id)
+                if incident_id:
+                    yield (StaffTask.SOURCE_INCIDENT, incident_id), day, user_id
+
+    repair_ids = ids.get(StaffTask.SOURCE_REPAIR)
+    if repair_ids:
+        for source_id, user_id, day in RepairDailyStaffing.objects.filter(
+            **day_filter,
+            repair_id__in=repair_ids,
+        ).values_list('repair_id', 'user_id', 'work_date'):
+            yield (StaffTask.SOURCE_REPAIR, source_id), day, user_id
+
+    project_ids = ids.get(StaffTask.SOURCE_PROJECT)
+    if project_ids:
+        for source_id, user_id, day in ProjectTaskDailyStaffing.objects.filter(
+            **day_filter,
+            task__project_id__in=project_ids,
+        ).values_list('task__project_id', 'user_id', 'work_date'):
+            yield (StaffTask.SOURCE_PROJECT, source_id), day, user_id
+
+
 def executors_for_tasks(tasks):
     """Người thực hiện đúng ngày trên bảng phân công.
 
@@ -602,60 +674,14 @@ def executors_for_tasks(tasks):
         if task.source_type in ids:
             ids[task.source_type].add(task.source_id)
     dated = {}
-
-    def add(key, day, user_id):
+    for key, day, user_id in executor_rows(ids):
         if not user_id or day is None:
-            return
+            continue
         iso = day.isoformat() if hasattr(day, 'isoformat') else str(day)[:10]
         bucket = dated.setdefault(key, {})
         users = bucket.setdefault(iso, [])
         if user_id not in users:
             users.append(user_id)
-
-    construction_ids = ids[StaffTask.SOURCE_CONSTRUCTION]
-    if construction_ids:
-        for source_id, user_id, work_date in ConstructionWorkDailyStaffing.objects.filter(
-            construction_work_id__in=construction_ids,
-        ).values_list('construction_work_id', 'user_id', 'work_date'):
-            add((StaffTask.SOURCE_CONSTRUCTION, source_id), work_date, user_id)
-
-    maintenance_ids = ids[StaffTask.SOURCE_MAINTENANCE]
-    if maintenance_ids:
-        for source_id, user_id, work_date in PersonnelTaskDailyStaffing.objects.filter(
-            personnel_task_id__in=maintenance_ids,
-        ).values_list('personnel_task_id', 'user_id', 'work_date'):
-            add((StaffTask.SOURCE_MAINTENANCE, source_id), work_date, user_id)
-
-    incident_ids = ids[StaffTask.SOURCE_INCIDENT]
-    if incident_ids:
-        link = {}
-        for task_id, incident_id in PersonnelTask.objects.filter(
-            incident_id__in=incident_ids,
-            work_type='incident',
-        ).exclude(status__in=['cancelled', 'deleted', 'inactive']).order_by('id').values_list('id', 'incident_id'):
-            link[incident_id] = task_id
-        if link:
-            task_to_incident = {task_id: incident_id for incident_id, task_id in link.items()}
-            for task_id, user_id, work_date in PersonnelTaskDailyStaffing.objects.filter(
-                personnel_task_id__in=set(task_to_incident),
-            ).values_list('personnel_task_id', 'user_id', 'work_date'):
-                incident_id = task_to_incident.get(task_id)
-                if incident_id:
-                    add((StaffTask.SOURCE_INCIDENT, incident_id), work_date, user_id)
-
-    repair_ids = ids[StaffTask.SOURCE_REPAIR]
-    if repair_ids:
-        for source_id, user_id, work_date in RepairDailyStaffing.objects.filter(
-            repair_id__in=repair_ids,
-        ).values_list('repair_id', 'user_id', 'work_date'):
-            add((StaffTask.SOURCE_REPAIR, source_id), work_date, user_id)
-
-    project_ids = ids[StaffTask.SOURCE_PROJECT]
-    if project_ids:
-        for source_id, user_id, work_date in ProjectTaskDailyStaffing.objects.filter(
-            task__project_id__in=project_ids,
-        ).values_list('task__project_id', 'user_id', 'work_date'):
-            add((StaffTask.SOURCE_PROJECT, source_id), work_date, user_id)
 
     all_ids = {uid for days in dated.values() for users in days.values() for uid in users}
     names = {
@@ -1331,7 +1357,7 @@ def set_project_workflow_status(task, project_status, *, actor, progress_note=No
         raise StaffTaskError('Nghiệm thu và đóng dự án thực hiện trên trang dự án.')
     if task.status in (StaffTask.STATUS_HANDED_OVER, StaffTask.STATUS_CANCELLED):
         raise StaffTaskError('Việc đã bàn giao hoặc đã hủy, không đổi trạng thái.')
-    if task.assignee_id not in task_subject_ids(actor) and not user_oversees_tasks(actor):
+    if task.assignee_id not in task_subject_ids(actor) and not user_manages_tasks(actor):
         raise StaffTaskError('Bạn chỉ cập nhật việc của mình.')
     project = Project.objects.filter(pk=task.source_id).first()
     if project is None:
@@ -1362,16 +1388,16 @@ def set_task_status(task, status, *, actor, progress_note=None):
         raise StaffTaskError('Dự án dùng trạng thái riêng.')
     if task.status in (StaffTask.STATUS_HANDED_OVER, StaffTask.STATUS_CANCELLED):
         raise StaffTaskError('Việc đã bàn giao hoặc đã hủy, không đổi trạng thái.')
-    if task.assignee_id not in task_subject_ids(actor) and not user_oversees_tasks(actor):
+    if task.assignee_id not in task_subject_ids(actor) and not user_manages_tasks(actor):
         raise StaffTaskError('Bạn chỉ cập nhật việc của mình.')
     previous = task.status
     task.status = status
     if progress_note is not None:
         task.progress_note = _clip(progress_note, 2000)
-    if status == StaffTask.STATUS_DONE:
-        task.completed_at = timezone.now()
-    else:
+    if status != StaffTask.STATUS_DONE:
         task.completed_at = None
+    elif previous != StaffTask.STATUS_DONE or task.completed_at is None:
+        task.completed_at = timezone.now()
     task.save(update_fields=['status', 'progress_note', 'completed_at', 'updated_at'])
     reflect_source_status(task)
     if status == StaffTask.STATUS_DONE and previous != StaffTask.STATUS_DONE:
@@ -1389,7 +1415,7 @@ def set_task_status(task, status, *, actor, progress_note=None):
 def handover_task(task, to_user_id, *, actor, reason='', note=''):
     if task.status not in OPEN:
         raise StaffTaskError('Chỉ bàn giao việc chưa hoàn thành.')
-    if task.assignee_id not in task_subject_ids(actor) and not user_oversees_tasks(actor):
+    if task.assignee_id not in task_subject_ids(actor) and not user_manages_tasks(actor):
         raise StaffTaskError('Bạn chỉ bàn giao việc của mình.')
     try:
         to_user_id = int(to_user_id)
@@ -1400,10 +1426,20 @@ def handover_task(task, to_user_id, *, actor, reason='', note=''):
     recipient = User.objects.filter(pk=to_user_id, status='active', is_terminated=False).first()
     if recipient is None:
         raise StaffTaskError('Người nhận không còn làm việc.')
-    if task.source_type == StaffTask.SOURCE_PROJECT and recipient.role not in (
-        UserRole.ADMIN, UserRole.MANAGER, UserRole.PROJECT_MANAGER,
-    ):
-        raise StaffTaskError('Dự án chỉ bàn giao cho quản lý hoặc quản lý dự án.')
+    if task.source_type == StaffTask.SOURCE_PROJECT:
+        from app.permissions import user_has_module_action
+        if not user_has_module_action(recipient, 'projects', 'edit'):
+            raise StaffTaskError('Dự án chỉ bàn giao cho người có quyền Sửa dự án.')
+    else:
+        # Người phụ trách luôn là hồ sơ nhân viên: tài khoản đăng nhập quy về hồ sơ đã liên kết.
+        if recipient.staff_profile_id:
+            recipient = User.objects.filter(
+                pk=recipient.staff_profile_id, status='active', is_terminated=False,
+            ).first()
+        if recipient is None:
+            raise StaffTaskError('Hồ sơ nhân viên của người nhận không còn làm việc.')
+        if recipient.id == task.assignee_id:
+            raise StaffTaskError('Người nhận phải khác người đang giữ việc.')
     reason = (reason or '').strip()
     if not reason:
         raise StaffTaskError('Nhập lý do bàn giao.')
@@ -1452,8 +1488,9 @@ def _open_task_for(user, source_type, source_id):
 
 
 def _date_in_task(task, work_date):
-    start = task.start_at.date() if task.start_at else None
-    due = task.due_at.date() if task.due_at else None
+    # Ngày theo giờ địa phương: 00:00 ngày cuối (giờ VN) là 17:00 hôm trước theo UTC.
+    start = _as_local_date(task.start_at)
+    due = _as_local_date(task.due_at)
     if start and due and due < start:
         start, due = due, start
     if start and work_date < start:
@@ -1482,7 +1519,8 @@ def _read_taken_at(image):
     return parsed
 
 
-def prepare_work_image(uploaded):
+def load_work_image(uploaded):
+    """Mở ảnh tải lên → (ảnh RGB đã xoay đúng chiều và thu về MAX_EDGE, giờ chụp EXIF hoặc None)."""
     size = getattr(uploaded, 'size', None)
     if size and size > MAX_PHOTO_BYTES:
         raise StaffTaskError('Ảnh vượt 8 MB.')
@@ -1500,7 +1538,17 @@ def prepare_work_image(uploaded):
     if edge > MAX_EDGE:
         scale = MAX_EDGE / edge
         image = image.resize((max(1, int(width * scale)), max(1, int(height * scale))), Image.Resampling.LANCZOS)
-        width, height = image.size
+    return image, taken_at
+
+
+def prepare_work_image(uploaded):
+    image, taken_at = load_work_image(uploaded)
+    return encode_work_image(image) + (taken_at,)
+
+
+def encode_work_image(image):
+    """Ảnh RGB → (jpeg, thumb jpeg, rộng, cao, số byte, sha256)."""
+    width, height = image.size
     buffer = io.BytesIO()
     image.save(buffer, format='JPEG', quality=82, optimize=True)
     data = buffer.getvalue()
@@ -1509,22 +1557,39 @@ def prepare_work_image(uploaded):
     thumb_buffer = io.BytesIO()
     thumb.save(thumb_buffer, format='JPEG', quality=75, optimize=True)
     checksum = hashlib.sha256(data).hexdigest()
-    return data, thumb_buffer.getvalue(), width, height, len(data), checksum, taken_at
+    return data, thumb_buffer.getvalue(), width, height, len(data), checksum
 
 
-def add_work_photo(user, *, source_type, source_id, work_date, phase, caption, uploaded):
+def recent_done_task_for(user, source_type, source_id, minutes):
+    """Việc của người này trên phiếu vừa Hoàn thành trong `minutes` phút (cho thêm ảnh sau khi xong)."""
+    return StaffTask.objects.filter(
+        assignee_id__in=task_subject_ids(user),
+        source_type=source_type,
+        source_id=source_id,
+        status=StaffTask.STATUS_DONE,
+        completed_at__gte=timezone.now() - timedelta(minutes=minutes),
+    ).order_by('-completed_at').first()
+
+
+def add_work_photo(user, *, source_type, source_id, work_date, phase, caption, uploaded, done_grace_minutes=0):
+    """done_grace_minutes > 0: người phụ trách vừa hoàn thành việc vẫn thêm được ảnh hôm nay (Telegram)."""
     if source_type not in SOURCE_LABELS:
         raise StaffTaskError('Nguồn công việc không hợp lệ.')
     if phase not in PHASES:
         raise StaffTaskError('Giai đoạn ảnh không hợp lệ.')
     if not isinstance(work_date, date):
         raise StaffTaskError('Ngày ảnh không hợp lệ.')
-    editor = user_oversees_tasks(user)
+    editor = user_manages_tasks(user)
     task = _open_task_for(user, source_type, source_id)
+    finished = None
+    if task is None and done_grace_minutes:
+        finished = recent_done_task_for(user, source_type, source_id, done_grace_minutes)
     if not editor:
-        if task is None:
+        if task is None and finished is None:
             raise StaffTaskError('Bạn không còn việc đang mở trên phiếu này.')
-        if not _date_in_task(task, work_date):
+        if finished is not None and work_date != timezone.localdate():
+            raise StaffTaskError('Sau khi hoàn thành chỉ thêm ảnh của hôm nay.')
+        if task is not None and not _date_in_task(task, work_date):
             raise StaffTaskError('Chỉ thêm ảnh trong khoảng ngày của việc được giao.')
     count = WorkPhoto.objects.filter(
         source_type=source_type,
@@ -1548,7 +1613,7 @@ def add_work_photo(user, *, source_type, source_id, work_date, phase, caption, u
         return duplicate
 
     if task is None:
-        task = _open_task_for(user, source_type, source_id)
+        task = _open_task_for(user, source_type, source_id) or finished
     token = uuid.uuid4().hex
     if taken_at is None:
         taken_at = timezone.now()
@@ -1569,6 +1634,7 @@ def add_work_photo(user, *, source_type, source_id, work_date, phase, caption, u
     photo.file.save(f'{token}.jpg', ContentFile(data), save=False)
     photo.thumb.save(f'{token}.jpg', ContentFile(thumb), save=False)
     photo.save()
+    _touch_overtime(source_type, source_id)
     _notify_lead(
         'work_photo_uploaded',
         actor=user,
@@ -1583,7 +1649,7 @@ def add_work_photo(user, *, source_type, source_id, work_date, phase, caption, u
 def delete_work_photo(photo, user):
     if photo.deleted_at is not None:
         return photo
-    editor = user_oversees_tasks(user)
+    editor = user_manages_tasks(user)
     if not editor:
         if photo.uploaded_by_id != user.id:
             raise StaffTaskError('Chỉ xóa ảnh do mình tải lên.')
@@ -1602,13 +1668,22 @@ def list_daily_notes(source_type, source_id):
     ).select_related('updated_by')
 
 
+def _touch_overtime(source_type, source_id):
+    """Ảnh / ghi chú mới = phiên OT đang mở của phiếu còn hoạt động (mốc tự đóng khi quên kết thúc)."""
+    try:
+        from app.services.overtime_sessions import touch_source
+        touch_source(source_type, source_id)
+    except Exception:
+        logger.warning('overtime touch failed %s#%s', source_type, source_id, exc_info=True)
+
+
 def save_daily_note(user, *, source_type, source_id, work_date, body):
     """Ghi chú tiến độ của một ngày trên phiếu. Ngày khác giữ nguyên."""
     if source_type not in SOURCE_LABELS:
         raise StaffTaskError('Nguồn công việc không hợp lệ.')
     if not isinstance(work_date, date):
         raise StaffTaskError('Ngày ghi chú không hợp lệ.')
-    editor = user_oversees_tasks(user)
+    editor = user_manages_tasks(user)
     task = _open_task_for(user, source_type, source_id)
     if not editor:
         if task is None:
@@ -1616,6 +1691,8 @@ def save_daily_note(user, *, source_type, source_id, work_date, body):
         if not _date_in_task(task, work_date):
             raise StaffTaskError('Chỉ ghi chú trong khoảng ngày của việc được giao.')
     text = _clip(body, 2000)
+    if text:
+        _touch_overtime(source_type, source_id)
     existing = WorkDailyNote.objects.filter(
         source_type=source_type,
         source_id=source_id,
@@ -1652,7 +1729,7 @@ def mark_work_day(user, *, source_type, source_id, work_date, done):
         raise StaffTaskError('Ngày không hợp lệ.')
     if work_date > timezone.localdate():
         raise StaffTaskError('Chỉ đánh dấu hôm nay hoặc ngày đã qua.')
-    editor = user_oversees_tasks(user)
+    editor = user_manages_tasks(user)
     task = _open_task_for(user, source_type, source_id)
     sample = task or StaffTask.objects.filter(source_type=source_type, source_id=source_id).first()
     scheduled = []

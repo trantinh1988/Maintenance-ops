@@ -1,375 +1,258 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Alert, Button, Modal, Tabs, message } from 'antd'
 import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Form,
-  Input,
-  InputNumber,
-  Row,
-  Select,
-  Space,
-  Switch,
-  Table,
-  TimePicker,
-  Typography,
-  message,
-} from 'antd'
-import { SaveOutlined, SendOutlined, ApiOutlined, AlertOutlined } from '@ant-design/icons'
+  AlertOutlined,
+  ClockCircleOutlined,
+  EyeOutlined,
+  RobotOutlined,
+  SendOutlined,
+  TeamOutlined,
+  WifiOutlined,
+} from '@ant-design/icons'
+import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../utils/api'
-import useIsMobile from '../hooks/useIsMobile'
-import { ReloadButton, StatusTag } from '../components/ui'
+import { PageToolbar, ReloadButton, StatCards, StatusTag } from '../components/ui'
+import { useModulePermission } from '../hooks/useModulePermission'
+import ConnectionTab from './telegram/ConnectionTab'
+import DeliveryTab from './telegram/DeliveryTab'
+import HealthTab from './telegram/HealthTab'
+import LogTab from './telegram/LogTab'
+import RecipientsTab from './telegram/RecipientsTab'
+import { errorText } from './telegram/shared'
+import './telegram/telegram.css'
 
-const { Text } = Typography
+const TABS = ['health', 'delivery', 'recipients', 'connection', 'logs']
+const MODE_LABEL = { webhook: 'Webhook', poller: 'Long polling', tick: 'Dự phòng mỗi phút' }
 
-const WORK_TYPES = [
-  ['notify_maintenance', 'Bảo trì'],
-  ['notify_repair', 'Sửa chữa'],
-  ['notify_incident', 'Sự cố'],
-  ['notify_construction', 'Hạng mục nhỏ'],
-  ['notify_project', 'Dự án'],
-]
-
-/** Kết quả gửi tin → tông màu theo ý nghĩa */
-const STATUS_TONE = {
-  sent: 'success',
-  skipped: 'warning',
-  failed: 'danger',
-}
-
-const applyToForm = (form, data) => {
-  const parsed = dayjs(data.send_time || '06:30', 'HH:mm')
-  form.setFieldsValue({
-    ...data,
-    send_time: parsed.isValid() ? parsed : dayjs('06:30', 'HH:mm'),
-    bot_token: '',
-  })
-}
-
+/**
+ * Hệ thống → Telegram. 5 tab: Giám sát (mặc định) · Gửi việc · Người nhận · Kết nối bot · Nhật ký.
+ * Mỗi tab có form và nút Lưu riêng, chỉ gửi trường của tab đó (PUT từng phần).
+ * Xem = đọc cấu hình, tình trạng, nhật ký; Sửa = lưu, kiểm tra bot, webhook, gửi ngay (khớp backend system_telegram).
+ */
 const TelegramSettingsPage = () => {
-  const isMobile = useIsMobile()
-  const [form] = Form.useForm()
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [checking, setChecking] = useState(false)
-  const [sending, setSending] = useState(false)
-  const [alertTesting, setAlertTesting] = useState(false)
+  const { canEdit } = useModulePermission('system_telegram')
+  const [params, setParams] = useSearchParams()
+  const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'health'
   const [settings, setSettings] = useState(null)
-  const [logs, setLogs] = useState([])
-  const [logTotal, setLogTotal] = useState(0)
-  const [logLoading, setLogLoading] = useState(false)
+  const [health, setHealth] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [dirtyTabs, setDirtyTabs] = useState({})
+  const [logFilters, setLogFilters] = useState({})
+  const [logReload, setLogReload] = useState(0)
 
-  const loadLogs = useCallback(async () => {
-    setLogLoading(true)
+  const loadSettings = useCallback(async () => {
     try {
-      const response = await api.get('/system/telegram/logs/', { params: { limit: 50 } })
-      const data = getResponseObject(response) || {}
-      setLogs(data.results || [])
-      setLogTotal(data.count || 0)
+      const response = await api.get('/system/telegram/')
+      setSettings(getResponseObject(response))
     } catch {
-      message.error('Không tải được nhật ký gửi tin')
-    } finally {
-      setLogLoading(false)
+      message.error('Không tải được cài đặt Telegram')
     }
   }, [])
 
-  const loadSettings = useCallback(async () => {
-    setLoading(true)
+  const loadHealth = useCallback(async () => {
     try {
-      const response = await api.get('/system/telegram/')
-      const data = getResponseObject(response)
-      setSettings(data)
-      applyToForm(form, data || {})
+      const response = await api.get('/system/telegram/health/')
+      setHealth(getResponseObject(response))
     } catch {
-      message.error('Không tải được cài đặt Telegram')
-    } finally {
-      setLoading(false)
+      setHealth(null)
     }
-  }, [form])
+  }, [])
+
+  const reload = useCallback(async () => {
+    setLoading(true)
+    await Promise.all([loadSettings(), loadHealth()])
+    setLoading(false)
+    setLogReload((value) => value + 1)
+  }, [loadSettings, loadHealth])
 
   useEffect(() => {
-    loadSettings()
-    loadLogs()
-  }, [loadSettings, loadLogs])
+    reload()
+  }, [reload])
 
-  const save = async () => {
-    try {
-      const values = await form.validateFields()
-      setSaving(true)
-      const payload = {
-        ...values,
-        send_time: values.send_time ? values.send_time.format('HH:mm') : '06:30',
-      }
-      if (!payload.bot_token) delete payload.bot_token
-      const response = await api.put('/system/telegram/', payload)
-      const data = getResponseObject(response)
-      setSettings(data)
-      applyToForm(form, data || {})
-      message.success('Đã lưu cài đặt Telegram')
-    } catch (error) {
-      if (error?.errorFields) return
-      message.error(error?.response?.data?.detail || 'Không lưu được cài đặt')
-    } finally {
-      setSaving(false)
-    }
+  const openTab = (key) => {
+    const next = new URLSearchParams(params)
+    if (key === 'health') next.delete('tab')
+    else next.set('tab', key)
+    setParams(next, { replace: true })
   }
 
-  const checkBot = async () => {
-    setChecking(true)
-    try {
-      const response = await api.post('/system/telegram/check/')
-      const data = getResponseObject(response)
-      setSettings(data)
-      applyToForm(form, data || {})
-      message.success(data?.bot_username ? `Đã kết nối @${data.bot_username}` : 'Đã kết nối bot')
-    } catch (error) {
-      message.error(error?.response?.data?.detail || 'Không kết nối được bot')
-      loadSettings()
-    } finally {
-      setChecking(false)
-    }
+  const openLogs = (filters) => {
+    setLogFilters(filters || {})
+    openTab('logs')
   }
 
-  const sendNow = async () => {
-    setSending(true)
-    try {
-      const response = await api.post('/system/telegram/send-now/')
-      const data = getResponseObject(response) || {}
-      if (data.reason === 'inactive') {
-        message.warning('Hãy bật gửi tin, dán token bot và bấm Lưu trước khi gửi')
-      } else {
-        message.success(`Đã gửi ${data.sent || 0} tin cho ngày ${data.work_date || ''}`)
-      }
-      loadSettings()
-      loadLogs()
-    } catch (error) {
-      message.error(error?.response?.data?.detail || 'Không gửi được')
-    } finally {
-      setSending(false)
-    }
+  /** PUT từng phần → cài đặt mới. Lỗi ném lên để tab báo. */
+  const saveSettings = async (patch) => {
+    const response = await api.put('/system/telegram/', patch)
+    const next = getResponseObject(response)
+    setSettings(next)
+    loadHealth()
+    return next
   }
 
-  const testAlert = async () => {
-    setAlertTesting(true)
-    try {
-      const response = await api.post('/system/telegram/alert-test/')
-      const data = getResponseObject(response) || {}
-      message.success(`Đã gửi tin thử cho ${data.sent || 0} người`)
-      loadLogs()
-    } catch (error) {
-      message.error(error?.response?.data?.detail || 'Không gửi được tin thử')
-    } finally {
-      setAlertTesting(false)
+  const markDirty = (key) => (value) => setDirtyTabs((current) => (current[key] === value ? current : { ...current, [key]: value }))
+
+  const sendNow = () => {
+    if (dirtyTabs.delivery) {
+      message.warning('Tab Gửi việc có thay đổi chưa lưu. Lưu trước khi gửi.')
+      return
     }
+    const target = settings?.send_target === 'tomorrow' ? 'ngày mai' : 'hôm nay'
+    Modal.confirm({
+      title: `Gửi việc ${target} ngay bây giờ?`,
+      content: 'Mỗi người có việc nhận một tin, kể cả người đã nhận tin theo giờ hôm nay.',
+      okText: 'Gửi ngay',
+      cancelText: 'Hủy',
+      onOk: async () => {
+        setSending(true)
+        try {
+          const response = await api.post('/system/telegram/send-now/')
+          const data = getResponseObject(response) || {}
+          if (data.reason === 'inactive') message.warning('Bot đang tắt hoặc chưa có token')
+          else message.success(`Đã gửi ${data.sent || 0} tin cho ngày ${data.work_date || ''}`)
+          reload()
+        } catch (error) {
+          message.error(errorText(error, 'Không gửi được'))
+        } finally {
+          setSending(false)
+        }
+      },
+    })
   }
 
-  const alertOptions = (settings?.alert_candidates || []).map((user) => ({
-    value: user.id,
-    label: user.username ? `${user.name} (@${user.username})` : user.name,
-  }))
-
-  const columns = [
+  const today = health?.today || {}
+  const receiveMode = health?.receive?.mode
+  const staff = health?.staff
+  const stats = [
     {
-      title: 'Thời điểm',
-      dataIndex: 'created_at',
-      width: 150,
-      render: (value) => value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—',
+      key: 'connection',
+      label: 'Bot',
+      icon: <RobotOutlined />,
+      tone: settings?.bot_ok ? (settings?.is_active ? 'success' : 'neutral') : 'warning',
+      value: settings?.bot_ok ? (settings?.is_active ? 'Đang gửi' : 'Đang tắt') : 'Chưa kết nối',
+      hint: settings?.bot_username ? `@${settings.bot_username}` : (settings?.bot_token_set ? 'Bấm Kiểm tra bot' : 'Chưa có token'),
     },
-    { title: 'Người nhận', dataIndex: 'recipient_name', width: 160, render: (value) => value || '—' },
-    { title: 'Loại tin', dataIndex: 'kind_label', width: 130 },
     {
-      title: 'Kết quả',
-      dataIndex: 'status',
-      width: 110,
-      render: (value, row) => <StatusTag tone={STATUS_TONE[value] || 'neutral'}>{row.status_label || value}</StatusTag>,
+      key: 'health',
+      label: 'Nhận lượt bấm',
+      icon: <WifiOutlined />,
+      tone: receiveMode === 'tick' ? 'warning' : (receiveMode ? 'success' : 'neutral'),
+      value: MODE_LABEL[receiveMode] || '—',
+      hint: health?.receive?.last_update_at ? `Update cuối ${dayjs(health.receive.last_update_at).format('HH:mm DD/MM')}` : 'Chưa nhận update',
     },
-    { title: 'Chi tiết', dataIndex: 'detail', ellipsis: true },
+    {
+      key: 'logs',
+      label: 'Tin hôm nay',
+      icon: <SendOutlined />,
+      tone: today.failed ? 'danger' : 'info',
+      value: today.sent ?? '—',
+      hint: today.failed ? `${today.failed} lỗi · ${today.skipped || 0} bỏ qua` : `${today.skipped || 0} bỏ qua`,
+    },
+    {
+      key: 'delivery',
+      label: 'Gửi theo giờ',
+      icon: <ClockCircleOutlined />,
+      tone: settings?.is_active && settings?.next_run ? 'info' : 'neutral',
+      value: settings?.is_active && settings?.next_run ? dayjs(settings.next_run).format('HH:mm DD/MM') : '—',
+      hint: settings?.send_target === 'tomorrow' ? 'Việc ngày mai' : 'Việc hôm nay',
+    },
+    {
+      key: 'staff',
+      label: 'Kỹ thuật đã liên kết',
+      icon: <TeamOutlined />,
+      tone: staff?.unlinked_count ? 'warning' : 'success',
+      value: staff ? `${staff.linked}/${staff.total}` : (settings?.linked_count ?? '—'),
+      hint: staff?.unlinked_count ? `${staff.unlinked_count} chưa liên kết` : 'Đủ',
+    },
+    {
+      key: 'recipients',
+      label: 'Cảnh báo hệ thống',
+      icon: <AlertOutlined />,
+      tone: settings?.alert_enabled ? ((settings?.alert_user_ids || []).length ? 'success' : 'warning') : 'neutral',
+      value: settings?.alert_enabled ? 'Đang bật' : 'Đang tắt',
+      hint: settings?.alert_enabled ? `${(settings?.alert_user_ids || []).length} người nhận` : 'Không gửi cảnh báo',
+    },
+  ]
+
+  const onStatClick = (key) => {
+    if (key === 'logs') openLogs({ from: dayjs().format('YYYY-MM-DD') })
+    else openTab(key === 'staff' ? 'health' : key)
+  }
+
+  const label = (key, text, icon) => (
+    <span className="tg-tab-label">
+      {icon}{text}{dirtyTabs[key] ? <span className="tg-dirty-dot" aria-label="Có thay đổi chưa lưu" /> : null}
+    </span>
+  )
+
+  const items = [
+    {
+      key: 'health',
+      label: label('health', 'Giám sát', <WifiOutlined />),
+      children: (
+        <HealthTab health={health} loading={loading} onOpenLogs={openLogs} onOpenConnection={() => openTab('connection')} />
+      ),
+    },
+    {
+      key: 'delivery',
+      label: label('delivery', 'Gửi việc', <SendOutlined />),
+      children: <DeliveryTab settings={settings} canEdit={canEdit} onSave={saveSettings} onDirtyChange={markDirty('delivery')} />,
+    },
+    {
+      key: 'recipients',
+      label: label('recipients', 'Người nhận', <EyeOutlined />),
+      children: (
+        <RecipientsTab settings={settings} canEdit={canEdit} onSave={saveSettings}
+          onDirtyChange={markDirty('recipients')} onLogsChanged={() => setLogReload((value) => value + 1)} />
+      ),
+    },
+    {
+      key: 'connection',
+      label: label('connection', 'Kết nối bot', <RobotOutlined />),
+      children: (
+        <ConnectionTab settings={settings} canEdit={canEdit} onSave={saveSettings} onReload={reload}
+          onDirtyChange={markDirty('connection')} />
+      ),
+    },
+    {
+      key: 'logs',
+      label: label('logs', 'Nhật ký', <ClockCircleOutlined />),
+      children: <LogTab filters={logFilters} onFiltersChange={setLogFilters} reloadKey={logReload} />,
+    },
   ]
 
   return (
-    <div style={{ padding: isMobile ? 12 : 0 }}>
-      <Form form={form} layout="vertical">
-        <Card
-          loading={loading}
+    <div className="tg-page">
+      <PageToolbar
+        left={(
+          <>
+            {canEdit ? (
+              <Button type="primary" icon={<SendOutlined />} loading={sending} onClick={sendNow}
+                disabled={!settings?.is_active || !settings?.bot_token_set}>
+                Gửi ngay
+              </Button>
+            ) : <StatusTag tone="neutral">Chỉ xem</StatusTag>}
+            {Object.values(dirtyTabs).some(Boolean) ? <StatusTag tone="warning">Có thay đổi chưa lưu</StatusTag> : null}
+          </>
+        )}
+        right={<ReloadButton loading={loading} onClick={reload} />}
+      />
+
+      <StatCards items={stats} activeKey={tab} onItemClick={onStatClick} loading={loading && !settings} />
+
+      {!loading && settings && !settings.bot_token_set ? (
+        <Alert
+          type="info"
+          showIcon
           style={{ marginBottom: 16 }}
-          title={(
-            <Space wrap>
-              <SendOutlined />
-              <span>Telegram</span>
-              {settings?.is_active ? <StatusTag tone="info">Đang bật</StatusTag> : <StatusTag tone="neutral">Đang tắt</StatusTag>}
-              {settings?.bot_ok ? <StatusTag tone="success">Đã kết nối</StatusTag> : <StatusTag tone="warning">Chưa kiểm tra</StatusTag>}
-            </Space>
-          )}
-          extra={(
-            <Space wrap>
-              <Button icon={<ApiOutlined />} loading={checking} onClick={checkBot}>Kiểm tra bot</Button>
-              <Button icon={<SendOutlined />} loading={sending} onClick={sendNow}>Gửi ngay</Button>
-              <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>Lưu cấu hình</Button>
-            </Space>
-          )}
-        >
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message="Token lấy từ BotFather. Nhân viên bấm liên kết trên trang Nhân viên rồi Start bot. Đến giờ gửi, mỗi người nhận một tin gồm các việc trong ngày trên lưới Phân công theo ngày."
-          />
-          <Row gutter={[16, 8]}>
-            <Col xs={24} md={6}>
-              <Form.Item name="is_active" label="Bật gửi tin" valuePropName="checked">
-                <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item name="send_time" label="Giờ gửi" rules={[{ required: true, message: 'Chọn giờ' }]}>
-                <TimePicker format="HH:mm" minuteStep={5} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item name="send_target" label="Gửi việc của">
-                <Select
-                  options={[
-                    { value: 'today', label: 'Hôm nay' },
-                    { value: 'tomorrow', label: 'Ngày mai' },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item label="Lần gửi cuối / tiếp theo">
-                <div style={{ lineHeight: '32px' }}>
-                  <Text type="secondary">
-                    {settings?.last_run ? dayjs(settings.last_run).format('DD/MM/YYYY HH:mm') : 'Chưa gửi'}
-                    {' · '}
-                    {settings?.is_active && settings?.next_run
-                      ? dayjs(settings.next_run).format('DD/MM/YYYY HH:mm')
-                      : '—'}
-                  </Text>
-                </div>
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item
-                name="bot_token"
-                label="Token bot"
-                extra={settings?.bot_token_set ? `Đang lưu ${settings.bot_token_masked}. Để trống nếu không đổi.` : 'Dán token từ BotFather'}
-              >
-                <Input.Password placeholder="123456:ABC..." autoComplete="new-password" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item
-                name="app_base_url"
-                label="Địa chỉ ứng dụng trong tin"
-                extra="Ví dụ https://baotri.congty.vn — nhân viên mở link này trên điện thoại"
-              >
-                <Input placeholder="https://" />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item label="Loại công việc">
-            <Space wrap size={[16, 8]}>
-              {WORK_TYPES.map(([name, label]) => (
-                <Form.Item key={name} name={name} valuePropName="checked" noStyle>
-                  <Switch checkedChildren={label} unCheckedChildren={label} />
-                </Form.Item>
-              ))}
-            </Space>
-          </Form.Item>
-
-          <Space wrap size={[16, 8]}>
-            <Form.Item name="notify_lead" label="Người phụ trách" valuePropName="checked">
-              <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
-            </Form.Item>
-            <Form.Item name="notify_executor" label="Người thực hiện" valuePropName="checked">
-              <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
-            </Form.Item>
-            <Form.Item name="incident_immediate" label="Sự cố gửi ngay khi lưu" valuePropName="checked">
-              <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
-            </Form.Item>
-            <Form.Item name="notify_on_change" label="Đổi ca hoặc rút khỏi lưới" valuePropName="checked">
-              <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
-            </Form.Item>
-          </Space>
-        </Card>
-
-        <Card
-          loading={loading}
-          style={{ marginBottom: 16 }}
-          title={(
-            <Space wrap>
-              <AlertOutlined />
-              <span>Cảnh báo hệ thống</span>
-              {settings?.alert_enabled ? <StatusTag tone="info">Đang bật</StatusTag> : <StatusTag tone="neutral">Đang tắt</StatusTag>}
-            </Space>
-          )}
-          extra={(
-            <Space wrap>
-              <Button icon={<SendOutlined />} loading={alertTesting} onClick={testAlert}>Gửi thử cảnh báo</Button>
-              <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>Lưu cấu hình</Button>
-            </Space>
-          )}
-        >
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message="Báo khi backup lỗi hoặc trễ lịch, tác vụ nền ngừng chạy hoặc lỗi liên tục, ổ đĩa sắp đầy, Redis không phản hồi. Mỗi sự cố nhắc lại sau 6 giờ nếu chưa hết, và báo lại khi đã ổn."
-          />
-          <Row gutter={[16, 8]}>
-            <Col xs={24} md={6}>
-              <Form.Item name="alert_enabled" label="Bật cảnh báo" valuePropName="checked">
-                <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item
-                name="alert_disk_percent"
-                label="Ngưỡng ổ đĩa (%)"
-                rules={[{ type: 'number', min: 50, max: 99, message: 'Từ 50 đến 99' }]}
-              >
-                <InputNumber min={50} max={99} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item
-                name="alert_user_ids"
-                label="Người nhận"
-                extra="Chỉ hiện nhân viên đã liên kết Telegram. Liên kết ở trang Nhân viên."
-              >
-                <Select
-                  mode="multiple"
-                  allowClear
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder="Chọn người nhận cảnh báo"
-                  options={alertOptions}
-                  notFoundContent="Chưa có ai liên kết Telegram"
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-        </Card>
-      </Form>
-
-      <Card
-        title="Nhật ký gửi"
-        extra={<ReloadButton onClick={loadLogs} loading={logLoading} title="Tải lại nhật ký" />}
-      >
-        <Table
-          rowKey="id"
-          size="small"
-          columns={columns}
-          dataSource={logs}
-          loading={logLoading}
-          pagination={{ total: logTotal, pageSize: 50, showSizeChanger: false }}
-          scroll={{ x: 720 }}
-          locale={{ emptyText: 'Chưa có tin nào' }}
+          message="Bắt đầu: tạo bot bằng BotFather, dán token ở tab Kết nối bot, Lưu rồi Kiểm tra bot. Nhân viên bấm Liên kết Telegram ở trang Nhân viên rồi Start bot."
+          action={<Button size="small" onClick={() => openTab('connection')}>Kết nối bot</Button>}
         />
-      </Card>
+      ) : null}
+
+      <Tabs activeKey={tab} onChange={openTab} items={items} className="tg-tabs" />
     </div>
   )
 }

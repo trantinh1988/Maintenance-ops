@@ -19,8 +19,27 @@ export const WAREHOUSE_KEEPER_ROLE = 'warehouse_keeper'
 /** Roles with unconditional full access ONLY when JSON permissions are empty. */
 export const FULL_ACCESS_ROLES = ['admin', 'manager']
 
+/** Khớp backend apply_permission_defaults — ma trận lưu trước khi có ô Cài đặt / Trợ lý tra cứu. */
+const SYSTEM_SETTINGS_DEFAULT_ROLES = new Set(['admin', 'manager'])
+const DATA_ASSISTANT_DEFAULT_ROLES = new Set(['admin', 'manager'])
+
 /** Roles that stay off the web until the role matrix grants at least one action. */
 export const NO_UI_ROLES = ['technician']
+
+/**
+ * Vai trò chỉ thấy việc mình phụ trách / được phân công dù có quyền xem module
+ * (khớp backend permissions.SCOPED_ROLES). Mọi vai trò khác có quyền xem = xem toàn bộ.
+ */
+export const SCOPED_ROLES = ['technician', 'project_manager']
+
+export function isScopedRole(user) {
+  return SCOPED_ROLES.includes(user?.role)
+}
+
+/** Bảng công việc: thấy việc của mọi người (backend staff_task_service.user_oversees_tasks). */
+export function seesAllTasks(user) {
+  return !isScopedRole(user) && hasPermission(user, 'tasks', 'view') && hasPermission(user, 'tasks', 'view_all')
+}
 
 function grantsAnyAction(permissions) {
   if (!permissions || typeof permissions !== 'object') return false
@@ -93,7 +112,16 @@ export function hasPermission(user, module, action = 'view') {
   // Ưu tiên ma trận JSON từ Role (tab Vai trò) — kể cả admin/manager
   if (hasPermissionMatrix(user)) {
     const modulePerms = user.permissions?.[module]
-    if (!modulePerms || typeof modulePerms !== 'object') return false
+    if (!modulePerms || typeof modulePerms !== 'object') {
+      // Module mới chưa có trong JSON đã lưu: mặc định admin/manager được Cài đặt
+      if (module === 'system_settings' && SYSTEM_SETTINGS_DEFAULT_ROLES.has(user.role)) {
+        return action === 'view' || action === 'edit'
+      }
+      if (module === 'data_assistant' && DATA_ASSISTANT_DEFAULT_ROLES.has(user.role)) {
+        return action === 'view'
+      }
+      return false
+    }
     return modulePerms[action] === true
   }
 
@@ -144,14 +172,32 @@ export function getDefaultRoute(user) {
   }
   if (canViewModule(user, 'dashboard')) return '/'
 
-  for (const leaf of flattenNavigationLeaves()) {
-    if (!leaf.module || leaf.hidden) continue
+  const leaves = flattenNavigationLeaves().filter((leaf) => leaf.module && !leaf.hidden && !leaf.noPage)
+  const rank = (leaf) => {
+    const i = DEFAULT_ROUTE_ORDER.indexOf(leaf.module)
+    return i < 0 ? DEFAULT_ROUTE_ORDER.length : i
+  }
+  for (const leaf of [...leaves].sort((a, b) => rank(a) - rank(b))) {
     if (!canViewModule(user, leaf.module)) continue
     const path = String(leaf.path || leaf.routes?.[0] || '').split('?')[0]
     if (path) return path
   }
   return '/no-access'
 }
+
+/**
+ * Thứ tự chọn trang mặc định khi không có Dashboard — giữ theo menu trước đợt sắp lại menu
+ * (2026-10-30), để vai trò đã cấu hình không bị đổi trang vào sau đăng nhập.
+ */
+const DEFAULT_ROUTE_ORDER = [
+  'tasks',
+  'construction_overview', 'projects', 'assignments_construction',
+  'maintenance_overview', 'buildings', 'equipment', 'maintenance_plans', 'maintenance_reports', 'maintenance_history',
+  'maintenance_warranty',
+  'incidents_repairs_overview', 'assignments_maintenance', 'incidents', 'repairs', 'repairs_revenue',
+  'hr_overview', 'hr_employees', 'hr_attendance', 'hr_schedule',
+  'materials',
+]
 
 export function resolveModuleForPath(pathname) {
   if (!pathname) return null

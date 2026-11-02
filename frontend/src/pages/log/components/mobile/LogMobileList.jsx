@@ -1,47 +1,10 @@
 import { Empty, Tag } from 'antd'
-import {
-  EditOutlined,
-  InfoCircleOutlined,
-  LoginOutlined,
-  LogoutOutlined,
-  PlusCircleOutlined,
-  DeleteOutlined,
-  UserOutlined,
-} from '@ant-design/icons'
+import { UserOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import { StatusTag } from '../../../../components/ui'
+import { TONE } from '../../../../theme'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
-
-const ACTION_TAG = {
-  login: { color: 'purple', icon: <LoginOutlined /> },
-  logout: { color: 'orange', icon: <LogoutOutlined /> },
-  create: { color: 'green', icon: <PlusCircleOutlined /> },
-  update: { color: 'blue', icon: <EditOutlined /> },
-  delete: { color: 'red', icon: <DeleteOutlined /> },
-}
-
-const MODULE_TAG_COLOR = {
-  auth: 'purple',
-  projects: 'geekblue',
-  maintenance: 'cyan',
-  warranty: 'gold',
-  repair: 'volcano',
-  incident: 'red',
-  equipment: 'blue',
-  users: 'green',
-  buildings: 'lime',
-  assignments: 'magenta',
-  hr: 'processing',
-  materials: 'orange',
-  construction: '#2f54eb',
-}
-
-const BORDER = {
-  delete: '#ff4d4f',
-  login: '#722ed1',
-  create: '#52c41a',
-  update: '#1677ff',
-  logout: '#fa8c16',
-}
+import { actionTone } from '../../logConstants'
 
 /**
  * Card list mobile — nhật ký hoạt động.
@@ -54,35 +17,27 @@ const LogMobileList = ({ items = [], loading = false }) => {
   return (
     <div className="mnt-m-card-list">
       {items.map((record) => {
-        const actionCfg = ACTION_TAG[record.action] || { color: 'default', icon: <InfoCircleOutlined /> }
-        const message =
-          record.description || record.object_name || record.action_display || record.action || '—'
-
+        const tone = actionTone(record.action)
         return (
-          <MaintenanceMobileCard
-            key={record.id}
-            borderColor={BORDER[record.action] || '#d9d9d9'}
-          >
+          <MaintenanceMobileCard key={record.id} borderColor={TONE[tone].color}>
             <div className="mnt-m-card-header">
-              <span className="mnt-m-card-title">
-                {record.timestamp
-                  ? dayjs(record.timestamp).format('DD/MM/YYYY HH:mm:ss')
-                  : '—'}
-              </span>
-              <Tag color={actionCfg.color} icon={actionCfg.icon} style={{ margin: 0 }}>
+              <span className="mnt-m-card-title">{record.object_name || record.module_display || '—'}</span>
+              <StatusTag tone={tone} style={{ margin: 0 }}>
                 {record.action_display || record.action}
-              </Tag>
+              </StatusTag>
             </div>
             <div className="mnt-m-card-subtitle">
               <UserOutlined /> {record.user_display || 'Hệ thống'}
+              {' · '}
+              {record.timestamp ? dayjs(record.timestamp).format('DD/MM/YYYY HH:mm') : '—'}
             </div>
             <div className="mnt-m-card-meta">
               <span>
-                <Tag color={MODULE_TAG_COLOR[record.module] || 'default'} style={{ margin: 0 }}>
+                <Tag bordered={false} style={{ margin: 0 }}>
                   {record.module_display || record.module || '—'}
                 </Tag>
               </span>
-              <span style={{ color: '#555', whiteSpace: 'pre-line' }}>{message}</span>
+              {record.description && <span className="log-desc">{record.description}</span>}
             </div>
           </MaintenanceMobileCard>
         )

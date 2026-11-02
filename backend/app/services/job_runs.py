@@ -56,6 +56,14 @@ JOBS = {
         'runnable': True,
         'note': 'Mỗi ngày một lần',
     },
+    'project_recalc': {
+        'label': 'Tính lại tiến độ dự án đang chạy',
+        'command': 'recalculate_active_projects',
+        'interval': 86400,
+        'worker': 'backup-cron',
+        'runnable': True,
+        'note': 'Mỗi ngày một lần (kế hoạch theo ngày, công việc quá hạn)',
+    },
     'plan_warm': {
         'label': 'Nạp cache Kế hoạch bảo trì',
         'command': 'warm_from_schedules',

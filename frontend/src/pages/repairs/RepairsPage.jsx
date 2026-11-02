@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
+  Alert,
+  Segmented,
   Table,
   Tag,
   Button,
@@ -45,6 +47,11 @@ import {
 } from '../../constants/incidentRepairLabels'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import RepairDrawer from './components/RepairDrawer'
+import RepairKpiCards, { repairKpiKey } from './components/RepairKpiCards'
+import { useRepairKpi } from './hooks/useRepairKpi'
+import { REPAIR_QUEUE_LABELS, fetchRepairQueue, toRepairQueueItem } from './repairQueueModel'
+import WorkQueue from '../../components/workQueue/WorkQueue'
+import { useWorkQueue } from '../../components/workQueue/useWorkQueue'
 import RepairFilters from './components/RepairFilters'
 import RepairsMobileList from './components/mobile/RepairsMobileList'
 import {
@@ -54,10 +61,14 @@ import {
   resolveRepairFilterLabels,
 } from './exportHelpers'
 import {
+  REPAIR_ATTENTIONS,
+  REPAIR_ATTENTION_LABELS,
   REPAIR_LOCATION_OPTIONS,
+  describeRepairDue,
   getRepairTitle,
   isChargeableRepair,
 } from './utils'
+import { formatVndCompact } from '../repairRevenue/utils'
 import './repairs.css'
 import '../Maintenance/maintenance.css'
 
@@ -71,6 +82,8 @@ const EMPTY_REPAIR_FILTERS = {
   title: null,
   repair_location: null,
   focus_id: null,
+  // Thẻ tồn đọng (overdue, unassigned, …) — bỏ qua năm / ngày / trạng thái
+  attention: null,
 }
 
 const getStoredOperatingYear = () => {
@@ -94,6 +107,8 @@ function parseRepairFiltersFromSearchParams(searchParams) {
   if (dateHydrated) Object.assign(next, dateHydrated)
   const searchParam = searchParams.get('search')
   if (searchParam) next.title = searchParam
+  const attentionParam = searchParams.get('attention')
+  if (attentionParam && REPAIR_ATTENTIONS.includes(attentionParam)) next.attention = attentionParam
   return next
 }
 
@@ -125,6 +140,14 @@ const RepairsPage = () => {
   const [users, setUsers] = useState([])
   const [leaderUsers, setLeaderUsers] = useState([])
   const [filters, setFilters] = useState(() => parseRepairFiltersFromSearchParams(searchParams))
+  // Mặc định Hàng đợi; link có bộ lọc (Tổng quan, ?attention=, ?id=) mở Danh sách
+  const [repairView, setRepairView] = useState(() => (
+    ['attention', 'status', 'start_date', 'search', 'id'].some((k) => searchParams.has(k)) ? 'list' : 'queue'
+  ))
+  const { records: queueRecords, loading: queueLoading, reload: reloadQueue } = useWorkQueue(
+    fetchRepairQueue,
+    repairView === 'queue',
+  )
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
   const fetchingRef = useRef(false)
@@ -134,6 +157,15 @@ const RepairsPage = () => {
     parseOperatingYearFromSearchParams(searchParams, getStoredOperatingYear()),
   )
   const { years: operatingYearsList } = useOperatingYears()
+  const kpiMonth = useMemo(() => {
+    const bounds = resolveDateFilterBounds(filters)
+    if (!bounds || filters.dateMode !== 'month') return null
+    return dayjs(bounds.start).month() + 1
+  }, [filters])
+  const { kpi, loading: kpiLoading, refresh: refreshKpi } = useRepairKpi({
+    operatingYear: activeOperatingYear,
+    month: kpiMonth,
+  })
 
   useEffect(() => {
     try {
@@ -199,13 +231,18 @@ const RepairsPage = () => {
       page_size: pageSize,
       cache_ttl: bypassCache ? 0 : 60,
     }
-    if (yearRef.current) params.operating_year = yearRef.current
     if (f.title) params.search = f.title
-    if (f.status) params.status = f.status
-    const dateBounds = resolveDateFilterBounds(f)
-    if (dateBounds) {
-      params.start_date = dateBounds.start
-      params.end_date = dateBounds.end
+    // Thẻ tồn đọng tính mọi thời điểm (khớp số trên thẻ) → bỏ năm / ngày / trạng thái
+    if (f.attention) params.attention = f.attention
+    else {
+      if (yearRef.current) params.operating_year = yearRef.current
+      if (f.status === 'done') params.status_in = 'completed,returned'
+      else if (f.status) params.status = f.status
+      const dateBounds = resolveDateFilterBounds(f)
+      if (dateBounds) {
+        params.start_date = dateBounds.start
+        params.end_date = dateBounds.end
+      }
     }
     if (f.repair_location) params.repair_location = f.repair_location
     return params
@@ -302,8 +339,13 @@ const RepairsPage = () => {
       const hasStatus = searchParams.has('status')
       const hasDates = searchParams.has('start_date') && searchParams.has('end_date')
       const hasSearch = searchParams.has('search')
+      const hasAttention = searchParams.has('attention')
       let changed = false
       const next = { ...prev }
+      if (hasAttention && next.attention !== parsed.attention) {
+        next.attention = parsed.attention
+        changed = true
+      }
       if (hasStatus && next.status !== parsed.status) {
         next.status = parsed.status
         changed = true
@@ -417,6 +459,8 @@ const RepairsPage = () => {
       await api.delete(`/repairs/${id}/`)
       message.success('Xóa sửa chữa thành công')
       fetchRepairs(true, pagination.current, pagination.pageSize, true)
+      refreshKpi()
+      reloadQueue()
     } catch (error) {
       message.error(error.response?.data?.detail || 'Lỗi khi xóa sửa chữa')
     }
@@ -429,6 +473,8 @@ const RepairsPage = () => {
       await api.patch(`/repairs/${id}/`, { status: 'completed' })
       message.success('Đã xác nhận hoàn thành sửa chữa')
       fetchRepairs(true, pagination.current, pagination.pageSize, true)
+      refreshKpi()
+      reloadQueue()
     } catch (error) {
       message.error(
         error.response?.data?.detail ||
@@ -611,6 +657,33 @@ const RepairsPage = () => {
       ),
     },
     {
+      title: 'Hẹn xong',
+      key: 'due',
+      width: 108,
+      className: 'col-due',
+      render: (_, record) => {
+        const info = describeRepairDue(record)
+        return info
+          ? <span className={`repairs-due is-${info.tone}`} title={info.title}>{info.text}</span>
+          : <span className="repairs-muted">—</span>
+      },
+    },
+    {
+      title: 'Thu phí',
+      key: 'cost',
+      width: 96,
+      align: 'right',
+      className: 'col-cost',
+      render: (_, record) => {
+        if (!isChargeableRepair(record)) return <span className="repairs-muted">—</span>
+        const actual = Number(record.actual_cost) || 0
+        const estimated = Number(record.estimated_cost) || 0
+        if (actual > 0) return <span title="Chi phí thực tế">{formatVndCompact(actual)}</span>
+        if (estimated > 0) return <span className="repairs-muted" title="Chi phí dự kiến">~{formatVndCompact(estimated)}</span>
+        return <span className="repairs-due is-warning">Chưa nhập</span>
+      },
+    },
+    {
       title: '',
       key: 'actions',
       width: 72,
@@ -653,8 +726,90 @@ const RepairsPage = () => {
     if (filters.title?.trim()) n += 1
     if (filters.repair_location) n += 1
     if (filters.focus_id != null && filters.focus_id !== '') n += 1
+    if (filters.attention) n += 1
     return n
   }, [filters])
+
+  const kpiPeriodLabel = kpiMonth ? `T${kpiMonth}/${activeOperatingYear}` : `năm ${activeOperatingYear || ''}`.trim()
+
+  /** Bấm thẻ KPI: attention:* = tồn đọng mọi thời điểm, status:completed = Hoàn thành / Đã trả trong kỳ */
+  const handleSelectKpi = (key) => {
+    const current = filters.status === 'done' ? 'status:completed' : repairKpiKey(filters)
+    if (key !== current) setRepairView('list')
+    setFilters((prev) => {
+      const next = { ...prev, attention: null, status: null, focus_id: null }
+      if (key === current) return next
+      const [kind, value] = key.split(':')
+      if (kind === 'attention') next.attention = value
+      if (kind === 'status') next.status = value === 'completed' ? 'done' : value
+      return next
+    })
+  }
+
+  /** Chuyển bước nhanh từ hàng đợi: Bắt đầu sửa / Đã trả khách */
+  const patchRepairStatus = async (record, status, okText) => {
+    try {
+      await api.patch(`/repairs/${record.id}/`, { status })
+      message.success(okText)
+      fetchRepairs(true, pagination.current, pagination.pageSize, true)
+      refreshKpi()
+      reloadQueue()
+    } catch (error) {
+      message.error(error.response?.data?.detail || 'Không cập nhật được trạng thái')
+    }
+  }
+
+  const viewSwitch = (
+    <div className="repairs-view-row">
+      <Segmented
+        value={repairView}
+        onChange={setRepairView}
+        options={[{ label: 'Hàng đợi', value: 'queue' }, { label: 'Danh sách', value: 'list' }]}
+      />
+      <span className="repairs-muted">
+        {repairView === 'queue'
+          ? 'Phiếu đang mở xếp theo mức gấp — quá hẹn lên đầu. Bộ lọc và thẻ áp dụng cho Danh sách.'
+          : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
+      </span>
+    </div>
+  )
+
+  const queueView = (
+    <WorkQueue
+      items={queueRecords.map((r) => toRepairQueueItem(r, {
+        canEdit,
+        onStart: (rec) => patchRepairStatus(rec, 'in_progress', 'Đã chuyển sang Đang sửa'),
+        onComplete: handleComplete,
+        onReturned: (rec) => patchRepairStatus(rec, 'returned', 'Đã ghi nhận trả thiết bị'),
+      }))}
+      loading={queueLoading}
+      labels={REPAIR_QUEUE_LABELS}
+      emptyText="Không có phiếu sửa chữa đang mở"
+      searchPlaceholder="Tìm phiếu / công trình / thiết bị / người"
+      onOpen={openRepair}
+    />
+  )
+
+  const kpiCards = (
+    <>
+      <RepairKpiCards
+        kpi={kpi}
+        loading={kpiLoading}
+        periodLabel={kpiPeriodLabel}
+        activeKey={filters.status === 'done' ? 'status:completed' : repairKpiKey(filters)}
+        onSelect={handleSelectKpi}
+      />
+      {filters.attention && (
+        <Alert
+          type="info"
+          showIcon
+          className="repairs-attention-alert"
+          message={`Đang xem: ${REPAIR_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / ngày / trạng thái.`}
+          action={<Button size="small" onClick={() => setFilters((prev) => ({ ...prev, attention: null }))}>Bỏ lọc</Button>}
+        />
+      )}
+    </>
+  )
 
   const clearRepairFilters = () => {
     setFilters({ ...EMPTY_REPAIR_FILTERS })
@@ -728,6 +883,8 @@ const RepairsPage = () => {
       >
         {isMobile ? (
           <>
+            {kpiCards}
+            {viewSwitch}
             <div className="mnt-m-toolbar">
               <div className="mnt-m-toolbar-row">
                 {canCreate && (
@@ -781,6 +938,8 @@ const RepairsPage = () => {
               {filterFields}
             </MaintenanceFilterDrawer>
 
+            {repairView === 'queue' ? queueView : (
+              <>
             <Spin spinning={loading}>
               <RepairsMobileList
                 items={repairs}
@@ -793,6 +952,8 @@ const RepairsPage = () => {
               />
             </Spin>
             {paginationBar}
+              </>
+            )}
           </>
         ) : (
           <>
@@ -824,7 +985,13 @@ const RepairsPage = () => {
               right={(
                 <>
                   <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
-                  <ReloadButton onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)} />
+                  <ReloadButton
+                    onClick={() => {
+                      fetchRepairs(true, pagination.current, pagination.pageSize, true)
+                      refreshKpi()
+      reloadQueue()
+                    }}
+                  />
                   <ExportMenu
                     loading={exportLoading}
                     items={[
@@ -837,6 +1004,9 @@ const RepairsPage = () => {
               )}
             />
 
+            {kpiCards}
+            {viewSwitch}
+
             <RepairFilters
               visible={filterVisible}
               filters={filters}
@@ -846,6 +1016,8 @@ const RepairsPage = () => {
               onReset={clearRepairFilters}
             />
 
+            {repairView === 'queue' ? queueView : (
+              <>
             <Table
               className="repairs-page-table"
               columns={columns}
@@ -855,7 +1027,10 @@ const RepairsPage = () => {
               rowKey="id"
               tableLayout="fixed"
               pagination={false}
-              rowClassName={(record) => (isChargeableRepair(record) ? 'task-row-chargeable' : '')}
+              rowClassName={(record) => [
+                isChargeableRepair(record) ? 'task-row-chargeable' : '',
+                describeRepairDue(record)?.tone === 'danger' ? 'repairs-row-overdue' : '',
+              ].filter(Boolean).join(' ')}
               onRow={(record) => ({
                 onClick: () => openRepair(record),
                 title: isChargeableRepair(record) ? 'Có thu phí' : undefined,
@@ -863,6 +1038,8 @@ const RepairsPage = () => {
               locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
             />
             {paginationBar}
+              </>
+            )}
           </>
         )}
       </Card>
@@ -883,6 +1060,8 @@ const RepairsPage = () => {
         }}
         onSaved={(updated) => {
           fetchRepairs(true, pagination.current, pagination.pageSize, true)
+          refreshKpi()
+      reloadQueue()
           // Sau tạo phiếu: chuyển drawer sang edit để đi tiếp quy trình (Đã tiếp nhận → …)
           if (updated?.id) {
             setDrawerMode('edit')

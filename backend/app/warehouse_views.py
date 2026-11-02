@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .permissions import HasModulePermission
-from .models import EquipmentAsset, EquipmentAssetCategory, EquipmentMovement
+from .models import EquipmentAsset, EquipmentAssetCategory, EquipmentMovement, EquipmentMovementEvent
 from .serializers import (
     EquipmentAssetCategorySerializer,
     EquipmentAssetSerializer,
@@ -19,9 +19,14 @@ from .serializers import (
     EquipmentMovementListSerializer,
 )
 from .services.warehouse_service import (
+    ALLOCATED_LIFECYCLE_STATUSES,
+    EXCEPTION_LIFECYCLE_STATUSES,
     checkout_asset,
+    checkout_assets,
     checkin_asset,
+    checkin_movements,
     delete_slip_task,
+    extend_movements,
     _next_asset_code,
     resolve_borrower_assignment,
     resolve_movement_building_name,
@@ -31,24 +36,14 @@ from .services.warehouse_service import (
     LIFECYCLE_ACTIONS,
     get_latest_repair_for_asset,
 )
+from .services.warehouse_attention import SCHEDULE_PRIORITIES, attention_summary, schedule_hint, slip_place
 from .views import LargeResultsPagination, OptionalPaginationMixin
-
-# Đã xuất kho = đang cấp cho dự án / bảo trì / sự cố / thi công / cá nhân
-ALLOCATED_LIFECYCLE_STATUSES = (
-    EquipmentAsset.LIFECYCLE_ALLOCATED_PROJECT,
-    EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE,
-    EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
-    EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
-    EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
-)
-
-EXCEPTION_LIFECYCLE_STATUSES = (
-    EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
-    EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT,
-)
 
 UNCATEGORIZED_CATEGORY_ID = 'uncategorized'
 LIFECYCLE_GROUP_EXPORTED = 'exported'
+LIFECYCLE_GROUP_EXCEPTION = 'exception'
+# Người mượn = hồ sơ nhân viên khối kỹ thuật (khớp filterTechDepartmentUsers ở FE)
+BORROWER_DEPARTMENTS = ('kỹ thuật', 'đội ngoài')
 
 
 def _asset_action_sort_key(asset):
@@ -128,6 +123,7 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
         Cây phân cấp: Loại (Máy Khoan) → đơn vị (Máy khoan 1, Máy khoan 2).
         Query: lifecycle_status, lifecycle_group, search, category_id
         - lifecycle_group=exported → các status allocated_*
+        - lifecycle_group=exception → đang sửa chữa / chờ thay thế
         - category_id=uncategorized → chỉ thiết bị chưa gắn loại
         """
         lifecycle = request.query_params.get('lifecycle_status')
@@ -139,11 +135,14 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
         asset_qs = EquipmentAsset.objects.select_related(
             'category', 'current_project', 'current_building', 'current_holder',
             'current_movement', 'current_movement__building', 'current_movement__project',
+            'current_movement__construction_work', 'current_movement__target_repair',
             'system_type',
         ).filter(status='active').order_by('name', 'id')
 
         if lifecycle_group == LIFECYCLE_GROUP_EXPORTED:
             asset_qs = asset_qs.filter(lifecycle_status__in=ALLOCATED_LIFECYCLE_STATUSES)
+        elif lifecycle_group == LIFECYCLE_GROUP_EXCEPTION:
+            asset_qs = asset_qs.filter(lifecycle_status__in=EXCEPTION_LIFECYCLE_STATUSES)
         elif lifecycle:
             asset_qs = asset_qs.filter(lifecycle_status=lifecycle)
         if search:
@@ -172,10 +171,22 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
                     child['live_location_status'] = loc.get('location_status')
                     child['live_location_source'] = loc.get('source_label')
                 asset_obj = next((a for a in assets if a.id == child['id']), None)
-                if asset_obj and asset_obj.lifecycle_status in (
-                    EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
-                    EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT,
-                ):
+                # Nơi ghi trên phiếu là chính; lịch phân công chỉ là gợi ý khi khác phiếu
+                movement = getattr(asset_obj, 'current_movement', None) if asset_obj else None
+                if movement and movement.status == EquipmentMovement.STATUS_OPEN:
+                    child['slip_place'] = slip_place(movement)
+                    child['expected_return_at'] = movement.expected_return_at
+                    child['is_overdue'] = movement.is_overdue
+                    hint = (loc.get('display_name') or '').strip()
+                    if (
+                        not movement.location_locked
+                        and movement.destination_type != EquipmentMovement.DEST_PERSONAL
+                        and loc.get('priority_used') in SCHEDULE_PRIORITIES
+                        and loc.get('location_status') == 'resolved'
+                        and hint and hint != child['slip_place']
+                    ):
+                        child['schedule_hint'] = hint
+                if asset_obj and asset_obj.lifecycle_status in EXCEPTION_LIFECYCLE_STATUSES:
                     child['lifecycle_next_actions'] = [
                         {'action': k, 'label': s['label']}
                         for k, s in LIFECYCLE_ACTIONS.items()
@@ -331,10 +342,16 @@ class EquipmentAssetViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             'allocated_incident': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT, 0),
             'allocated_construction': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION, 0),
             'allocated_personal': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL, 0),
+            'allocated_repair': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_REPAIR, 0),
             'under_repair': by_status.get(EquipmentAsset.LIFECYCLE_UNDER_REPAIR, 0),
             'pending_replacement': by_status.get(EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT, 0),
             'exported': exported_total,
+            'exception': sum(by_status.get(s, 0) for s in EXCEPTION_LIFECYCLE_STATUSES),
+            'borrower_count': EquipmentMovement.objects.filter(
+                status=EquipmentMovement.STATUS_OPEN, asset__status='active',
+            ).values('borrower_id').distinct().count(),
             'overdue': overdue,
+            'attention': attention_summary(),
             'total_active': qs.count(),
             'category_count': EquipmentAssetCategory.objects.filter(status='active').count(),
             'uncategorized_in_stock': unc_by_status.get(EquipmentAsset.LIFECYCLE_IN_STOCK, 0),
@@ -373,21 +390,33 @@ class EquipmentAssetViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             .order_by('-checkout_at', '-id')
         )
         page = self.paginate_queryset(qs)
-        ser = EquipmentMovementListSerializer(page or qs, many=True)
+        rows = list(page if page is not None else qs)
+        data = EquipmentMovementListSerializer(rows, many=True).data
+        events = {}
+        for ev in EquipmentMovementEvent.objects.filter(movement__in=rows).select_related('actor'):
+            events.setdefault(ev.movement_id, []).append({
+                'kind': ev.kind,
+                'label': ev.get_kind_display(),
+                'actor_name': getattr(ev.actor, 'full_name', None),
+                'note': ev.note,
+                'data': ev.data,
+                'created_at': ev.created_at,
+            })
+        for row in data:
+            row['events'] = events.get(row['id'], [])
         if page is not None:
-            return self.get_paginated_response(ser.data)
-        return Response(ser.data)
+            return self.get_paginated_response(data)
+        return Response(data)
 
     @action(detail=True, methods=['get'], url_path='lifecycle-actions')
     def lifecycle_actions(self, request, pk=None):
         """Danh sách hành động hợp lệ theo trạng thái hiện tại."""
         asset = self.get_object()
-        actions = []
-        for key, spec in LIFECYCLE_ACTIONS.items():
-            if asset.status == 'active' and asset.lifecycle_status in spec['from']:
-                actions.append({'action': key, 'label': spec['label']})
-            elif key == 'dispose' and asset.status == 'active' and asset.lifecycle_status in spec['from']:
-                actions.append({'action': key, 'label': spec['label']})
+        actions = [
+            {'action': key, 'label': spec['label']}
+            for key, spec in LIFECYCLE_ACTIONS.items()
+            if asset.status == 'active' and asset.lifecycle_status in spec['from']
+        ]
         repair = get_latest_repair_for_asset(asset)
         return Response({
             'lifecycle_status': asset.lifecycle_status,
@@ -420,10 +449,14 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     module_key = 'materials'
     module_action_map = {
         'borrower_context': 'view',
+        'form_options': 'view',
         'slip': 'view',
         'overdue': 'view',
         'checkout': 'edit',
+        'checkout_batch': 'edit',
         'checkin': 'edit',
+        'checkin_batch': 'edit',
+        'extend': 'edit',
         'transfer': 'edit',
         'location_lock': 'edit',
         'delete_slip': 'delete',
@@ -451,6 +484,25 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             )
             .order_by('-checkout_at', '-id')
         )
+
+    def list(self, request, *args, **kwargs):
+        """?with_schedule=1 → thêm schedule_hint (nơi người giữ làm hôm nay theo lịch, khi khác phiếu)."""
+        response = super().list(request, *args, **kwargs)
+        if (request.query_params.get('with_schedule') or '') not in ('1', 'true'):
+            return response
+        rows = response.data.get('results') if isinstance(response.data, dict) else response.data
+        open_ids = [r['id'] for r in rows or [] if r.get('status') == EquipmentMovement.STATUS_OPEN]
+        if open_ids:
+            movements = {
+                m.id: m for m in EquipmentMovement.objects.filter(pk__in=open_ids).select_related(
+                    'asset', 'building', 'project', 'construction_work', 'target_repair',
+                )
+            }
+            for r in rows:
+                m = movements.get(r['id'])
+                if m is not None:
+                    r['schedule_hint'] = schedule_hint(m.asset, m)
+        return response
 
     def filter_queryset(self, queryset):
         qs = super().filter_queryset(queryset)
@@ -496,6 +548,63 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             {'detail': 'Dùng POST /equipment-movements/checkout/ để xuất kho.'},
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )
+
+    @action(detail=False, methods=['get'], url_path='form-options')
+    def form_options(self, request):
+        """
+        Danh mục cho form xuất / chuyển: người mượn, dự án, hạng mục, phiếu sửa chữa, sự cố đang mở.
+        Gom về một API theo quyền materials — thủ kho không cần quyền xem từng module nguồn,
+        và không bị cắt bởi giới hạn page_size của các danh sách đó.
+        """
+        from .models import Building, ConstructionWork, Incident, Project, Repair, User
+
+        borrowers = [
+            {
+                'id': u.id,
+                'full_name': u.full_name or u.username,
+                'employee_code': u.employee_code,
+                'department': u.department,
+                'telegram_linked': bool(u.telegram_chat_id),
+            }
+            for u in User.objects.filter(
+                role='technician', status='active', is_terminated=False,
+            ).exclude(employee_code__isnull=True).exclude(employee_code='').order_by('full_name')
+            if (u.department or '').strip().lower() in BORROWER_DEPARTMENTS
+        ]
+        projects = list(
+            Project.objects.filter(status__in=('in_progress', 'planning'))
+            .order_by('code', 'name')
+            .values('id', 'code', 'name', 'status', 'planned_end_date')
+        )
+        works = list(
+            ConstructionWork.objects.filter(status__in=('pending', 'in_progress'))
+            .order_by('-start_date', '-id')
+            .values('id', 'name', 'building_name', 'status', 'end_date')
+        )
+        repairs = list(
+            Repair.objects.filter(status__in=('received', 'in_progress'))
+            .order_by('-id')
+            .values('id', 'equipment_name', 'building_name', 'status', 'expected_return_date')[:300]
+        )
+        incidents = [
+            {'id': i['id'], 'title': i['title'], 'building_name': i['building__name'], 'status': i['status']}
+            for i in Incident.objects.filter(status__in=('open', 'pending', 'in_progress', 'transferred'))
+            .order_by('-id')
+            .values('id', 'title', 'status', 'building__name')[:300]
+        ]
+        buildings = list(
+            Building.objects.filter(building_type='building', status='active')
+            .order_by('name')
+            .values('id', 'name', 'region')
+        )
+        return Response({
+            'borrowers': borrowers,
+            'buildings': buildings,
+            'projects': projects,
+            'construction_works': works,
+            'repairs': repairs,
+            'incidents': incidents,
+        })
 
     @action(detail=False, methods=['get'], url_path='borrower-context')
     def borrower_context(self, request):
@@ -627,6 +736,61 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @action(detail=False, methods=['post'], url_path='checkout-batch')
+    def checkout_batch(self, request):
+        """Xuất nhiều thiết bị cho một người trên cùng một phiếu mượn: {asset_ids: [...], ...}."""
+        try:
+            movements = checkout_assets(
+                asset_ids=request.data.get('asset_ids'), actor=request.user, data=request.data,
+            )
+        except DRFValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                'slip_code': movements[0].slip_code,
+                'count': len(movements),
+                'items': EquipmentMovementListSerializer(movements, many=True).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=['post'], url_path='extend')
+    def extend(self, request):
+        """Gia hạn trả: {movement_ids: [...], expected_return_at, note}."""
+        try:
+            movements = extend_movements(
+                movement_ids=request.data.get('movement_ids'),
+                actor=request.user,
+                expected_return_at=request.data.get('expected_return_at'),
+                note=request.data.get('note') or '',
+            )
+        except DRFValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'count': len(movements), 'items': EquipmentMovementListSerializer(movements, many=True).data})
+
+    @action(detail=False, methods=['post'], url_path='checkin-batch')
+    def checkin_batch(self, request):
+        """
+        Nhận trả nhiều thiết bị: {movement_ids: [...], condition_in, damage_flag, replace_flag,
+        handover_notes_in, items: [{movement_id, condition_in, damage_flag, replace_flag}]}.
+        """
+        items = request.data.get('items')
+        try:
+            movements, repairs = checkin_movements(
+                movement_ids=request.data.get('movement_ids'),
+                actor=request.user,
+                data={k: v for k, v in request.data.items() if k not in ('movement_ids', 'items')},
+                items=items if isinstance(items, list) else None,
+            )
+        except DRFValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        return Response({
+            'return_slip_codes': sorted({m.return_slip_code for m in movements if m.return_slip_code}),
+            'count': len(movements),
+            'created_repair_ids': [r.id for r in repairs],
+            'items': EquipmentMovementListSerializer(movements, many=True).data,
+        })
+
     @action(detail=True, methods=['post'], url_path='checkin')
     def checkin(self, request, pk=None):
         try:
@@ -651,6 +815,7 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             movement = set_location_lock(
                 movement_id=pk,
                 location_locked=request.data.get('location_locked'),
+                actor=request.user,
             )
         except DRFValidationError as exc:
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)

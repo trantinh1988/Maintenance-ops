@@ -9,6 +9,7 @@ import {
   ToolOutlined,
 } from '@ant-design/icons'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
+import { STATE_META, maintenanceLine, toneColor } from '../../utils/healthModel'
 
 /**
  * Card list mobile cho danh sách công trình (master list).
@@ -28,6 +29,8 @@ const BuildingsMasterMobileList = ({
   onDelete,
   onOpenDashboard,
   onAddBuilding,
+  healthById = {},
+  zoneNameOf = null,
 }) => {
   if (!items.length) {
     return (
@@ -47,11 +50,14 @@ const BuildingsMasterMobileList = ({
         const active = building.status === 'active'
         const selected = selectedBuildingId === building.id
         const systemCount = Array.isArray(building.system_types) ? building.system_types.length : 0
+        const health = healthById[building.id]
+        const stateMeta = health && STATE_META[health.state]
+        const line = maintenanceLine(health)
 
         return (
           <MaintenanceMobileCard
             key={building.id}
-            borderColor={active ? '#52c41a' : '#bfbfbf'}
+            borderColor={stateMeta ? toneColor(stateMeta.tone) : toneColor('neutral')}
             selected={selected}
             onClick={(e) => onRowClick?.(building, e)}
             actions={
@@ -110,9 +116,17 @@ const BuildingsMasterMobileList = ({
                 {active ? 'Hoạt động' : 'Ngừng'}
               </Tag>
             </div>
-            {(selectionLabel || building.region) && (
+            {(zoneNameOf || selectionLabel || building.region) && (
               <div className="mnt-m-card-subtitle">
-                <EnvironmentOutlined /> {selectionLabel || building.region}
+                <EnvironmentOutlined /> {zoneNameOf ? zoneNameOf(building) : selectionLabel || building.region}
+              </div>
+            )}
+            {stateMeta && (
+              <div className="mnt-m-card-meta">
+                <span className="buildings-state" style={{ '--tone': toneColor(stateMeta.tone) }}>
+                  {stateMeta.label}
+                </span>
+                {line && <span>{line.text}</span>}
               </div>
             )}
             <div className="mnt-m-card-meta">
