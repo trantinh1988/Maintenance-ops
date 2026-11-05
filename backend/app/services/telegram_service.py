@@ -1467,7 +1467,7 @@ def poll_once(timeout=0, *, from_poller=False):
             'offset': int(row.update_offset or 0),
             'timeout': int(timeout),
             'allowed_updates': ALLOWED_UPDATES,
-        }, timeout=int(timeout) + 15)
+        }, timeout=int(timeout) + 5 if timeout else 15)
     except TelegramNetworkError as exc:
         # Đứt mạng / Telegram cắt kết nối long polling: thử lại sau vài giây, không cần traceback.
         return {'handled': 0, 'mode': 'network', 'error': str(exc)}

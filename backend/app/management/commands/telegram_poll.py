@@ -15,7 +15,8 @@ from app.services.telegram_watch import dispatch_due
 
 logger = logging.getLogger(__name__)
 
-LONG_POLL_SECONDS = 25
+# Ngắn để kết nối bị mạng cắt ngầm (không RST) được phát hiện sau ~15 giây thay vì 40 giây.
+LONG_POLL_SECONDS = 10
 IDLE_SECONDS = 30
 NETWORK_RETRY_SECONDS = 2
 
