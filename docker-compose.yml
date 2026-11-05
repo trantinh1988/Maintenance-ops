@@ -39,12 +39,24 @@ services:
     image: redis:7-alpine
     container_name: maintenance_ops_redis
     restart: always
+    # Chỉ dùng làm cache: không lưu RDB / AOF. Lưu RDB lỗi (đầy đĩa, bị đổi thư mục) thì Redis từ chối
+    # mọi lệnh ghi (MISCONF) → app báo "Redis không phản hồi", Trợ lý trả 409, poller Telegram chậm ~1 phút.
+    # Mật khẩu: đặt REDIS_PASSWORD trong .env (chữ + số, vd. `openssl rand -hex 24`), trống = không mật khẩu.
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command: >
+      sh -c 'exec redis-server --save "" --appendonly no
+      --maxmemory 256mb --maxmemory-policy allkeys-lru
+      $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}'
+    # Không publish 0.0.0.0:6379: Redis không mật khẩu mở ra internet bị quét và chiếm (FLUSHALL,
+    # REPLICAOF → chỉ đọc, CONFIG SET dir). Docker publish port bỏ qua UFW. Cần xem từ máy chủ thì dùng 127.0.0.1.
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     networks:
       - maintenance_net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # Ghi thử, không chỉ PING: Redis ở chế độ chỉ đọc / MISCONF vẫn trả PONG.
+      test: ["CMD-SHELL", "[ -z \"$$REDIS_PASSWORD\" ] || export REDISCLI_AUTH=\"$$REDIS_PASSWORD\"; redis-cli set healthcheck:ping 1 EX 30 | grep -q OK"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -75,7 +87,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
       DJANGO_DEBUG: "false"
       USE_PYMYSQL: "false"
       DEFAULT_ADMIN_PASSWORD: "Admin123"
@@ -108,7 +120,6 @@ services:
           sleep 3
         done &&
         echo 'MySQL is ready!' &&
-        python manage.py makemigrations app --merge --noinput &&
         python manage.py migrate --noinput || exit 1;
         python manage.py init_db || echo 'Database already seeded';
         python manage.py ensure_default_admin || echo 'ensure_default_admin failed';
@@ -137,7 +148,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
       DJANGO_DEBUG: "false"
       USE_PYMYSQL: "false"
       TZ: Asia/Ho_Chi_Minh
@@ -189,7 +200,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
       DJANGO_DEBUG: "false"
       USE_PYMYSQL: "false"
       TZ: Asia/Ho_Chi_Minh
@@ -239,7 +250,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
       DJANGO_DEBUG: "false"
       USE_PYMYSQL: "false"
       TZ: Asia/Ho_Chi_Minh

@@ -143,10 +143,16 @@ def count_question(user_id):
 
 
 def acquire_busy(user_id, job_id):
+    """True = đã giữ chỗ, False = câu trước còn chạy, None = cache không ghi được.
+
+    django-redis đặt IGNORE_EXCEPTIONS nên Redis hỏng thì `add` trả None (không raise): trước đây bị hiểu là
+    "đang bận" → 409 mọi câu hỏi, dù không có câu nào đang chạy.
+    """
     try:
-        return bool(cache.add(f'assistant:busy:{user_id}', job_id, BUSY_SECONDS))
+        added = cache.add(f'assistant:busy:{user_id}', job_id, BUSY_SECONDS)
     except Exception:
-        return True
+        return None
+    return None if added is None else bool(added)
 
 
 def release_busy(user_id):

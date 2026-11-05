@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 LONG_POLL_SECONDS = 25
 IDLE_SECONDS = 30
+NETWORK_RETRY_SECONDS = 2
 
 
 class Command(BaseCommand):
@@ -27,6 +28,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         self.stdout.write('Telegram poller starting...')
+        network_fails = 0
         while True:
             close_old_connections()
             mark_poller_alive()
@@ -38,6 +40,13 @@ class Command(BaseCommand):
                 # Chưa có token / webhook đang bật / máy khác đang nhận: không cần hỏi dồn dập.
                 if result.get('mode') in ('webhook', 'conflict', 'no_token'):
                     pause = IDLE_SECONDS
+                elif result.get('mode') == 'network':
+                    # Đứt kết nối (Connection reset, hết giờ chờ): nối lại sau 2 giây, tăng dần tới 30 giây nếu đứt liên tục.
+                    network_fails += 1
+                    pause = min(NETWORK_RETRY_SECONDS * 2 ** (network_fails - 1), IDLE_SECONDS)
+                    logger.warning('telegram poller: %s — thử lại sau %ss', result.get('error'), pause)
+                if result.get('mode') != 'network':
+                    network_fails = 0
             except Exception:
                 logger.exception('telegram poller failed')
                 pause = 5

@@ -102,6 +102,8 @@ class AssistantAskView(APIView):
             job_id = jobs.start(request.user, message, cid)
         except jobs.Busy as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_409_CONFLICT)
+        except jobs.Unavailable as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         return Response({'job_id': job_id, 'conversation_id': cid}, status=status.HTTP_202_ACCEPTED)
 
 

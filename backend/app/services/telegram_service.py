@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import http.client
 import json
 import logging
 import re
@@ -150,6 +151,11 @@ def app_base_url(row):
     return base.rstrip('/')
 
 
+class TelegramNetworkError(RuntimeError):
+    """Không tới được api.telegram.org (đứt kết nối, hết giờ chờ, DNS). Con của RuntimeError để các chỗ
+    đang bắt RuntimeError (ghi nhật ký lỗi gửi, trả 400 cho giao diện) xử lý như lỗi Telegram thường."""
+
+
 def telegram_api(token, method, payload=None, timeout=20):
     url = f'https://api.telegram.org/bot{token}/{method}'
     data = json.dumps(payload or {}).encode('utf-8')
@@ -169,6 +175,10 @@ def telegram_api(token, method, payload=None, timeout=20):
         except json.JSONDecodeError:
             detail = raw
         raise RuntimeError(detail[:400]) from exc
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
+        # URLError bọc ConnectionResetError / timeout khi đang mở kết nối; OSError / IncompleteRead khi đang đọc.
+        reason = getattr(exc, 'reason', None) or exc
+        raise TelegramNetworkError(f'Không kết nối được Telegram ({method}): {reason}'[:400]) from exc
     if not body.get('ok'):
         raise RuntimeError(body.get('description') or 'Telegram từ chối yêu cầu')
     return body
@@ -1424,6 +1434,10 @@ POLLER_TTL = 90
 def mark_poller_alive():
     try:
         cache.set(POLLER_KEY, 1, POLLER_TTL)
+        # django-redis nuốt lỗi (IGNORE_EXCEPTIONS): đọc lại mới biết Redis có ghi được không.
+        if not cache.get(POLLER_KEY):
+            logger.warning('telegram poller heartbeat not stored: Redis không ghi được → telegram_tick sẽ gọi '
+                           'getUpdates song song, poller bị Telegram ngắt (409) và nút bấm chậm tới ~1 phút')
     except Exception:
         logger.warning('telegram poller heartbeat failed', exc_info=True)
 
@@ -1454,6 +1468,9 @@ def poll_once(timeout=0, *, from_poller=False):
             'timeout': int(timeout),
             'allowed_updates': ALLOWED_UPDATES,
         }, timeout=int(timeout) + 15)
+    except TelegramNetworkError as exc:
+        # Đứt mạng / Telegram cắt kết nối long polling: thử lại sau vài giây, không cần traceback.
+        return {'handled': 0, 'mode': 'network', 'error': str(exc)}
     except RuntimeError as exc:
         # Webhook đang bật, hoặc một tiến trình khác đang long polling: không phải lỗi.
         if 'webhook is active' in str(exc):
@@ -1482,6 +1499,8 @@ def tick():
     except Exception as exc:
         logger.exception('telegram poll failed')
         errors.append(f'Nhận tin bot: {exc}')
+    if polled.get('mode') == 'network':
+        errors.append(f'Nhận tin bot: {polled.get("error")}')
     try:
         digest = run_due_digest()
     except Exception as exc:

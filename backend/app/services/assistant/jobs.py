@@ -24,9 +24,16 @@ class Busy(Exception):
     pass
 
 
+class Unavailable(Exception):
+    """Cache (Redis) không đọc / ghi được — không lưu được tiến trình câu hỏi."""
+
+
 def start(user, question, conversation_id):
     job_id = store.new_id()
-    if not store.acquire_busy(user.id, job_id):
+    held = store.acquire_busy(user.id, job_id)
+    if held is None:
+        raise Unavailable('Máy chủ không ghi được bộ nhớ đệm (Redis) nên Trợ lý tạm không chạy. Báo quản trị viên kiểm tra Redis.')
+    if not held:
         raise Busy('Câu hỏi trước vẫn đang được xử lý — chờ xong rồi hỏi tiếp.')
     if not _slots.acquire(blocking=False):
         store.release_busy(user.id)
