@@ -575,7 +575,7 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `projects/` + `project-phases|items|tasks|…|acceptances/` · `GET …/full-report/`
 - `personnel/assignments|tasks|work-logs/`, `construction-works/`
 - `GET construction-overview/?year=&month=` (Tổng quan công trình) · `projects/?due=` và `construction-works/?due=` (lọc cần xử lý: overdue, ending_soon, late_start, …)
-- `GET incidents-repairs-overview/?year=&month=` (Tổng quan Bảo trì & Sửa chữa) · `GET maintenance-overview/dispatch/` (trang Điều phối: đợt cần điều phối + tình trạng việc) · `?attention=` trên `incidents/`, `repairs/`, `personnel/tasks/` (thẻ cần xử lý, xem CLAUDE.md 3.7) · `repairs/revenue-summary/` (theo tháng, cùng kỳ, sắp có, chưa nhập giá)
+- `GET incidents-repairs-overview/?year=&month=` (Tổng quan Sự cố & Sửa chữa — chỉ sự cố, sửa chữa, doanh thu) · `GET maintenance-overview/dispatch/` (trang Điều phối: đợt cần điều phối + tình trạng việc) · `?attention=` trên `incidents/`, `repairs/`, `personnel/tasks/` (thẻ cần xử lý, xem CLAUDE.md 3.7) · `repairs/revenue-summary/` (theo tháng, cùng kỳ, sắp có, chưa nhập giá)
 - `GET maintenance-overview/?year=&month=` (Tổng quan bảo trì) · `maintenance-overview/buildings/` (tình trạng từng công trình) · `maintenance-overview/states/` (tab Tới hạn / Quá hạn) · `maintenance-overview/equipment-coverage/` (ma trận thiết bị) · `maintenance-overview/reports-coverage/?year=&month=` (đợt xong thiếu biên bản)
 - `warranty-projects/`, `reports/`
 - `staff-tasks/` (`status`, `source_id`, `closed_from`, `closed_limit`, `light`) · `…/assignees/` · `…/status/` · `…/handover/` · `…/photos/` · `…/notes/` · `…/day-done/`

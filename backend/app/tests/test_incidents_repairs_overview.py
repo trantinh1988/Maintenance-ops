@@ -216,11 +216,13 @@ class OverviewApiTests(_Base):
     def test_overview_blocks_and_insights(self):
         self._incident(30)
         self._repair(due_days=-1)
-        with mock.patch('app.services.maintenance_overview.load_batches', return_value=[]):
-            res = self.client.get('/api/incidents-repairs-overview/', {'year': self.now.year})
+        res = self.client.get('/api/incidents-repairs-overview/', {'year': self.now.year})
         self.assertEqual(res.status_code, 200)
-        for block in ('maintenance', 'incidents', 'repairs', 'revenue'):
+        for block in ('incidents', 'repairs', 'revenue'):
             self.assertIsNotNone(res.data[block], block)
+        # Bảo trì đã có Tổng quan riêng, không lặp ở trang này
+        self.assertNotIn('maintenance', res.data)
+        self.assertFalse(any(i['target'] == 'maintenance' for i in res.data['insights']))
         self.assertEqual(len(res.data['incidents']['by_month']), 12)
         keys = {i['key'] for i in res.data['insights']}
         self.assertIn('i_overdue', keys)

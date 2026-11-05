@@ -207,7 +207,7 @@ class MaintenanceDispatchSummaryView(APIView):
         can_dispatch = user_has_module_action(user, 'assignments_maintenance', 'view')
         can_rounds = can_dispatch or any(
             user_has_module_action(user, module, 'view')
-            for module in ('maintenance_plans', 'maintenance_overview', 'incidents_repairs_overview')
+            for module in ('maintenance_plans', 'maintenance_overview')
         )
         if not can_rounds:
             return Response({'detail': 'Bạn chưa có quyền xem Bảo trì.'}, status=403)

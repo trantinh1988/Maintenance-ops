@@ -1,4 +1,4 @@
-"""Tổng quan «Bảo trì & Sửa chữa» — GET /api/incidents-repairs-overview/?year=&month="""
+"""Tổng quan «Sự cố & Sửa chữa» — GET /api/incidents-repairs-overview/?year=&month="""
 from datetime import date
 
 from rest_framework.permissions import IsAuthenticated
@@ -17,16 +17,12 @@ class IncidentsRepairsOverviewView(APIView):
 
         user = request.user
         # Mỗi khối chỉ có khi được xem module nguồn (cùng luật với trang danh sách)
-        can_maintenance = any(
-            user_has_module_action(user, module, 'view')
-            for module in ('assignments_maintenance', 'maintenance_plans', 'maintenance_overview')
-        )
         can_incidents = user_has_module_action(user, 'incidents', 'view')
         can_repairs = user_has_module_action(user, 'repairs', 'view')
         can_revenue = user_has_module_action(user, 'repairs_revenue', 'view')
-        if not (can_maintenance or can_incidents or can_repairs or can_revenue):
+        if not (can_incidents or can_repairs or can_revenue):
             return Response(
-                {'detail': 'Bạn chưa có quyền xem Bảo trì, Sự cố, Sửa chữa hoặc Doanh thu.'},
+                {'detail': 'Bạn chưa có quyền xem Sự cố, Sửa chữa hoặc Doanh thu sửa chữa.'},
                 status=403,
             )
         year, month = _parse_year_month(request.query_params)
@@ -34,7 +30,6 @@ class IncidentsRepairsOverviewView(APIView):
             user,
             year=year or date.today().year,
             month=month,
-            can_maintenance=can_maintenance,
             can_incidents=can_incidents,
             can_repairs=can_repairs,
             can_revenue=can_revenue,

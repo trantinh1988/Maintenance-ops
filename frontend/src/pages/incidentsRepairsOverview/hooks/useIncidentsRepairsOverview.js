@@ -11,19 +11,15 @@ export const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
 }))
 
 /**
- * Tổng quan Bảo trì & Sửa chữa — một request `GET /incidents-repairs-overview/?year=&month=`.
+ * Tổng quan Sự cố & Sửa chữa — một request `GET /incidents-repairs-overview/?year=&month=`.
  * Backend tự bỏ khối không có quyền xem; FE chỉ cần biết có quyền nào để hiện thông báo.
  */
 export function useIncidentsRepairsOverview() {
   const user = useAuthStore((s) => s.user)
-  const canViewMaintenance =
-    canViewModule(user, 'assignments_maintenance')
-    || canViewModule(user, 'maintenance_plans')
-    || canViewModule(user, 'maintenance_overview')
   const canViewIncidents = canViewModule(user, 'incidents')
   const canViewRepairs = canViewModule(user, 'repairs')
   const canViewRevenue = canViewModule(user, 'repairs_revenue')
-  const canViewAny = canViewMaintenance || canViewIncidents || canViewRepairs || canViewRevenue
+  const canViewAny = canViewIncidents || canViewRepairs || canViewRevenue
 
   const currentYear = dayjs().year()
   const [year, setYear] = useState(() => getStoredOperatingYear(true) || currentYear)
@@ -75,7 +71,6 @@ export function useIncidentsRepairsOverview() {
     loading,
     error,
     data,
-    canViewMaintenance,
     canViewIncidents,
     canViewRepairs,
     canViewRevenue,

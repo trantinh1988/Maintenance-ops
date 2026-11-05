@@ -8,7 +8,7 @@ import {
   labelRepairStatus,
 } from '../../../constants/incidentRepairLabels'
 import { getRepairTitle } from '../../repairs/utils'
-import { formatDeadline, formatDueDays, toneColor } from '../overviewModel'
+import { formatDeadline, toneColor } from '../overviewModel'
 
 const Due = ({ text, tone }) => (
   <span className="irov-due" style={{ color: toneColor(tone) }}>{text}</span>
@@ -36,56 +36,17 @@ const EmptyOk = ({ text }) => (
 )
 
 /**
- * Việc đang mở cần theo dõi — quá hạn lên đầu. Ba tab theo nguồn; mỗi dòng mở đúng phiếu,
- * đợt bảo trì mở form Điều phối đã điền sẵn.
+ * Việc đang mở cần theo dõi — quá hạn lên đầu. Hai tab Sự cố / Sửa chữa; mỗi dòng mở đúng phiếu.
  */
 const OpenWorkCard = ({
   incidents,
   repairs,
-  maintenance,
   loading,
   onOpenIncident,
   onOpenRepair,
-  onDispatch,
   onSeeAll,
 }) => {
   const tabs = []
-
-  if (maintenance) {
-    const rounds = maintenance.rounds || {}
-    const need = maintenance.need || []
-    tabs.push({
-      key: 'maintenance',
-      label: <TabLabel label="Bảo trì cần điều phối" count={rounds.need_buildings || 0} tone={rounds.need_overdue ? 'danger' : 'warning'} />,
-      children: need.length === 0 ? (
-        <EmptyOk text="Không có đợt quá hạn / tới hạn chưa điều phối" />
-      ) : (
-        <>
-          <ul className="irov-rows">
-            {need.map((r) => (
-              <Row
-                key={`${r.building_id}-${r.system_type_id}`}
-                danger={r.state === 'overdue'}
-                title={`${r.building_name} · ${r.system_type_name}`}
-                sub={[
-                  r.dot ? `Đợt ${r.dot}/${r.total_dots}` : null,
-                  r.due_date ? `hạn ${dayjs(r.due_date).format('DD/MM/YYYY')}` : null,
-                  r.missed > 1 ? `trễ ${r.missed} đợt` : null,
-                  r.zone_name,
-                ].filter(Boolean).join(' · ')}
-                right={<Due text={formatDueDays(r.days)} tone={r.state === 'overdue' ? 'danger' : 'warning'} />}
-                onClick={() => onDispatch(r)}
-              />
-            ))}
-          </ul>
-          <Footer
-            text={`${rounds.need_buildings} công trình · ${rounds.need_total} hệ thống chưa có việc trên Điều phối`}
-            onClick={() => onSeeAll('maintenance')}
-          />
-        </>
-      ),
-    })
-  }
 
   if (incidents) {
     const list = incidents.open_list || []

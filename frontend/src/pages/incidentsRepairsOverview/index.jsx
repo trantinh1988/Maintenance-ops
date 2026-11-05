@@ -3,10 +3,8 @@ import {
   AlertOutlined,
   ApartmentOutlined,
   BulbOutlined,
-  CalendarOutlined,
   ClockCircleOutlined,
   DollarOutlined,
-  ExclamationCircleOutlined,
   FieldTimeOutlined,
   RetweetOutlined,
   ToolOutlined,
@@ -24,7 +22,6 @@ import RevenueCard from './components/RevenueCard'
 import { useIncidentsRepairsOverview } from './hooks/useIncidentsRepairsOverview'
 import {
   changePercent,
-  dispatchCreatePath,
   formatVndCompact,
   incidentPath,
   insightPath,
@@ -38,9 +35,10 @@ import './irOverview.css'
 const { Text } = Typography
 
 /**
- * Tổng quan Bảo trì & Sửa chữa — trả lời: việc gì đang tồn / quá hạn (thẻ + Cần xử lý, không theo kỳ),
+ * Tổng quan Sự cố & Sửa chữa — trả lời: việc gì đang tồn / quá hạn (thẻ + Cần xử lý, không theo kỳ),
  * việc nào đang mở cần theo dõi, kỳ này làm được bao nhiêu và nhanh hay chậm, phát sinh ở đâu.
- * Mọi số bấm được, mở đúng danh sách nguồn đã lọc (`?attention=` / `?need=` cùng luật backend).
+ * Bảo trì xem ở Tổng quan Bảo trì, không lặp lại ở đây.
+ * Mọi số bấm được, mở đúng danh sách nguồn đã lọc (`?attention=` cùng luật backend).
  */
 const IncidentsRepairsOverviewPage = () => {
   const navigate = useNavigate()
@@ -62,52 +60,19 @@ const IncidentsRepairsOverviewPage = () => {
   if (!canViewAny) {
     return (
       <Card size="small">
-        <Text type="secondary">Bạn chưa có quyền xem Bảo trì, Sự cố, Sửa chữa hoặc Doanh thu sửa chữa.</Text>
+        <Text type="secondary">Bạn chưa có quyền xem Sự cố, Sửa chữa hoặc Doanh thu sửa chữa.</Text>
       </Card>
     )
   }
 
-  const maint = data?.maintenance
   const inc = data?.incidents
   const rep = data?.repairs
   const rev = data?.revenue
   const period = periodLabel(year, month)
   const go = (path) => navigate(path)
   const openPeriod = (target, status) => go(periodListPath(target, { year, month, status }))
-  const rounds = maint?.rounds
 
   const kpis = [
-    // Ba thẻ bảo trì = đúng số của trang Kế hoạch (tab Tới hạn / Quá hạn, đếm theo công trình)
-    rounds && {
-      key: 'm_overdue',
-      label: 'Bảo trì quá hạn',
-      value: rounds.overdue_buildings,
-      suffix: 'CT',
-      tone: rounds.overdue_buildings ? 'danger' : 'neutral',
-      icon: <ExclamationCircleOutlined />,
-      hint: `${rounds.overdue_unplanned_buildings} chưa điều phối · ${rounds.overdue_scheduled_buildings} đã lên lịch trễ`,
-      go: () => go('/maintenance/projects?tab=overdue'),
-    },
-    rounds && {
-      key: 'm_due',
-      label: `Bảo trì tới hạn ≤ ${maint.due_days} ngày`,
-      value: rounds.due_buildings,
-      suffix: 'CT',
-      tone: rounds.due_buildings ? 'warning' : 'neutral',
-      icon: <ClockCircleOutlined />,
-      hint: `${rounds.due_systems} hệ thống · ${rounds.need_due_buildings} CT chưa điều phối`,
-      go: () => go('/maintenance/projects?tab=due'),
-    },
-    rounds && {
-      key: 'm_active',
-      label: 'Bảo trì đang làm',
-      value: rounds.in_progress_buildings,
-      suffix: 'CT',
-      tone: 'info',
-      icon: <CalendarOutlined />,
-      hint: `${maint.tasks?.active ?? 0} việc trên Điều phối · ${maint.tasks?.today ?? 0} làm hôm nay`,
-      go: () => go('/assignments/add?attention=active'),
-    },
     inc && {
       key: 'i_open',
       label: 'Sự cố đang mở',
@@ -163,14 +128,6 @@ const IncidentsRepairsOverviewPage = () => {
 
   const trendSeries = [
     inc && { key: 'incidents', label: 'Sự cố phát sinh', color: CHART_SERIES.incident, months: inc.by_month },
-    maint && {
-      key: 'maintenance',
-      label: 'Công trình bảo trì xong',
-      color: CHART_SERIES.maintenance,
-      months: maint.by_month,
-      total: maint.year_buildings,
-      totalHint: 'Số công trình khác nhau trong năm (một công trình làm nhiều tháng chỉ tính 1)',
-    },
     rep && { key: 'repairs', label: 'Phiếu sửa chữa nhận', color: CHART_SERIES.repair, months: rep.by_month },
   ].filter(Boolean)
 
@@ -221,16 +178,12 @@ const IncidentsRepairsOverviewPage = () => {
       <div className="cov-grid">
         <div className="cov-span-8">
           <OpenWorkCard
-            maintenance={maint}
             incidents={inc}
             repairs={rep}
             loading={loading}
             onOpenIncident={(row) => go(incidentPath(row))}
             onOpenRepair={(row) => go(repairPath(row))}
-            onDispatch={(row) => go(dispatchCreatePath(row))}
-            onSeeAll={(target) => go(
-              target === 'maintenance' ? '/assignments/add?need=all' : `/${target}?attention=open`,
-            )}
+            onSeeAll={(target) => go(`/${target}?attention=open`)}
           />
         </div>
         <div className="cov-span-4">
@@ -251,7 +204,6 @@ const IncidentsRepairsOverviewPage = () => {
             period={period}
             incidents={inc}
             repairs={rep}
-            maintenance={maint}
             loading={loading}
             onOpen={openPeriod}
           />

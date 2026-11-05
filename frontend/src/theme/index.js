@@ -48,7 +48,7 @@ export const NODE_TYPE_COLOR = {
 export const CHART_SERIES = {
   project: '#1677ff',
   construction: '#08979c',
-  // Tổng quan Bảo trì & Sửa chữa: ba nguồn việc (xanh dương / xanh ngọc / tím — phân biệt được khi mù màu đỏ-lục)
+  // Dashboard / Tổng quan: màu theo nguồn việc (xanh dương / xanh ngọc / tím — phân biệt được khi mù màu đỏ-lục)
   incident: '#1677ff',
   maintenance: '#08979c',
   repair: '#722ed1',

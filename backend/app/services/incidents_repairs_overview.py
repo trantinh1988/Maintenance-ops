@@ -1,17 +1,19 @@
 """
-Tổng quan «Bảo trì & Sửa chữa» — GET /api/incidents-repairs-overview/?year=&month=
+Tổng quan «Sự cố & Sửa chữa» — GET /api/incidents-repairs-overview/?year=&month=
+
+Chỉ gồm Sự cố, Sửa chữa và Doanh thu sửa chữa; bảo trì xem ở Tổng quan Bảo trì
+(services/maintenance_overview.py), không lặp lại ở đây.
 
 Một màn hình trả lời 4 câu hỏi của người điều hành:
 1. Việc gì đang tồn đọng / quá hạn? (thẻ KPI + "Cần xử lý" — không phụ thuộc kỳ, vì việc tồn từ tháng
    trước vẫn phải xử lý);
-2. Việc gì đang mở cần theo dõi? (sự cố đang mở theo hạn, sửa chữa đang mở theo ngày hẹn, đợt bảo trì
-   cần điều phối);
+2. Việc gì đang mở cần theo dõi? (sự cố đang mở theo hạn, sửa chữa đang mở theo ngày hẹn);
 3. Kỳ này làm được bao nhiêu, nhanh hay chậm? (số nhận / xong trong kỳ, thời gian xử lý, tỷ lệ đúng hạn);
 4. Ở đâu phát sinh nhiều, có lặp lại không, doanh thu ra sao? (top công trình, sự cố lặp lại, doanh thu
    theo tháng).
 
-Luật tồn đọng / quá hạn lấy từ `incidents_repairs_kpi` (Sự cố, Sửa chữa) và `maintenance_dispatch`
-(Bảo trì) — cùng hàm với `?attention=` của từng danh sách, nên bấm thẻ luôn ra đúng số dòng.
+Luật tồn đọng / quá hạn lấy từ `incidents_repairs_kpi` — cùng hàm với `?attention=` của từng danh sách,
+nên bấm thẻ luôn ra đúng số dòng.
 """
 from __future__ import annotations
 
@@ -274,38 +276,10 @@ def _revenue_block(user, year, month) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Bảo trì
-# ---------------------------------------------------------------------------
-
-def _maintenance_block(user, year, month, today) -> dict:
-    from app.services.maintenance_dispatch import build_dispatch_summary, maintenance_task_queryset
-
-    # Đếm theo công trình (người dùng chốt 2026-10-24): nhiều hệ thống / đợt cùng công trình trong
-    # cùng tháng = 1; tổng năm = số công trình khác nhau đã bảo trì xong trong năm.
-    summary = build_dispatch_summary(user, today=today)
-    tasks = maintenance_task_queryset(user)
-    done = tasks.filter(status='completed').annotate(done_on=Coalesce('end_date', 'execution_date'))
-
-    def buildings(qs):
-        return qs.values('building_id').distinct().count()
-
-    return {
-        'rounds': summary['rounds'],
-        'tasks': summary['tasks'],
-        'need': summary['need'][:OPEN_LIST_LIMIT],
-        'due_days': summary['due_days'],
-        'started_buildings': buildings(tasks.filter(_period_q('execution_date', year, month))),
-        'completed_buildings': buildings(done.filter(_period_q('done_on', year, month))),
-        'year_buildings': buildings(done.filter(done_on__year=year)),
-        'by_month': _month_series(done, 'done_on', year, distinct='building_id'),
-    }
-
-
-# ---------------------------------------------------------------------------
 # Gợi ý cần xử lý
 # ---------------------------------------------------------------------------
 
-def _insights(maint, inc, rep, rev) -> list:
+def _insights(inc, rep, rev) -> list:
     out = []
 
     def add(key, severity, count, title, message, target, query):
@@ -313,20 +287,6 @@ def _insights(maint, inc, rep, rev) -> list:
             out.append({'key': key, 'severity': severity, 'count': count, 'title': title,
                         'message': message, 'target': target, 'query': query})
 
-    if maint and maint.get('rounds'):
-        r = maint['rounds']
-        add('m_need_overdue', 'danger', r['need_overdue_buildings'], 'Công trình quá hạn bảo trì chưa điều phối',
-            f"{r['need_overdue']} hệ thống đã qua ngày đến hạn mà chưa có việc trên Điều phối",
-            'maintenance', {'need': 'overdue'})
-        add('m_need_due', 'warning', r['need_due_buildings'], 'Công trình tới hạn bảo trì chưa điều phối',
-            f"{r['need_due']} hệ thống đến hạn trong {maint['due_days']} ngày tới, nên lên lịch",
-            'maintenance', {'need': 'due'})
-    if maint:
-        t = maint['tasks']
-        add('m_late', 'warning', t['late'], 'Việc bảo trì quá ngày kết thúc',
-            'Hết ngày làm mà chưa xác nhận Hoàn thành', 'maintenance', {'attention': 'late'})
-        add('m_no_staff', 'warning', t['no_staff'], 'Việc bảo trì chưa có nhân sự',
-            'Đang thực hiện nhưng lưới phân công theo ngày còn trống', 'maintenance', {'attention': 'no_staff'})
     if inc:
         a = inc['attention']
         add('i_overdue', 'danger', a['overdue'], 'Sự cố quá hạn xử lý',
@@ -354,11 +314,10 @@ def _insights(maint, inc, rep, rev) -> list:
     return out
 
 
-def build_incidents_repairs_overview(user, year: int, month: Optional[int], *, can_maintenance: bool,
+def build_incidents_repairs_overview(user, year: int, month: Optional[int], *,
                                      can_incidents: bool, can_repairs: bool, can_revenue: bool) -> dict:
     now = timezone.now()
     today = timezone.localdate()
-    maint = _maintenance_block(user, year, month, today) if can_maintenance else None
     inc = _incident_block(user, year, month, now) if can_incidents else None
     rep = _repair_block(user, year, month, now) if can_repairs else None
     rev = _revenue_block(user, year, month) if can_revenue else None
@@ -366,13 +325,11 @@ def build_incidents_repairs_overview(user, year: int, month: Optional[int], *, c
         'year': year,
         'month': month,
         'today': today.isoformat(),
-        'maintenance': maint,
         'incidents': inc,
         'repairs': rep,
         'revenue': rev,
-        'insights': _insights(maint, inc, rep, rev),
+        'insights': _insights(inc, rep, rev),
         'can_view': {
-            'maintenance': can_maintenance,
             'incidents': can_incidents,
             'repairs': can_repairs,
             'revenue': can_revenue,

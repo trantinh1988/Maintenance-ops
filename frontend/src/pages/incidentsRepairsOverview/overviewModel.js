@@ -1,7 +1,7 @@
 /**
- * Logic thuần cho Tổng quan Bảo trì & Sửa chữa: nhãn, định dạng, đường dẫn tới trang nguồn.
+ * Logic thuần cho Tổng quan Sự cố & Sửa chữa: nhãn, định dạng, đường dẫn tới trang nguồn.
  * Số liệu do backend tính (services/incidents_repairs_overview.py); file này chỉ diễn giải.
- * Đường dẫn dùng cùng `?attention=` / `?need=` mà danh sách nguồn hiểu, nên bấm thẻ ra đúng số dòng.
+ * Đường dẫn dùng cùng `?attention=` mà danh sách nguồn hiểu, nên bấm thẻ ra đúng số dòng.
  */
 import dayjs from 'dayjs'
 import { TONE } from '../../theme'
@@ -45,13 +45,6 @@ export function formatDeadline(iso) {
   return { text: `Còn ${span}`, tone: 'neutral' }
 }
 
-export function formatDueDays(days) {
-  if (days == null) return '—'
-  if (days < 0) return `Quá ${Math.abs(days)} ngày`
-  if (days === 0) return 'Đến hạn hôm nay'
-  return `Còn ${days} ngày`
-}
-
 export const periodLabel = (year, month) => (month ? `T${month}/${year}` : `Năm ${year}`)
 
 function monthRange(year, month) {
@@ -74,7 +67,6 @@ const withQuery = (path, query) => {
 
 /** Gợi ý "Cần xử lý" (target + query từ backend) → trang nguồn */
 export function insightPath(item) {
-  if (item.target === 'maintenance') return withQuery('/assignments/add', item.query)
   if (item.target === 'incidents') return withQuery('/incidents', item.query)
   if (item.target === 'repairs') return withQuery('/repairs', item.query)
   return '/'
@@ -88,19 +80,8 @@ export function periodListPath(target, { year, month, status } = {}) {
   }
   if (target === 'repairs') return withQuery('/repairs', { operating_year: year, status, ...range })
   if (target === 'revenue') return withQuery('/repairs', { tab: 'revenue', operating_year: year, month })
-  if (target === 'maintenance') {
-    return withQuery('/assignments/add', { view: 'list', status, operating_year: year, ...range })
-  }
   return '/'
 }
 
 export const incidentPath = (row) => `/incidents?id=${row.id}`
 export const repairPath = (row) => `/repairs?id=${row.id}`
-
-/** Mở form Điều phối đã điền sẵn công trình + hệ thống + đợt */
-export const dispatchCreatePath = (row) => withQuery('/assignments/add', {
-  create: 1,
-  building: row.building_id,
-  system_type: row.system_type_id,
-  dot: row.dot,
-})
