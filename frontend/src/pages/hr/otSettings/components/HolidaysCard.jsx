@@ -39,11 +39,12 @@ export default function HolidaysCard({ data, canEdit, year, onYearChange, onChan
   }
 
   return (
-    <Card className="glass ot-card" title="Lịch ngày lễ"
+    <Card className="glass ot-card ot-section" title={`Ngày lễ năm ${year}`}
       extra={<Select size="small" value={year} options={years} onChange={onYearChange} style={{ width: 110 }} />}>
-      <Text type="secondary" className="ot-hint">
-        Ngày lễ cả ngày tính OT. Dùng chung với Chấm công. Ngày âm lịch (Tết, Giỗ Tổ) cần sửa lại mỗi năm.
-      </Text>
+      <div className="ot-section-desc">
+        Làm vào ngày lễ thì cả ngày tính OT theo hệ số ngày lễ. Dùng chung với Chấm công.
+        Ngày âm lịch (Tết, Giỗ Tổ) cần sửa lại mỗi năm.
+      </div>
       {items.length ? (
         <div className="ot-holidays">
           {items.map((row) => (
@@ -62,7 +63,7 @@ export default function HolidaysCard({ data, canEdit, year, onYearChange, onChan
         </div>
       ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`Chưa có ngày lễ năm ${year}`} />}
       {canEdit ? (
-        <Space wrap size={8} style={{ marginTop: 12 }}>
+        <Space wrap size={8} className="ot-holiday-add">
           <DatePicker value={day} onChange={setDay} format="DD/MM/YYYY" placeholder="Ngày"
             disabledDate={(current) => current && current.year() !== year} />
           <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Tên ngày lễ" style={{ width: 200 }} maxLength={200} />

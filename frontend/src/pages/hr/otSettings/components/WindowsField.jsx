@@ -1,10 +1,10 @@
 import { Button, Form, Space, TimePicker } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 
-/** Danh sách khung giờ (bắt đầu – kết thúc), tối đa 4 khung. emptyText: hiện khi danh sách rỗng. */
+/** Danh sách khung giờ (bắt đầu – kết thúc), tối đa 4 khung. label tùy chọn; emptyText: hiện khi danh sách rỗng. */
 export default function WindowsField({ name, label, disabled, emptyText }) {
   return (
-    <Form.Item label={label} style={{ marginBottom: 12 }}>
+    <Form.Item label={label} className="ot-field">
       <Form.List name={name}>
         {(fields, { add, remove }) => (
           <Space direction="vertical" size={6} style={{ width: '100%' }}>

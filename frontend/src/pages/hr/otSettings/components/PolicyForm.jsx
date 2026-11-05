@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  Alert, Button, Card, Checkbox, Col, DatePicker, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch,
+  Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Popconfirm, Select, Space, Switch,
   TimePicker, Typography, message,
 } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
@@ -8,29 +8,40 @@ import dayjs from 'dayjs'
 import api, { getResponseObject } from '../../../../utils/api'
 import { StatusTag } from '../../../../components/ui'
 import WindowsField from './WindowsField'
+import { SettingRow, SettingSection } from './SettingRow'
 import {
-  HOUR_OPTIONS, ROUNDING_OPTIONS, defaultEffective, disablePastDays, formToPolicy, formatDay, policyToForm,
+  HOUR_OPTIONS, OT_SOURCES, ROUNDING_OPTIONS, defaultEffective, disablePastDays, formToPolicy, formatDay, policyToForm,
 } from '../otSettingsModel'
 
 const { Text } = Typography
 
-const Minutes = ({ name, label, extra, max = 1440, unit = 'phút' }) => (
-  <Form.Item name={name} label={label} extra={extra} rules={[{ required: true, message: 'Nhập số' }]}>
-    <InputNumber min={0} max={max} style={{ width: '100%' }} addonAfter={unit} />
+const Amount = ({ name, max = 1440, unit = 'phút' }) => (
+  <Form.Item name={name} rules={[{ required: true, message: 'Nhập số' }]} className="ot-field">
+    <InputNumber min={0} max={max} addonAfter={unit} className="ot-input-number" />
   </Form.Item>
 )
 
-const Toggle = ({ name, label, extra }) => (
-  <Form.Item name={name} label={label} extra={extra} valuePropName="checked">
-    <Switch />
+const Toggle = ({ name }) => (
+  <Form.Item name={name} valuePropName="checked" className="ot-field">
+    <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
   </Form.Item>
 )
+
+const Clock = ({ name, required = true, step = 15 }) => (
+  <Form.Item name={name} className="ot-field" rules={required ? [{ required: true, message: 'Chọn giờ' }] : undefined}>
+    <TimePicker format="HH:mm" minuteStep={step} allowClear={!required} className="ot-input-time" />
+  </Form.Item>
+)
+
+/** Tên các loại OT dùng trong trang — cùng nhãn ot_source_label ở Duyệt OT / Bảng công việc. */
+const sourceTag = (code) => <StatusTag tone="neutral">{OT_SOURCES[code].label}</StatusTag>
 
 /**
- * Thông số vận hành (đặc tả 11.1–11.6) — lưu một lần thành một phiên bản «Áp dụng từ ngày».
+ * Tab «Quy định tính OT» (đặc tả 11.1–11.6) — lưu một lần thành một phiên bản «Áp dụng từ ngày».
+ * Nhóm theo luồng làm việc: giờ hành chính → từng loại OT → cách tính giờ → ảnh → duyệt.
  * editing = bản tương lai đang sửa (null = bản hiện hành).
  */
-export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdit, onSaved }) {
+export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdit, onSaved, onDirtyChange }) {
   const [form] = Form.useForm()
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -48,6 +59,10 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
     setDirty(false)
   }, [source, editing, form])
 
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
   const save = async () => {
     try {
       const values = await form.validateFields()
@@ -61,7 +76,7 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
       message.success(`Đã lưu, áp dụng từ ${values.effective_from.format('DD/MM/YYYY')}`)
       onSaved(getResponseObject(response))
     } catch (error) {
-      if (!error?.errorFields) message.error(error?.response?.data?.detail || 'Không lưu được Cài đặt OT')
+      if (!error?.errorFields) message.error(error?.response?.data?.detail || 'Không lưu được Quy định tính OT')
     } finally {
       setSaving(false)
     }
@@ -82,20 +97,15 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
 
   return (
     <Form form={form} layout="vertical" disabled={!canEdit} onValuesChange={() => setDirty(true)}>
-      <Card className="glass ot-card" title="Thông số đang áp dụng"
-        extra={current?.saved ? <StatusTag tone="info">Từ {formatDay(current.effective_from)}</StatusTag>
-          : <StatusTag tone="neutral">Mặc định (chưa lưu lần nào)</StatusTag>}>
-        {editing ? (
-          <Alert type="warning" showIcon style={{ marginBottom: 12 }}
-            message={`Đang sửa bản áp dụng từ ${formatDay(editing.effective_from)}`}
-            action={<Button size="small" onClick={onCancelEdit}>Quay về bản hiện hành</Button>} />
-        ) : null}
-        {upcoming.length ? (
-          <div className="ot-upcoming">
-            <Text type="secondary">Bản đã lên lịch:</Text>
+      <Card className="glass ot-card ot-section">
+        <div className="ot-version">
+          <div className="ot-version-main">
+            <Text strong>Bản đang áp dụng</Text>
+            {current?.saved ? <StatusTag tone="info">Từ {formatDay(current.effective_from)}</StatusTag>
+              : <StatusTag tone="neutral">Mặc định (chưa lưu lần nào)</StatusTag>}
             {upcoming.map((row) => (
-              <Space key={row.effective_from} size={4}>
-                <StatusTag tone="warning">Từ {formatDay(row.effective_from)}</StatusTag>
+              <Space key={row.effective_from} size={2}>
+                <StatusTag tone="warning">Đã lên lịch từ {formatDay(row.effective_from)}</StatusTag>
                 {canEdit ? (
                   <>
                     <Button size="small" type="link" onClick={() => onEdit(row)}>Sửa</Button>
@@ -108,146 +118,173 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
               </Space>
             ))}
           </div>
+          <Text type="secondary" className="ot-version-help">
+            Mỗi lần lưu tạo một bản có «Áp dụng từ ngày». Phiếu OT tính theo bản có hiệu lực ở ngày bắt đầu phiếu
+            — phiếu cũ không bị tính lại.
+          </Text>
+        </div>
+        {editing ? (
+          <Alert type="warning" showIcon style={{ marginTop: 12 }}
+            message={`Đang sửa bản áp dụng từ ${formatDay(editing.effective_from)}`}
+            action={<Button size="small" onClick={onCancelEdit}>Quay về bản hiện hành</Button>} />
         ) : null}
-        <Text type="secondary">
-          Mỗi lần lưu tạo một bản có ngày áp dụng. Phiếu OT tính theo bản hiệu lực ở ngày bắt đầu phiếu — phiếu cũ không bị tính lại.
-        </Text>
+        <div className="ot-glossary">
+          <Text type="secondary">Các loại OT nhắc tới bên dưới:</Text>
+          {Object.entries(OT_SOURCES).map(([code, item]) => (
+            <div className="ot-glossary-item" key={code}>
+              {sourceTag(code)}
+              <span>{item.desc}</span>
+            </div>
+          ))}
+        </div>
       </Card>
 
-      <Row gutter={[16, 16]} className="ot-grid">
-        <Col xs={24} xl={12}>
-          <Card className="glass ot-card" title="Khung giờ làm việc">
-            <WindowsField name="weekday_hours" label="Giờ hành chính Thứ 2 – Thứ 6" disabled={!canEdit} />
-            <WindowsField name="saturday_hours" label="Giờ hành chính Thứ 7" disabled={!canEdit}
-              emptyText="Không có khung giờ = Thứ 7 nghỉ cả ngày" />
-            <Form.Item name="weekly_off_days" label="Ngày nghỉ hằng tuần (cả ngày tính OT)">
-              <Checkbox.Group options={options.weekdays || []} />
-            </Form.Item>
-            <Row gutter={12}>
-              <Col xs={24} sm={12}>
-                <Form.Item name="lunch" label="Nghỉ trưa (không tính OT)" rules={[{ required: true, message: 'Chọn giờ' }]}>
-                  <TimePicker.RangePicker format="HH:mm" minuteStep={5} allowClear={false} style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Toggle name="deduct_lunch_off_days" label="Trừ nghỉ trưa vào ngày nghỉ / lễ" />
-              </Col>
-              <Col xs={12}>
-                <Form.Item name="night_start" label="Giờ đêm từ" extra="Ghi riêng để tính phụ cấp đêm"
-                  rules={[{ required: true, message: 'Chọn giờ' }]}>
-                  <TimePicker format="HH:mm" minuteStep={15} allowClear={false} style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col xs={12}>
-                <Form.Item name="night_end" label="đến (sáng hôm sau)" rules={[{ required: true, message: 'Chọn giờ' }]}>
-                  <TimePicker format="HH:mm" minuteStep={15} allowClear={false} style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-            </Row>
-            <Text type="secondary" className="ot-hint">
-              Đây là nguồn giờ hành chính duy nhất: Lịch công tác và Chấm công đọc lại khi bản này có hiệu lực.
-            </Text>
-          </Card>
-        </Col>
+      <SettingSection title="1. Giờ hành chính & ngày nghỉ"
+        desc="Nguồn giờ hành chính duy nhất của hệ thống — Lịch công tác, Chấm công, Bảng OT đọc từ đây. Làm ngoài các khung giờ này mới tính OT.">
+        <SettingRow title="Giờ hành chính Thứ 2 – Thứ 6" help="Có thể chia nhiều khung, vd. sáng 07:30–11:30 và chiều 13:00–17:00.">
+          <WindowsField name="weekday_hours" disabled={!canEdit} />
+        </SettingRow>
+        <SettingRow title="Giờ hành chính Thứ 7" help="Để trống = Thứ 7 nghỉ cả ngày, làm Thứ 7 tính OT ngày nghỉ.">
+          <WindowsField name="saturday_hours" disabled={!canEdit} emptyText="Không có khung giờ — Thứ 7 nghỉ" />
+        </SettingRow>
+        <SettingRow title="Ngày nghỉ hằng tuần" help="Làm vào những ngày này thì cả ngày tính OT, theo hệ số ngày nghỉ.">
+          <Form.Item name="weekly_off_days" className="ot-field">
+            <Checkbox.Group options={options.weekdays || []} />
+          </Form.Item>
+        </SettingRow>
+        <SettingRow title="Giờ nghỉ trưa" help="Không tính vào giờ OT.">
+          <Form.Item name="lunch" rules={[{ required: true, message: 'Chọn giờ' }]} className="ot-field">
+            <TimePicker.RangePicker format="HH:mm" minuteStep={5} allowClear={false} className="ot-input-range" />
+          </Form.Item>
+        </SettingRow>
+        <SettingRow title="Trừ giờ nghỉ trưa cả vào ngày nghỉ / ngày lễ"
+          help="Tắt = làm xuyên trưa ngày nghỉ / ngày lễ vẫn tính đủ giờ.">
+          <Toggle name="deduct_lunch_off_days" />
+        </SettingRow>
+        <SettingRow title="Khung giờ đêm"
+          help="Phút OT trong khung này ghi riêng để cộng phụ cấp làm đêm (tab Hệ số lương). Giờ kết thúc thuộc sáng hôm sau.">
+          <Space size={8} wrap align="start">
+            <Clock name="night_start" />
+            <span className="ot-sep">đến</span>
+            <Clock name="night_end" />
+          </Space>
+        </SettingRow>
+      </SettingSection>
 
-        <Col xs={24} xl={12}>
-          <Card className="glass ot-card" title="Nhắc việc">
-            <Row gutter={12}>
-              <Col xs={24} sm={12}><Minutes name="remind_planned_minutes" label="Nhắc OT có kế hoạch trước" /></Col>
-              <Col xs={24} sm={12}>
-                <Form.Item name="unknown_time_prompt" label="Giờ hỏi ô «Chưa rõ giờ»" extra="Để trống = giờ kết thúc hành chính">
-                  <TimePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}><Minutes name="b2_remind_minutes" label="Nhắc «Cần ở lại?» trước giờ kết thúc" /></Col>
-              <Col xs={24} sm={12}><Minutes name="missing_end_photo_minutes" label="Nhắc thiếu ảnh Xong việc sau giờ dự kiến" /></Col>
-              <Col xs={24} sm={12}>
-                <Form.Item name="end_photo_deadline" label="Hạn chót ảnh Xong việc (sáng hôm sau)"
-                  rules={[{ required: true, message: 'Chọn giờ' }]}>
-                  <TimePicker format="HH:mm" minuteStep={15} allowClear={false} style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item name="quick_hours" label="Nút giờ nhanh trên lưới" rules={[{ required: true, message: 'Chọn giờ' }]}>
-                  <Select mode="multiple" options={HOUR_OPTIONS} maxCount={8} />
-                </Form.Item>
-              </Col>
-              <Col xs={24}>
-                <Form.Item name="b2_kinds" label="Loại việc nhận nhắc «Cần ở lại?»">
-                  <Checkbox.Group options={options.kinds || []} />
-                </Form.Item>
-              </Col>
-            </Row>
-          </Card>
-        </Col>
+      <SettingSection title={<>2. OT có kế hoạch {sourceTag('A')}</>}
+        desc="Ô Tăng ca lập trước trên lưới phân công (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ, Dự án).">
+        <SettingRow title="Giờ bắt đầu chọn nhanh" help="Các nút giờ hiện sẵn khi mở ô Tăng ca trên lưới (tối đa 8).">
+          <Form.Item name="quick_hours" rules={[{ required: true, message: 'Chọn giờ' }]} className="ot-field">
+            <Select mode="multiple" options={HOUR_OPTIONS} maxCount={8} />
+          </Form.Item>
+        </SettingRow>
+        <SettingRow title="Nhắc trước giờ bắt đầu"
+          help="Bot Telegram nhắc người phụ trách và người có ô Tăng ca, kèm nút 📍 Bắt đầu.">
+          <Amount name="remind_planned_minutes" />
+        </SettingRow>
+        <SettingRow title="Giờ hỏi chốt ô «Chưa rõ giờ»"
+          help="Ô Tăng ca chưa có giờ bắt đầu: bot hỏi người phụ trách vào giờ này. Để trống = lúc hết giờ hành chính.">
+          <Clock name="unknown_time_prompt" required={false} />
+        </SettingRow>
+      </SettingSection>
 
-        <Col xs={24} xl={12}>
-          <Card className="glass ot-card" title="Tính giờ">
-            <Row gutter={12}>
-              <Col xs={24} sm={12}><Minutes name="b2_threshold_minutes" label="Ngưỡng tối thiểu khi làm lố giờ (B2)"
-                extra="Dưới ngưỡng thì hủy phiếu" /></Col>
-              <Col xs={24} sm={12}><Minutes name="callout_minimum_minutes" label="Mức tối thiểu mỗi lần gọi ra (B1, B3)"
-                extra="120 phút = 2 giờ" /></Col>
-              <Col xs={24} sm={12}><Minutes name="callout_merge_minutes" label="Khoảng gộp các lần gọi liên tiếp" /></Col>
-              <Col xs={24} sm={12}><Minutes name="planned_tolerance_minutes" label="Dung sai so với giờ dự kiến"
-                extra="Vượt thì gắn cờ" /></Col>
-              <Col xs={24} sm={12}>
-                <Form.Item name="rounding_minutes" label="Làm tròn giờ OT (xuống)">
-                  <Select options={ROUNDING_OPTIONS} />
-                </Form.Item>
-              </Col>
-            </Row>
-          </Card>
-        </Col>
+      <SettingSection title={<>3. Ở lại sau giờ hành chính {sourceTag('B2')}</>}
+        desc="Việc đang làm dở cuối ngày: bot hỏi người phụ trách có cần ở lại không.">
+        <SettingRow title="Loại việc được hỏi «Cần ở lại?»">
+          <Form.Item name="b2_kinds" className="ot-field">
+            <Checkbox.Group options={options.kinds || []} />
+          </Form.Item>
+        </SettingRow>
+        <SettingRow title="Hỏi «Cần ở lại?» trước giờ tan làm"
+          help="Gửi cho người phụ trách việc Đang làm có cập nhật / ảnh / ghi chú hôm nay mà chưa có phiếu OT.">
+          <Amount name="b2_remind_minutes" />
+        </SettingRow>
+        <SettingRow title="Thời gian ở lại tối thiểu" help="Ở lại ít hơn mức này thì phiếu tự hủy, không tính OT.">
+          <Amount name="b2_threshold_minutes" />
+        </SettingRow>
+      </SettingSection>
 
-        <Col xs={24} xl={12}>
-          <Card className="glass ot-card" title="Duyệt và xác nhận">
-            <Row gutter={12}>
-              <Col xs={24} sm={12}><Minutes name="pending_start_after_minutes" label="Chờ duyệt B2 quá thì vẫn cho bắt đầu" /></Col>
-              <Col xs={24} sm={12}><Minutes name="staff_auto_agree_hours" label="Nhân viên không xác nhận = đồng ý sau" unit="giờ" max={720} /></Col>
-              <Col xs={24} sm={12}><Minutes name="review_remind_hours" label="Phiếu Duyệt sau chưa duyệt: nhắc lại sau" unit="giờ" max={720} /></Col>
-              <Col xs={24} sm={12}><Minutes name="escalate_hours" label="Chuyển cấp trên sau" unit="giờ" max={720} /></Col>
-              <Col xs={24}>
-                <Form.Item name="escalate_user_ids" label="Người nhận khi chuyển cấp trên">
-                  <Select mode="multiple" allowClear showSearch optionFilterProp="label" placeholder="Chọn người nhận"
-                    options={(options.escalate_candidates || []).map((user) => ({ value: user.id, label: user.name }))} />
-                </Form.Item>
-              </Col>
-            </Row>
-          </Card>
-        </Col>
+      <SettingSection title="4. Cách tính giờ OT">
+        <SettingRow title={<>Giờ tính tối thiểu mỗi lần gọi ra {sourceTag('B1')} {sourceTag('B3')}</>}
+          help="Làm ít hơn vẫn được tính đủ mức này (120 phút = 2 giờ). Phần bù hiện ở cột «Giờ bù tối thiểu» của Bảng OT.">
+          <Amount name="callout_minimum_minutes" />
+        </SettingRow>
+        <SettingRow title="Gộp các lần gọi ra gần nhau"
+          help="Các lần gọi ra cách nhau ít hơn khoảng này tính chung một cụm — chỉ bù tối thiểu một lần cho cả cụm.">
+          <Amount name="callout_merge_minutes" />
+        </SettingRow>
+        <SettingRow title="Độ lệch cho phép so với giờ dự kiến"
+          help="Được bắt đầu sớm hơn giờ dự kiến tối đa chừng này. Bắt đầu / kết thúc lệch quá mức này thì gắn cờ để quản lý xem lại.">
+          <Amount name="planned_tolerance_minutes" />
+        </SettingRow>
+        <SettingRow title="Làm tròn giờ OT" help="Làm tròn xuống theo bước đã chọn, sau khi đã cộng giờ bù tối thiểu.">
+          <Form.Item name="rounding_minutes" className="ot-field">
+            <Select options={ROUNDING_OPTIONS} className="ot-input-select" />
+          </Form.Item>
+        </SettingRow>
+      </SettingSection>
 
-        <Col xs={24} xl={12}>
-          <Card className="glass ot-card" title="Kiểm soát">
-            <Row gutter={12}>
-              <Col xs={24} sm={12}>
-                <Toggle name="gps_required" label="Lấy GPS khi chụp ảnh (lệch chỉ gắn cờ)"
-                  extra="Công trình chưa có tọa độ — bật cần nhập tọa độ cho từng công trình." />
-              </Col>
-              <Col xs={24} sm={12}><Minutes name="gps_radius_m" label="Bán kính GPS hợp lệ" unit="m" max={100000} /></Col>
-              <Col xs={24}>
-                <Toggle name="allow_gallery" label="Cho chọn ảnh OT từ thư viện" extra="Tắt = chỉ chụp mới (web mở camera, Telegram từ chối ảnh chuyển tiếp / dạng File)." />
-              </Col>
-            </Row>
-          </Card>
-        </Col>
-      </Row>
+      <SettingSection title="5. Ảnh hiện trường & kết thúc phiếu"
+        desc="Bắt đầu và Xong việc đều cần ảnh chụp tại công trình.">
+        <SettingRow title="Nhắc gửi ảnh Xong việc"
+          help="Quá giờ dự kiến xong chừng này mà chưa có ảnh Xong việc thì bot nhắc người phụ trách.">
+          <Amount name="missing_end_photo_minutes" />
+        </SettingRow>
+        <SettingRow title="Hạn chót gửi ảnh Xong việc (sáng hôm sau)"
+          help="Quá hạn: phiếu tự đóng với 0 phút, gắn cờ «Thiếu ảnh Xong việc» — quản lý chỉnh giờ rồi mới duyệt.">
+          <Clock name="end_photo_deadline" />
+        </SettingRow>
+        <SettingRow title="Cho chọn ảnh có sẵn trong máy"
+          help="Tắt = bắt buộc chụp mới: web mở camera, Telegram từ chối ảnh chuyển tiếp hoặc gửi dạng File.">
+          <Toggle name="allow_gallery" />
+        </SettingRow>
+        <SettingRow title="Ghi vị trí GPS khi chụp ảnh"
+          help="Ảnh chụp xa công trình chỉ gắn cờ, không chặn. Cần nhập tọa độ cho từng công trình trước khi bật.">
+          <Toggle name="gps_required" />
+        </SettingRow>
+        <SettingRow title="Bán kính hợp lệ quanh công trình" help="Chụp trong bán kính này coi là đúng vị trí.">
+          <Amount name="gps_radius_m" unit="m" max={100000} />
+        </SettingRow>
+      </SettingSection>
+
+      <SettingSection title="6. Duyệt & xác nhận giờ"
+        desc="Người duyệt = người được Sửa ở trang Duyệt OT (hoặc Sửa Chấm công).">
+        <SettingRow title="Phiếu chờ duyệt: vẫn cho bắt đầu sau"
+          help="Quản lý chưa trả lời trong khoảng này (tính từ lúc tạo phiếu) thì người làm vẫn bắt đầu được, duyệt sau.">
+          <Amount name="pending_start_after_minutes" />
+        </SettingRow>
+        <SettingRow title="Tự đồng ý giờ OT sau"
+          help="Nhân viên không bấm Đúng / Sai giờ OT của mình trong khoảng này thì coi như đồng ý.">
+          <Amount name="staff_auto_agree_hours" unit="giờ" max={720} />
+        </SettingRow>
+        <SettingRow title="Nhắc người duyệt sau"
+          help="Phiếu đã xong mà chưa được duyệt quá khoảng này thì bot nhắc lại người duyệt.">
+          <Amount name="review_remind_hours" unit="giờ" max={720} />
+        </SettingRow>
+        <SettingRow title="Chuyển cấp trên sau" help="Vẫn chưa duyệt quá khoảng này thì gửi cho người nhận bên dưới.">
+          <Amount name="escalate_hours" unit="giờ" max={720} />
+        </SettingRow>
+        <SettingRow title="Người nhận khi chuyển cấp trên">
+          <Form.Item name="escalate_user_ids" className="ot-field">
+            <Select mode="multiple" allowClear showSearch optionFilterProp="label" placeholder="Chọn người nhận"
+              options={(options.escalate_candidates || []).map((user) => ({ value: user.id, label: user.name }))} />
+          </Form.Item>
+        </SettingRow>
+      </SettingSection>
 
       {canEdit ? (
-        <Card className="glass ot-card ot-save">
-          <Space wrap align="end" size={12}>
-            <Form.Item name="effective_from" label="Áp dụng từ ngày" rules={[{ required: true, message: 'Chọn ngày' }]} style={{ marginBottom: 0 }}>
-              <DatePicker format="DD/MM/YYYY" disabledDate={disablePastDays} allowClear={false} />
-            </Form.Item>
-            <Form.Item name="note" label="Ghi chú lần sửa" style={{ marginBottom: 0, minWidth: 240 }}>
-              <Input placeholder="Vd: Áp dụng giờ mùa hè" maxLength={255} />
-            </Form.Item>
-            <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={!dirty} onClick={save}>
-              Lưu thông số
-            </Button>
-            {dirty ? <StatusTag tone="warning">Chưa lưu</StatusTag> : null}
-          </Space>
-        </Card>
+        <div className="ot-savebar">
+          <Form.Item name="effective_from" label="Áp dụng từ ngày" rules={[{ required: true, message: 'Chọn ngày' }]} className="ot-field">
+            <DatePicker format="DD/MM/YYYY" disabledDate={disablePastDays} allowClear={false} />
+          </Form.Item>
+          <Form.Item name="note" label="Ghi chú lần sửa" className="ot-field ot-savebar-note">
+            <Input placeholder="Vd: Áp dụng giờ mùa hè" maxLength={255} />
+          </Form.Item>
+          <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={!dirty} onClick={save}>
+            Lưu quy định
+          </Button>
+          {dirty ? <StatusTag tone="warning">Chưa lưu</StatusTag> : null}
+        </div>
       ) : null}
     </Form>
   )

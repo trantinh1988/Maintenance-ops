@@ -22,7 +22,15 @@ export const ROUNDING_OPTIONS = [
   { value: 30, label: '30 phút' },
 ]
 
-export const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({ value: hour, label: `${hour}h` }))
+/** Loại OT (OvertimeSession.SOURCE_CHOICES_OT) — nhãn khớp backend, mô tả cho trang Cài đặt. */
+export const OT_SOURCES = {
+  A: { label: 'Có kế hoạch', desc: 'lập trước bằng ô Tăng ca trên lưới phân công; được duyệt sẵn.' },
+  B1: { label: 'Xử lý ngay ngoài giờ', desc: 'sự cố / sửa chữa chọn «Xử lý ngay» khi đang ngoài giờ hành chính; duyệt sau.' },
+  B2: { label: 'Làm lố giờ', desc: 'việc đang dở cuối ngày, người phụ trách bấm «Cần ở lại»; sự cố duyệt sau, loại khác chờ duyệt.' },
+  B3: { label: 'Quản lý yêu cầu', desc: 'quản lý bấm «Yêu cầu tăng ca» trên chi tiết việc; được duyệt sẵn.' },
+}
+
+export const HOUR_OPTIONS =Array.from({ length: 24 }, (_, hour) => ({ value: hour, label: `${hour}h` }))
 
 export function policyToForm(policy) {
   if (!policy) return {}

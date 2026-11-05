@@ -68,7 +68,7 @@ export default function WorkHoursSettingsModal({ open, config, onClose, onSave }
         showIcon
         style={{ marginBottom: 12 }}
         message="Giờ hành chính, ngày nghỉ và nghỉ trưa sửa ở Nhân sự → Cài đặt OT."
-        action={<Link to="/hr/ot-settings">Mở Cài đặt OT</Link>}
+        action={<Link to="/hr/ot-settings?tab=rules">Mở Cài đặt OT</Link>}
       />
       <Form form={form} layout="vertical">
         <Form.Item
