@@ -10,7 +10,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from app.models import Backup, JobRun, SystemAlertState, TelegramMessageLog, TelegramSettings, User
+from app.models import Backup, GeminiSettings, JobRun, SystemAlertState, TelegramMessageLog, TelegramSettings, User
 from app.secret_box import encrypt_secret
 from app.services import job_runs
 from app.services.system_alerts import run_watch
@@ -118,6 +118,33 @@ class SystemWatchTests(TestCase):
         result = run_watch(now=later)
         self.assertEqual(result['raised'], ['backup_failed'])
         self.assertEqual(send_text.call_count, 2)
+
+    def test_unreadable_bot_token_is_tracked_without_sending(self, send_text, _disk):
+        with override_settings(SECRET_KEY='khoa-cu-truoc-khi-doi'):
+            stale = encrypt_secret('123:test')
+        row = get_settings()
+        row.bot_token = stale
+        row.is_active = True
+        row.save()
+        result = run_watch()
+        self.assertIn('telegram_token_unreadable', result['active'])
+        send_text.assert_not_called()
+        self.assertTrue(SystemAlertState.objects.get(key='telegram_token_unreadable').active)
+
+        row.is_active = False
+        row.save()
+        self.assertNotIn('telegram_token_unreadable', run_watch()['active'])
+
+    def test_unreadable_gemini_key_is_sent_while_bot_works(self, send_text, _disk):
+        with override_settings(SECRET_KEY='khoa-cu-truoc-khi-doi'):
+            stale = encrypt_secret('AIza-test-key')
+        GeminiSettings.objects.update_or_create(pk=1, defaults={'api_key': stale})
+        result = run_watch()
+        self.assertIn('gemini_key_unreadable', result['raised'])
+        self.assertIn('Gemini API key không giải mã được', send_text.call_args.args[2])
+
+        GeminiSettings.objects.filter(pk=1).update(api_key=encrypt_secret('AIza-test-key'))
+        self.assertEqual(run_watch()['resolved'], ['gemini_key_unreadable'])
 
     def test_disabled_alerts_track_state_without_sending(self, send_text, _disk):
         row = get_settings()

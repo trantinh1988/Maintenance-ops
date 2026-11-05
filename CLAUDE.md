@@ -369,6 +369,7 @@ Các quy tắc cảnh báo hiện có:
 - Redis không đọc/ghi được;
 - Google Drive: lỗi kết nối, bản backup đẩy lỗi đủ 3 lần, bản mới nhất quá 2 giờ chưa lên Drive;
 - kiểm tra khôi phục hằng ngày (`restore_check`) thất bại.
+- token bot Telegram (khi bot bật) hoặc Gemini API key đã lưu nhưng không giải mã được bằng `SECRET_KEY` hiện tại (`_secret_problems`; thường do đổi khóa mà chưa chạy `rotate_secret_key`). Token hỏng thì `can_deliver` = False → chỉ hiện ở trang Cấu hình máy chủ.
 
 Thêm một quy tắc: viết hàm trả về `_problem(key, title, message)` rồi gọi nó trong `evaluate()`. `key` phải ổn định để chống gửi lặp.
 

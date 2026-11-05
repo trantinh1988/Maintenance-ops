@@ -1,7 +1,7 @@
 """Cảnh báo hệ thống qua Telegram cho người được chọn ở trang Hệ thống → Telegram.
 
 Mỗi lần `system_watch` chạy:
-1. Kiểm tra các quy tắc (backup, tác vụ nền, ổ đĩa, Redis) → danh sách sự cố đang có.
+1. Kiểm tra các quy tắc (backup, tác vụ nền, ổ đĩa, Redis, khóa không giải mã được) → danh sách sự cố đang có.
 2. So với `SystemAlertState` để chỉ gửi sự cố mới, nhắc lại sau COOLDOWN,
    và gửi tin "đã ổn" khi sự cố đã từng được báo nay hết.
 Cả hai worker đều chạy lệnh này; khóa dòng TelegramSettings tránh gửi trùng.
@@ -195,6 +195,33 @@ def _redis_problems():
     return [_problem('redis_down', 'Redis không phản hồi', 'Cache Redis không đọc/ghi được. Trang Kế hoạch bảo trì sẽ chậm.')]
 
 
+ROTATE_HINT = 'Thường do đổi SECRET_KEY mà chưa chạy rotate_secret_key (OLD_SECRET_KEY=<khóa cũ>), hoặc nhập lại ở trang Cài đặt.'
+
+
+def _secret_problems(row):
+    """Khóa đã lưu nhưng không giải mã được bằng SECRET_KEY hiện tại: bot / Trợ lý im lặng, không tự báo lỗi.
+
+    Token bot hỏng thì không gửi Telegram được (`can_deliver` = False) — cảnh báo chỉ hiện ở trang Cấu hình máy chủ.
+    """
+    from app.services import gemini_translate
+
+    problems = []
+    if row is not None and row.is_active and (row.bot_token or '').strip() and not bot_token(row):
+        problems.append(_problem(
+            'telegram_token_unreadable',
+            'Token bot Telegram không giải mã được',
+            f'Bot đang bật nhưng token đã lưu không đọc được: không gửi tin, nút bấm trên bot không phản hồi. {ROTATE_HINT}',
+        ))
+    gemini = gemini_translate.get_settings()
+    if gemini is not None and (gemini.api_key or '').strip() and not gemini_translate.api_key(gemini):
+        problems.append(_problem(
+            'gemini_key_unreadable',
+            'Gemini API key không giải mã được',
+            f'Trợ lý tra cứu, dịch và OCR tài liệu không chạy được. {ROTATE_HINT}',
+        ))
+    return problems
+
+
 def evaluate(row, now=None):
     now = now or timezone.now()
     problems = []
@@ -205,6 +232,7 @@ def evaluate(row, now=None):
         lambda: _job_problems(now),
         lambda: _disk_problems(row),
         _redis_problems,
+        lambda: _secret_problems(row),
     ):
         try:
             problems.extend(check())
