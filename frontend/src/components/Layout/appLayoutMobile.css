@@ -104,20 +104,27 @@
   background: var(--app-primary) !important;
 }
 
-.app-header-bell {
+.app-header-bell.ant-btn {
   width: 40px;
   height: 40px;
+  min-width: 40px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  color: #595959;
-  transition: background 0.3s ease, color 0.3s ease;
+  color: var(--app-text-secondary);
+  transition: background 0.2s, color 0.2s;
 }
 
-.app-header-bell:hover {
-  color: #1677ff;
-  background: rgba(22, 119, 255, 0.1);
+.app-header-bell.ant-btn:hover,
+.app-header-bell.ant-btn.ant-popover-open {
+  color: var(--app-primary) !important;
+  background: var(--app-primary-soft) !important;
+}
+
+.app-header-bell .ant-badge {
+  color: inherit;
 }
 
 .app-header-bell .anticon {

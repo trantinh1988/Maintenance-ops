@@ -1,0 +1,210 @@
+/* Chuông thông báo — bảng mở từ header (BellNotifications.jsx) */
+
+.bell-popover .ant-popover-inner {
+  padding: 0;
+  overflow: hidden;
+}
+
+.bell-panel {
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(520px, calc(100vh - 96px));
+}
+
+.bell-popover.is-mobile .bell-panel {
+  width: calc(100vw - 24px);
+  max-height: calc(100vh - 96px - var(--app-bottom-nav-h, 0px));
+}
+
+.bell-panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.bell-panel-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.bell-panel-sub {
+  font-size: 12px;
+  color: var(--app-primary);
+  font-weight: 500;
+}
+
+.bell-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.bell-panel-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--app-text-secondary);
+  font-size: 13px;
+}
+
+.bell-panel-empty-icon {
+  font-size: 28px;
+  margin-bottom: 8px;
+  opacity: 0.5;
+}
+
+.bell-panel-foot {
+  padding: 8px 16px;
+  border-top: 1px solid var(--app-border);
+  font-size: 11px;
+  color: var(--app-text-secondary);
+  text-align: center;
+}
+
+.bell-group-label {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 16px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--app-text-secondary);
+  background: var(--app-surface);
+}
+
+.bell-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 28px 8px 16px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: background 0.15s;
+}
+
+.bell-item:hover,
+.bell-item:focus-visible {
+  background: var(--app-bg-layout);
+  outline: none;
+}
+
+.bell-item.is-unread {
+  background: var(--app-primary-soft);
+}
+
+.bell-item.is-unread:hover {
+  background: var(--app-bg-layout);
+}
+
+.bell-item-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.bell-item-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.bell-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
+  line-height: 1.35;
+}
+
+.bell-item.is-mine .bell-item-title {
+  color: var(--app-primary);
+}
+
+.bell-item-body {
+  font-size: 13px;
+  color: var(--app-text);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.bell-item-meta {
+  font-size: 11px;
+  color: var(--app-text-secondary);
+  line-height: 1.4;
+}
+
+.bell-item-dot {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--app-primary);
+}
+
+/* Thủ kho: vật tư quá hạn trả (đỏ = quá hạn, theo statusTones) */
+.bell-materials {
+  margin: 10px 12px 4px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--app-danger);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.bell-materials-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-danger);
+  cursor: pointer;
+  text-align: left;
+}
+
+.bell-materials-head:hover {
+  background: var(--app-bg-layout);
+}
+
+.bell-materials-arrow {
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.bell-materials-row {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 12px 6px 34px;
+  border-top: 1px solid var(--app-border);
+}
+
+.bell-materials-name {
+  font-size: 12px;
+  color: var(--app-text);
+}

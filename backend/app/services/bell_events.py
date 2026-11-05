@@ -1,13 +1,27 @@
-"""Append-only bell feed for new Incident/Repair/Project/ConstructionWork."""
+"""Chuông thông báo: sự kiện chỉ thêm (append-only) cho Sự cố, Sửa chữa, Dự án, Hạng mục nhỏ,
+Bảo trì và cập nhật của người phụ trách (ảnh, đã làm ngày, hoàn thành)."""
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
 from typing import Any, Optional
 
+from django.db.models import Q
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+
+WORK_EVENT_TYPES = ('work_photo_uploaded', 'work_completed', 'work_day_done')
+
+# entity_type của sự kiện tạo / giao → module quyền Xem tương ứng (ma trận tab Vai trò).
+ENTITY_MODULES = {
+    'incident': ('incidents', 'assignments_incidents'),
+    'repair': ('repairs',),
+    'project': ('projects',),
+    'construction_work': ('assignments_construction',),
+    'construction': ('assignments_construction',),
+    'maintenance': ('assignments_maintenance',),
+}
 
 
 def _actor_name(user) -> str:
@@ -45,21 +59,10 @@ def _maybe_prune() -> None:
         logger.exception('[bell_events] prune failed')
 
 
-def filter_bell_queryset_for_user(queryset, user):
-    """Kỹ thuật viên chỉ nghe chuông của việc mình là người phụ trách."""
-    from app.services.technician_work_access import is_technician_role, led_user_ids
-
-    if not is_technician_role(user):
-        return queryset
-    leader_ids = led_user_ids(user)
-    if not leader_ids:
-        return queryset.none()
-
-    from django.db.models import Q
-
+def _led_work_q(leader_ids) -> Q:
     from app.models import ConstructionWork, Incident, PersonnelTask, Project, Repair
 
-    return queryset.filter(
+    return (
         Q(entity_type='incident', entity_id__in=Incident.objects.filter(leader_id__in=leader_ids).values('id'))
         | Q(entity_type='repair', entity_id__in=Repair.objects.filter(leader_id__in=leader_ids).values('id'))
         | Q(entity_type='project', entity_id__in=Project.objects.filter(project_manager_id__in=leader_ids).values('id'))
@@ -75,6 +78,42 @@ def filter_bell_queryset_for_user(queryset, user):
             ).values('id'),
         )
     )
+
+
+def filter_bell_queryset_for_user(queryset, user):
+    """Chuông theo ma trận quyền.
+
+    - Vai trò giới hạn (kỹ thuật viên, QL dự án): chỉ việc mình phụ trách.
+    - Còn lại: sự kiện tạo / giao của module có quyền Xem; cập nhật của người phụ trách
+      (ảnh, đã làm ngày, hoàn thành) cần quyền «Xem tất cả» của Bảng công việc — link mở ở đó.
+    """
+    from app.permissions import is_scoped_role, user_has_module_action
+    from app.services.staff_task_service import task_subject_ids, user_oversees_tasks
+
+    if is_scoped_role(user):
+        leader_ids = list(task_subject_ids(user))
+        if not leader_ids:
+            return queryset.none()
+        return queryset.filter(_led_work_q(leader_ids))
+
+    entity_types = [
+        entity_type
+        for entity_type, modules in ENTITY_MODULES.items()
+        if any(user_has_module_action(user, module, 'view') for module in modules)
+    ]
+    allowed = Q(entity_type__in=entity_types) & ~Q(event_type__in=WORK_EVENT_TYPES)
+    if user_oversees_tasks(user):
+        allowed |= Q(event_type__in=WORK_EVENT_TYPES)
+    return queryset.filter(allowed)
+
+
+def leader_name(user_id) -> str:
+    if not user_id:
+        return ''
+    from app.models import User
+
+    row = User.objects.filter(pk=user_id).values('full_name', 'username').first() or {}
+    return row.get('full_name') or row.get('username') or ''
 
 
 def record_bell_event(

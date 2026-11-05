@@ -45,7 +45,7 @@ def stash_incident_leader(sender, instance, **kwargs):
 def incident_bell_event(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
-    from app.services.bell_events import record_bell_event
+    from app.services.bell_events import leader_name, record_bell_event
 
     label = instance.title or f'Sự cố #{instance.id}'
     if created:
@@ -65,7 +65,10 @@ def incident_bell_event(sender, instance, created, **kwargs):
             entity_type='incident',
             entity_id=instance.id,
             entity_label=label,
-            metadata={'leader_id': instance.leader_id},
+            metadata={
+                'leader_id': instance.leader_id,
+                'leader_name': leader_name(instance.leader_id),
+            },
         )
 
 
@@ -95,7 +98,7 @@ def stash_repair_leader(sender, instance, **kwargs):
 def repair_bell_event(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
-    from app.services.bell_events import record_bell_event
+    from app.services.bell_events import leader_name, record_bell_event
 
     label = _repair_label(instance)
     if created:
@@ -115,7 +118,11 @@ def repair_bell_event(sender, instance, created, **kwargs):
             entity_type='repair',
             entity_id=instance.id,
             entity_label=label,
-            metadata={'leader_id': instance.leader_id, 'building_name': instance.building_name or ''},
+            metadata={
+                'leader_id': instance.leader_id,
+                'leader_name': leader_name(instance.leader_id),
+                'building_name': instance.building_name or '',
+            },
         )
 
 
@@ -136,7 +143,7 @@ def stash_project_manager(sender, instance, **kwargs):
 def project_bell_event(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
-    from app.services.bell_events import record_bell_event
+    from app.services.bell_events import leader_name, record_bell_event
 
     label = _project_label(instance)
     if created:
@@ -158,7 +165,10 @@ def project_bell_event(sender, instance, created, **kwargs):
             entity_type='project',
             entity_id=instance.id,
             entity_label=label,
-            metadata={'leader_id': instance.project_manager_id},
+            metadata={
+                'leader_id': instance.project_manager_id,
+                'leader_name': leader_name(instance.project_manager_id),
+            },
         )
 
 
@@ -183,7 +193,7 @@ def stash_construction_leader(sender, instance, **kwargs):
 def construction_work_bell_event(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
-    from app.services.bell_events import record_bell_event
+    from app.services.bell_events import leader_name, record_bell_event
 
     label = _construction_label(instance)
     if created:
@@ -203,7 +213,11 @@ def construction_work_bell_event(sender, instance, created, **kwargs):
             entity_type='construction_work',
             entity_id=instance.id,
             entity_label=label,
-            metadata={'leader_id': instance.leader_id, 'building_name': instance.building_name or ''},
+            metadata={
+                'leader_id': instance.leader_id,
+                'leader_name': leader_name(instance.leader_id),
+                'building_name': instance.building_name or '',
+            },
         )
 
 
@@ -224,10 +238,10 @@ def stash_maintenance_leader(sender, instance, **kwargs):
 def maintenance_bell_event(sender, instance, created, **kwargs):
     if kwargs.get('raw') or getattr(instance, 'work_type', None) != 'maintenance':
         return
-    from app.services.bell_events import record_bell_event
+    from app.services.bell_events import leader_name, record_bell_event
 
     label = (instance.description or '').strip() or f'Bảo trì #{instance.id}'
-    meta = {'leader_id': instance.leader_id}
+    meta = {'leader_id': instance.leader_id, 'leader_name': leader_name(instance.leader_id)}
     if created:
         if not instance.leader_id:
             return

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import api, { getResponseData } from '../utils/api'
 import {
   computeBackoffUntilMs,
@@ -7,27 +7,37 @@ import {
 import { setVisibleInterval } from '../utils/visibilityPoll'
 import { isWarehouseKeeperRole } from '../utils/permissions'
 
-const SESSION_LAST_ID = 'mo_bell_feed_last_id'
-const SESSION_SEEN_ID = 'mo_bell_feed_seen_id'
 const FEED_POLL_MS = 15000
 const MATERIALS_POLL_MS = 60 * 1000
-const MAX_ITEMS = 30
+const RECENT_LIMIT = 30
+const POLL_LIMIT = 20
+const MAX_ITEMS = 50
+const LEGACY_SESSION_KEYS = ['mo_bell_feed_last_id', 'mo_bell_feed_seen_id']
 
-function readId(key) {
+// Mốc "đã xem" theo người dùng: giữ qua F5 và phiên mới, máy dùng chung không lẫn người.
+const seenKey = (userId) => `mo_bell_seen:${userId}`
+
+function readSeen(userId) {
   try {
-    const v = Number(sessionStorage.getItem(key))
-    return Number.isFinite(v) && v >= 0 ? v : 0
+    const raw = localStorage.getItem(seenKey(userId))
+    if (raw == null) return null
+    const v = Number(raw)
+    return Number.isFinite(v) && v >= 0 ? v : null
   } catch {
-    return 0
+    return null
   }
 }
 
-function writeId(key, id) {
+function writeSeen(userId, id) {
   try {
-    sessionStorage.setItem(key, String(id))
+    localStorage.setItem(seenKey(userId), String(id))
   } catch {
     // ignore
   }
+}
+
+function maxId(rows, start = 0) {
+  return rows.reduce((m, r) => Math.max(m, Number(r.id) || 0), start)
 }
 
 function tryBeep(soundArmedRef) {
@@ -58,30 +68,33 @@ function tryBeep(soundArmedRef) {
 }
 
 /**
- * Lightweight realtime bell: poll /bell-feed/ (+ warehouse materials overdue).
+ * Chuông: nạp sự kiện gần nhất khi mở app (`/bell-feed/?recent=1`), sau đó poll `after_id`.
+ * Chưa đọc = id > mốc đã xem. Thủ kho có thêm vật tư quá hạn trả.
  */
 export default function useBellNotifications(user) {
+  const userId = user?.id
+  const isWarehouse = isWarehouseKeeperRole(user)
+
   const [events, setEvents] = useState([])
-  const [unreadCount, setUnreadCount] = useState(0)
+  const [seenId, setSeenId] = useState(0)
+  const [loaded, setLoaded] = useState(false)
   const [materialsOverdueCount, setMaterialsOverdueCount] = useState(0)
   const [materialsOverdueItems, setMaterialsOverdueItems] = useState([])
 
-  const lastIdRef = useRef(readId(SESSION_LAST_ID))
-  const seenIdRef = useRef(readId(SESSION_SEEN_ID))
-  const bootstrappedRef = useRef(lastIdRef.current > 0)
+  const cursorRef = useRef(0)
+  const seenRef = useRef(0)
+  const loadedRef = useRef(false)
   const feedFetchingRef = useRef(false)
   const materialsFetchingRef = useRef(false)
   const backoffUntilRef = useRef(0)
   const soundArmedRef = useRef(false)
-  const unreadCountRef = useRef(0)
-
-  const isWarehouse = isWarehouseKeeperRole(user)
 
   useEffect(() => {
-    unreadCountRef.current = unreadCount
-  }, [unreadCount])
-
-  useEffect(() => {
+    try {
+      LEGACY_SESSION_KEYS.forEach((key) => sessionStorage.removeItem(key))
+    } catch {
+      // ignore
+    }
     const arm = () => {
       soundArmedRef.current = true
     }
@@ -90,62 +103,63 @@ export default function useBellNotifications(user) {
   }, [])
 
   useEffect(() => {
-    if (!user) return undefined
+    if (!userId) return undefined
 
-    const bootstrap = async () => {
-      if (bootstrappedRef.current) return
-      try {
-        const res = await api.get('/bell-feed/', {
-          params: { bootstrap: 1 },
-          timeout: 10000,
-        })
-        const latestId = Number(res.data?.latest_id) || 0
-        lastIdRef.current = latestId
-        if (seenIdRef.current <= 0) {
-          seenIdRef.current = latestId
-          writeId(SESSION_SEEN_ID, latestId)
-        }
-        writeId(SESSION_LAST_ID, latestId)
-        bootstrappedRef.current = true
-      } catch {
-        bootstrappedRef.current = true
+    setEvents([])
+    setLoaded(false)
+    cursorRef.current = 0
+    loadedRef.current = false
+
+    const updateSeen = (id) => {
+      seenRef.current = id
+      setSeenId(id)
+      writeSeen(userId, id)
+    }
+
+    const loadRecent = async () => {
+      const res = await api.get('/bell-feed/', {
+        params: { recent: 1, limit: RECENT_LIMIT },
+        timeout: 10000,
+      })
+      const rows = Array.isArray(res.data?.results) ? res.data.results : []
+      const cursor = Number(res.data?.cursor_id) || maxId(rows)
+      cursorRef.current = cursor
+      const stored = readSeen(userId)
+      // Lần đầu dùng chuông trên máy này: coi như đã xem hết, không đổ dồn số cũ.
+      if (stored == null) updateSeen(cursor)
+      else {
+        seenRef.current = stored
+        setSeenId(stored)
       }
+      setEvents(rows)
+      loadedRef.current = true
+      setLoaded(true)
     }
 
     const pollFeed = async () => {
       if (feedFetchingRef.current) return
       if (shouldSkipFetchDueToBackoff(backoffUntilRef.current)) return
-      if (!bootstrappedRef.current) {
-        await bootstrap()
-        return
-      }
       feedFetchingRef.current = true
       try {
+        if (!loadedRef.current) {
+          await loadRecent()
+          return
+        }
         const res = await api.get('/bell-feed/', {
-          params: { after_id: lastIdRef.current, limit: 20 },
+          params: { after_id: cursorRef.current, limit: POLL_LIMIT },
           timeout: 10000,
         })
         const rows = Array.isArray(res.data?.results) ? res.data.results : []
-        const maxRowId = rows.reduce((m, r) => Math.max(m, Number(r.id) || 0), lastIdRef.current)
+        const rowMax = maxId(rows, cursorRef.current)
         const serverCursor = Number(res.data?.cursor_id) || 0
-        const nextId = rows.length < 20 && serverCursor > maxRowId ? serverCursor : maxRowId
-        if (nextId > lastIdRef.current) {
-          lastIdRef.current = nextId
-          writeId(SESSION_LAST_ID, nextId)
-        }
+        cursorRef.current = rows.length < POLL_LIMIT && serverCursor > rowMax ? serverCursor : rowMax
         if (rows.length === 0) return
 
         setEvents((prev) => {
-          const merged = [...prev, ...rows]
-          return merged.slice(-MAX_ITEMS)
+          const known = new Set(prev.map((r) => r.id))
+          return [...prev, ...rows.filter((r) => !known.has(r.id))].slice(-MAX_ITEMS)
         })
-
-        const newUnread = rows.filter((r) => Number(r.id) > seenIdRef.current).length
-        if (newUnread > 0) {
-          const next = unreadCountRef.current + newUnread
-          setUnreadCount(next)
-          tryBeep(soundArmedRef)
-        }
+        if (rows.some((r) => Number(r.id) > seenRef.current)) tryBeep(soundArmedRef)
       } catch (err) {
         const backoff = computeBackoffUntilMs(err)
         if (backoff) backoffUntilRef.current = backoff
@@ -155,7 +169,7 @@ export default function useBellNotifications(user) {
     }
 
     const pollMaterials = async () => {
-      if (!isWarehouseKeeperRole(user)) return
+      if (!isWarehouse) return
       if (materialsFetchingRef.current) return
       if (shouldSkipFetchDueToBackoff(backoffUntilRef.current)) return
       materialsFetchingRef.current = true
@@ -167,7 +181,7 @@ export default function useBellNotifications(user) {
         const data = getResponseData(res)
         const rows = Array.isArray(data) ? data : data?.results || []
         const count = typeof res.data?.count === 'number' ? res.data.count : rows.length
-        setMaterialsOverdueItems(rows.slice(0, 5))
+        setMaterialsOverdueItems(rows.slice(0, 3))
         setMaterialsOverdueCount(count)
       } catch (err) {
         const backoff = computeBackoffUntilMs(err)
@@ -179,18 +193,18 @@ export default function useBellNotifications(user) {
 
     const initialDelay = setTimeout(() => {
       pollFeed()
-      if (isWarehouseKeeperRole(user)) pollMaterials()
-    }, isWarehouseKeeperRole(user) ? 800 : 1500)
+      pollMaterials()
+    }, isWarehouse ? 800 : 1500)
 
     const clearFeedPoll = setVisibleInterval(pollFeed, FEED_POLL_MS)
-    const clearMaterialsPoll = isWarehouseKeeperRole(user)
+    const clearMaterialsPoll = isWarehouse
       ? setVisibleInterval(pollMaterials, MATERIALS_POLL_MS)
       : () => {}
 
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return
       pollFeed()
-      if (isWarehouseKeeperRole(user)) pollMaterials()
+      pollMaterials()
     }
     document.addEventListener('visibilitychange', onVisible)
 
@@ -200,24 +214,32 @@ export default function useBellNotifications(user) {
       clearMaterialsPoll()
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [user?.id, user?.role])
+  }, [userId, isWarehouse])
 
-  const markSeen = () => {
-    const maxFromEvents = events.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0)
-    const nextSeen = Math.max(seenIdRef.current, lastIdRef.current, maxFromEvents)
-    seenIdRef.current = nextSeen
-    writeId(SESSION_SEEN_ID, nextSeen)
-    setUnreadCount(0)
+  const unreadCount = useMemo(
+    () => events.filter((r) => Number(r.id) > seenId).length,
+    [events, seenId],
+  )
+
+  const markAllSeen = useCallback(() => {
     soundArmedRef.current = true
-  }
+    if (!userId) return
+    const next = Math.max(seenRef.current, cursorRef.current, maxId(events))
+    if (next === seenRef.current) return
+    seenRef.current = next
+    setSeenId(next)
+    writeSeen(userId, next)
+  }, [events, userId])
 
   return {
     events,
+    loaded,
+    seenId,
     unreadCount,
     materialsOverdueCount,
     materialsOverdueItems,
     isWarehouse,
-    markSeen,
+    markAllSeen,
     badgeCount: unreadCount + (isWarehouse ? materialsOverdueCount : 0),
   }
 }

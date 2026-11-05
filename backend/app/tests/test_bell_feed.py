@@ -270,3 +270,81 @@ class BellCreateSignalTests(TestCase):
                 entity_label='Hạng mục chuông',
             ).exists()
         )
+
+
+class BellFeedPermissionTests(TestCase):
+    """Chuông theo ma trận quyền, lịch sử gần nhất và cờ «giao cho tôi»."""
+
+    def setUp(self):
+        self.actor = User.objects.create_user(
+            username='bell_perm_actor', email='bpa@test.com', password='test123456',
+            full_name='Người tạo', role=UserRole.MANAGER,
+        )
+        self.manager = User.objects.create_user(
+            username='bell_perm_mgr', email='bpm@test.com', password='test123456',
+            full_name='Quản lý', role=UserRole.MANAGER,
+        )
+        self.hr = User.objects.create_user(
+            username='bell_perm_hr', email='bph@test.com', password='test123456',
+            full_name='Nhân sự', role='hr',
+        )
+        self.keeper = User.objects.create_user(
+            username='bell_perm_wh', email='bpw@test.com', password='test123456',
+            full_name='Thủ kho', role='warehouse_keeper',
+        )
+        self.factory = APIRequestFactory()
+        self.view = BellFeedView.as_view()
+
+    def _event(self, event_type, entity_type, **metadata):
+        return BellEvent.objects.create(
+            event_type=event_type, actor=self.actor, actor_name='Người tạo',
+            entity_type=entity_type, entity_id=1, entity_label='Phiếu', metadata=metadata,
+        )
+
+    def _get(self, user, **params):
+        request = self.factory.get('/api/bell-feed/', params)
+        force_authenticate(request, user=user)
+        res = self.view(request)
+        self.assertEqual(res.status_code, 200)
+        return res.data
+
+    def _types(self, user):
+        return [row['event_type'] for row in self._get(user, after_id=0)['results']]
+
+    def test_module_view_permission_gates_events(self):
+        self._event('incident_created', 'incident')
+        self._event('repair_created', 'repair')
+        self.assertEqual(sorted(self._types(self.manager)), ['incident_created', 'repair_created'])
+        # HR không có quyền Xem Sự cố / Sửa chữa → không nghe chuông của chúng.
+        self.assertEqual(self._types(self.hr), [])
+
+    def test_lead_updates_need_tasks_view_all(self):
+        self._event('work_completed', 'incident', source_type='incident')
+        self.assertEqual(self._types(self.hr), ['work_completed'])
+        self.assertEqual(self._types(self.manager), ['work_completed'])
+        self.assertEqual(self._types(self.keeper), [])
+
+    def test_recent_returns_latest_visible_and_cursor(self):
+        older = self._event('incident_created', 'incident')
+        newer = self._event('repair_created', 'repair')
+        hidden = BellEvent.objects.create(
+            event_type='incident_created', actor=self.manager, actor_name='Quản lý',
+            entity_type='incident', entity_id=2, entity_label='Của tôi',
+        )
+        data = self._get(self.manager, recent=1, limit=1)
+        self.assertEqual([row['id'] for row in data['results']], [newer.id])
+        self.assertEqual(data['cursor_id'], hidden.id)
+
+        data = self._get(self.manager, recent=1)
+        self.assertEqual([row['id'] for row in data['results']], [older.id, newer.id])
+
+    def test_assigned_event_flags_mine(self):
+        self._event('incident_assigned', 'incident', leader_id=self.manager.id, leader_name='Quản lý')
+        other = User.objects.create_user(
+            username='bell_perm_mgr2', email='bpm2@test.com', password='test123456',
+            full_name='Quản lý 2', role=UserRole.MANAGER,
+        )
+        mine = self._get(self.manager, after_id=0)['results']
+        theirs = self._get(other, after_id=0)['results']
+        self.assertTrue(mine[0]['mine'])
+        self.assertFalse(theirs[0]['mine'])
