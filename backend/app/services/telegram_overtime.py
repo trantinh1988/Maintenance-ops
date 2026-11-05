@@ -485,15 +485,26 @@ def _ticket_text(ticket):
         OvertimeSession.SOURCE_REQUESTED: '🌙 Tăng ca',
         OvertimeSession.SOURCE_PLANNED: '🌙 Tăng ca',
     }.get(ticket.ot_source, '⏱ OT')
-    lines = [f'{head} — {ot.source_label(ticket)}', f'Dự kiến bắt đầu: {start}'
-             + (f' · xong: {_hm(ticket.planned_end)}' if ticket.planned_end else '')]
-    lines.append(f'Người phụ trách: {_name(ticket.lead)}' + (f' · Cùng làm: {", ".join(others)}' if others else ''))
+    lines = [head, f'📌 {ot.source_label(ticket)}', '']
+    lines.append(f'🕐 Dự kiến bắt đầu: {start}' + (f' · xong: {_hm(ticket.planned_end)}' if ticket.planned_end else ''))
+    lines.append(f'👤 Phụ trách: {_name(ticket.lead)}')
+    if others:
+        lines.append(f'👥 Cùng làm: {", ".join(others)}')
     if ticket.reason:
-        lines.append(f'Lý do / ghi chú: {ticket.reason}')
+        lines.append(f'📝 Lý do / ghi chú: {ticket.reason}')
     if ticket.must_travel:
-        lines.append('Phải đến công trình khác: tính tối thiểu gọi ra.')
-    lines.append(f'Duyệt: {ticket.get_approval_display()}')
+        lines.append('🚗 Phải đến công trình khác: tính tối thiểu gọi ra.')
+    lines.append(APPROVAL_LINE.get(ticket.approval) or f'Duyệt: {ticket.get_approval_display()}')
     return '\n'.join(lines)
+
+
+APPROVAL_LINE = {
+    OvertimeSession.APPROVAL_PRE: '✅ Đã duyệt trước',
+    OvertimeSession.APPROVAL_APPROVED: '✅ Đã duyệt',
+    OvertimeSession.APPROVAL_POST: '✅ Duyệt sau: bắt đầu được ngay',
+    OvertimeSession.APPROVAL_PENDING: '⏳ Chờ duyệt',
+    OvertimeSession.APPROVAL_REJECTED: '✖️ Đã từ chối',
+}
 
 
 def _reviewer_markup(ticket):

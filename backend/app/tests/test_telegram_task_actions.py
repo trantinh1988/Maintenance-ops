@@ -95,7 +95,7 @@ class TelegramTaskActionTests(TestCase):
     def test_keyboard_only_for_lead_and_starts_with_dang_lam(self):
         markup = keyboard_for_items(self.leader, [self._item()])
         self.assertEqual(markup['inline_keyboard'], [
-            [{'text': '1. ▶️ Đang làm', 'callback_data': f'st:s:{self.task.id}:1'}],
+            [{'text': '1. ▶️ Bắt đầu làm', 'callback_data': f'st:s:{self.task.id}:1'}],
             [{'text': '📝 Ghi chú', 'callback_data': f'st:g:{self.task.id}:1'},
              {'text': '📷 Ảnh', 'callback_data': f'st:p:{self.task.id}:1'}],
         ])
@@ -108,7 +108,7 @@ class TelegramTaskActionTests(TestCase):
         with patch('app.services.telegram_service.send_text') as send:
             send_digest_for_date(day, TelegramSettings.objects.get(pk=1), force=True)
         markups = {c.args[1]: c.kwargs.get('reply_markup') for c in send.call_args_list}
-        self.assertEqual(markups[7001]['inline_keyboard'][0][0]['callback_data'], f'st:s:{self.task.id}:1')
+        self.assertEqual(markups[7001]['inline_keyboard'][0][0]['callback_data'], f'st:s:{self.task.id}:0')
         self.assertIsNone(markups[7002])
 
     # --- webhook secret

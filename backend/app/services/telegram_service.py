@@ -33,11 +33,19 @@ from app.secret_box import decrypt_secret, encrypt_secret
 logger = logging.getLogger(__name__)
 
 SHIFT_LABEL = {'full': 'Cả ngày', 'am': 'Sáng', 'pm': 'Chiều'}
-ROLE_LABEL = {
-    'lead': 'Người phụ trách',
-    'executor': 'Người thực hiện',
-    'both': 'Phụ trách và thực hiện',
+SHIFT_PHRASE = {'full': 'Cả ngày', 'am': 'Ca sáng', 'pm': 'Ca chiều'}
+# Thứ tự trong tin tóm tắt: việc buổi sáng trước, việc chỉ phụ trách (không có ca) cuối.
+SHIFT_ORDER = {'am': 0, 'full': 1, 'pm': 2, '': 3}
+ROLE_LINE = {
+    'lead': '⭐ Bạn: Phụ trách',
+    'executor': '👷 Bạn: Thực hiện',
+    'both': '⭐ Bạn: Phụ trách + thực hiện',
 }
+WEEKDAY_LABEL = ('Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật')
+# Danh sách người trên thẻ việc: quá số này thì ghi «+N người».
+TEAM_SHOWN = 6
+# Mô tả dài hơn → khối thu gọn của Telegram (bấm để xem hết).
+DESCRIPTION_INLINE = 120
 KIND_LABEL = {
     'maintenance': 'Bảo trì',
     'incident': 'Sự cố',
@@ -374,12 +382,13 @@ def check_bot(row):
     return result
 
 
-def _site_with_code(site, code):
+def _code_beside(site, code):
+    """Mã hiện dưới tiêu đề; bỏ khi trùng tên công trình hoặc khi tiêu đề đã là mã."""
     site = (site or '').strip()
     code = (code or '').strip()
-    if site and code and site.casefold() != code.casefold():
-        return f'{site} — {code}'
-    return site or code
+    if not site or site.casefold() == code.casefold():
+        return ''
+    return code
 
 
 def _clip(value, limit=220):
@@ -434,7 +443,7 @@ def _lead_path(kind, source_id, project_id=None):
 
 
 def _format_date_ranges(shift_map, *, with_shift=True):
-    """Ngày liền nhau cùng ca gộp thành «Từ ngày dd/mm/yyyy-dd/mm/yyyy»."""
+    """Ngày liền nhau cùng ca gộp thành «dd/mm → dd/mm/yyyy»."""
     parsed = []
     for iso in sorted(shift_map or {}):
         try:
@@ -463,7 +472,8 @@ def _format_date_ranges(shift_map, *, with_shift=True):
         elif start == end:
             label = start.strftime('%d/%m/%Y')
         else:
-            label = f'Từ ngày {start.strftime("%d/%m/%Y")}-{end.strftime("%d/%m/%Y")}'
+            head = start.strftime('%d/%m') if start.year == end.year else start.strftime('%d/%m/%Y')
+            label = f'{head} → {end.strftime("%d/%m/%Y")}'
         if with_shift:
             label = f'{label} ({SHIFT_LABEL.get(shift, "Cả ngày")})'
         parts.append(label)
@@ -506,13 +516,6 @@ def _h(value):
     return html.escape(str(value or ''), quote=False)
 
 
-def _field(icon, label, value):
-    text = _h(value).strip()
-    if not text:
-        return ''
-    return f'{icon} {label}: {text}'
-
-
 def _open_link(url):
     url = (url or '').strip()
     if not url:
@@ -535,32 +538,72 @@ def _html_message_to_plain(text):
     return html.unescape(plain)
 
 
-def _job_lines(*, kind, site, system='', batch='', description='', shift='', role='', url='', heading='', dates='', note=''):
+def _day_label(day):
+    return f'{WEEKDAY_LABEL[day.weekday()]} {day.strftime("%d/%m/%Y")}'
+
+
+def _job_title(kind, site):
     icon = KIND_ICON.get(kind, '📌')
     label = KIND_LABEL.get(kind, 'Công việc')
-    title = heading or f'{icon} {_h(label)} — {_h(site or "Chưa có công trình")}'
-    lines = [title]
-    if note:
-        lines.append(_h(note))
-    if dates:
-        lines.append(f'📅 Ngày thực hiện: {_h(dates)}')
-    system_line = _field('⚙️', 'Hệ thống', system)
-    if system_line:
-        lines.append(system_line)
-    if kind == 'maintenance':
-        batch_line = _field('🔢', 'Đợt', batch)
-        if batch_line:
-            lines.append(batch_line)
-    desc_line = _field('📝', 'Mô tả', description)
-    if desc_line:
-        lines.append(desc_line)
-    if shift:
-        lines.append(f'🕐 Ca: {_h(SHIFT_LABEL.get(shift, shift))}')
-    if role:
-        lines.append(f'👤 Vai trò: {_h(ROLE_LABEL.get(role, role))}')
+    return f'{icon} {label} · {site or "Chưa có công trình"}'
+
+
+def _names_text(names):
+    names = [name for name in names if name]
+    shown = names[:TEAM_SHOWN]
+    text = ', '.join(_h(name) for name in shown)
+    rest = len(names) - len(shown)
+    return f'{text} +{rest} người' if rest > 0 else text
+
+
+def _person_name(user):
+    if user is None:
+        return ''
+    return ' '.join((user.full_name or user.username or '').split())
+
+
+def _team_names(people, user_ids, exclude):
+    """Họ tên (A→Z) của những người trong user_ids, bỏ chính người nhận."""
+    names = {_person_name(people.get(uid)) for uid in user_ids if uid not in exclude}
+    return sorted((name for name in names if name), key=_name_key)
+
+
+def _job_lines(*, kind, site, code='', system='', batch='', description='', shift='', role='', url='',
+               dates='', event='', lead_name='', team=None):
+    """Thẻ một việc: dòng sự kiện (nếu có) · tiêu đề đậm · mã / hệ thống · mô tả · khi nào · vai trò · người."""
+    lines = []
+    if event:
+        lines.append(f'<b>{_h(event)}</b>')
+    lines.append(f'<b>{_h(_job_title(kind, site))}</b>')
+    meta = [code, system, f'Đợt {batch}' if kind == 'maintenance' and batch else '']
+    meta_line = ' · '.join(_h(bit.strip()) for bit in meta if bit and bit.strip())
+    if meta_line:
+        lines.append(meta_line)
+    description = (description or '').strip()
+    if description and description != (code or '').strip():
+        if len(description) > DESCRIPTION_INLINE:
+            lines.append(f'<blockquote expandable>{_h(description)}</blockquote>')
+        else:
+            lines.append(_h(description))
+    details = []
+    when = ' · '.join(bit for bit in (dates, SHIFT_PHRASE.get(shift, shift) if shift else '') if bit)
+    if when:
+        details.append(f'🗓️ {_h(when)}')
+    if role in ROLE_LINE:
+        details.append(ROLE_LINE[role])
+    if role == 'executor' and lead_name:
+        details.append(f'👤 Phụ trách: {_h(lead_name)}')
+    if team is not None:
+        if role == 'lead':
+            details.append(f'👥 Thực hiện: {_names_text(team)}' if team else '⚠️ Chưa có người thực hiện')
+        elif role in ('both', 'executor') and team:
+            details.append(f'👥 Cùng làm: {_names_text(team)}')
     link = _open_link(url)
     if link:
-        lines.append(link)
+        details.append(link)
+    if details:
+        lines.append('')
+        lines.extend(details)
     return lines
 
 
@@ -645,6 +688,12 @@ def _task_keyboard(user, items, *, numbered=True):
         return None
 
 
+def _log_headline(text):
+    """Hai dòng đầu (dòng sự kiện + tiêu đề việc) cho Nhật ký."""
+    lines = [line.strip() for line in _html_message_to_plain(text).split('\n') if line.strip()]
+    return ' — '.join(lines[:2])
+
+
 def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date=None, reply_markup=None):
     if user is None:
         return False
@@ -663,7 +712,7 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
         _log(user, kind=kind, status=TelegramMessageLog.STATUS_FAILED, detail=str(exc),
              source_type=source_type, source_id=source_id, work_date=work_date)
         return False
-    _log(user, kind=kind, status=TelegramMessageLog.STATUS_SENT, detail=text.split('\n', 1)[0],
+    _log(user, kind=kind, status=TelegramMessageLog.STATUS_SENT, detail=_log_headline(text),
          source_type=source_type, source_id=source_id, work_date=work_date)
     return True
 
@@ -766,7 +815,8 @@ def collect_slots(day, row):
                 'source_id': work.id,
                 'project_id': None,
                 'executor_source_id': work.id,
-                'site': _site_with_code(work.building_name, work.name),
+                'site': (work.building_name or '').strip() or (work.name or '').strip(),
+                'code': _code_beside(work.building_name, work.name),
                 'system': (work.system or '').strip(),
                 'batch': '',
                 'description': _clip(work.description),
@@ -785,7 +835,6 @@ def collect_slots(day, row):
             building = getattr(project, 'building', None)
             site_name = getattr(building, 'name', '') or (project.building_name or '') or (project.name or '')
             site_code = (getattr(building, 'code', None) or '').strip() or (project.code or '').strip()
-            site = _site_with_code(site_name, site_code)
             desc_bits = [task.name or '']
             if task.description:
                 desc_bits.append(task.description)
@@ -794,7 +843,8 @@ def collect_slots(day, row):
                 'source_id': task.id,
                 'project_id': project.id,
                 'executor_source_id': project.id,
-                'site': site,
+                'site': site_name or site_code,
+                'code': _code_beside(site_name, site_code),
                 'system': '',
                 'batch': '',
                 'description': _clip(' · '.join(bit for bit in desc_bits if bit)),
@@ -833,7 +883,25 @@ def _bind_lead_recipients(slots):
     users = {user.id: user for user in User.objects.filter(pk__in=ids)} if ids else {}
     for slot in pending:
         slot['lead_recipient_id'] = _resolve_lead_recipient(users.get(slot.get('leader_id')))
+        slot['people'] = {uid: users[uid] for uid in (slot.get('shifts') or {}) if uid in users}
+        slot['leader_name'] = _person_name(users.get(slot.get('leader_id')))
     return slots
+
+
+def _self_ids(user_id, *, leader_id, lead_recipient_id):
+    """Người nhận và hồ sơ / tài khoản cùng người (khi họ nhận tin phụ trách thay cho hồ sơ)."""
+    ids = {user_id}
+    if leader_id and user_id in (leader_id, lead_recipient_id):
+        ids.update(uid for uid in (leader_id, lead_recipient_id) if uid)
+    return ids
+
+
+def _people_fields(*, me, leader_id, leader_name, people, worker_ids):
+    """lead_name + team cho thẻ việc: người phụ trách thấy ai thực hiện, người thực hiện thấy ai phụ trách / cùng làm."""
+    return {
+        'lead_name': '' if leader_id in me else leader_name,
+        'team': _team_names(people, worker_ids, me),
+    }
 
 
 def _role_for(user_id, *, leader_id, lead_recipient_id, is_executor, notify_lead):
@@ -866,38 +934,95 @@ def items_for_user(slots, user_id, row, day):
         path = _lead_path(slot['kind'], slot['source_id'], slot['project_id']) if role == 'lead' else _executor_path(
             slot['kind'], slot['executor_source_id'], day,
         )
+        me = _self_ids(user_id, leader_id=slot.get('leader_id'), lead_recipient_id=slot.get('lead_recipient_id'))
         items.append({
             'kind': slot['kind'],
             'source_id': slot['source_id'],
             'site': slot['site'],
+            'code': slot.get('code') or '',
             'system': slot.get('system') or '',
             'batch': slot.get('batch') or '',
             'description': slot['description'],
             'role': role,
             'shift': shift or '',
             'url': _abs(row, path),
+            **_people_fields(
+                me=me, leader_id=slot.get('leader_id'), leader_name=slot.get('leader_name') or '',
+                people=slot.get('people') or {}, worker_ids=slot['shifts'],
+            ),
         })
     items.sort(key=_item_key)
     return items
 
 
-def format_digest(day, items):
-    lines = [f'Việc ngày {day.strftime("%d/%m/%Y")}', '']
+def _display_key(item):
+    return (SHIFT_ORDER.get(item.get('shift') or '', 3), _name_key(item.get('site')), item['kind'], item['source_id'])
+
+
+def _digest_heading(day):
+    today = timezone.localdate()
+    if day == today:
+        head = 'Việc hôm nay'
+    elif day == today + timedelta(days=1):
+        head = 'Việc ngày mai'
+    else:
+        head = 'Việc ngày'
+    return f'📋 <b>{head} · {_day_label(day)}</b>'
+
+
+def format_digest(day, items, *, already_sent=None, with_cards=True):
+    """Tin tóm tắt đầu ngày: mỗi việc một dòng; chi tiết + nút ở thẻ riêng của từng việc."""
+    already_sent = already_sent or {}
+    lines = [_digest_heading(day), f'Bạn có {len(items)} việc:']
     for index, item in enumerate(items, 1):
-        body = _job_lines(
-            kind=item['kind'],
-            site=item.get('site') or '',
-            system=item.get('system') or '',
-            batch=item.get('batch') or '',
-            description=item.get('description') or '',
-            shift=item.get('shift') or '',
-            role=item.get('role') or '',
-            url=item.get('url') or '',
-        )
-        body[0] = f'{index}. {body[0]}'
-        lines.extend(body)
-        lines.append('')
-    return '\n'.join(lines).strip()
+        when = SHIFT_PHRASE.get(item.get('shift') or '') or 'Phụ trách'
+        line = f'{index}. {_h(_job_title(item["kind"], item.get("site") or ""))} — {when}'
+        sent_at = already_sent.get((item['kind'], item['source_id']))
+        if sent_at:
+            line += f' · đã báo {timezone.localtime(sent_at).strftime("%H:%M")}'
+        lines.append(line)
+    lines.append('')
+    lines.append('Chi tiết và nút cập nhật ở các tin bên dưới.' if with_cards else 'Chi tiết đã gửi trong các tin trước.')
+    return '\n'.join(lines)
+
+
+def format_card(day, item):
+    """Thẻ một việc của tin theo giờ (nút cập nhật gắn ngay dưới)."""
+    return '\n'.join(_job_lines(
+        kind=item['kind'],
+        site=item.get('site') or '',
+        code=item.get('code') or '',
+        system=item.get('system') or '',
+        batch=item.get('batch') or '',
+        description=item.get('description') or '',
+        shift=item.get('shift') or '',
+        role=item.get('role') or '',
+        url=item.get('url') or '',
+        dates=_day_label(day),
+        lead_name=item.get('lead_name') or '',
+        team=item.get('team'),
+    ))
+
+
+def _notified_today(user_ids, day):
+    """(người, loại, id phiếu) → giờ đã gửi tin tức thì / đổi lịch hôm nay (để tin theo giờ không gửi lại thẻ)."""
+    if not user_ids:
+        return {}
+    start = timezone.make_aware(datetime.combine(timezone.localdate(), datetime.min.time()))
+    rows = TelegramMessageLog.objects.filter(
+        user_id__in=user_ids,
+        kind__in=[TelegramMessageLog.KIND_IMMEDIATE, TelegramMessageLog.KIND_CHANGE],
+        status=TelegramMessageLog.STATUS_SENT,
+        created_at__gte=start,
+        source_id__isnull=False,
+        work_date__lte=day,
+    ).values_list('user_id', 'source_type', 'source_id', 'created_at')
+    found = {}
+    for uid, source_type, source_id, created_at in rows:
+        key = (uid, source_type, source_id)
+        if key not in found or created_at > found[key]:
+            found[key] = created_at
+    return found
 
 
 def assignments_by_user(day, row):
@@ -925,6 +1050,46 @@ def _remember(user_id, day, items):
     )
 
 
+def _send_digest_messages(row, user, day, items, notified):
+    """Tin tóm tắt (khi ≥ 2 việc hoặc có việc đã báo trong ngày) rồi mỗi việc một thẻ kèm nút.
+
+    Việc đã có tin tức thì / đổi lịch hôm nay chỉ nằm trong tin tóm tắt, không gửi lại thẻ.
+    Dừng ở tin lỗi đầu tiên (chưa liên kết, mất mạng) để không ghi nhật ký lặp."""
+    ordered = sorted(items, key=_display_key)
+    uid = getattr(user, 'id', None)
+    already = {
+        (item['kind'], item['source_id']): notified[(uid, item['kind'], item['source_id'])]
+        for item in ordered
+        if (uid, item['kind'], item['source_id']) in notified
+    }
+    cards = [item for item in ordered if (item['kind'], item['source_id']) not in already]
+    messages = []
+    if len(ordered) > 1 or already:
+        first = ordered[0]
+        messages.append((
+            format_digest(day, ordered, already_sent=already, with_cards=bool(cards)),
+            None, first['kind'], first['source_id'],
+        ))
+    for item in cards:
+        messages.append((
+            format_card(day, item), _task_keyboard(user, [item], numbered=False), item['kind'], item['source_id'],
+        ))
+    delivered = False
+    for text, markup, source_type, source_id in messages:
+        ok = _deliver(
+            row, user, text,
+            kind=TelegramMessageLog.KIND_SCHEDULED,
+            source_type=source_type,
+            source_id=source_id,
+            work_date=day,
+            reply_markup=markup,
+        )
+        if not ok:
+            break
+        delivered = True
+    return delivered
+
+
 def send_digest_for_date(day, row=None, *, force=False):
     row = row or get_settings()
     if not row.is_active or not bot_token(row):
@@ -938,6 +1103,7 @@ def send_digest_for_date(day, row=None, *, force=False):
         stamp.user_id: stamp.fingerprint
         for stamp in TelegramDigestStamp.objects.filter(work_date=day, user_id__in=grouped)
     } if grouped else {}
+    notified = _notified_today(list(grouped), day)
     sent = 0
     skipped = 0
     seen = set(grouped)
@@ -946,18 +1112,7 @@ def send_digest_for_date(day, row=None, *, force=False):
         if not force and stamps.get(uid) == fingerprint:
             skipped += 1
             continue
-        user = users.get(uid)
-        text = format_digest(day, items)
-        first = items[0]
-        ok = _deliver(
-            row, user, text,
-            kind=TelegramMessageLog.KIND_SCHEDULED,
-            source_type=first['kind'],
-            source_id=first['source_id'],
-            work_date=day,
-            reply_markup=_task_keyboard(user, items),
-        )
-        if ok:
+        if _send_digest_messages(row, users.get(uid), day, items, notified):
             _remember(uid, day, items)
             sent += 1
     # Người không còn việc trong ngày: xóa dấu để lần sau có việc thì gửi lại.
@@ -1073,7 +1228,8 @@ def _meta(kind, source_id):
             'source_id': work.id,
             'project_id': None,
             'executor_source_id': work.id,
-            'site': _site_with_code(work.building_name, work.name),
+            'site': (work.building_name or '').strip() or (work.name or '').strip(),
+            'code': _code_beside(work.building_name, work.name),
             'system': (work.system or '').strip(),
             'batch': '',
             'description': _clip(work.description),
@@ -1098,7 +1254,8 @@ def _meta(kind, source_id):
             'source_id': task.id,
             'project_id': project.id,
             'executor_source_id': project.id,
-            'site': _site_with_code(site_name, site_code),
+            'site': site_name or site_code,
+            'code': _code_beside(site_name, site_code),
             'system': '',
             'batch': '',
             'description': _clip(' · '.join(bit for bit in desc_bits if bit)),
@@ -1107,25 +1264,27 @@ def _meta(kind, source_id):
     return None
 
 
-def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=False):
-    site = meta['site'] or 'Chưa có công trình'
-    icon = KIND_ICON.get(meta['kind'], '📌')
-    label = KIND_LABEL.get(meta['kind'], 'Công việc')
-    title = f'{icon} {_h(label)} — {_h(site)}'
-    note = ''
+EVENT_NEW = '🆕 Việc mới được giao'
+EVENT_CHANGED = '🔄 Lịch phân công đã đổi'
+EVENT_REMOVED = '❌ Bạn đã được rút khỏi phân công'
+
+
+def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=False, people=None):
+    """Thẻ việc của tin tức thì; people = lead_name / team từ _people_fields."""
+    people = people or {}
     shift = ''
+    dates = ''
     if removed:
-        note = 'Bạn đã được rút khỏi phân công.'
-        dates = 'Đã rút khỏi lịch'
+        event = EVENT_REMOVED
+        role = ''
     else:
+        event = EVENT_CHANGED if changed else EVENT_NEW
         values = {shift_map[key] for key in shift_map} if shift_map else set()
         if len(values) == 1:
             shift = next(iter(values))
-            dates = _format_date_ranges(shift_map, with_shift=False) or '—'
+            dates = _format_date_ranges(shift_map, with_shift=False)
         else:
-            dates = _format_date_ranges(shift_map) or '—'
-        if changed:
-            note = 'Lịch phân công đã đổi.'
+            dates = _format_date_ranges(shift_map)
     path = _lead_path(meta['kind'], meta['source_id'], meta.get('project_id')) if role == 'lead' else _executor_path(
         meta['kind'], meta['executor_source_id'], timezone.localdate(),
     )
@@ -1134,17 +1293,29 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
         path = _executor_path(meta['kind'], meta['executor_source_id'], date.fromisoformat(first))
     return '\n'.join(_job_lines(
         kind=meta['kind'],
-        site=site,
+        site=meta['site'] or '',
+        code=meta.get('code') or '',
         system=meta.get('system') or '',
         batch=meta.get('batch') or '',
         description=meta.get('description') or '',
         shift=shift,
         role=role,
         url=_abs(row, path),
-        heading=title,
         dates=dates,
-        note=note,
+        event=event,
+        lead_name=people.get('lead_name') or '',
+        team=None if removed else people.get('team'),
     ))
+
+
+def _first_day(shift_map):
+    """Ngày đầu của tin tức thì (ghi vào nhật ký): tin theo giờ chỉ bỏ thẻ khi tin này đã báo tới ngày đó."""
+    for iso in sorted(shift_map or {}):
+        try:
+            return date.fromisoformat(iso)
+        except ValueError:
+            continue
+    return None
 
 
 def _sends_immediately(row, kind):
@@ -1176,6 +1347,22 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
             users[found.id] = found
     sent_ids = set()
     sent = 0
+    leader_name = _person_name(users.get(meta.get('leader_id')))
+
+    def people_for(uid, role, shown):
+        """Người phụ trách thấy mọi người trên lưới; người thực hiện thấy ai cùng ngày với mình."""
+        if role == 'lead':
+            workers = [wid for wid, days in after.items() if days]
+        else:
+            wanted = set(shown or {})
+            workers = [wid for wid, days in after.items() if wanted & set(days or {})]
+        return _people_fields(
+            me=_self_ids(uid, leader_id=meta.get('leader_id'), lead_recipient_id=lead_recipient_id),
+            leader_id=meta.get('leader_id'),
+            leader_name=leader_name,
+            people=users,
+            worker_ids=workers,
+        )
 
     def role_for(uid, new_map):
         return _role_for(
@@ -1195,6 +1382,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
             continue
         user = users.get(uid)
         role = ''
+        shown = {}
         if not new_map:
             if not row.notify_on_change or not row.notify_executor:
                 continue
@@ -1211,12 +1399,15 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
                 role=role,
                 shift_map=shown,
                 changed=not _dates_only_added(old_map, new_map),
+                people=people_for(uid, role, shown),
             )
             kind_log = TelegramMessageLog.KIND_IMMEDIATE if not old_map else TelegramMessageLog.KIND_CHANGE
         elif old_map and row.notify_on_change and row.notify_executor:
             shown = _assigned_span(old_map, new_map) if kind in ('project', 'construction') else new_map
             role = role_for(uid, new_map)
-            text = _message_for_person(meta, row, role=role, shift_map=shown, changed=True)
+            text = _message_for_person(
+                meta, row, role=role, shift_map=shown, changed=True, people=people_for(uid, role, shown),
+            )
             kind_log = TelegramMessageLog.KIND_CHANGE
         else:
             continue
@@ -1228,7 +1419,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
             kind=kind_log,
             source_type=kind,
             source_id=source_id,
-            work_date=None,
+            work_date=_first_day(shown),
             reply_markup=markup,
         ):
             sent += 1
@@ -1248,13 +1439,17 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
         union = {}
         for shift_map in after.values():
             union.update(shift_map)
-        text = _message_for_person(meta, row, role='lead', shift_map=union, changed=bool(before))
+        text = _message_for_person(
+            meta, row, role='lead', shift_map=union, changed=bool(before),
+            people=people_for(lead_recipient_id, 'lead', union),
+        )
         lead_user = users.get(lead_recipient_id)
         if _deliver(
             row, lead_user, text,
             kind=TelegramMessageLog.KIND_IMMEDIATE,
             source_type=kind,
             source_id=source_id,
+            work_date=_first_day(union),
             reply_markup=_task_keyboard(
                 lead_user, [{'kind': kind, 'source_id': source_id, 'role': 'lead'}], numbered=False,
             ),

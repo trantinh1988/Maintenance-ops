@@ -66,7 +66,8 @@ class TelegramWatchTests(TestCase):
         send.assert_called_once()
         self.assertEqual(send.call_args.args[1], 6001)
         text = send.call_args.args[2]
-        self.assertIn('Tạo mới · Người sửa', text)
+        self.assertIn('👤 Người sửa ·', text)
+        self.assertIn('• 🆕 Tạo mới', text)
         self.assertIn('Tòa A', text)
         self.assertIn('https://baotri.example/assignments/construction?id=', text)
         self.assertEqual(TelegramMessageLog.objects.filter(kind=TelegramMessageLog.KIND_WATCH, status='sent').count(), 1)
@@ -93,6 +94,7 @@ class TelegramWatchTests(TestCase):
         text = send.call_args.args[2]
         self.assertIn('✏️ Trạng thái:', text)
         self.assertIn('Người phụ trách: Phụ trách → Phụ trách mới', text)
+        self.assertEqual(text.count('✏️ Trạng thái:'), 1)
         self.assertNotIn('mô tả', text)
 
     def test_completed_event(self):
@@ -101,7 +103,9 @@ class TelegramWatchTests(TestCase):
         work.status = 'completed'
         work.save()
         self.assertEqual(TelegramWatchEvent.objects.filter(event='completed').count(), 1)
-        self.assertIn('✅ Hoàn thành · Người sửa', self._dispatch().call_args.args[2])
+        text = self._dispatch().call_args.args[2]
+        self.assertIn('👤 Người sửa ·', text)
+        self.assertIn('• ✅ Hoàn thành', text)
 
     def test_event_filter_and_self_changes(self):
         TelegramWatcher.objects.filter(user=self.watcher).update(events=['completed'])
@@ -168,3 +172,33 @@ class TelegramWatchTests(TestCase):
             {'user_id': self.leader.id, 'kinds': ['incident'], 'events': ['created']},
         ]}, format='json')
         self.assertEqual(res.status_code, 400)
+
+
+class WatchFormatTests(TestCase):
+    def test_status_chain_and_single_actor_shown_once(self):
+        from types import SimpleNamespace
+
+        row = TelegramSettings(pk=1, app_base_url='https://baotri.example')
+        at = timezone.make_aware(datetime(2026, 11, 5, 8, 43))
+
+        def event(kind, changes, minutes=0, actor='Lý Kim Huyền'):
+            return SimpleNamespace(
+                event=kind, changes=changes, actor_name=actor, label='Bạch Nguyễn — Motor 770N',
+                created_at=at + timedelta(minutes=minutes),
+            )
+
+        events = [
+            event('created', []),
+            event('updated', [['Trạng thái', 'Chờ thực hiện', 'Đang làm']]),
+            event('completed', [['Trạng thái', 'Đang làm', 'Hoàn thành']]),
+            event('updated', [['Thêm vào lưới', '', 'Đỗ Kim Duẩn']], minutes=1),
+        ]
+        text = telegram_watch._format('repair', 1, events, row)
+        self.assertIn('👤 Lý Kim Huyền · 08:43–08:44 05/11', text)
+        self.assertIn('• ✏️ Trạng thái: Chờ thực hiện → Đang làm → Hoàn thành', text)
+        self.assertIn('• ✅ Hoàn thành', text)
+        self.assertIn('• ✏️ Thêm vào lưới: Đỗ Kim Duẩn', text)
+        self.assertEqual(text.count('Lý Kim Huyền'), 1)
+
+        mixed = telegram_watch._format('repair', 1, events + [event('updated', [['Trạng thái', 'Hoàn thành', 'Đã trả']], 2, 'An')], row)
+        self.assertIn('• ✏️ Trạng thái: Hoàn thành → Đã trả · An', mixed)

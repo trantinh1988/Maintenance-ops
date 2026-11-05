@@ -20,6 +20,7 @@ from app.services.telegram_service import (
     _start_code,
     _upcoming_work_date,
     apply_settings,
+    format_card,
     format_digest,
     notify_staffing_delta,
     send_digest_for_date,
@@ -86,8 +87,11 @@ class TelegramDispatchTests(TestCase):
         self.assertEqual(result['sent'], 2)
         texts = [call.args[2] for call in send_text.call_args_list]
         joined = '\n'.join(texts)
-        self.assertIn('Chung cư ABC — Sơn cửa', joined)
-        self.assertIn('Hạng mục nhỏ', joined)
+        self.assertIn('<b>🏗️ Hạng mục nhỏ · Chung cư ABC</b>', joined)
+        self.assertIn('Sơn cửa', joined)
+        # Mỗi người một việc: chỉ một thẻ, không có tin tóm tắt.
+        self.assertEqual(len(texts), 2)
+        self.assertNotIn('Bạn có', joined)
         self.assertIn('Sơn lại cửa sảnh', joined)
         self.assertIn('https://baotri.example/tasks?', joined)
         self.assertIn('https://baotri.example/assignments/construction?id=', joined)
@@ -115,7 +119,13 @@ class TelegramDispatchTests(TestCase):
         notify_staffing_delta('maintenance', task.id, {}, None)
         chats = sorted(call.args[1] for call in send_text.call_args_list)
         self.assertEqual(chats, sorted([self.worker.telegram_chat_id, self.leader.telegram_chat_id]))
-        self.assertIn('Bảo trì — Tòa B', send_text.call_args_list[0].args[2])
+        by_chat = {call.args[1]: call.args[2] for call in send_text.call_args_list}
+        self.assertIn('Bảo trì · Tòa B', by_chat[self.worker.telegram_chat_id])
+        self.assertIn('🆕 Việc mới được giao', by_chat[self.worker.telegram_chat_id])
+        self.assertIn('👤 Phụ trách: Phụ trách', by_chat[self.worker.telegram_chat_id])
+        self.assertIn('⭐ Bạn: Phụ trách', by_chat[self.leader.telegram_chat_id])
+        self.assertIn('👥 Thực hiện: Người làm', by_chat[self.leader.telegram_chat_id])
+        self.assertIn('Đợt 2', by_chat[self.leader.telegram_chat_id])
         markups = {call.args[1]: call.kwargs.get('reply_markup') for call in send_text.call_args_list}
         self.assertIsNone(markups[self.worker.telegram_chat_id])
         self.assertTrue(markups[self.leader.telegram_chat_id]['inline_keyboard'][0][0]['callback_data'].startswith('st:s:'))
@@ -179,7 +189,7 @@ class TelegramDispatchTests(TestCase):
         notify_staffing_delta('maintenance', maint.id, {}, None)
         notify_staffing_delta('project', ptask.id, {}, None)
         texts = ' '.join(call.args[2] for call in send_text.call_args_list)
-        self.assertIn('Bảo trì — Tòa C', texts)
+        self.assertIn('Bảo trì · Tòa C', texts)
         self.assertIn('Dự án', texts)
 
     @patch('app.services.telegram_service.send_text')
@@ -200,7 +210,7 @@ class TelegramDispatchTests(TestCase):
         send_text.assert_called_once()
         self.assertEqual(send_text.call_args.args[1], self.worker.telegram_chat_id)
         self.assertIn('Lịch phân công đã đổi', send_text.call_args.args[2])
-        self.assertIn('Hạng mục nhỏ — Chung cư ABC — Sơn cửa', send_text.call_args.args[2])
+        self.assertIn('Hạng mục nhỏ · Chung cư ABC', send_text.call_args.args[2])
         self.assertEqual(
             TelegramMessageLog.objects.filter(kind=TelegramMessageLog.KIND_CHANGE, status='sent').count(),
             1,
@@ -280,8 +290,13 @@ class TelegramDispatchTests(TestCase):
         # Trùng họ tên nhưng không liên kết: không nhận tin
         self.assertNotIn(555, by_chat)
         self.assertFalse(TelegramMessageLog.objects.filter(user=admin).exists())
-        self.assertIn('Phụ trách và thực hiện', by_chat[333])
-        self.assertIn('Người thực hiện', by_chat[444])
+        self.assertIn('⭐ Bạn: Phụ trách + thực hiện', by_chat[333])
+        self.assertIn('👥 Cùng làm: Nguyễn Văn Hoàng', by_chat[333])
+        self.assertIn('👷 Bạn: Thực hiện', by_chat[444])
+        self.assertIn('👤 Phụ trách: Trần Hữu Tính', by_chat[444])
+        self.assertIn('👥 Cùng làm: Trần Hữu Tính', by_chat[444])
+        # Tài khoản đăng nhập và hồ sơ là cùng một người: không tự liệt kê mình.
+        self.assertNotIn('Cùng làm: Trần', by_chat[333])
         self.assertIn('>Mở việc</a>', by_chat[333])
 
     @patch('app.services.telegram_service.send_text')
@@ -291,8 +306,8 @@ class TelegramDispatchTests(TestCase):
         self.assertIn(self.worker.telegram_chat_id, chats)
         self.assertIn(self.leader.telegram_chat_id, chats)
         worker_text = next(call.args[2] for call in send_text.call_args_list if call.args[1] == self.worker.telegram_chat_id)
-        self.assertIn('Hạng mục nhỏ', worker_text)
-        self.assertIn('Chung cư ABC — Sơn cửa', worker_text)
+        self.assertIn('<b>🏗️ Hạng mục nhỏ · Chung cư ABC</b>', worker_text)
+        self.assertIn('Sơn cửa', worker_text)
 
     @patch('app.services.telegram_service.send_text')
     def test_adding_days_keeps_job_details_and_collapses_the_range(self, send_text):
@@ -310,10 +325,64 @@ class TelegramDispatchTests(TestCase):
             self.leader.id,
         )
         text = next(call.args[2] for call in send_text.call_args_list if call.args[1] == self.worker.telegram_chat_id)
-        self.assertIn('Hạng mục nhỏ — Chung cư ABC — Sơn cửa', text)
-        self.assertIn('Ngày thực hiện: Từ ngày 22/10/2026-24/10/2026', text)
+        self.assertIn('Hạng mục nhỏ · Chung cư ABC', text)
+        self.assertIn('🗓️ 22/10 → 24/10/2026 · Cả ngày', text)
         self.assertNotIn('21/10/2026', text)
         self.assertNotIn('Lịch phân công đã đổi', text)
+
+    @patch('app.services.telegram_service.send_text')
+    def test_two_jobs_send_summary_then_one_card_each(self, send_text):
+        start = timezone.make_aware(datetime(2026, 10, 21, 8, 0, 0))
+        work2 = ConstructionWork.objects.create(
+            name='Lắp đèn', building_name='Nhà Z', description='Lắp đèn sảnh', leader=self.leader,
+            start_date=start, end_date=start, status='in_progress',
+        )
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=work2, user=self.worker, work_date=self.day, shift='am',
+        )
+        send_digest_for_date(self.day, self.settings)
+        worker = [c for c in send_text.call_args_list if c.args[1] == self.worker.telegram_chat_id]
+        self.assertEqual(len(worker), 3)
+        self.assertIn('Bạn có 2 việc:', worker[0].args[2])
+        self.assertIsNone(worker[0].kwargs.get('reply_markup'))
+        # Ca sáng trước, cả ngày sau.
+        self.assertIn('Nhà Z', worker[1].args[2])
+        self.assertIn('Chung cư ABC', worker[2].args[2])
+        lead = [c for c in send_text.call_args_list if c.args[1] == self.leader.telegram_chat_id]
+        self.assertEqual(len(lead), 3)
+        for call in lead[1:]:
+            first = call.kwargs['reply_markup']['inline_keyboard'][0][0]
+            # Nút nằm ngay dưới thẻ của việc nên không cần số thứ tự.
+            self.assertTrue(first['callback_data'].endswith(':0'))
+            self.assertEqual(first['text'], '▶️ Bắt đầu làm')
+        self.assertIn('👥 Thực hiện: Người làm', lead[1].args[2])
+
+    @patch('app.services.telegram_service.send_text')
+    def test_digest_skips_card_already_sent_immediately_today(self, send_text):
+        today = timezone.localdate()
+        ConstructionWorkDailyStaffing.objects.filter(construction_work=self.work).update(work_date=today)
+        notify_staffing_delta('construction', self.work.id, {}, None)
+        self.assertEqual(send_text.call_count, 2)
+        send_text.reset_mock()
+        self.assertEqual(send_digest_for_date(today, self.settings)['sent'], 2)
+        worker = [c.args[2] for c in send_text.call_args_list if c.args[1] == self.worker.telegram_chat_id]
+        self.assertEqual(len(worker), 1)
+        self.assertIn('· đã báo', worker[0])
+        self.assertIn('Chi tiết đã gửi trong các tin trước.', worker[0])
+        # Tin tức thì hôm qua không tính: ngày mai vẫn gửi thẻ.
+        TelegramMessageLog.objects.update(created_at=timezone.now() - timedelta(days=1))
+        send_text.reset_mock()
+        send_digest_for_date(today, self.settings, force=True)
+        worker = [c.args[2] for c in send_text.call_args_list if c.args[1] == self.worker.telegram_chat_id]
+        self.assertEqual(len(worker), 1)
+        self.assertNotIn('Bạn có', worker[0])
+        # Tin tức thì hôm nay nhưng báo ngày sau (vd. thêm ngày 10/11): thẻ hôm nay vẫn gửi.
+        TelegramMessageLog.objects.update(created_at=timezone.now(), work_date=today + timedelta(days=3))
+        send_text.reset_mock()
+        send_digest_for_date(today, self.settings, force=True)
+        worker = [c.args[2] for c in send_text.call_args_list if c.args[1] == self.worker.telegram_chat_id]
+        self.assertEqual(len(worker), 1)
+        self.assertNotIn('Bạn có', worker[0])
 
     def test_changing_send_time_clears_the_stamp_so_the_new_hour_sends(self):
         today = timezone.localdate()
@@ -328,7 +397,7 @@ class TelegramDispatchTests(TestCase):
         self.assertEqual(_start_code('/start abc123'), 'abc123')
         self.assertEqual(_start_code('/start@maint_bot abc123'), 'abc123')
         self.assertIsNone(_start_code('xin chào'))
-        text = format_digest(self.day, [{
+        card = format_card(self.day, {
             'kind': 'maintenance',
             'source_id': 9,
             'site': 'Tòa A',
@@ -338,37 +407,55 @@ class TelegramDispatchTests(TestCase):
             'role': 'executor',
             'shift': 'am',
             'url': 'https://baotri.example/tasks?source_type=maintenance&source_id=9&day=2026-10-21',
-        }])
-        self.assertIn('Việc ngày 21/10/2026', text)
-        self.assertIn('🔧 Bảo trì — Tòa A', text)
-        self.assertIn('⚙️ Hệ thống: Camera', text)
-        self.assertIn('🔢 Đợt: 2', text)
-        self.assertIn('📝 Mô tả: Kiểm tra', text)
-        self.assertIn('🕐 Ca: Sáng', text)
-        self.assertIn('👤 Vai trò: Người thực hiện', text)
+            'lead_name': 'Trần Hữu Tính',
+            'team': ['Lê Văn A'],
+        })
+        self.assertTrue(card.startswith('<b>🔧 Bảo trì · Tòa A</b>\nCamera · Đợt 2\nKiểm tra\n\n'))
+        self.assertIn('🗓️ Thứ Tư 21/10/2026 · Ca sáng', card)
+        self.assertIn('👷 Bạn: Thực hiện', card)
+        self.assertIn('👤 Phụ trách: Trần Hữu Tính', card)
+        self.assertIn('👥 Cùng làm: Lê Văn A', card)
+        self.assertNotIn('📅', card)
         self.assertIn(
             '<a href="https://baotri.example/tasks?source_type=maintenance&amp;source_id=9&amp;day=2026-10-21">Mở việc</a>',
-            text,
+            card,
         )
-        self.assertNotIn('Mở việc: https://', text)
-        self.assertNotIn('mật khẩu', text.lower())
-        incident = format_digest(self.day, [{
+        self.assertNotIn('Mở việc: https://', card)
+        self.assertNotIn('mật khẩu', card.lower())
+        incident = format_card(self.day, {
             'kind': 'incident',
             'source_id': 3,
             'site': 'BAT',
             'system': 'Báo cháy',
             'description': 'Mất tín hiệu',
             'role': 'lead',
-            'shift': 'pm',
+            'shift': '',
             'url': 'https://baotri.example/incidents?id=3',
-        }])
-        self.assertIn('🚨 Sự cố — BAT', incident)
-        self.assertIn('⚙️ Hệ thống: Báo cháy', incident)
+            'team': [],
+        })
+        self.assertIn('<b>🚨 Sự cố · BAT</b>', incident)
+        self.assertIn('Báo cháy', incident)
         self.assertNotIn('Đợt', incident)
+        self.assertIn('⚠️ Chưa có người thực hiện', incident)
+        many = format_card(self.day, {
+            'kind': 'repair', 'source_id': 4, 'site': 'X', 'role': 'lead', 'shift': '',
+            'description': 'Mô tả rất dài ' * 20,
+            'team': [f'Người {i}' for i in range(8)],
+        })
+        self.assertIn('+2 người', many)
+        self.assertIn('<blockquote expandable>', many)
+        summary = format_digest(self.day, [
+            {'kind': 'incident', 'source_id': 3, 'site': 'BAT', 'shift': 'am'},
+            {'kind': 'construction', 'source_id': 5, 'site': 'Go <A>', 'shift': ''},
+        ], already_sent={('incident', 3): timezone.make_aware(datetime(2026, 10, 21, 6, 12))})
+        self.assertIn('Thứ Tư 21/10/2026', summary)
+        self.assertIn('Bạn có 2 việc:', summary)
+        self.assertIn('1. 🚨 Sự cố · BAT — Ca sáng · đã báo 06:12', summary)
+        self.assertIn('2. 🏗️ Hạng mục nhỏ · Go &lt;A&gt; — Phụ trách', summary)
         span = {f'2026-10-{day:02d}': 'full' for day in range(22, 28)}
         self.assertEqual(
             _format_date_ranges(span, with_shift=False),
-            'Từ ngày 22/10/2026-27/10/2026',
+            '22/10 → 27/10/2026',
         )
         old = {'2026-10-07': 'full', '2026-10-08': 'full', '2026-10-25': 'full'}
         new = {
@@ -378,10 +465,10 @@ class TelegramDispatchTests(TestCase):
         }
         self.assertEqual(
             _format_date_ranges(_assigned_span(old, new), with_shift=False),
-            'Từ ngày 23/10/2026-24/10/2026',
+            '23/10 → 24/10/2026',
         )
         long_new = {f'2026-11-{day:02d}': 'full' for day in range(1, 11)}
         self.assertEqual(
             _format_date_ranges(_assigned_span({'2026-10-01': 'full'}, {'2026-10-01': 'full', **long_new}), with_shift=False),
-            'Từ ngày 01/11/2026-10/11/2026',
+            '01/11 → 10/11/2026',
         )

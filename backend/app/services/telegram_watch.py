@@ -294,20 +294,34 @@ def _format(source_type, source_id, events, row):
     kind = SOURCE_KIND[source_type]
     label = next((event.label for event in reversed(events) if event.label), '') or source_label(source_type, source_id)
     title = 'Dự án' if source_type == 'project' else KIND_LABEL.get(kind, 'Công việc')
-    lines = [f'👁️ Giám sát · {KIND_ICON.get(kind, "📌")} <b>{_h(title)}</b> — {_h(label)}']
+    lines = [f'👁️ Giám sát · {KIND_ICON.get(kind, "📌")} <b>{_h(title)}</b>', f'<b>{_h(label)}</b>']
+    actors = {event.actor_name or 'Hệ thống' for event in events}
+    single = len(actors) == 1
+    if single and events:
+        first = timezone.localtime(events[0].created_at)
+        last = timezone.localtime(events[-1].created_at)
+        span = first.strftime('%H:%M')
+        if last.strftime('%H:%M') != span:
+            span = f'{span}–{last.strftime("%H:%M")}'
+        lines.append(f'👤 {_h(next(iter(actors)))} · {span} {last.strftime("%d/%m")}')
+    # Mỗi mục: [nội dung, người]; đổi liên tiếp cùng trường của cùng người gộp thành chuỗi A → B → C.
+    entries = []
     for event in events:
-        when = timezone.localtime(event.created_at).strftime('%H:%M %d/%m')
-        who = _h(event.actor_name or 'Hệ thống')
+        who = event.actor_name or 'Hệ thống'
         if event.event == 'created':
-            lines.append(f'🆕 Tạo mới · {who} · {when}')
-        elif event.event == 'completed':
-            lines.append(f'✅ Hoàn thành · {who} · {when}')
+            entries.append({'text': '🆕 Tạo mới', 'who': who})
         for change in event.changes or []:
             field, old, new = (list(change) + ['', '', ''])[:3]
-            if old and new:
-                lines.append(f'✏️ {_h(field)}: {_h(old)} → {_h(new)} · {who}')
-            else:
-                lines.append(f'✏️ {_h(field)}: {_h(new or old)} · {who}')
+            last = entries[-1] if entries else None
+            if last and last.get('field') == field and last['who'] == who and old and last['chain'][-1] == old and new:
+                last['chain'].append(new)
+                continue
+            entries.append({'field': field, 'chain': [v for v in (old, new) if v] or [''], 'who': who})
+        if event.event == 'completed':
+            entries.append({'text': '✅ Hoàn thành', 'who': who})
+    for entry in entries:
+        text = entry.get('text') or f'✏️ {_h(entry["field"])}: {" → ".join(_h(v) for v in entry["chain"])}'
+        lines.append(f'• {text}' if single else f'• {text} · {_h(entry["who"])}')
     link = _open_link(_abs(row, _path(source_type, source_id)))
     if link:
         lines.append(link)

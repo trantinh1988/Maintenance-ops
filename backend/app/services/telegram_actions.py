@@ -249,7 +249,7 @@ def _work_rows(task, n, *, confirming=False, day=None):
     photo = button('📷 Ảnh', ACT_PHOTO)
     note = button('📝 Ghi chú', ACT_NOTE)
     if task.status == StaffTask.STATUS_ASSIGNED:
-        return [[button(_label(n, '▶️ Đang làm'), ACT_START)], [note, photo]]
+        return [[button(_label(n, '▶️ Bắt đầu làm'), ACT_START)], [note, photo]]
     if task.status == StaffTask.STATUS_IN_PROGRESS:
         if confirming:
             return [[
