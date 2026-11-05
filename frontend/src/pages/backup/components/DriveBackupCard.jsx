@@ -9,6 +9,7 @@ import {
   Input,
   InputNumber,
   Row,
+  Segmented,
   Space,
   Switch,
   Tooltip,
@@ -21,28 +22,45 @@ import {
   CloudOutlined,
   CloudSyncOutlined,
   FolderOpenOutlined,
+  GoogleOutlined,
   KeyOutlined,
   SaveOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../../../utils/api'
 import { StatusTag } from '../../../components/ui'
+import DriveOAuthModal from './DriveOAuthModal'
 
 const { Text } = Typography
 
-const SETUP_STEPS = [
-  'Google Cloud Console → tạo (hoặc chọn) project → bật Google Drive API.',
-  'IAM & Admin → Service Accounts → tạo service account → tab Keys → Add key → JSON, tải file về.',
-  'Google Drive → Shared drives → tạo Shared Drive (ví dụ "Backup bảo trì") → Manage members → thêm email service account với vai trò Content manager.',
-  'Tạo thư mục trong Shared Drive đó, mở thư mục, sao chép đường dẫn trên thanh địa chỉ.',
-  'Tại đây: chọn file khóa JSON, dán đường dẫn thư mục, bấm Lưu cấu hình rồi Kiểm tra kết nối.',
+const AUTH_OPTIONS = [
+  { value: 'oauth', label: 'Tài khoản Google' },
+  { value: 'service_account', label: 'Service account' },
 ]
+
+const SETUP_STEPS = {
+  oauth: [
+    'Google Cloud Console → chọn project → APIs & Services → Library → bật Google Drive API.',
+    'APIs & Services → OAuth consent screen (Google Auth Platform) → User type: Internal → điền tên ứng dụng, email hỗ trợ → Lưu. Chọn Internal để quyền không hết hạn sau 7 ngày.',
+    'Clients (Credentials) → Create client → OAuth client ID → Application type: Desktop app → Create → tải file JSON (hoặc chép Client ID và Client Secret).',
+    'Google Drive của tài khoản sẽ lưu backup (nên dùng tài khoản riêng cho hệ thống) → tạo thư mục → mở thư mục, sao chép đường dẫn.',
+    'Tại đây: bấm "Kết nối tài khoản Google", làm theo 3 bước; dán đường dẫn thư mục, bật Tự đẩy, bấm Lưu.',
+  ],
+  service_account: [
+    'Google Cloud Console → tạo (hoặc chọn) project → bật Google Drive API.',
+    'IAM & Admin → Service Accounts → tạo service account → tab Keys → Add key → JSON, tải file về. Tổ chức chặn tạo khóa thì dùng cách "Tài khoản Google".',
+    'Google Drive → Shared drives → tạo Shared Drive (ví dụ "Backup bảo trì") → Manage members → thêm email service account với vai trò Content manager.',
+    'Tạo thư mục trong Shared Drive đó, mở thư mục, sao chép đường dẫn trên thanh địa chỉ.',
+    'Tại đây: chọn file khóa JSON, dán đường dẫn thư mục, bấm Lưu cấu hình rồi Kiểm tra kết nối.',
+  ],
+}
 
 const formatTime = (value) => (value ? dayjs(value).format('HH:mm DD/MM/YYYY') : '—')
 
 /**
- * Cấu hình đẩy bản backup lên Google Drive (Shared Drive của Google Workspace).
- * Khóa service account chỉ gửi lên khi chọn file mới; máy chủ không bao giờ trả lại khóa.
+ * Cấu hình đẩy bản backup lên Google Drive.
+ * Hai cách: tài khoản Google (OAuth, thư mục trong My Drive hoặc Shared Drive) hoặc service account
+ * (Shared Drive). Khóa / refresh token chỉ gửi lên, máy chủ không bao giờ trả lại.
  */
 const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange, canEdit = true }) => {
   const [form] = Form.useForm()
@@ -53,10 +71,14 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange, canEdit = tr
   const [syncing, setSyncing] = useState(false)
   const [keyText, setKeyText] = useState('')
   const [keyName, setKeyName] = useState('')
+  const [authMode, setAuthMode] = useState('oauth')
+  const [oauthOpen, setOauthOpen] = useState(false)
 
   const apply = useCallback((data) => {
     if (!data) return
     setSettings(data)
+    if (data.auth_type === 'service_account') setAuthMode('service_account')
+    else if (data.auth_type === 'authorized_user') setAuthMode('oauth')
     onSettingsChange?.(data)
     form.setFieldsValue({
       is_active: data.is_active,
@@ -189,19 +211,39 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange, canEdit = tr
             </Form.Item>
           </Col>
         </Row>
-        <Form.Item label="Khóa service account (JSON)">
-          <div className="bk-key-row">
-            <Upload accept=".json,application/json" beforeUpload={readKeyFile} showUploadList={false} maxCount={1} disabled={!canEdit}>
-              <Button icon={<KeyOutlined />}>{settings?.credentials_set ? 'Thay khóa' : 'Chọn file khóa'}</Button>
-            </Upload>
-            <Text type="secondary" ellipsis={{ tooltip: true }} className="bk-key-name">
-              {keyName ? `Sẽ lưu: ${keyName}` : settings?.service_account_email || 'Chưa có khóa'}
-            </Text>
-          </div>
+        <Form.Item label="Cách kết nối">
+          <Segmented block options={AUTH_OPTIONS} value={authMode} onChange={setAuthMode} />
         </Form.Item>
+        {authMode === 'oauth' ? (
+          <Form.Item label="Tài khoản Google">
+            <div className="bk-key-row">
+              <Button icon={<GoogleOutlined />} onClick={() => setOauthOpen(true)} disabled={!canEdit}>
+                {settings?.auth_type === 'authorized_user' ? 'Kết nối lại' : 'Kết nối tài khoản Google'}
+              </Button>
+              <Text type="secondary" ellipsis={{ tooltip: true }} className="bk-key-name">
+                {settings?.auth_type === 'authorized_user'
+                  ? (settings?.account_email || 'Đã kết nối')
+                  : 'Chưa kết nối'}
+              </Text>
+            </div>
+          </Form.Item>
+        ) : (
+          <Form.Item label="Khóa service account (JSON)">
+            <div className="bk-key-row">
+              <Upload accept=".json,application/json" beforeUpload={readKeyFile} showUploadList={false} maxCount={1} disabled={!canEdit}>
+                <Button icon={<KeyOutlined />}>{settings?.auth_type === 'service_account' ? 'Thay khóa' : 'Chọn file khóa'}</Button>
+              </Upload>
+              <Text type="secondary" ellipsis={{ tooltip: true }} className="bk-key-name">
+                {keyName
+                  ? `Sẽ lưu: ${keyName}`
+                  : (settings?.auth_type === 'service_account' && settings?.service_account_email) || 'Chưa có khóa'}
+              </Text>
+            </div>
+          </Form.Item>
+        )}
         <Form.Item
           name="folder_id"
-          label="Thư mục trong Shared Drive"
+          label={authMode === 'oauth' ? 'Thư mục trên Google Drive' : 'Thư mục trong Shared Drive'}
           extra={settings?.folder_name ? `Thư mục: ${settings.folder_name}` : 'Dán đường dẫn hoặc ID thư mục'}
         >
           <Input placeholder="https://drive.google.com/drive/folders/..." allowClear />
@@ -227,7 +269,7 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange, canEdit = tr
           label: 'Hướng dẫn cài đặt (làm một lần)',
           children: (
             <ol className="bk-setup-steps">
-              {SETUP_STEPS.map((step) => <li key={step}>{step}</li>)}
+              {SETUP_STEPS[authMode].map((step) => <li key={step}>{step}</li>)}
             </ol>
           ),
         }]}
@@ -250,6 +292,12 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange, canEdit = tr
           </Button>
         )}
       </div>
+      <DriveOAuthModal
+        open={oauthOpen}
+        redirect={settings?.oauth_redirect}
+        onClose={() => setOauthOpen(false)}
+        onConnected={apply}
+      />
     </Card>
   )
 }

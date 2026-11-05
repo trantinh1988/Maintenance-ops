@@ -563,7 +563,8 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 | GET | `/api/assistant/results/<id>/` | Bảng đầy đủ (≤ 2000 dòng) để xuất — chỉ của chính người hỏi |
 | GET | `/api/assistant/logs/` | Nhật ký trợ lý (`system_log` Xem; `?status=&q=&limit=&offset=`) |
 | GET · POST | `/api/users/:id/telegram/` | Trạng thái liên kết · `{action: "link" \| "test"}` |
-| GET · PUT | `/api/backup-drive/` | Cài đặt Google Drive (không trả khóa service account) |
+| GET · PUT | `/api/backup-drive/` | Cài đặt Google Drive (không trả khóa service account / refresh token) |
+| POST | `/api/backup-drive/oauth/start/` · `oauth/finish/` | Kết nối tài khoản Google (OAuth Desktop app): lấy liên kết đăng nhập · dán địa chỉ trả về |
 | POST | `/api/backup-drive/check/` · `sync/` · `upload/<backup_id>/` | Kiểm tra kết nối · đồng bộ ngay · đẩy một bản |
 | GET · POST | `/api/backup-drive/files/` · `files/<file_id>/download/` | Bản trên Drive · tải về máy chủ |
 
@@ -622,7 +623,7 @@ Mỗi lần chạy được ghi lại và xem ở **Hệ thống → Cấu hình
 
 **Trong app (Admin):** Hệ thống → Backup — tạo/tải/restore `.zip`; lịch chạy qua `backup-cron`.
 
-**Google Drive:** Hệ thống → Backup → khu **Google Drive**. Mỗi bản backup được đẩy lên một thư mục trong Shared Drive của công ty (service account), giữ 15 bản mặc định, có nút tải bản trên Drive về để khôi phục. Mỗi ngày tác vụ **Kiểm tra bản backup** mở bản mới nhất để chắc chắn khôi phục được. Cài đặt: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
+**Google Drive:** Hệ thống → Backup → khu **Google Drive**. Mỗi bản backup được đẩy lên một thư mục Google Drive, kết nối bằng tài khoản Google (OAuth, thư mục My Drive hoặc Shared Drive) hoặc service account (Shared Drive), giữ 15 bản mặc định, có nút tải bản trên Drive về để khôi phục. Mỗi ngày tác vụ **Kiểm tra bản backup** mở bản mới nhất để chắc chắn khôi phục được. Cài đặt: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
 
 **MySQL thủ công:**
 
@@ -761,7 +762,7 @@ docker-compose up -d
 
 ### Version 1.4 — backup ngoài máy chủ
 
-- **Backup lên Google Drive** (Shared Drive, service account): tự đẩy bản mới, giữ N bản, thử lại khi lỗi, tải bản trên Drive về để khôi phục
+- **Backup lên Google Drive** (tài khoản Google qua OAuth hoặc service account + Shared Drive): tự đẩy bản mới, giữ N bản, thử lại khi lỗi, tải bản trên Drive về để khôi phục
 - **Kiểm tra khôi phục hằng ngày**: mở zip, kiểm tra `database.sql` và bảng cốt lõi, xác nhận còn bản sao trên Drive
 - Cảnh báo Telegram khi Drive lỗi kết nối, đẩy lỗi, bản mới nhất chưa lên Drive, hoặc kiểm tra khôi phục thất bại
 - Trang Backup dùng bộ component chuẩn (StatusTag, RowActions), thêm cột Google Drive

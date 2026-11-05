@@ -1,10 +1,16 @@
-"""Đẩy bản backup lên Google Drive (Shared Drive của Google Workspace) bằng service account.
+"""Đẩy bản backup lên Google Drive.
 
-Không dùng thư viện Google: ký JWT bằng `cryptography` (đã có trong requirements) và gọi
-Drive REST v3 qua urllib, giống cách telegram_service gọi Bot API.
+Hai cách xác thực, lưu chung trường `credentials` (mã hóa secret_box):
+- service account (`type = service_account`): ký JWT bằng `cryptography`; thư mục bắt buộc ở Shared Drive.
+- tài khoản Google qua OAuth (`type = authorized_user`: client_id, client_secret, refresh_token) — dùng khi
+  tổ chức chặn tạo khóa service account (`iam.disableServiceAccountKeyCreation`). OAuth client loại
+  "Desktop app", redirect về loopback (`OAUTH_REDIRECT`): người dùng dán lại địa chỉ trình duyệt sau khi
+  đồng ý, nên máy chủ không cần HTTPS hay callback công khai. Thư mục được phép nằm trong My Drive.
+
+Không dùng thư viện Google: gọi OAuth và Drive REST v3 qua urllib, giống cách telegram_service gọi Bot API.
 
 Luồng:
-1. Admin dán khóa JSON của service account + ID thư mục trong Shared Drive → `check_connection`.
+1. Admin dán khóa service account (hoặc kết nối tài khoản Google) + ID thư mục → `check_connection`.
 2. Worker backup-cron chạy `sync_backups_to_drive` mỗi phút → `sync()` đẩy bản mới,
    thử lại tối đa MAX_ATTEMPTS lần (cách nhau RETRY_AFTER), rồi dọn bớt bản cũ trên Drive.
 3. Khôi phục: liệt kê bản trên Drive → `download_to_server` tải về media/backups,
@@ -13,6 +19,8 @@ Luồng:
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -25,6 +33,7 @@ import urllib.request
 from datetime import timedelta
 
 from django.conf import settings
+from django.core import signing
 from django.db.models import Q
 from django.utils import timezone
 
@@ -44,6 +53,12 @@ CHUNK_SIZE = 8 * 1024 * 1024  # bội số của 256 KB theo yêu cầu upload r
 MAX_ATTEMPTS = 3
 RETRY_AFTER = timedelta(minutes=30)
 SAFE_NAME = re.compile(r'^backup_[\w.-]+\.zip$')
+AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
+OAUTH_REDIRECT = 'http://127.0.0.1'
+OAUTH_STATE_SALT = 'gdrive-backup-oauth'
+OAUTH_STATE_MAX_AGE = 30 * 60
+SERVICE_ACCOUNT = 'service_account'
+AUTHORIZED_USER = 'authorized_user'
 
 
 class DriveError(RuntimeError):
@@ -58,17 +73,26 @@ def get_settings():
 
 
 def parse_credentials(text):
-    """Kiểm tra nội dung file khóa JSON của service account."""
+    """Kiểm tra khóa JSON của service account, hoặc thông tin OAuth đã lưu (authorized_user)."""
     try:
         data = json.loads(text)
     except (TypeError, ValueError) as exc:
         raise ValueError('File khóa không phải JSON hợp lệ') from exc
-    if not isinstance(data, dict) or data.get('type') != 'service_account':
+    kind = data.get('type') if isinstance(data, dict) else None
+    if kind == SERVICE_ACCOUNT:
+        required = ('client_email', 'private_key')
+    elif kind == AUTHORIZED_USER:
+        required = ('client_id', 'client_secret', 'refresh_token')
+    else:
         raise ValueError('Cần file khóa JSON của service account (type = service_account)')
-    for key in ('client_email', 'private_key'):
+    for key in required:
         if not str(data.get(key) or '').strip():
             raise ValueError(f'File khóa thiếu trường {key}')
     return data
+
+
+def auth_type(creds):
+    return (creds or {}).get('type') or ''
 
 
 def credentials(row):
@@ -89,10 +113,15 @@ def settings_payload(row):
     last = Backup.objects.filter(drive_status=Backup.DRIVE_UPLOADED).order_by('-drive_uploaded_at').first()
     pending = Backup.objects.filter(status='completed', drive_status__in=['', Backup.DRIVE_PENDING]).count()
     failed = Backup.objects.filter(status='completed', drive_status=Backup.DRIVE_FAILED).count()
+    creds = credentials(row)
     return {
         'is_active': row.is_active,
-        'credentials_set': bool(credentials(row)),
+        'credentials_set': bool(creds),
+        'auth_type': auth_type(creds),
+        # service account: email của service account; OAuth: email tài khoản Google đã kết nối.
+        'account_email': row.service_account_email,
         'service_account_email': row.service_account_email,
+        'oauth_redirect': OAUTH_REDIRECT,
         'folder_id': row.folder_id,
         'folder_name': row.folder_name,
         'drive_id': row.drive_id,
@@ -112,6 +141,8 @@ def apply_settings(row, data):
     text = data.get('credentials_json')
     if text is not None and str(text).strip():
         parsed = parse_credentials(str(text))
+        if auth_type(parsed) != SERVICE_ACCOUNT:
+            raise ValueError('Cần file khóa JSON của service account (type = service_account)')
         row.credentials = encrypt_secret(json.dumps(parsed))
         row.service_account_email = parsed['client_email'][:255]
         changed_target = True
@@ -154,12 +185,19 @@ def _clean_folder_id(value):
 # ------------------------------------------------------------------ xác thực
 
 _token_lock = threading.Lock()
-_token_cache = {'email': '', 'token': '', 'expires': 0.0}
+_token_cache = {'identity': '', 'token': '', 'expires': 0.0}
 
 
 def _reset_token_cache():
     with _token_lock:
-        _token_cache.update(email='', token='', expires=0.0)
+        _token_cache.update(identity='', token='', expires=0.0)
+
+
+def _identity(creds):
+    if auth_type(creds) == AUTHORIZED_USER:
+        digest = hashlib.sha256(creds['refresh_token'].encode()).hexdigest()[:16]
+        return f"{creds['client_id']}:{digest}"
+    return creds['client_email']
 
 
 def _b64url(raw):
@@ -192,41 +230,209 @@ def _signed_assertion(creds):
     return f'{signing_input}.{_b64url(signature)}'
 
 
-def access_token(creds):
-    with _token_lock:
-        if (
-            _token_cache['email'] == creds['client_email']
-            and _token_cache['token']
-            and _token_cache['expires'] > time.time() + 60
-        ):
-            return _token_cache['token']
-    body = urllib.parse.urlencode({
-        'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-        'assertion': _signed_assertion(creds),
-    }).encode()
+def _token_request(fields, *, url=TOKEN_URL):
+    """POST tới endpoint token của Google. HTTPError để nơi gọi tự dịch lỗi."""
     request = urllib.request.Request(
-        creds.get('token_uri') or TOKEN_URL,
-        data=body,
+        url,
+        data=urllib.parse.urlencode(fields).encode(),
         headers={'Content-Type': 'application/x-www-form-urlencoded'},
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
-            data = json.loads(response.read().decode('utf-8'))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode('utf-8', 'replace')
-        raise DriveError(f'Google từ chối khóa service account: {_error_message(detail)}') from exc
+            return json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError:
+        raise
     except urllib.error.URLError as exc:
         raise DriveError(f'Không kết nối được Google: {exc.reason}') from exc
-    token = data.get('access_token') or ''
-    if not token:
-        raise DriveError('Google không trả access token')
+
+
+def _oauth_error_code(detail):
+    try:
+        return str((json.loads(detail) or {}).get('error') or '')
+    except (TypeError, ValueError, AttributeError):
+        return ''
+
+
+def _oauth_refused(detail):
+    code = _oauth_error_code(detail)
+    if code == 'invalid_grant':
+        return ('Quyền truy cập Google Drive đã bị thu hồi hoặc hết hạn. '
+                'Bấm "Kết nối tài khoản Google" để kết nối lại')
+    if code in ('invalid_client', 'unauthorized_client'):
+        return 'Client ID / Client Secret không đúng hoặc OAuth client đã bị xóa'
+    return f'Google từ chối đăng nhập: {_error_message(detail)}'
+
+
+def _remember_token(identity, data):
     with _token_lock:
         _token_cache.update(
-            email=creds['client_email'],
-            token=token,
+            identity=identity,
+            token=data['access_token'],
             expires=time.time() + int(data.get('expires_in') or 3600),
         )
-    return token
+
+
+def access_token(creds):
+    identity = _identity(creds)
+    with _token_lock:
+        if (
+            _token_cache['identity'] == identity
+            and _token_cache['token']
+            and _token_cache['expires'] > time.time() + 60
+        ):
+            return _token_cache['token']
+    oauth = auth_type(creds) == AUTHORIZED_USER
+    if oauth:
+        fields = {
+            'grant_type': 'refresh_token',
+            'client_id': creds['client_id'],
+            'client_secret': creds['client_secret'],
+            'refresh_token': creds['refresh_token'],
+        }
+    else:
+        fields = {
+            'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            'assertion': _signed_assertion(creds),
+        }
+    try:
+        data = _token_request(fields, url=creds.get('token_uri') or TOKEN_URL)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode('utf-8', 'replace')
+        if oauth:
+            raise DriveError(_oauth_refused(detail)) from exc
+        raise DriveError(f'Google từ chối khóa service account: {_error_message(detail)}') from exc
+    if not data.get('access_token'):
+        raise DriveError('Google không trả access token')
+    _remember_token(identity, data)
+    return data['access_token']
+
+
+# ------------------------------------------------- kết nối tài khoản Google (OAuth)
+
+def _clean_client(client_id, client_secret):
+    """Nhận Client ID + Secret, hoặc cả nội dung file JSON tải từ Google Cloud (khối "installed")."""
+    text = str(client_id or '').strip()
+    secret = str(client_secret or '').strip()
+    if text.startswith('{'):
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            raise ValueError('File OAuth client không phải JSON hợp lệ') from exc
+        if isinstance(data, dict) and 'web' in data and 'installed' not in data:
+            raise ValueError('OAuth client phải là loại "Desktop app", không phải "Web application"')
+        block = data.get('installed') if isinstance(data, dict) else None
+        if not isinstance(block, dict):
+            raise ValueError('File JSON không phải OAuth client loại "Desktop app"')
+        text = str(block.get('client_id') or '').strip()
+        secret = str(block.get('client_secret') or '').strip()
+    if not re.fullmatch(r'[\w.-]+\.apps\.googleusercontent\.com', text):
+        raise ValueError('Client ID không hợp lệ (dạng ...apps.googleusercontent.com)')
+    if not secret or len(secret) > 200:
+        raise ValueError('Thiếu Client Secret')
+    return text, secret
+
+
+def _code_verifier(nonce):
+    """PKCE verifier suy ra từ nonce + SECRET_KEY: không lưu ở đâu, không lộ trong URL."""
+    key = str(settings.SECRET_KEY).encode()
+    return hmac.new(key, f'gdrive-pkce:{nonce}'.encode(), hashlib.sha256).hexdigest()
+
+
+def oauth_start(client_id, client_secret):
+    """Bước 1: địa chỉ đăng nhập Google. `state` ký bằng SECRET_KEY, hết hạn sau 30 phút, không cần cache."""
+    client_id, client_secret = _clean_client(client_id, client_secret)
+    nonce = _b64url(os.urandom(18))
+    state = signing.dumps({'n': nonce, 'c': client_id}, salt=OAUTH_STATE_SALT, compress=True)
+    challenge = _b64url(hashlib.sha256(_code_verifier(nonce).encode()).digest())
+    params = {
+        'client_id': client_id,
+        'redirect_uri': OAUTH_REDIRECT,
+        'response_type': 'code',
+        'scope': SCOPE,
+        'access_type': 'offline',
+        'prompt': 'consent',  # luôn trả refresh_token, kể cả khi kết nối lại
+        'state': state,
+        'code_challenge': challenge,
+        'code_challenge_method': 'S256',
+    }
+    return {'auth_url': f'{AUTH_URL}?{urllib.parse.urlencode(params)}', 'client_id': client_id}
+
+
+def _parse_redirect(text):
+    """Địa chỉ trình duyệt sau khi đồng ý: http://127.0.0.1/?state=...&code=...&scope=..."""
+    raw = str(text or '').strip()
+    query = urllib.parse.urlparse(raw).query if '://' in raw else raw.lstrip('?')
+    params = urllib.parse.parse_qs(query)
+    error = (params.get('error') or [''])[0]
+    if error == 'access_denied':
+        raise ValueError('Bạn đã bấm Hủy hoặc không cấp quyền trên trang Google')
+    if error:
+        raise ValueError(f'Google trả lỗi: {error}')
+    code = (params.get('code') or [''])[0]
+    state = (params.get('state') or [''])[0]
+    if not code or not state:
+        raise ValueError(
+            'Không thấy mã xác nhận. Hãy dán cả địa chỉ trên thanh trình duyệt (bắt đầu bằng http://127.0.0.1)'
+        )
+    return code, state
+
+
+def oauth_finish(row, client_id, client_secret, redirect_url):
+    """Bước 2: đổi mã lấy refresh_token, lưu (mã hóa), kiểm tra lại thư mục nếu đã có."""
+    client_id, client_secret = _clean_client(client_id, client_secret)
+    code, state = _parse_redirect(redirect_url)
+    try:
+        payload = signing.loads(state, salt=OAUTH_STATE_SALT, max_age=OAUTH_STATE_MAX_AGE)
+    except signing.SignatureExpired as exc:
+        raise ValueError('Đã quá 30 phút kể từ lúc mở trang đăng nhập, hãy làm lại') from exc
+    except signing.BadSignature as exc:
+        raise ValueError('Địa chỉ dán vào không khớp lần kết nối này, hãy làm lại') from exc
+    if payload.get('c') != client_id:
+        raise ValueError('Client ID khác với lúc mở trang đăng nhập')
+    try:
+        data = _token_request({
+            'grant_type': 'authorization_code',
+            'code': code,
+            'client_id': client_id,
+            'client_secret': client_secret,
+            'redirect_uri': OAUTH_REDIRECT,
+            'code_verifier': _code_verifier(payload.get('n') or ''),
+        })
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode('utf-8', 'replace')
+        if _oauth_error_code(detail) == 'invalid_grant':
+            raise DriveError('Mã xác nhận đã dùng hoặc hết hạn, hãy mở trang đăng nhập Google lại') from exc
+        raise DriveError(_oauth_refused(detail)) from exc
+    refresh = data.get('refresh_token') or ''
+    if not refresh or not data.get('access_token'):
+        raise DriveError('Google không trả refresh token, hãy mở trang đăng nhập Google lại')
+    granted = set(str(data.get('scope') or '').split())
+    if granted and SCOPE not in granted:
+        raise DriveError('Chưa cấp quyền Google Drive. Khi đồng ý hãy đánh dấu ô quyền xem, sửa, xóa file Drive')
+    creds = {
+        'type': AUTHORIZED_USER,
+        'client_id': client_id,
+        'client_secret': client_secret,
+        'refresh_token': refresh,
+    }
+    try:
+        about = _call('GET', f'{API_URL}/about?fields=user(emailAddress)', data['access_token'])
+        email = str((about.get('user') or {}).get('emailAddress') or '')[:255]
+    except DriveError:
+        email = ''
+    row.credentials = encrypt_secret(json.dumps(creds))
+    row.service_account_email = email
+    row.last_check_ok = False
+    row.last_check_at = None
+    row.last_error = ''
+    row.save()
+    _remember_token(_identity(creds), data)
+    if row.folder_id:
+        try:
+            check_connection(row)
+        except DriveError:
+            pass  # đã ghi vào last_error, giao diện hiện ra
+    return row
 
 
 # ----------------------------------------------------------------- gọi API
@@ -244,12 +450,13 @@ def _error_message(raw):
 
 def _friendly(status, message):
     if status == 404:
-        return 'Không tìm thấy thư mục/file trên Drive, hoặc service account chưa được thêm vào Shared Drive'
+        return ('Không tìm thấy thư mục/file trên Drive, hoặc tài khoản đang dùng chưa có quyền với thư mục '
+                '(service account phải được thêm vào Shared Drive)')
     if status == 403 and 'storage quota' in message.lower():
         return ('Service account không có dung lượng riêng. Thư mục phải nằm trong Shared Drive, '
                 'không phải My Drive')
     if status == 403:
-        return f'Service account không đủ quyền: {message}'
+        return f'Không đủ quyền trên Google Drive: {message}'
     if status == 401:
         return 'Phiên đăng nhập Google hết hạn, thử lại'
     return f'Google Drive báo lỗi {status}: {message}'
@@ -285,7 +492,7 @@ def _call(method, url, token, *, body=None, headers=None, timeout=60, raw=False)
 def _session(row):
     creds = credentials(row)
     if not creds:
-        raise DriveError('Chưa có khóa service account')
+        raise DriveError('Chưa có khóa service account hoặc chưa kết nối tài khoản Google')
     if not row.folder_id:
         raise DriveError('Chưa nhập ID thư mục Drive')
     return access_token(creds)
@@ -302,6 +509,7 @@ def _q(params):
 def check_connection(row=None):
     row = row or get_settings()
     row.last_check_at = timezone.now()
+    oauth = auth_type(credentials(row)) == AUTHORIZED_USER
     try:
         token = _session(row)
         meta = _call('GET', f'{API_URL}/files/{row.folder_id}?' + _q({
@@ -311,13 +519,16 @@ def check_connection(row=None):
             raise DriveError('ID này không phải một thư mục')
         if meta.get('trashed'):
             raise DriveError('Thư mục đang nằm trong thùng rác')
-        if not meta.get('driveId'):
+        # Tài khoản Google có dung lượng My Drive riêng; chỉ service account bắt buộc Shared Drive.
+        if not meta.get('driveId') and not oauth:
             raise DriveError(
                 'Thư mục nằm trong My Drive. Service account không có dung lượng riêng, '
                 'hãy tạo thư mục trong Shared Drive và thêm service account làm Content manager'
             )
         capabilities = meta.get('capabilities') or {}
         if not capabilities.get('canAddChildren'):
+            if oauth:
+                raise DriveError('Tài khoản Google đã kết nối chỉ có quyền xem thư mục này, cần quyền Người chỉnh sửa')
             raise DriveError('Service account chỉ có quyền xem. Cần vai trò Content manager trên Shared Drive')
     except DriveError as exc:
         row.last_check_ok = False
@@ -407,7 +618,7 @@ def list_backups(row=None):
 
 
 def trash_file(row, file_id):
-    """Chuyển vào thùng rác của Shared Drive (Google tự xóa hẳn sau 30 ngày)."""
+    """Chuyển vào thùng rác (Google tự xóa hẳn sau 30 ngày)."""
     token = _session(row)
     _call('PATCH', f'{API_URL}/files/{file_id}?' + _q({'fields': 'id'}), token, body={'trashed': True})
 

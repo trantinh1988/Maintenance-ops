@@ -49,6 +49,39 @@ class DriveCheckView(APIView):
         return Response(gdrive_backup.settings_payload(row))
 
 
+class DriveOAuthStartView(APIView):
+    """Kết nối tài khoản Google, bước 1: trả địa chỉ đăng nhập Google để mở ở tab mới."""
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
+
+    def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            result = gdrive_backup.oauth_start(data.get('client_id'), data.get('client_secret'))
+        except ValueError as exc:
+            return _bad_request(exc)
+        return Response(result)
+
+
+class DriveOAuthFinishView(APIView):
+    """Bước 2: nhận địa chỉ trình duyệt sau khi đồng ý (http://127.0.0.1/?code=...), lưu refresh token."""
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
+
+    def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            row = gdrive_backup.oauth_finish(
+                gdrive_backup.get_settings(),
+                data.get('client_id'),
+                data.get('client_secret'),
+                data.get('redirect_url'),
+            )
+        except (ValueError, gdrive_backup.DriveError) as exc:
+            return _bad_request(exc)
+        return Response(gdrive_backup.settings_payload(row))
+
+
 class DriveSyncView(APIView):
     permission_classes = [HasModulePermission]
     module_key = 'system_backup'

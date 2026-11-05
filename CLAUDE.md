@@ -375,7 +375,7 @@ Thêm một quy tắc: viết hàm trả về `_problem(key, title, message)` r�
 
 ### 3.14 Backup lên Google Drive
 
-Đẩy mỗi bản backup lên một thư mục trong **Shared Drive** (Google Workspace) bằng **service account**, và kiểm tra hằng ngày rằng bản mới nhất khôi phục được. Hướng dẫn cài đặt cho người dùng: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
+Đẩy mỗi bản backup lên một thư mục Google Drive, và kiểm tra hằng ngày rằng bản mới nhất khôi phục được. Hai cách xác thực, lưu chung trường `credentials` (mã hóa): **service account** (`type=service_account`, JWT RS256, thư mục bắt buộc Shared Drive) hoặc **tài khoản Google qua OAuth** (`type=authorized_user`: client_id, client_secret, refresh_token — thêm 2026-11-05 vì tổ chức chặn tạo khóa SA `iam.disableServiceAccountKeyCreation`; thư mục được ở My Drive). OAuth client loại **Desktop app**, redirect `http://127.0.0.1` (`OAUTH_REDIRECT`): người dùng dán lại địa chỉ trình duyệt → máy chủ không cần HTTPS / callback. `state` = `signing.dumps` (30 phút), PKCE verifier = HMAC(SECRET_KEY, nonce) → không cần cache. Không có migration: `service_account_email` giữ email tài khoản Google khi dùng OAuth. Hướng dẫn cài đặt cho người dùng: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
 
 | Thành phần | File |
 |-----------|------|
@@ -383,12 +383,12 @@ Thêm một quy tắc: viết hàm trả về `_problem(key, title, message)` r�
 | Service | `services/gdrive_backup.py`: ký JWT RS256 bằng `cryptography`, gọi Drive REST v3 qua `urllib` (không dùng thư viện Google); upload resumable 8 MB/khúc; `sync()` đẩy bản chưa lên, thử lại tối đa 3 lần cách 30 phút; `prune()` giữ `keep_count` bản do app tạo (đánh dấu `appProperties`), phần thừa vào thùng rác; `download_to_server()` tải về `media/backups` (chỉ nhận tên `backup_*.zip` trong đúng thư mục) |
 | Kiểm tra khôi phục | `services/backup_verify.py`: mở zip + `testzip()`, `database.sql` qua `_validate_sql_dump`, đủ bảng cốt lõi (`users`, `buildings`, `incidents`, `projects`), còn bản sao trên Drive |
 | Command | `sync_backups_to_drive` (mỗi phút), `backup_restore_check` (gọi mỗi phút, tự chạy 20 giờ/lần) — cả hai trong vòng `backup-cron` |
-| API (`system_backup`: GET = Xem, còn lại = Sửa) | `GET/PUT /api/backup-drive/` · `POST …/check/` · `POST …/sync/` · `POST …/upload/<backup_id>/` · `GET …/files/` · `POST …/files/<file_id>/download/` |
-| UI | Trang Backup: `pages/backup/components/DriveBackupCard.jsx` (cấu hình, kiểm tra, đồng bộ), `DriveFilesDrawer.jsx` (bản trên Drive, tải về máy chủ), cột **Google Drive** + thao tác **Đẩy lên Drive** trong bảng và danh sách mobile |
+| API (`system_backup`: GET = Xem, còn lại = Sửa) | `GET/PUT /api/backup-drive/` · `POST …/oauth/start/` (trả `auth_url`) · `POST …/oauth/finish/` (`client_id`, `client_secret`, `redirect_url`) · `POST …/check/` · `POST …/sync/` · `POST …/upload/<backup_id>/` · `GET …/files/` · `POST …/files/<file_id>/download/` |
+| UI | Trang Backup: `pages/backup/components/DriveBackupCard.jsx` (cấu hình, chọn cách kết nối, kiểm tra, đồng bộ), `DriveOAuthModal.jsx` (3 bước kết nối tài khoản Google), `DriveFilesDrawer.jsx` (bản trên Drive, tải về máy chủ), cột **Google Drive** + thao tác **Đẩy lên Drive** trong bảng và danh sách mobile |
 | Test | `app/tests/test_gdrive_backup.py` (mock `_call`/`access_token`, không gọi Google thật) |
 
 Lưu ý:
-- Service account không có dung lượng My Drive → thư mục **bắt buộc** nằm trong Shared Drive; `check_connection` chặn My Drive.
+- Service account không có dung lượng My Drive → thư mục **bắt buộc** nằm trong Shared Drive; `check_connection` chặn My Drive (chỉ với service account). OAuth: consent screen phải **Internal** (hoặc In production), Testing hủy refresh token sau 7 ngày → `invalid_grant` → thông báo Kết nối lại.
 - Đổi `SECRET_KEY`: mọi dữ liệu `secret_box` (mật khẩu Tài khoản thiết bị, token Telegram, Gemini key, khóa service account) phải mã hóa lại bằng `OLD_SECRET_KEY=<khóa cũ> python manage.py rotate_secret_key [--apply]` (mặc định chạy thử). Test: `test_rotate_secret_key.py`.
 - Bản backup chỉ chứa database, **không** chứa `media/` (ảnh, PDF).
 
