@@ -4287,6 +4287,10 @@ class OvertimePayRate(models.Model):
     rest_day_rate = models.DecimalField(max_digits=4, decimal_places=2, default=2.0)
     holiday_rate = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
     night_allowance_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    # Quy đổi OT ngày thường ra ngày công (services/ot_convert.py): giờ OT × hệ số ngày thường ≥ ngưỡng
+    # → mỗi ngưỡng = 1 công bù, phần dư là giờ OT (đã × hệ số). Tắt = toàn bộ OT tính công tác phí.
+    convert_enabled = models.BooleanField(default=False)
+    convert_threshold_minutes = models.PositiveIntegerField(default=450, help_text='Giờ đã × hệ số = 1 công (phút)')
     note = models.CharField(max_length=255, blank=True, default='')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)

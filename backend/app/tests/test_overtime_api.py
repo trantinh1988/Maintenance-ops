@@ -283,6 +283,121 @@ class OvertimeReviewApiTests(OvertimeApiBase):
         self.assertEqual(row['night_minutes'], 60)  # 22:00–23:00
         self.assertIn('bonus', response.data['totals'])
 
+    def test_board_columns_add_up(self):
+        """Tổng = Thường + Nghỉ + Lễ + Bù; Đêm không vượt phần thực tế; Lượt = số phiếu."""
+        self._as(self.manager).post(f'/api/hr/overtime-review/{self.lead_row.id}/approve/', {})
+        data = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
+        for item in [*data['employees'], {'totals': data['totals']}]:
+            totals = item['totals']
+            self.assertEqual(totals['ot'], totals['weekday'] + totals['rest_day'] + totals['holiday'] + totals['bonus'])
+            self.assertLessEqual(totals['night'], totals['weekday'] + totals['rest_day'] + totals['holiday'])
+        self.assertEqual(data['totals']['count'], 1)
+
+    def test_board_keeps_approved_ot_after_department_change(self):
+        """Đổi phòng ban sau khi OT đã duyệt không làm mất giờ khỏi Bảng OT (cả phần chờ duyệt)."""
+        self._as(self.manager).post(f'/api/hr/overtime-review/{self.lead_row.id}/approve/', {})
+        User.objects.filter(pk__in=[self.lead.id, self.worker.id]).update(department='Dự Án')
+        data = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
+        people = {row['employee_id']: row for row in data['employees']}
+        self.assertEqual(people[self.lead.id]['totals']['ot'], 120)
+        self.assertEqual(people[self.worker.id]['pending']['ot'], 120)
+
+    def test_reviewer_cancels_ticket(self):
+        """Người duyệt hủy cả phiếu (xin nhầm / không làm): giờ đã duyệt bị gỡ khỏi Bảng OT, phiếu rời danh sách."""
+        url = f'/api/hr/overtime-review/tickets/{self.session.id}/cancel/'
+        self._as(self.manager).post(f'/api/hr/overtime-review/{self.lead_row.id}/approve/', {})
+        self.assertTrue(OvertimeRecord.objects.filter(employee=self.lead).exists())
+
+        self.assertEqual(self._as(self.viewer).post(url, {'reason': 'x'}).status_code, 403)
+        self.assertEqual(self._as(self.manager).post(url, {}).status_code, 400)  # bắt buộc lý do
+
+        response = self._as(self.manager).post(url, {'reason': 'Trùng phiếu'})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, OvertimeSession.STATUS_CANCELLED)
+        self.assertEqual(self.session.cancel_reason, 'Trùng phiếu')
+        self.assertFalse(OvertimeRecord.objects.filter(employee=self.lead).exists())
+        self.assertEqual(self._list(self.viewer, 'all').data['counts']['all'], 0)
+
+    def test_reviewer_cancels_planned_request(self):
+        """Phiếu xin OT chưa bắt đầu (Chờ duyệt) — người duyệt hủy được, không cần là người tạo."""
+        from app.services import overtime_sessions as ot
+
+        ticket = ot.create_ticket(
+            self.lead, source_type='construction', source_id=self.work.id, lead=self.lead,
+            member_ids=[self.worker.id], ot_source=OvertimeSession.SOURCE_OVERRUN, work_date=DAY,
+            planned_start=_at(21), planned_end=_at(22), reason='Xin ở lại',
+            approval=OvertimeSession.APPROVAL_PENDING,
+        )
+        self.assertEqual(self._list(self.viewer, 'awaiting').data['counts']['awaiting'], 1)
+        response = self._as(self.manager).post(
+            f'/api/hr/overtime-review/tickets/{ticket.id}/cancel/', {'reason': 'Không cần ở lại'},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, OvertimeSession.STATUS_CANCELLED)
+        self.assertEqual(self._list(self.viewer, 'awaiting').data['counts']['awaiting'], 0)
+
+    def test_manual_edit_counts_only_after_business_hours(self):
+        """Sửa tay dòng OT ngày thường 16:00–19:00 → chỉ tính 17:00–19:00 (cùng bộ tính phiếu OT)."""
+        from datetime import time
+
+        record = OvertimeRecord.objects.create(
+            employee=self.worker, work_date=DAY, ot_start_time=time(17), ot_end_time=time(18), ot_hours=1,
+            source_type=OvertimeRecord.SourceType.CONSTRUCTION, source_id=self.work.id, note='Lịch công tác',
+        )
+        response = self._as(self.manager).patch(f'/api/hr/overtime/{record.id}/', {
+            'ot_start_time': '16:00:00', 'ot_end_time': '19:00:00', 'break_minutes': 0,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        record.refresh_from_db()
+        self.assertEqual(str(record.ot_hours), '2.00')
+        self.assertTrue(record.manual_override)
+
+    def test_board_splits_overnight_schedule_row_by_day_kind(self):
+        """Dòng tự tính Thứ Bảy 22:00 → Chủ nhật 02:00: 2 giờ ngày thường + 2 giờ ngày nghỉ, cả 4 giờ là đêm."""
+        from datetime import time
+
+        OvertimeRecord.objects.create(
+            employee=self.worker, work_date=date(2026, 10, 31), ot_start_time=time(22), ot_end_time=time(2),
+            ot_hours=4, source_type=OvertimeRecord.SourceType.CONSTRUCTION, source_id=self.work.id, note='Lịch',
+        )
+        data = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
+        totals = {row['employee_id']: row for row in data['employees']}[self.worker.id]['totals']
+        self.assertEqual((totals['weekday'], totals['rest_day'], totals['night'], totals['ot']), (120, 120, 240, 240))
+
+    def test_board_pending_separates_staff_confirmation(self):
+        """Chờ duyệt: người chưa xác nhận (Chờ NV xác nhận) tách khỏi người cần quản lý duyệt."""
+        data = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
+        people = {row['employee_id']: row for row in data['employees']}
+        self.assertEqual(people[self.lead.id]['pending']['confirm'], 1)  # trưởng nhóm chưa bấm xác nhận
+        self.assertEqual(people[self.worker.id]['pending']['confirm'], 0)  # thợ đã báo sai → quản lý xem
+        self.assertEqual(people[self.lead.id]['rows'][0]['review_status'], 'awaiting_confirm')
+
+    def test_board_conversion_uses_pay_settings(self):
+        """Bật quy đổi → đêm 21:00–06:00 ngày thường = 9h hệ số 1,5: 5h đổi 1 công bù, còn 4h hệ số 1,5."""
+        from datetime import time
+        from app.models import OvertimePayRate
+        from app.services import ot_policy
+
+        OvertimePayRate.objects.create(effective_from=date(2026, 1, 1), weekday_rate=1.5, rest_day_rate=2,
+                                       convert_enabled=True, convert_threshold_minutes=450)
+        ot_policy.clear_cache()
+        self.addCleanup(ot_policy.clear_cache)
+        OvertimeRecord.objects.create(
+            employee=self.worker, work_date=date(2026, 10, 27), ot_start_time=time(21), ot_end_time=time(6),
+            ot_hours=9, source_type=OvertimeRecord.SourceType.CONSTRUCTION, source_id=self.work.id, note='Lịch',
+        )
+        data = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
+        worker = {row['employee_id']: row for row in data['employees']}[self.worker.id]
+        totals = worker['totals']
+        self.assertEqual((totals['comp_days'], totals['comp_used'], totals['left_weekday']), (1, 300, 240))
+        self.assertEqual(totals['ot'], totals['comp_used'] + totals['left_weekday'] + totals['left_rest_day']
+                         + totals['left_holiday'])
+        row = next(item for item in worker['rows'] if item['origin'] != 'pending')
+        self.assertIn('1 công bù; còn 4h hệ số 1,5', row['conversion']['note'])
+        self.assertTrue(data['pay_rates'][0]['convert_enabled'])
+
     def test_board_needs_hr_attendance(self):
         self.assertEqual(self._as(self.stranger).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).status_code, 403)
 

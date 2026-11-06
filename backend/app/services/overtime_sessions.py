@@ -75,6 +75,7 @@ FLAG_REUSED_PHOTO = 'reused_photo'
 FLAG_SAME_PHOTO = 'same_photo'
 FLAG_ADJUSTED = 'adjusted'
 FLAG_MISSING_END = 'missing_end'
+FLAG_MISSING_START = 'missing_start'
 FLAG_OFF_PLAN = 'off_plan'
 FLAG_REJECTED_STARTED = 'rejected_after_start'
 FLAG_LABELS = {
@@ -86,6 +87,7 @@ FLAG_LABELS = {
     FLAG_SAME_PHOTO: 'Ảnh kết thúc giống ảnh bắt đầu',
     FLAG_ADJUSTED: 'Quản lý đã chỉnh giờ',
     FLAG_MISSING_END: 'Thiếu ảnh Xong việc',
+    FLAG_MISSING_START: 'Quên bấm Bắt đầu (không có ảnh)',
     FLAG_OFF_PLAN: 'Lệch giờ dự kiến',
     FLAG_REJECTED_STARTED: 'Bị từ chối khi đã bắt đầu',
 }
@@ -616,9 +618,15 @@ def cancel_session(user, session_id, *, reason, now=None):
             return session
         session.status = OvertimeSession.STATUS_CANCELLED
         session.ended_at = session.ended_at or now
-        session.save(update_fields=['status', 'ended_at', 'updated_at'])
-        for member in session.members.all():
+        session.cancel_reason = reason[:255]
+        session.save(update_fields=['status', 'ended_at', 'cancel_reason', 'updated_at'])
+        members = list(session.members.all())
+        for member in members:
             _sync_record(member)
+        # Phiếu gọi ra bị hủy → phần bù tối thiểu của cụm chuyển về lần gọi khác (nếu còn)
+        if _callout_applies(session):
+            for user_id in {member.user_id for member in members}:
+                _apply_callout_clusters(user_id)
         _event(session, OvertimeSessionEvent.KIND_CANCEL, actor=user, at=now, reason=reason)
     return session
 
@@ -786,12 +794,17 @@ def _callout_applies(session):
 
 def _apply_callout_clusters(user_id):
     """Mức tối thiểu gọi ra theo cụm của một người: các lần gọi (B1 / B3 phải đến công trình khác) bắt đầu
-    trong khoảng gộp sau khi lần trước kết thúc là một cụm; phần bù ghi ở lần cuối cụm."""
+    trong khoảng gộp sau khi lần trước kết thúc là một cụm; phần bù ghi ở lần cuối cụm.
+    Giờ bị từ chối không vào cụm (không thì phần bù có thể nằm ở dòng bị từ chối và mất luôn)."""
     members = sorted(
         (m for m in OvertimeSessionMember.objects.filter(
-            user_id=user_id, session__status=OvertimeSession.STATUS_CLOSED,
+            user_id=user_id, session__status__in=CLOSED_STATUSES,
             session__ot_source__in=(OvertimeSession.SOURCE_URGENT, OvertimeSession.SOURCE_REQUESTED),
-        ).select_related('session', 'session__policy') if _callout_applies(m.session) and m.started_at),
+        ).exclude(review_status=OvertimeSessionMember.REVIEW_REJECTED)
+         .select_related('session', 'session__policy')
+         # Phiếu tự đóng (thiếu ảnh) chỉ vào cụm khi quản lý đã ghi giờ (có giờ về)
+         if _callout_applies(m.session) and m.started_at
+         and (m.session.status == OvertimeSession.STATUS_CLOSED or m.left_at)),
         key=lambda m: m.started_at,
     )
     clusters, current, last_end = [], [], None
@@ -889,8 +902,10 @@ def _settle_member(member, now=None):
 
 
 def approve_ticket(user, session_id, *, approve, note='', now=None):
-    """Duyệt / từ chối cả phiếu (một lần). Chưa bắt đầu mà từ chối → phiếu Từ chối (không làm).
-    Đã bắt đầu mà từ chối → không tự hủy giờ: gắn cờ, Quản lý xem lại từng người."""
+    """Duyệt / từ chối cả phiếu (một lần).
+    Từ chối khi chưa bắt đầu → phiếu Hủy (bỏ ô Tăng ca) — không còn phiếu «Chưa bắt đầu + Từ chối» treo.
+    Từ chối khi đã kết thúc → từ chối giờ của mọi người còn chờ duyệt (người đã duyệt giữ nguyên).
+    Từ chối khi đang OT → chỉ gắn cờ, xử lý từng người sau khi kết thúc."""
     if not can_review(user):
         raise OvertimeError('Cần quyền Sửa Chấm công để duyệt OT.')
     now = now or timezone.now()
@@ -909,7 +924,18 @@ def approve_ticket(user, session_id, *, approve, note='', now=None):
         session.save(update_fields=['approval', 'approved_by', 'approved_at', 'updated_at'])
         _event(session, OvertimeSessionEvent.KIND_APPROVE, actor=user, at=now, approve=bool(approve), note=note[:500])
         members = list(session.members.select_for_update())
-        if not approve and session.status != OvertimeSession.STATUS_PLANNED:
+        if not approve and session.status == OvertimeSession.STATUS_PLANNED:
+            from app.models import OvertimePlanCell
+
+            session.status = OvertimeSession.STATUS_CANCELLED
+            session.cancel_reason = f'Từ chối: {note}'[:255]
+            session.save(update_fields=['status', 'cancel_reason', 'updated_at'])
+            OvertimePlanCell.objects.filter(ticket=session).delete()
+        elif not approve and session.status in CLOSED_STATUSES:
+            for member in members:
+                if member.review_status == OvertimeSessionMember.REVIEW_PENDING:
+                    review(user, member.id, approve=False, note=note, now=now)
+        elif not approve:
             for member in members:
                 _add_flag(member, FLAG_REJECTED_STARTED)
                 member.save(update_fields=['flags', 'updated_at'])
@@ -931,13 +957,17 @@ def bulk_approve(user, member_ids, now=None):
     for member in members:
         session = member.session
         try:
-            if session.approval in (OvertimeSession.APPROVAL_PENDING, OvertimeSession.APPROVAL_POST) \
-                    and session.id not in tickets_done:
-                approve_ticket(user, session.id, approve=True, now=now)
+            # Một dòng = một giao dịch: bước duyệt người lỗi thì bước duyệt phiếu cũng không lưu
+            with transaction.atomic():
+                ticket_now = session.approval in (OvertimeSession.APPROVAL_PENDING, OvertimeSession.APPROVAL_POST) \
+                    and session.id not in tickets_done
+                if ticket_now:
+                    approve_ticket(user, session.id, approve=True, now=now)
+                member.refresh_from_db()
+                if session.status in CLOSED_STATUSES and member.review_status == OvertimeSessionMember.REVIEW_PENDING:
+                    review(user, member.id, approve=True, now=now)
+            if ticket_now:
                 tickets_done.add(session.id)
-            member.refresh_from_db()
-            if session.status in CLOSED_STATUSES and member.review_status == OvertimeSessionMember.REVIEW_PENDING:
-                review(user, member.id, approve=True, now=now)
             approved.append(member.id)
         except OvertimeError as exc:
             skipped.append({'id': member.id, 'reason': exc.message})
@@ -958,12 +988,18 @@ def review(user, member_id, *, approve, note='', now=None):
         if member.session.status not in CLOSED_STATUSES:
             raise OvertimeError('Phiên OT chưa kết thúc.')
         if member.session.status == OvertimeSession.STATUS_AUTO_CLOSED and approve and not member.ot_minutes:
-            raise OvertimeError('Thiếu ảnh Xong việc: chỉnh giờ kết thúc trước khi duyệt.')
+            raise OvertimeError('Chưa có giờ (thiếu ảnh Bắt đầu / Xong việc): bấm Chỉnh giờ trước khi duyệt.')
         member.review_status = OvertimeSessionMember.REVIEW_APPROVED if approve else OvertimeSessionMember.REVIEW_REJECTED
         member.reviewed_by = user
         member.reviewed_at = now
         member.review_note = note[:500]
+        if not approve and _callout_applies(member.session):
+            compute_member(member)  # bỏ phần bù tối thiểu khỏi dòng bị từ chối
         member.save()
+        if _callout_applies(member.session):
+            # Từ chối / duyệt lại một lần gọi ra làm đổi cụm → tính lại phần bù cho các lần còn lại
+            _apply_callout_clusters(member.user_id)
+            member.refresh_from_db()
         _event(member.session, OvertimeSessionEvent.KIND_REVIEW, actor=user, member=member, at=now,
                approve=bool(approve), note=member.review_note)
         _sync_record(member)
@@ -986,9 +1022,10 @@ def adjust(user, member_id, *, started_at, ended_at, reason, now=None):
         session = member.session
         if session.status not in CLOSED_STATUSES:
             raise OvertimeError('Phiên OT chưa kết thúc.')
+        old_end = member.left_at or session.ended_at
         before = {
-            'started_at': timezone.localtime(member.started_at).isoformat(),
-            'ended_at': timezone.localtime(member.left_at or session.ended_at).isoformat(),
+            'started_at': timezone.localtime(member.started_at).isoformat() if member.started_at else None,
+            'ended_at': timezone.localtime(old_end).isoformat() if old_end else None,
         }
         member.started_at = started_at
         member.left_at = ended_at
@@ -1005,6 +1042,27 @@ def adjust(user, member_id, *, started_at, ended_at, reason, now=None):
                reason=reason)
         _sync_record(member)
     return member
+
+
+def adjust_ticket(user, session_id, *, started_at, ended_at, reason, now=None):
+    """Ghi giờ cho mọi người trong phiếu một lần — dùng khi quên bấm Bắt đầu / Xong việc (phiếu tự đóng).
+    Từng người vẫn qua adjust (giờ gốc trong nhật ký, cờ «Quản lý đã chỉnh giờ», về Chờ duyệt)."""
+    if not can_review(user):
+        raise OvertimeError('Cần quyền Duyệt OT để chỉnh giờ.')
+    with transaction.atomic():
+        session = OvertimeSession.objects.select_for_update().filter(pk=session_id).first()
+        if session is None or session.status not in CLOSED_STATUSES:
+            raise OvertimeError('Chỉ ghi giờ được cho phiếu đã kết thúc / tự đóng.')
+        members = [m for m in session.members.all() if m.review_status not in APPROVED]
+        if not members:
+            raise OvertimeError('Mọi người trong phiếu đã được duyệt.')
+        for member in members:
+            adjust(user, member.id, started_at=started_at, ended_at=ended_at, reason=reason, now=now)
+        if session.started_at is None:
+            # Quên Bắt đầu: phiếu chưa có giờ → lấy giờ quản lý ghi để hiển thị
+            session.started_at, session.ended_at = started_at, ended_at
+            session.save(update_fields=['started_at', 'ended_at', 'updated_at'])
+    return session
 
 
 # ---------------------------------------------------------------- ghi sang tab Ngoài giờ
@@ -1105,6 +1163,38 @@ def _missing_end(now):
                     compute_member(member)
                 member.save()
             _event(locked, OvertimeSessionEvent.KIND_AUTO_CLOSE, at=now)
+        closed.append(locked.pk)
+    return closed
+
+
+def _missing_start(now):
+    """Phiếu «Chưa bắt đầu» qua hạn chót sáng hôm sau mà không ai bấm Bắt đầu:
+    - đã được đồng ý (Duyệt trước / Đã duyệt / Duyệt sau) → tự đóng, cờ «Quên bấm Bắt đầu», 0 phút → Quản lý xem lại
+      (ghi giờ theo xác minh rồi duyệt, hoặc Hủy phiếu nếu không làm);
+    - còn Chờ duyệt (chưa ai cho phép) → hủy, không tính giờ."""
+    closed = []
+    today = _local(now).date()
+    for session in OvertimeSession.objects.filter(status=OvertimeSession.STATUS_PLANNED, work_date__lt=today):
+        deadline = _aware(datetime.combine(session.work_date + timedelta(days=1),
+                                           _as_time(_policy_of(session).end_photo_deadline)))
+        if now < deadline:
+            continue
+        with transaction.atomic():
+            locked = OvertimeSession.objects.select_for_update().get(pk=session.pk)
+            if locked.status != OvertimeSession.STATUS_PLANNED:
+                continue
+            if locked.approval in (OvertimeSession.APPROVAL_PENDING, OvertimeSession.APPROVAL_REJECTED):
+                locked.status = OvertimeSession.STATUS_CANCELLED
+                locked.cancel_reason = 'Hết ngày, phiếu chưa được duyệt và không bắt đầu'
+                locked.save(update_fields=['status', 'cancel_reason', 'updated_at'])
+                _event(locked, OvertimeSessionEvent.KIND_CANCEL, at=now, reason=locked.cancel_reason)
+                continue
+            locked.status = OvertimeSession.STATUS_AUTO_CLOSED
+            locked.save(update_fields=['status', 'updated_at'])
+            for member in locked.members.select_for_update():
+                _add_flag(member, FLAG_MISSING_START)
+                member.save()
+            _event(locked, OvertimeSessionEvent.KIND_AUTO_CLOSE, at=now, reason='missing_start')
         closed.append(locked.pk)
     return closed
 
@@ -1224,5 +1314,6 @@ def run_due(now=None):
     now = now or timezone.now()
     return {
         'auto_closed': _missing_end(now),
+        'missing_start': _missing_start(now),
         'auto_confirmed': _auto_confirm(now),
     }

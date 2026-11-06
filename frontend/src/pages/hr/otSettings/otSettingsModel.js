@@ -66,10 +66,20 @@ export function formToPolicy(values) {
   return payload
 }
 
-export const PAY_FIELDS = ['weekday_rate', 'rest_day_rate', 'holiday_rate', 'night_allowance_percent']
+export const PAY_FIELDS = [
+  'weekday_rate', 'rest_day_rate', 'holiday_rate', 'night_allowance_percent', 'convert_enabled', 'convert_threshold_minutes',
+]
 
+/** Form dùng giờ cho tỉ lệ quy đổi (7,5 giờ = 1 công); API lưu phút. */
 export function payToForm(pay) {
-  return Object.fromEntries(PAY_FIELDS.map((key) => [key, pay?.[key] ?? null]))
+  const values = Object.fromEntries(PAY_FIELDS.map((key) => [key, pay?.[key] ?? null]))
+  values.convert_enabled = Boolean(pay?.convert_enabled)
+  values.convert_threshold_minutes = (pay?.convert_threshold_minutes || 450) / 60
+  return values
+}
+
+export function payFromForm(values) {
+  return { ...values, convert_threshold_minutes: Math.round(Number(values.convert_threshold_minutes || 7.5) * 60) }
 }
 
 export const formatDay = (iso) => (iso ? dayjs(iso).format('DD/MM/YYYY') : '—')

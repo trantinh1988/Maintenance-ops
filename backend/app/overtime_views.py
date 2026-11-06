@@ -528,6 +528,7 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
     GET  hr/overtime-review/?year=&month=&filter=flagged|awaiting|pending|all   (ot_review.view / hr_attendance.view)
     POST hr/overtime-review/<member>/approve|reject|adjust/            (ot_review.edit / hr_attendance.edit, ở service)
     POST hr/overtime-review/bulk-approve/ {ids}                        duyệt hàng loạt
+    POST hr/overtime-review/tickets/<id>/approve|reject|cancel/        duyệt / từ chối / hủy cả phiếu
     GET  hr/overtime-review/photos/<photo>/?variant=thumb|full         chỉ ảnh Bắt đầu / Kết thúc OT
     GET / PUT hr/overtime-review/settings/                              Cài đặt OT (OvertimeSettingsMixin)
     """
@@ -550,6 +551,8 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
         members = list(
             OvertimeSessionMember.objects.filter(session__work_date__year=year, session__work_date__month=month)
             .exclude(session__status=OvertimeSession.STATUS_CANCELLED)
+            # Phiếu «Chưa bắt đầu + Từ chối» đời cũ (trước khi từ chối = hủy) coi như đã hủy
+            .exclude(session__status=OvertimeSession.STATUS_PLANNED, session__approval=OvertimeSession.APPROVAL_REJECTED)
             .select_related(*REVIEW_RELATED)
             .order_by('-session__work_date', '-session__started_at', 'user__full_name')
         )
@@ -621,6 +624,36 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
         except StaffTaskError as exc:
             return _bad(exc.message)
         session = OvertimeSession.objects.select_related('lead').get(pk=session.pk)
+        return Response(serialize_session(session, viewer=request.user))
+
+    @action(detail=False, methods=['post'], url_path=r'tickets/(?P<session_id>[0-9]+)/cancel')
+    def ticket_cancel(self, request, session_id=None):
+        """Hủy cả phiếu OT (xin nhầm, trùng, không làm…) — chỉ người duyệt OT, bắt buộc lý do.
+        Phiếu chưa bắt đầu: bỏ cả ô Tăng ca, báo Telegram. Phiếu đã làm: giờ đã ghi nhận bị gỡ khỏi Bảng OT.
+        Không xóa cứng: phiếu + nhật ký giữ lại để tra soát."""
+        if not ot.can_review(request.user):
+            return _bad('Cần quyền Duyệt OT để hủy phiếu.', status.HTTP_403_FORBIDDEN)
+        try:
+            session = ot.cancel_session(request.user, _int(session_id), reason=request.data.get('reason') or '')
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        _telegram_after(session)
+        session = OvertimeSession.objects.select_related('lead').get(pk=session.pk)
+        return Response(serialize_session(session, viewer=request.user))
+
+    @action(detail=False, methods=['post'], url_path=r'tickets/(?P<session_id>[0-9]+)/adjust')
+    def ticket_adjust(self, request, session_id=None):
+        """Ghi giờ cả phiếu (quên bấm Bắt đầu / Xong việc): mọi người chưa duyệt cùng giờ, bắt buộc lý do."""
+        try:
+            ot.adjust_ticket(
+                request.user, _int(session_id),
+                started_at=_parse_moment(request.data.get('started_at')),
+                ended_at=_parse_moment(request.data.get('ended_at')),
+                reason=request.data.get('reason') or '',
+            )
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        session = OvertimeSession.objects.select_related('lead').get(pk=_int(session_id))
         return Response(serialize_session(session, viewer=request.user))
 
     @action(detail=True, methods=['post'])

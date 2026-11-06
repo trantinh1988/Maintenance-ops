@@ -107,6 +107,30 @@ class OvertimeTicketTests(TestCase):
         self.assertEqual(lead_row.bonus_minutes, 0, 'Phần bù chuyển sang phiếu cuối cụm')
         self.assertEqual(lead_row.actual_minutes + last.actual_minutes + last.bonus_minutes, 120)
 
+    def test_rejected_or_cancelled_call_gives_bonus_back(self):
+        """Lần gọi cuối cụm bị từ chối / bị hủy → phần bù tối thiểu quay về lần gọi còn lại, không mất."""
+        first = self._run(self._ticket('B1'), at(21), at(21, 20))
+        second = self._run(self._ticket('B1'), at(22, 0), at(22, 45))
+        lead_first = first.members.get(user=self.lead)
+        lead_second = second.members.get(user=self.lead)
+        self.assertEqual(lead_first.bonus_minutes, 0)
+
+        ot.review(self.manager, lead_second.id, approve=False, note='Không có việc')
+        lead_first.refresh_from_db()
+        lead_second.refresh_from_db()
+        self.assertEqual(lead_second.bonus_minutes, 0)
+        self.assertEqual((lead_first.actual_minutes, lead_first.bonus_minutes), (20, 100))
+
+        # Duyệt lại → cụm gộp như cũ
+        ot.review(self.manager, lead_second.id, approve=True)
+        lead_first.refresh_from_db()
+        self.assertEqual(lead_first.bonus_minutes, 0)
+
+        # Hủy cả phiếu thứ hai → bù về phiếu đầu
+        ot.cancel_session(self.manager, second.id, reason='Trùng')
+        lead_first.refresh_from_db()
+        self.assertEqual(lead_first.ot_minutes, 120)
+
     def test_requested_with_travel_gets_minimum_without_travel_not(self):
         travel = self._run(self._ticket('B3', must_travel=True), at(20), at(20, 30))
         self.assertEqual(travel.members.get(user=self.lead).ot_minutes, 120)
@@ -165,17 +189,85 @@ class OvertimeTicketTests(TestCase):
             ot.approve_ticket(self.manager, before.id, approve=False)
         ot.approve_ticket(self.manager, before.id, approve=False, note='Không cần ở lại')
         before.refresh_from_db()
+        self.assertEqual(before.status, OvertimeSession.STATUS_CANCELLED, 'Từ chối khi chưa làm = hủy phiếu')
+        self.assertIn('Không cần ở lại', before.cancel_reason)
         self.assertEqual(ot.summary_status(before), 'cancelled')
         with self.assertRaises(ot.OvertimeError):
             ot.open_session(self.lead, source_type='construction', source_id=self.work.id, member_ids=[],
                             photo=self._photo(), ticket_id=before.id, now=at(18))
 
+        # Đã làm xong: từ chối phiếu = từ chối giờ của mọi người còn chờ; người đã duyệt giữ nguyên
         after = self._run(self._ticket('B1'), at(19), at(21))
+        worker_row = after.members.get(user=self.worker)
+        ot.approve_ticket(self.manager, after.id, approve=True)
+        ot.review(self.manager, worker_row.id, approve=True)
+        self.assertTrue(OvertimeRecord.objects.filter(employee=self.worker).exists())
         ot.approve_ticket(self.manager, after.id, approve=False, note='Sai việc')
         row = after.members.get(user=self.lead)
+        self.assertEqual(row.review_status, OvertimeSessionMember.REVIEW_REJECTED)
+        self.assertEqual(row.review_note, 'Sai việc')
+        self.assertFalse(OvertimeRecord.objects.filter(employee=self.lead).exists())
+        worker_row.refresh_from_db()
+        self.assertEqual(worker_row.review_status, OvertimeSessionMember.REVIEW_APPROVED)
+
+    def test_forgot_to_start_goes_to_manager_review(self):
+        """Phiếu đã duyệt nhưng không ai bấm Bắt đầu: sáng hôm sau tự đóng + cờ, 0 giờ; quản lý ghi giờ cả phiếu
+        (theo xác minh) rồi duyệt. Phiếu còn Chờ duyệt mà không bắt đầu → hủy."""
+        approved = self._ticket('B2', approval=OvertimeSession.APPROVAL_APPROVED, planned_start=at(17, 30),
+                                planned_end=at(19))
+        waiting = ot.create_ticket(
+            self.manager, source_type='construction', source_id=self.work.id, lead=self.lead,
+            member_ids=[self.lead.id], ot_source='B2', work_date=DAY, now=at(16),
+            planned_start=at(20), planned_end=at(21), approval=OvertimeSession.APPROVAL_PENDING,
+        )
+        self.assertEqual(ot.run_due(at(5, day=DAY + timedelta(days=1)))['missing_start'], [], 'Chưa tới hạn chót')
+        due = ot.run_due(at(7, day=DAY + timedelta(days=1)))
+        self.assertEqual(due['missing_start'], [approved.id])
+        approved.refresh_from_db()
+        waiting.refresh_from_db()
+        self.assertEqual(approved.status, OvertimeSession.STATUS_AUTO_CLOSED)
+        self.assertEqual(ot.summary_status(approved), 'manager_review')
+        self.assertEqual(waiting.status, OvertimeSession.STATUS_CANCELLED)
+
+        row = approved.members.get(user=self.worker)
+        self.assertIn(ot.FLAG_MISSING_START, row.flags)
+        with self.assertRaises(ot.OvertimeError):
+            ot.review(self.manager, row.id, approve=True)  # 0 giờ → phải ghi giờ trước
+
+        with self.assertRaises(ot.OvertimeError):
+            ot.adjust_ticket(self.lead, approved.id, started_at=at(17), ended_at=at(19), reason='x')  # không phải người duyệt
+        ot.adjust_ticket(self.manager, approved.id, started_at=at(17), ended_at=at(19), reason='Camera công trình')
+        approved.refresh_from_db()
+        self.assertEqual(approved.started_at, at(17))
+        for member in approved.members.all():
+            self.assertEqual(member.ot_minutes, 120)
+            self.assertIn(ot.FLAG_ADJUSTED, member.flags)
+            ot.review(self.manager, member.id, approve=True)
+        self.assertEqual(OvertimeRecord.objects.filter(work_date=DAY).count(), 2)
+
+    def test_reject_while_open_only_flags(self):
+        ticket = self._ticket('B1')
+        ot.open_session(self.lead, source_type='construction', source_id=self.work.id, member_ids=[],
+                        photo=self._photo(), ticket_id=ticket.id, now=at(19))
+        ot.approve_ticket(self.manager, ticket.id, approve=False, note='Không cần')
+        row = ticket.members.get(user=self.lead)
         self.assertIn(ot.FLAG_REJECTED_STARTED, row.flags)
-        self.assertEqual(row.ot_minutes, 120, 'Không tự hủy giờ đã làm')
-        self.assertEqual(ot.summary_status(after, row), 'manager_review')
+        self.assertEqual(row.review_status, OvertimeSessionMember.REVIEW_PENDING)
+
+    def test_bulk_approve_rolls_back_ticket_when_member_fails(self):
+        """Dòng lỗi ở bước duyệt người → phiếu cũng không được duyệt (một dòng = một giao dịch)."""
+        ticket = self._ticket('B1')
+        ot.open_session(self.lead, source_type='construction', source_id=self.work.id, member_ids=[],
+                        photo=self._photo(), ticket_id=ticket.id, now=at(19))
+        OvertimeSession.objects.filter(pk=ticket.pk).update(status=OvertimeSession.STATUS_AUTO_CLOSED)
+        OvertimeSessionMember.objects.filter(session=ticket).update(
+            ot_weekday_minutes=0, ot_rest_day_minutes=0, ot_holiday_minutes=0, bonus_minutes=0)
+        row = ticket.members.get(user=self.lead)
+        result = ot.bulk_approve(self.manager, [row.id])
+        self.assertEqual(result['approved'], [])
+        self.assertIn('Chỉnh giờ', result['skipped'][0]['reason'])
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.approval, OvertimeSession.APPROVAL_POST)
 
     def test_overlap_planned_tickets_rejected(self):
         self._ticket('A', planned_start=at(19), planned_end=at(21))

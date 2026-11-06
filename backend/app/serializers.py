@@ -3405,8 +3405,11 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
                 'break_minutes': 'Thời gian nghỉ không được lớn hơn khoản ngoài giờ.',
             })
 
-        break_h = Decimal(str(round(break_m / 60, 2)))
-        ot = Decimal(str(round(max(gross - break_h, Decimal('0')), 2)))
+        # Cùng bộ tính với phiếu OT (Cài đặt OT của ngày đó): ngày thường chỉ phần ngoài giờ hành chính (từ 17:00),
+        # bỏ nghỉ trưa; ngày nghỉ / lễ tính hết; qua đêm cắt theo ngày. Phút nghỉ nhập tay trừ thêm.
+        from app.services import overtime_board
+        counted = overtime_board.counted_minutes(instance.work_date, t_from, t_to)
+        ot = Decimal(str(round(max(counted - break_m, 0) / 60, 2)))
         attrs['_computed_gross_hours'] = gross
         attrs['_computed_ot_hours'] = ot
         attrs['break_minutes'] = break_m

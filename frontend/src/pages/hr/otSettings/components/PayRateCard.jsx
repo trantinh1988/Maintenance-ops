@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Button, DatePicker, Form, InputNumber, Typography, message } from 'antd'
+import { Button, DatePicker, Form, InputNumber, Switch, Typography, message } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
 import api, { getResponseObject } from '../../../../utils/api'
 import { StatusTag } from '../../../../components/ui'
 import { SettingRow, SettingSection } from './SettingRow'
-import { defaultEffective, disablePastDays, formatDay, payToForm } from '../otSettingsModel'
+import { defaultEffective, disablePastDays, formatDay, payFromForm, payToForm } from '../otSettingsModel'
 
 const { Text } = Typography
 
@@ -30,7 +30,7 @@ export default function PayRateCard({ data, canEdit, onSaved, onDirtyChange }) {
       const values = await form.validateFields()
       setSaving(true)
       const response = await api.post('/hr/ot-settings/pay/', {
-        ...values,
+        ...payFromForm(values),
         effective_from: values.effective_from.format('YYYY-MM-DD'),
       })
       setDirty(false)
@@ -76,6 +76,34 @@ export default function PayRateCard({ data, canEdit, onSaved, onDirtyChange }) {
         <SettingRow title="Phụ cấp làm đêm"
           help="Cộng thêm cho phút OT trong khung giờ đêm (Nghị định 145/2020/NĐ-CP). Để trống = chưa áp dụng.">
           {rate('night_allowance_percent', true)}
+        </SettingRow>
+      </SettingSection>
+      <SettingSection
+        title="Quy đổi OT ra ngày công"
+        desc={(
+          <>
+            Giờ OT bắt đầu tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00). 1 công bù = tỉ lệ quy đổi
+            (giờ hệ số 1) = tỉ lệ ÷ hệ số ngày thường giờ OT thực làm; giờ còn lại vẫn là OT với hệ số ngày thường.
+            Ví dụ 21:00 → 06:00 = 9 giờ hệ số 1,5: nghỉ bù 7,5 giờ hệ số 1 = 7,5 ÷ 1,5 = 5 giờ → 1 công, còn 4 giờ hệ số 1,5.
+            Chưa đủ = OT thường. Ngày nghỉ / lễ không quy đổi. Tắt = không có công bù, toàn bộ giờ OT tính công tác phí.
+          </>
+        )}
+      >
+        <SettingRow title="Bật quy đổi ra ngày công" help="Chỉ áp cho phần OT ngày thường.">
+          <Form.Item name="convert_enabled" valuePropName="checked" className="ot-field">
+            <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
+          </Form.Item>
+        </SettingRow>
+        <SettingRow title="Tỉ lệ quy đổi" help="Số giờ nghỉ bù (hệ số 1) của 1 công. Giờ OT cần = số này ÷ hệ số ngày thường (7,5 ÷ 1,5 = 5 giờ).">
+          <Form.Item noStyle shouldUpdate={(prev, next) => prev.convert_enabled !== next.convert_enabled}>
+            {({ getFieldValue }) => (
+              <Form.Item name="convert_threshold_minutes" className="ot-field"
+                rules={[{ required: true, message: 'Nhập số giờ' }]}>
+                <InputNumber min={1} max={24} step={0.5} className="ot-input-number" addonAfter="giờ = 1 công"
+                  disabled={!getFieldValue('convert_enabled')} />
+              </Form.Item>
+            )}
+          </Form.Item>
         </SettingRow>
       </SettingSection>
       {canEdit ? (

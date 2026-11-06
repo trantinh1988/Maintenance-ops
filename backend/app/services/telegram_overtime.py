@@ -1305,12 +1305,20 @@ def _notify_people(token, people, text, session, detail):
     return sent
 
 
-def _auto_closed_notice(token, session):
-    """Thiếu ảnh Xong việc quá hạn chót: báo người phụ trách và người duyệt; không gửi xác nhận, không tính giờ."""
-    text = (
-        f'⚠️ {ot.source_label(session)} · {session.work_date:%d/%m}: chưa có ảnh Xong việc trước hạn chót.\n'
-        f'Phiếu chuyển Quản lý xem lại, chưa tính giờ. Quản lý chỉnh giờ kết thúc rồi duyệt.'
-    )
+def _auto_closed_notice(token, session, *, missing_start=False):
+    """Thiếu ảnh Xong việc (hoặc quên bấm Bắt đầu) quá hạn chót: báo người phụ trách và người duyệt;
+    không gửi xác nhận, không tính giờ."""
+    if missing_start:
+        text = (
+            f'⚠️ {ot.source_label(session)} · {session.work_date:%d/%m}: phiếu OT đã duyệt nhưng không ai bấm Bắt đầu.\n'
+            f'Phiếu chuyển Quản lý xem lại, chưa tính giờ. Có làm thì báo quản lý giờ thực tế để ghi giờ rồi duyệt; '
+            f'không làm thì quản lý hủy phiếu.'
+        )
+    else:
+        text = (
+            f'⚠️ {ot.source_label(session)} · {session.work_date:%d/%m}: chưa có ảnh Xong việc trước hạn chót.\n'
+            f'Phiếu chuyển Quản lý xem lại, chưa tính giờ. Quản lý chỉnh giờ kết thúc rồi duyệt.'
+        )
     target, chat_id = _chat_of(session.lead)
     if chat_id:
         _notify_people(token, [target], text, session, f'thiếu ảnh xong phiếu #{session.id}')
@@ -1335,7 +1343,8 @@ def run_due_and_notify(now=None):
     """Gọi trong telegram_tick: việc định kỳ của phiên OT, rồi các tin Telegram nếu tính năng bật."""
     now = now or timezone.now()
     due = ot.run_due(now)
-    result = {**due, 'auto_closed': len(due['auto_closed']), 'reminded': 0, 'review_reminded': 0, 'escalated': 0}
+    result = {**due, 'auto_closed': len(due['auto_closed']), 'missing_start': len(due.get('missing_start') or []),
+              'reminded': 0, 'review_reminded': 0, 'escalated': 0}
     if not enabled():
         return result
     token = _bot()
@@ -1343,6 +1352,8 @@ def run_due_and_notify(now=None):
         return result
     for session in OvertimeSession.objects.filter(pk__in=due['auto_closed']):
         _auto_closed_notice(token, session)
+    for session in OvertimeSession.objects.filter(pk__in=due.get('missing_start') or []):
+        _auto_closed_notice(token, session, missing_start=True)
     for session in ot.due_reminders(now):
         result['reminded'] += _remind(token, session)
     # Không còn tin hỏi «làm tiếp ngoài giờ?» lúc hết giờ cho mọi người (đặc tả OT mục 13.1).

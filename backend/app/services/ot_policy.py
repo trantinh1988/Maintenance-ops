@@ -15,7 +15,7 @@ import time as clock
 from datetime import date, time
 from decimal import Decimal, InvalidOperation
 
-from django.db import connection, transaction
+from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from app.models import OvertimePayRate, OvertimePolicy, OvertimePolicyChange, PublicHoliday, User
@@ -68,6 +68,8 @@ PAY_FIELDS = {
     'rest_day_rate': ('Hệ số ngày nghỉ hằng tuần', 'rate'),
     'holiday_rate': ('Hệ số ngày lễ', 'rate_or_none'),
     'night_allowance_percent': ('Phụ cấp giờ đêm (%)', 'percent_or_none'),
+    'convert_enabled': ('Quy đổi OT ngày thường ra ngày công', 'bool'),
+    'convert_threshold_minutes': ('Tỉ lệ quy đổi (giờ đã × hệ số = 1 công, phút)', 'minutes'),
 }
 
 _cache = {}
@@ -127,7 +129,12 @@ def pay_rate_for(day=None):
     def load():
         if not _tables_ready():
             return default_pay_rate()
-        return OvertimePayRate.objects.filter(effective_from__lte=day).order_by('-effective_from').first() or default_pay_rate()
+        try:
+            return OvertimePayRate.objects.filter(effective_from__lte=day).order_by('-effective_from').first()                 or default_pay_rate()
+        except DatabaseError:
+            # Code mới chạy trước khi migrate (cột quy đổi 0195 chưa có) → mặc định, không làm hỏng Bảng OT
+            logger.warning('overtime pay rate unavailable (migration pending?)', exc_info=True)
+            return default_pay_rate()
 
     return _cached(('pay', day), load)
 
@@ -320,8 +327,14 @@ def save_policy(user, effective_from, data):
                          effective_from, data, _check_policy)
 
 
+def _check_pay(values):
+    if values['convert_threshold_minutes'] < 60:
+        raise ValueError('Tỉ lệ quy đổi: tối thiểu 1 giờ = 1 công')
+
+
 def save_pay_rate(user, effective_from, data):
-    return _save_version(OvertimePayRate, PAY_FIELDS, OvertimePolicyChange.KIND_PAY, user, effective_from, data)
+    return _save_version(OvertimePayRate, PAY_FIELDS, OvertimePolicyChange.KIND_PAY, user, effective_from, data,
+                         _check_pay)
 
 
 def delete_version(user, kind, effective_from):

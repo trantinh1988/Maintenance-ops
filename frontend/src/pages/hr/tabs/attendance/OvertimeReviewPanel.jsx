@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Checkbox, Collapse, Empty, Form, Image, Input, Modal, Popconfirm, Segmented, Spin, message } from 'antd'
-import { CheckOutlined, CloseOutlined, EditOutlined } from '@ant-design/icons'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, Button, Checkbox, Collapse, Empty, Form, Image, Input, Modal, Popconfirm, Spin, Table, Tooltip, message } from 'antd'
+import { CheckOutlined, CloseOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
-import { BulkBar, DateTimeField, PageToolbar, ReloadButton, StatusTag } from '../../../../components/ui'
+import { BulkBar, DateTimeField, PageToolbar, ReloadButton, RowActions, StatCards, StatusTag } from '../../../../components/ui'
 import useIsMobile from '../../../../hooks/useIsMobile'
 import { OT_CONFIRM_LABELS, OT_REVIEW_LABELS, OT_SUMMARY_TONE, sourceMeta } from '../../../tasks/constants'
 import { otHours } from '../../../tasks/components/OvertimePanel'
+import { dayText } from './overtimeBoardModel'
+import {
+  EMPTY_TEXT,
+  REVIEW_MODES,
+  bulkApprovable,
+  groupTickets,
+  memberReviewable,
+  ticketUndecided,
+} from './overtimeReviewModel'
 import './overtimeReview.css'
+
+export { bulkApprovable } from './overtimeReviewModel'
 
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
@@ -26,14 +37,14 @@ const EVENT_DETAIL = {
   approve: (data) => [data?.approve ? 'Duyệt phiếu' : 'Từ chối phiếu', data?.note || ''].filter(Boolean).join(' · '),
 }
 
-// Phiếu chưa được duyệt (Chờ duyệt / Duyệt sau) → duyệt cả phiếu một lần; còn lại duyệt từng người.
-const ticketUndecided = (row) => row.approval === 'pending' || row.approval === 'post'
-
-/** Dòng duyệt hàng loạt được: phiếu chưa duyệt (chưa hủy), hoặc giờ đã xong của người còn chờ duyệt. */
-export const bulkApprovable = (row) => row.session_status !== 'open' && row.summary !== 'cancelled' && (
-  ticketUndecided(row)
-  || (row.session_status !== 'planned' && !['approved', 'auto_approved', 'rejected'].includes(row.review_status))
-)
+/** Phút theo loại của một người: "Thường 2 · Đêm 1 · Bù 1,5". */
+const breakdown = (row) => [
+  row.weekday_minutes ? `Thường ${otHours(row.weekday_minutes)}` : '',
+  row.rest_day_minutes ? `Nghỉ ${otHours(row.rest_day_minutes)}` : '',
+  row.holiday_minutes ? `Lễ ${otHours(row.holiday_minutes)}` : '',
+  row.night_minutes ? `đêm ${otHours(row.night_minutes)}` : '',
+  row.bonus_minutes ? `bù ${otHours(row.bonus_minutes)}` : '',
+].filter(Boolean).join(' · ')
 
 /** Ảnh Bắt đầu / Kết thúc OT (đã in giờ máy chủ). Tải qua API của Chấm công, bấm để xem lớn. */
 function OtPhoto({ photoId, label }) {
@@ -83,90 +94,162 @@ function OtPhoto({ photoId, label }) {
       </button>
       <figcaption>{label}</figcaption>
       {full ? (
-        <Image
-          src={full}
-          style={{ display: 'none' }}
-          preview={{ visible: open, onVisibleChange: setOpen }}
-        />
+        <Image src={full} style={{ display: 'none' }} preview={{ visible: open, onVisibleChange: setOpen }} />
       ) : null}
     </figure>
   )
 }
 
-function ReviewCard({ row, canReview, busy, onApprove, onReject, onAdjust, onTicket, selected, onSelect }) {
-  const source = sourceMeta(row.source_type)
+/** Trạng thái của một người: xác nhận của NV + kết quả duyệt + cờ. */
+function MemberStatus({ row }) {
+  const ended = ['closed', 'auto_closed'].includes(row.session_status)
   const confirm = OT_CONFIRM_LABELS[row.confirm_status]
   const review = OT_REVIEW_LABELS[row.review_status]
-  const isOpen = row.session_status === 'open'
-  const isPlanned = row.session_status === 'planned'
-  const parts = [
-    row.weekday_minutes ? `ngày thường ${otHours(row.weekday_minutes)}` : '',
-    row.rest_day_minutes ? `ngày nghỉ ${otHours(row.rest_day_minutes)}` : '',
-    row.holiday_minutes ? `ngày lễ ${otHours(row.holiday_minutes)}` : '',
-    row.night_minutes ? `trong đó đêm ${otHours(row.night_minutes)}` : '',
-    row.bonus_minutes ? `bù tối thiểu gọi ra ${otHours(row.bonus_minutes)}` : '',
-    row.break_minutes ? `không tính ${row.break_minutes} phút trong giờ hành chính / nghỉ trưa` : '',
-  ].filter(Boolean)
   return (
-    <article className="ot-review__card">
+    <div className="ot-review__tags">
+      {ended && review ? <StatusTag tone={review.tone}>{review.label}</StatusTag> : null}
+      {ended && confirm && row.confirm_status !== 'agreed' && row.confirm_status !== 'auto_agreed'
+        ? <StatusTag tone={confirm.tone}>NV: {confirm.label}</StatusTag> : null}
+      {row.flag_labels.map((label) => <StatusTag key={label} tone="warning">{label}</StatusTag>)}
+    </div>
+  )
+}
+
+function memberTime(row) {
+  if (row.session_status === 'planned') return '—'
+  if (row.session_status === 'open') return `${clock(row.started_at)} → đang làm`
+  return `${clock(row.started_at)} → ${clock(row.ended_at, row.work_date)}`
+}
+
+function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, onSelect, actions }) {
+  const { head, members } = ticket
+  const source = sourceMeta(head.source_type)
+  const isPlanned = head.session_status === 'planned'
+  const isOpen = head.session_status === 'open'
+  const undecided = ticketUndecided(head) && head.summary !== 'cancelled'
+  // Phiếu tự đóng vì thiếu ảnh (quên Bắt đầu / Xong việc) mà còn người chưa có giờ
+  const missing = head.session_status === 'auto_closed'
+    ? (members.some((row) => row.flags?.includes('missing_start') && !row.ot_minutes) ? 'missing_start'
+      : (members.some((row) => row.flags?.includes('missing_end') && !row.ot_minutes) ? 'missing_end' : ''))
+    : ''
+  const timeWindow = isPlanned
+    ? `Dự kiến ${head.planned_start ? clock(head.planned_start) : 'chưa rõ giờ'}${head.planned_end ? ` → ${clock(head.planned_end, head.work_date)}` : ''}`
+    : `${clock(head.session_started_at)} → ${isOpen ? 'đang làm' : clock(head.session_ended_at, head.work_date)}`
+
+  const memberActions = (row) => {
+    if (!canReview || !memberReviewable(row)) return null
+    const done = row.review_status === 'approved' || row.review_status === 'auto_approved'
+    return (
+      <RowActions
+        actions={[
+          { key: 'approve', label: 'Duyệt', icon: <CheckOutlined />, tone: 'success', hidden: done, onClick: () => actions.approve(row) },
+          { key: 'reject', label: 'Từ chối', icon: <CloseOutlined />, tone: 'warning', hidden: row.review_status === 'rejected', onClick: () => actions.reject(row) },
+          { key: 'adjust', label: 'Chỉnh giờ', icon: <EditOutlined />, onClick: () => actions.adjust(row) },
+        ]}
+      />
+    )
+  }
+
+  const pickable = (row) => selectable && canReview && bulkApprovable(row)
+
+  const columns = [
+    {
+      key: 'pick', width: 36,
+      render: (_, row) => (pickable(row)
+        ? <Checkbox checked={selected.includes(row.id)} onChange={(event) => onSelect(row.id, event.target.checked)} aria-label={`Chọn ${row.name}`} />
+        : null),
+    },
+    { title: 'Nhân viên', dataIndex: 'name', key: 'name', width: 180, render: (name) => <b>{name}</b> },
+    { title: 'Giờ thực tế', key: 'time', width: 140, render: (_, row) => memberTime(row) },
+    {
+      title: 'Giờ OT', key: 'ot', width: 220,
+      render: (_, row) => (isPlanned || isOpen ? '—' : (
+        <span>
+          <b>{otHours(row.ot_minutes)} giờ</b>
+          {breakdown(row) ? <span className="cov-muted"> · {breakdown(row)}</span> : null}
+          {row.break_minutes ? (
+            <Tooltip title="Phút trong giờ hành chính / nghỉ trưa — không tính OT">
+              <div className="cov-muted">không tính {row.break_minutes} phút</div>
+            </Tooltip>
+          ) : null}
+          {row.left_at ? <div className="cov-muted">Về sớm {clock(row.left_at, row.work_date)}</div> : null}
+        </span>
+      )),
+    },
+    { title: 'Trạng thái', key: 'status', render: (_, row) => <MemberStatus row={row} /> },
+    { title: '', key: 'actions', width: 110, align: 'right', render: (_, row) => memberActions(row) },
+  ].filter((column) => column.key !== 'pick' || selectable)
+
+  return (
+    <article className={`ot-review__card${ticket.flagged ? ' is-flagged' : ''}`}>
       <header className="ot-review__head">
-        <div>
-          {onSelect && canReview && bulkApprovable(row) ? (
-            <Checkbox className="ot-review__pick" checked={selected} onChange={(event) => onSelect(row.id, event.target.checked)} />
-          ) : null}
-          <strong>{row.name}</strong>
-          <span className="cov-muted"> · {dayjs(row.work_date).format('DD/MM/YYYY')}</span>
-          <div className="cov-muted">
-            {row.label || source.label} · Phụ trách: {row.lead_name}
-            {row.channel === 'web' ? ' · nhập trên web' : ' · qua Telegram'}
+        <div className="ot-review__title">
+          <div>
+            <b>{dayText(head.work_date)}</b>
+            <span className="ot-review__sep">·</span>
+            <span>{head.label || source.label}</span>
           </div>
           <div className="cov-muted">
-            Nguồn: {row.ot_source_label} · {row.approval_label}
-            {row.reason ? ` · Lý do: ${row.reason}` : ''}
+            {head.ot_source_label} · Phụ trách: {head.lead_name || '—'} · {head.channel === 'web' ? 'nhập trên web' : 'qua Telegram'}
           </div>
+          {head.reason ? <div className="cov-muted">Lý do: {head.reason}</div> : null}
         </div>
-        <div className="ot-review__tags">
-          {row.member_summary_label ? (
-            <StatusTag tone={OT_SUMMARY_TONE[row.member_summary] || 'neutral'}>{row.member_summary_label}</StatusTag>
-          ) : null}
-          {!isOpen && !isPlanned && confirm ? <StatusTag tone={confirm.tone}>{confirm.label}</StatusTag> : null}
-          {!isOpen && !isPlanned && review ? <StatusTag tone={review.tone}>{review.label}</StatusTag> : null}
-          {row.flag_labels.map((label) => <StatusTag key={label} tone="warning">{label}</StatusTag>)}
+        <div className="ot-review__side">
+          <div className="ot-review__tags">
+            <StatusTag tone={head.approval === 'rejected' ? 'danger' : (undecided ? 'warning' : 'neutral')}>{head.approval_label}</StatusTag>
+            {head.summary_label ? <StatusTag tone={OT_SUMMARY_TONE[head.summary] || 'neutral'}>{head.summary_label}</StatusTag> : null}
+          </div>
+          <div className="ot-review__window">
+            {timeWindow}
+            {!isPlanned && !isOpen ? <b> · {otHours(ticket.otMinutes)} giờ</b> : null}
+          </div>
         </div>
       </header>
 
-      <div className="ot-review__body">
-        <div className="ot-review__time">
-          {isPlanned ? (
-            <b>Dự kiến {row.planned_start ? clock(row.planned_start) : 'chưa rõ giờ'}{row.planned_end ? ` → ${clock(row.planned_end, row.work_date)}` : ''}</b>
-          ) : (
-            <b>{clock(row.started_at)} → {isOpen ? 'đang làm' : clock(row.ended_at, row.work_date)}</b>
-          )}
-          {!isOpen && !isPlanned ? <span> = <b>{otHours(row.ot_minutes)} giờ OT</b></span> : null}
-          {parts.length ? <div className="cov-muted">{parts.join(' · ')}</div> : null}
-          {row.left_at ? <div className="cov-muted">Về sớm lúc {clock(row.left_at, row.work_date)} (phiên đến {clock(row.session_ended_at, row.work_date)})</div> : null}
-        </div>
-        <div className="ot-review__photos">
-          <OtPhoto photoId={row.start_photo_id} label="Bắt đầu" />
-          <OtPhoto photoId={row.end_photo_id} label="Kết thúc" />
-        </div>
-      </div>
+      {isMobile ? (
+        <ul className="ot-review__members">
+          {members.map((row) => (
+            <li key={row.id}>
+              <div className="ot-review__member-head">
+                {pickable(row) ? (
+                  <Checkbox checked={selected.includes(row.id)} onChange={(event) => onSelect(row.id, event.target.checked)} />
+                ) : null}
+                <b>{row.name}</b>
+                {!isPlanned && !isOpen ? <span className="ot-review__hours">{otHours(row.ot_minutes)} giờ</span> : null}
+              </div>
+              <div className="cov-muted">{memberTime(row)}{breakdown(row) ? ` · ${breakdown(row)}` : ''}</div>
+              <MemberStatus row={row} />
+              {memberActions(row)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Table rowKey="id" size="small" pagination={false} dataSource={members} columns={columns} />
+      )}
 
-      {row.dispute_note ? <Alert type="warning" showIcon message={`Nhân viên báo: ${row.dispute_note}`} /> : null}
-      {row.review_note ? (
-        <div className="cov-muted">Ghi chú duyệt: {row.review_note}{row.reviewed_by_name ? ` — ${row.reviewed_by_name}` : ''}</div>
-      ) : null}
+      {members.map((row) => (row.dispute_note
+        ? <Alert key={`d${row.id}`} type="warning" showIcon message={`${row.name} báo: ${row.dispute_note}`} />
+        : null))}
+      {members.map((row) => (row.review_note
+        ? <div key={`r${row.id}`} className="cov-muted">Ghi chú duyệt ({row.name}): {row.review_note}{row.reviewed_by_name ? ` — ${row.reviewed_by_name}` : ''}</div>
+        : null))}
 
-      {row.events?.length ? (
-        <Collapse
-          ghost
-          size="small"
-          items={[{
-            key: 'log',
-            label: `Nhật ký (${row.events.length})`,
-            children: (
+      <Collapse
+        ghost
+        size="small"
+        items={[{
+          key: 'more',
+          label: `Ảnh & nhật ký (${ticket.events.length})`,
+          children: (
+            <div className="ot-review__more">
+              {!isPlanned ? (
+                <div className="ot-review__photos">
+                  <OtPhoto photoId={head.start_photo_id} label="Bắt đầu" />
+                  <OtPhoto photoId={head.end_photo_id} label="Kết thúc" />
+                </div>
+              ) : null}
               <ol className="ot-review__log">
-                {row.events.map((event, index) => (
+                {ticket.events.map((event, index) => (
                   <li key={`${event.kind}-${index}`}>
                     <span>{dayjs(event.at).format('DD/MM HH:mm')}</span>
                     <b>{event.kind_label}</b>
@@ -175,34 +258,48 @@ function ReviewCard({ row, canReview, busy, onApprove, onReject, onAdjust, onTic
                   </li>
                 ))}
               </ol>
-            ),
-          }]}
+            </div>
+          ),
+        }]}
+      />
+
+      {missing ? (
+        <Alert
+          type="warning"
+          showIcon
+          message={missing === 'missing_start'
+            ? 'Phiếu đã duyệt nhưng không ai bấm Bắt đầu / Xong việc — chưa có ảnh, chưa tính giờ.'
+            : 'Chưa có ảnh Xong việc trước hạn chót — chưa tính giờ.'}
+          description="Xác minh giờ thực tế (hỏi người phụ trách, camera, ảnh / ghi chú của việc) rồi bấm «Ghi giờ cả phiếu» và duyệt; không làm thì «Hủy phiếu». Phiếu ghi cờ «Quản lý đã chỉnh giờ» để tra soát."
         />
       ) : null}
 
-      {canReview && ticketUndecided(row) && row.summary !== 'cancelled' ? (
+      {canReview ? (
         <footer className="ot-review__actions">
-          <Button type="primary" icon={<CheckOutlined />} loading={busy === `ticket:${row.session_id}`} disabled={Boolean(busy)}
-            onClick={() => onTicket(row, true)}>
-            Duyệt phiếu
-          </Button>
-          <Button danger icon={<CloseOutlined />} disabled={Boolean(busy)} onClick={() => onTicket(row, false)}>Từ chối phiếu</Button>
-          {!isOpen && !isPlanned ? (
-            <Button icon={<EditOutlined />} disabled={Boolean(busy)} onClick={() => onAdjust(row)}>Chỉnh giờ</Button>
-          ) : null}
-        </footer>
-      ) : null}
-      {canReview && !isOpen && !isPlanned && !ticketUndecided(row) ? (
-        <footer className="ot-review__actions">
-          {row.review_status !== 'approved' && row.review_status !== 'auto_approved' ? (
-            <Button type="primary" icon={<CheckOutlined />} loading={busy === `approve:${row.id}`} disabled={Boolean(busy)} onClick={() => onApprove(row)}>
-              Duyệt
+          {missing ? (
+            <Button type="primary" icon={<EditOutlined />} disabled={Boolean(busy)} onClick={() => actions.adjustTicket(ticket)}>
+              Ghi giờ cả phiếu
             </Button>
           ) : null}
-          {row.review_status !== 'rejected' ? (
-            <Button danger icon={<CloseOutlined />} disabled={Boolean(busy)} onClick={() => onReject(row)}>Từ chối</Button>
+          {undecided ? (
+            <>
+              <Popconfirm
+                title="Duyệt cả phiếu?"
+                description={isPlanned ? 'Mọi người trong phiếu được bắt đầu OT.' : 'Người đã xác nhận đúng giờ và không có cờ vào thẳng Bảng OT.'}
+                okText="Duyệt phiếu"
+                cancelText="Hủy"
+                onConfirm={() => actions.ticket(head, true)}
+              >
+                <Button type="primary" icon={<CheckOutlined />} loading={busy === `ticket:${head.session_id}`} disabled={Boolean(busy)}>
+                  Duyệt phiếu
+                </Button>
+              </Popconfirm>
+              <Button icon={<CloseOutlined />} disabled={Boolean(busy)} onClick={() => actions.ticket(head, false)}>Từ chối phiếu</Button>
+            </>
           ) : null}
-          <Button icon={<EditOutlined />} disabled={Boolean(busy)} onClick={() => onAdjust(row)}>Chỉnh giờ</Button>
+          <Button danger icon={<DeleteOutlined />} disabled={Boolean(busy)} onClick={() => actions.cancel(ticket)} className="ot-review__cancel">
+            Hủy phiếu
+          </Button>
         </footer>
       ) : null}
     </article>
@@ -210,20 +307,25 @@ function ReviewCard({ row, canReview, busy, onApprove, onReject, onAdjust, onTic
 }
 
 /**
- * Duyệt giờ OT từ phiên vào / ra ca (ảnh có dấu giờ máy chủ). Mặc định chỉ phiên cần xem
- * (có cờ hoặc nhân viên báo sai). Không tự duyệt: phiếu chỉ vào Bảng OT khi người duyệt (hoặc phiếu duyệt trước + nhân viên đồng ý).
+ * Duyệt OT: mỗi phiếu một khối (nguồn, duyệt phiếu, giờ dự kiến / thực tế), bên trong là từng người.
+ * Không tự duyệt: giờ chỉ vào Bảng OT khi người duyệt duyệt (hoặc phiếu duyệt trước + nhân viên đồng ý, không cờ).
+ * Hủy phiếu (người duyệt, bắt buộc lý do) thay cho xóa: phiếu + nhật ký giữ lại để tra soát.
  */
-export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, selectable = false, initialMode = 'flagged' }) {
+export default function OvertimeReviewPanel({
+  year, month, onChanged, onCounts, selectable = false, initialMode = 'flagged', periodControl = null,
+}) {
   const isMobile = useIsMobile()
-  const [mode, setMode] = useState(initialMode)
+  const [mode, setMode] = useState(REVIEW_MODES.some((item) => item.key === initialMode) ? initialMode : 'flagged')
   const [selected, setSelected] = useState([])
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   const [rejecting, setRejecting] = useState(null)
   const [adjusting, setAdjusting] = useState(null)
+  const [cancelling, setCancelling] = useState(null)
   const [rejectForm] = Form.useForm()
   const [adjustForm] = Form.useForm()
+  const [cancelForm] = Form.useForm()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -257,16 +359,38 @@ export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, 
     }
   }
 
-  const approve = (row) => act(`approve:${row.id}`, () => api.post(`/hr/overtime-review/${row.id}/approve/`, {}), `Đã duyệt OT của ${row.name}`)
+  const counts = data?.counts || {}
+  const rows = data?.results || []
+  const canReview = Boolean(data?.can_review)
+  const tickets = useMemo(() => groupTickets(rows), [rows])
+  const approvable = rows.filter(bulkApprovable)
 
-  const ticket = (row, approveIt) => {
-    if (!approveIt) {
-      rejectForm.resetFields()
-      setRejecting({ ...row, ticket: true })
-      return
-    }
-    act(`ticket:${row.session_id}`, () => api.post(`/hr/overtime-review/tickets/${row.session_id}/approve/`, {}),
-      'Đã duyệt phiếu OT')
+  const actions = {
+    approve: (row) => act(`approve:${row.id}`, () => api.post(`/hr/overtime-review/${row.id}/approve/`, {}), `Đã duyệt OT của ${row.name}`),
+    reject: (row) => { rejectForm.resetFields(); setRejecting(row) },
+    adjust: (row) => {
+      setAdjusting(row)
+      // Quên Bắt đầu / Xong việc: điền sẵn giờ dự kiến của phiếu
+      const start = row.started_at || row.planned_start
+      const end = row.ended_at || row.planned_end
+      adjustForm.setFieldsValue({ started_at: start ? dayjs(start) : null, ended_at: end ? dayjs(end) : null, reason: '' })
+    },
+    adjustTicket: (ticket) => {
+      const { head } = ticket
+      setAdjusting({ ...head, ticket: true, name: `cả phiếu (${ticket.members.length} người)` })
+      const start = head.session_started_at || head.planned_start
+      const end = head.session_ended_at || head.planned_end
+      adjustForm.setFieldsValue({ started_at: start ? dayjs(start) : null, ended_at: end ? dayjs(end) : null, reason: '' })
+    },
+    ticket: (row, approveIt) => {
+      if (!approveIt) {
+        rejectForm.resetFields()
+        setRejecting({ ...row, ticket: true })
+        return
+      }
+      act(`ticket:${row.session_id}`, () => api.post(`/hr/overtime-review/tickets/${row.session_id}/approve/`, {}), 'Đã duyệt phiếu OT')
+    },
+    cancel: (ticket) => { cancelForm.resetFields(); setCancelling(ticket) },
   }
 
   const submitReject = async () => {
@@ -278,14 +402,12 @@ export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, 
     if (ok) setRejecting(null)
   }
 
-  const openAdjust = (row) => {
-    setAdjusting(row)
-    adjustForm.setFieldsValue({ started_at: dayjs(row.started_at), ended_at: row.ended_at ? dayjs(row.ended_at) : null, reason: '' })
-  }
-
   const submitAdjust = async () => {
     const values = await adjustForm.validateFields()
-    const ok = await act(`adjust:${adjusting.id}`, () => api.post(`/hr/overtime-review/${adjusting.id}/adjust/`, {
+    const url = adjusting.ticket
+      ? `/hr/overtime-review/tickets/${adjusting.session_id}/adjust/`
+      : `/hr/overtime-review/${adjusting.id}/adjust/`
+    const ok = await act(`adjust:${adjusting.id}`, () => api.post(url, {
       started_at: values.started_at.format('YYYY-MM-DDTHH:mm:ss'),
       ended_at: values.ended_at.format('YYYY-MM-DDTHH:mm:ss'),
       reason: values.reason,
@@ -293,10 +415,12 @@ export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, 
     if (ok) setAdjusting(null)
   }
 
-  const counts = data?.counts || {}
-  const rows = data?.results || []
-  const canReview = Boolean(data?.can_review)
-  const approvable = rows.filter(bulkApprovable)
+  const submitCancel = async () => {
+    const { reason } = await cancelForm.validateFields()
+    const ok = await act(`cancel:${cancelling.id}`, () => api.post(`/hr/overtime-review/tickets/${cancelling.id}/cancel/`, { reason }),
+      'Đã hủy phiếu OT')
+    if (ok) setCancelling(null)
+  }
 
   const toggle = (id, on) => setSelected((prev) => (on ? [...new Set([...prev, id])] : prev.filter((pk) => pk !== id)))
 
@@ -326,36 +450,36 @@ export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, 
     }
   }
 
+  const cards = REVIEW_MODES.map((item) => ({
+    ...item,
+    value: counts[item.key] ?? 0,
+    suffix: item.key === 'awaiting' ? 'phiếu' : 'lượt',
+  }))
+  const cancelledStarted = cancelling && !['planned'].includes(cancelling.head.session_status)
+  const cancelApproved = cancelling?.members.some((row) => ['approved', 'auto_approved'].includes(row.review_status))
+
   return (
     <div className="ot-review">
+      <StatCards items={cards} activeKey={mode} onItemClick={setMode} loading={loading && !data} />
       <PageToolbar
         left={(
-          <>
-            <Segmented
-              value={mode}
-              onChange={setMode}
-              options={[
-                { value: 'flagged', label: `Quản lý xem lại (${counts.flagged ?? 0})` },
-                { value: 'awaiting', label: `Xin OT chờ duyệt (${counts.awaiting ?? 0})` },
-                { value: 'pending', label: `Chưa duyệt (${counts.pending ?? 0})` },
-                { value: 'all', label: `Tất cả (${counts.all ?? 0})` },
-              ]}
-            />
-            {!isMobile ? (
-              <span className="cov-muted">
-                Không tự duyệt: nhắc lại sau {data?.review_remind_hours ?? 24} giờ, chuyển cấp trên sau {data?.escalate_hours ?? 48} giờ.
-                {counts.open ? ` · ${counts.open} người đang trong phiên OT` : ''}
-              </span>
-            ) : null}
-          </>
-        )}
-        right={(
           <>
             {selectable && canReview && approvable.length ? (
               <Button onClick={() => setSelected(approvable.map((row) => row.id))}>
                 Chọn tất cả có thể duyệt ({approvable.length})
               </Button>
             ) : null}
+            {!isMobile ? (
+              <span className="cov-muted">
+                Không tự duyệt: nhắc sau {data?.review_remind_hours ?? 24} giờ, chuyển cấp trên sau {data?.escalate_hours ?? 48} giờ
+                {counts.open ? ` · ${counts.open} người đang OT` : ''}
+              </span>
+            ) : null}
+          </>
+        )}
+        right={(
+          <>
+            {periodControl}
             <ReloadButton onClick={load} loading={loading} />
           </>
         )}
@@ -374,31 +498,27 @@ export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, 
         </BulkBar>
       ) : null}
       {!canReview && data ? (
-        <Alert type="info" showIcon message="Bạn chỉ xem được. Duyệt / chỉnh giờ OT cần quyền Duyệt OT (hoặc Sửa Chấm công)." />
+        <Alert type="info" showIcon message="Bạn chỉ xem được. Duyệt / chỉnh giờ / hủy phiếu OT cần quyền Duyệt OT (hoặc Sửa Chấm công)." />
       ) : null}
       <Spin spinning={loading && !rows.length}>
-        {rows.length ? (
+        {tickets.length ? (
           <div className="ot-review__list">
-            {rows.map((row) => (
-              <ReviewCard
-                key={row.id}
-                row={row}
+            {tickets.map((ticket) => (
+              <TicketCard
+                key={ticket.id}
+                ticket={ticket}
                 canReview={canReview}
                 busy={busy}
-                onApprove={approve}
-                onReject={(item) => { rejectForm.resetFields(); setRejecting(item) }}
-                onAdjust={openAdjust}
-                onTicket={ticket}
-                selected={selected.includes(row.id)}
-                onSelect={selectable ? toggle : null}
+                isMobile={isMobile}
+                selectable={selectable}
+                selected={selected}
+                onSelect={toggle}
+                actions={actions}
               />
             ))}
           </div>
         ) : (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={mode === 'flagged' ? 'Không có giờ OT nào cần xem trong tháng này' : 'Không có phiên OT nào'}
-          />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={EMPTY_TEXT[mode]} />
         )}
       </Spin>
 
@@ -409,13 +529,46 @@ export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, 
         onOk={submitReject}
         okText="Từ chối"
         okButtonProps={{ danger: true }}
-        cancelText="Hủy"
+        cancelText="Đóng"
         confirmLoading={Boolean(rejecting) && busy === `reject:${rejecting?.id}`}
         destroyOnClose
       >
+        {rejecting?.ticket ? (
+          <Alert type="info" showIcon style={{ marginBottom: 12 }}
+            message={{
+              planned: 'Phiếu chưa bắt đầu: từ chối = hủy phiếu (bỏ cả ô Tăng ca trên lưới), nhân viên không bắt đầu OT được.',
+              open: 'Phiếu đang OT: chỉ gắn cờ «Bị từ chối khi đã bắt đầu» — xử lý giờ từng người sau khi kết thúc.',
+            }[rejecting.session_status] || 'Phiếu đã làm xong: giờ của mọi người còn chờ duyệt bị từ chối (người đã duyệt giữ nguyên).'} />
+        ) : null}
         <Form form={rejectForm} layout="vertical">
           <Form.Item name="note" label="Lý do" rules={[{ required: true, whitespace: true, message: 'Nhập lý do từ chối' }]}>
             <Input.TextArea rows={3} maxLength={500} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={cancelling ? `Hủy phiếu OT — ${cancelling.head.label || ''} · ${dayText(cancelling.head.work_date)}` : 'Hủy phiếu OT'}
+        open={Boolean(cancelling)}
+        onCancel={() => setCancelling(null)}
+        onOk={submitCancel}
+        okText="Hủy phiếu"
+        okButtonProps={{ danger: true }}
+        cancelText="Đóng"
+        confirmLoading={Boolean(cancelling) && busy === `cancel:${cancelling?.id}`}
+        destroyOnClose
+      >
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={cancelledStarted
+            ? `Phiếu bị hủy cho cả ${cancelling.members.length} người${cancelApproved ? ', giờ đã duyệt bị gỡ khỏi Bảng OT' : ''}. Phiếu và nhật ký vẫn lưu để tra soát.`
+            : 'Phiếu chưa bắt đầu: bỏ cả ô Tăng ca trên lưới (nếu có) và báo Telegram cho người liên quan.'}
+        />
+        <Form form={cancelForm} layout="vertical">
+          <Form.Item name="reason" label="Lý do hủy" rules={[{ required: true, whitespace: true, message: 'Nhập lý do hủy' }]}>
+            <Input.TextArea rows={2} maxLength={255} placeholder="Ví dụ: xin nhầm việc, trùng phiếu, không cần ở lại" />
           </Form.Item>
         </Form>
       </Modal>
@@ -426,16 +579,14 @@ export default function OvertimeReviewPanel({ year, month, onChanged, onCounts, 
         onCancel={() => setAdjusting(null)}
         onOk={submitAdjust}
         okText="Lưu"
-        cancelText="Hủy"
+        cancelText="Đóng"
         confirmLoading={Boolean(adjusting) && busy === `adjust:${adjusting?.id}`}
         destroyOnClose
       >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 12 }}
-          message="Giờ gốc (theo ảnh) vẫn giữ trong nhật ký. Sau khi chỉnh, dòng về Chờ duyệt."
-        />
+        <Alert type="info" showIcon style={{ marginBottom: 12 }}
+          message={adjusting?.ticket
+            ? 'Ghi cùng giờ cho mọi người chưa duyệt trong phiếu (người về sớm thì chỉnh riêng từng dòng). Sau khi lưu, các dòng về Chờ duyệt — bấm Duyệt để vào Bảng OT.'
+            : 'Giờ gốc (theo ảnh) vẫn giữ trong nhật ký. Sau khi chỉnh, dòng về Chờ duyệt.'} />
         <Form form={adjustForm} layout="vertical">
           <Form.Item name="started_at" label="Bắt đầu" rules={[{ required: true, message: 'Chọn giờ bắt đầu' }]}>
             <DateTimeField showTime={{ format: 'HH:mm', minuteStep: 5 }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} />

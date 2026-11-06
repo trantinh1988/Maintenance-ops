@@ -24,7 +24,7 @@ export const ORIGIN = {
   session: { label: 'Phiên OT', tone: 'success', hint: 'Giờ vào / ra có ảnh, đã duyệt' },
   schedule: { label: 'Lịch công tác', tone: 'neutral', hint: 'Tự tính từ Lịch công tác (người / việc chưa dùng phiên OT)' },
   manual: { label: 'Chỉnh tay', tone: 'accent', hint: 'Đã chỉnh tay — đồng bộ không ghi đè' },
-  pending: { label: 'Chờ duyệt', tone: 'warning', hint: 'Phiên OT chưa duyệt — chưa cộng vào tổng' },
+  pending: { label: 'Chờ duyệt', tone: 'warning', hint: 'Phiếu OT chưa duyệt hoặc chờ nhân viên xác nhận — chưa cộng vào tổng' },
 }
 
 export const WORK_TYPE_LABEL = {
@@ -52,12 +52,16 @@ export const breakText = (minutes) => {
 /** Lọc theo nhân viên; tính lại tổng của phần đang xem. */
 export function viewBoard(board, employeeId) {
   const employees = (board?.employees || []).filter((item) => !employeeId || item.employee_id === employeeId)
-  const totals = { ot: 0, weekday: 0, rest_day: 0, holiday: 0, night: 0, bonus: 0, count: 0 }
-  const pending = { ot: 0, count: 0 }
+  const totals = {
+    ot: 0, weekday: 0, rest_day: 0, holiday: 0, night: 0, bonus: 0, count: 0,
+    comp_days: 0, comp_used: 0, left_weekday: 0, left_rest_day: 0, left_holiday: 0,
+  }
+  const pending = { ot: 0, count: 0, confirm: 0 }
   employees.forEach((item) => {
     Object.keys(totals).forEach((key) => { totals[key] += item.totals[key] || 0 })
     pending.ot += item.pending.ot || 0
     pending.count += item.pending.count || 0
+    pending.confirm += item.pending.confirm || 0
   })
   return { employees, totals, pending }
 }
@@ -66,3 +70,23 @@ export function viewBoard(board, employeeId) {
 export function flattenRows(employees) {
   return employees.flatMap((item) => item.rows.map((row) => ({ ...row, employee_name: item.name })))
 }
+
+const rateText = (rate) => (rate == null ? 'chưa đặt (dùng hệ số ngày nghỉ)' : String(rate).replace('.', ','))
+
+/**
+ * Câu "cách tính" của tháng cho người xem / kế toán (từ pay_rates của backend — bản ngày 1 + bản đổi giữa tháng).
+ * Ví dụ: "Hệ số: thường × 1,5 · nghỉ × 2 · lễ × 3 · Quy đổi: 1 công bù = 7,5h hệ số 1 = 7,5 ÷ 1,5 = 5h OT ngày thường".
+ */
+export function payLegend(payRates) {
+  return (payRates || []).map((pay, index) => {
+    const head = index ? `Từ ${dayjs(pay.from).format('DD/MM')}: ` : ''
+    const rates = `Hệ số: thường × ${rateText(pay.weekday_rate)} · nghỉ × ${rateText(pay.rest_day_rate)} · lễ × ${rateText(pay.holiday_rate)}`
+    const convert = pay.convert_enabled
+      ? `Quy đổi: 1 công bù = ${hoursText(pay.convert_threshold_minutes)}h hệ số 1 = ${hoursText(pay.convert_threshold_minutes)} ÷ ${rateText(pay.weekday_rate)} = ${hoursText(Math.round(pay.convert_threshold_minutes / (pay.weekday_rate || 1)))}h OT ngày thường; giờ còn lại giữ hệ số; chưa đủ = OT thường; ngày nghỉ / lễ không quy đổi`
+      : 'Quy đổi ra công: tắt — toàn bộ giờ OT giữ theo hệ số, tính công tác phí'
+    return `${head}${rates} · ${convert}`
+  })
+}
+
+/** Công bù: 1 → "1"; 0 → "–". */
+export const daysText = (days, empty = '–') => (days ? String(days) : empty)

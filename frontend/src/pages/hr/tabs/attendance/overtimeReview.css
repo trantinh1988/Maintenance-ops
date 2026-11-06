@@ -15,11 +15,84 @@
   background: var(--app-surface);
 }
 
+.ot-review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ot-review__card.is-flagged {
+  border-left: 3px solid var(--app-warning);
+}
+
 .ot-review__head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
+}
+
+.ot-review__title {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.ot-review__sep {
+  margin: 0 6px;
+  color: var(--app-text-secondary);
+}
+
+.ot-review__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.ot-review__window {
+  white-space: nowrap;
+}
+
+.ot-review__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.ot-review__more .ot-review__log {
+  flex: 1 1 320px;
+}
+
+.ot-review__members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ot-review__members li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--app-border);
+}
+
+.ot-review__member-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ot-review__hours {
+  margin-left: auto;
+  font-weight: 700;
+}
+
+.ot-review__cancel {
+  margin-left: auto;
 }
 
 .ot-review__tags {
@@ -188,4 +261,14 @@
 
 .ot-review__pick {
   margin-right: 8px;
+}
+
+.ot-board__legend {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  font-size: 12px;
+  line-height: 1.6;
 }

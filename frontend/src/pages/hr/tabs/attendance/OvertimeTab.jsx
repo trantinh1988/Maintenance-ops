@@ -21,9 +21,7 @@ import api from '../../../../utils/api'
 import useIsMobile from '../../../../hooks/useIsMobile'
 import { ExportMenu, PageToolbar, ReloadButton, StatCards, StatusTag } from '../../../../components/ui'
 import {
-  formatOtPreviewLabel,
   OVERNIGHT_RANGE_HINT,
-  previewOtHours,
   toTimeRangeValue,
 } from '../../../../utils/sundayOvertimeUtils'
 import { OT_WORK_TYPE_COLOR } from './constants'
@@ -34,7 +32,9 @@ import {
   WORK_TYPE_LABEL,
   breakText,
   dayText,
+  daysText,
   hoursText,
+  payLegend,
   periodText,
   viewBoard,
 } from './overtimeBoardModel'
@@ -50,7 +50,9 @@ function OriginTag({ row }) {
   const origin = ORIGIN[row.origin] || ORIGIN.schedule
   return (
     <Tooltip title={origin.hint}>
-      <StatusTag tone={row.flagged ? 'danger' : origin.tone}>{row.flagged ? 'Cần xem' : origin.label}</StatusTag>
+      <StatusTag tone={row.flagged ? 'danger' : origin.tone}>
+        {row.flagged ? 'Cần xem' : (row.review_status === 'awaiting_confirm' ? 'Chờ NV xác nhận' : origin.label)}
+      </StatusTag>
     </Tooltip>
   )
 }
@@ -75,6 +77,7 @@ function DetailRows({ rows, actions, isMobile }) {
               {row.break_minutes ? ` · nghỉ ${breakText(row.break_minutes)}` : ''}
               {row.night_minutes ? ` · đêm ${hoursText(row.night_minutes)}` : ''}
             </div>
+            {row.conversion?.note ? <div className="cov-muted">Quy đổi: {row.conversion.note}</div> : null}
             {row.note ? <div className="cov-muted">{row.note}</div> : null}
             {actions(row)}
           </li>
@@ -110,6 +113,23 @@ function DetailRows({ rows, actions, isMobile }) {
       title: <span title="Giờ bù lên mức tối thiểu gọi ra (B1, B3 phải đến công trình khác) — đã gồm trong Giờ OT">Bù</span>,
       key: 'bonus', width: 56, align: 'right', render: (_, row) => hoursText(row.bonus_minutes),
     },
+    {
+      title: <span title="Công bù đổi được và giờ OT còn lại (vẫn theo hệ số của loại ngày)">Quy đổi</span>,
+      key: 'paid', width: 120, align: 'right',
+      render: (_, row) => {
+        const conv = row.conversion
+        const left = conv ? conv.left.weekday + conv.left.rest_day + conv.left.holiday : 0
+        return (
+          <Tooltip title={conv?.note}>
+            <span className={row.origin === 'pending' ? 'cov-muted' : ''}>
+              {conv?.comp_days ? <b>{conv.comp_days} công · </b> : null}
+              còn {hoursText(left, '0')}h
+            </span>
+          </Tooltip>
+        )
+      },
+    },
+    { title: 'Cách tính', key: 'conv', width: 260, ellipsis: true, render: (_, row) => <Tooltip title={row.conversion?.note}>{row.conversion?.note || '–'}</Tooltip> },
     { title: 'Nguồn', key: 'origin', width: 110, render: (_, row) => <OriginTag row={row} /> },
     { title: 'Ghi chú', dataIndex: 'note', key: 'note', ellipsis: true, render: (text) => text || '–' },
     { title: '', key: 'actions', width: 72, align: 'center', render: (_, row) => actions(row) },
@@ -122,7 +142,7 @@ function DetailRows({ rows, actions, isMobile }) {
       dataSource={rows}
       columns={columns}
       rowClassName={(row) => (row.origin === 'pending' ? 'ot-board__pending' : '')}
-      scroll={{ x: 1000 }}
+      scroll={{ x: 1350 }}
     />
   )
 }
@@ -152,15 +172,6 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
   onChangedRef.current = onChanged
   const monthPad = String(month).padStart(2, '0')
   const monthLabel = `${monthPad}/${year}`
-
-  const watchRange = Form.useWatch('overtimeTimeRange', form)
-  const watchBreak = Form.useWatch('breakMinutes', form)
-  const preview = useMemo(() => {
-    const [from, to] = watchRange || []
-    if (!from || !to) return null
-    const result = previewOtHours({ timeFrom: from, timeTo: to, breakMode: 'manual', breakMinutes: watchBreak, isOffDay: false })
-    return result.grossHours ? result : null
-  }, [watchRange, watchBreak])
 
   const fetchBoard = useCallback(async () => {
     setLoading(true)
@@ -284,7 +295,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
 
   const exportExcel = async () => {
     try {
-      await exportBoardExcel({ ...visible, monthLabel, fileName: `NgoaiGio_OT_T${monthPad}_${year}.xlsx` })
+      await exportBoardExcel({ ...visible, monthLabel, payRates: board?.pay_rates, fileName: `NgoaiGio_OT_T${monthPad}_${year}.xlsx` })
       message.success('Đã xuất Excel')
     } catch (err) {
       console.error(err)
@@ -293,7 +304,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
   }
 
   const exportPdf = () => {
-    if (!printBoard({ ...visible, monthLabel })) message.error('Trình duyệt chặn cửa sổ in')
+    if (!printBoard({ ...visible, monthLabel, payRates: board?.pay_rates })) message.error('Trình duyệt chặn cửa sổ in')
   }
 
   const flagged = reviewCounts?.flagged || 0
@@ -310,9 +321,22 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
     { key: 'weekday', label: 'Ngày thường', value: hoursText(totals.weekday, '0'), suffix: 'giờ', tone: 'neutral' },
     { key: 'rest_day', label: 'Ngày nghỉ', value: hoursText(totals.rest_day, '0'), suffix: 'giờ', tone: 'warning' },
     { key: 'holiday', label: 'Ngày lễ', value: hoursText(totals.holiday, '0'), suffix: 'giờ', tone: 'danger' },
+    { key: 'comp_days', label: 'Công bù', value: daysText(totals.comp_days, '0'), suffix: 'công', tone: 'success', hint: 'Quy đổi OT ngày thường' },
+    {
+      key: 'left', label: 'OT còn lại', suffix: 'giờ', tone: 'info',
+      value: hoursText(totals.left_weekday + totals.left_rest_day + totals.left_holiday, '0'),
+      hint: `thường ${hoursText(totals.left_weekday, '0')} · nghỉ ${hoursText(totals.left_rest_day, '0')} · lễ ${hoursText(totals.left_holiday, '0')}`,
+    },
     { key: 'night', label: 'Trong đó đêm', value: hoursText(totals.night, '0'), suffix: 'giờ', tone: 'accent', hint: '22:00–06:00' },
     { key: 'pending', label: 'Chờ duyệt', value: hoursText(pending.ot, '0'), suffix: 'giờ', tone: 'warning', hint: `${pending.count} lượt · chưa cộng` },
   ]
+
+  // Hệ số hiện ở tiêu đề cột lấy theo bản đầu tháng (đổi giữa tháng: xem dòng Cách tính / ghi chú từng dòng)
+  const rateLabel = (key) => {
+    const pay = board?.pay_rates?.[0]
+    const value = pay?.[key] ?? (key === 'holiday_rate' ? pay?.rest_day_rate : null)
+    return value == null ? '?' : String(value).replace('.', ',')
+  }
 
   const columns = [
     {
@@ -327,18 +351,40 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
     { title: 'Ngày thường', key: 'weekday', width: 100, align: 'right', render: (_, item) => hoursText(item.totals.weekday) },
     { title: 'Ngày nghỉ', key: 'rest', width: 96, align: 'right', render: (_, item) => hoursText(item.totals.rest_day) },
     { title: 'Ngày lễ', key: 'holiday', width: 84, align: 'right', render: (_, item) => hoursText(item.totals.holiday) },
-    { title: 'Tổng giờ OT', key: 'ot', width: 104, align: 'right', render: (_, item) => <b>{hoursText(item.totals.ot, '0')}</b> },
+    {
+      title: <span title="= Ngày thường + Ngày nghỉ + Ngày lễ + Giờ bù tối thiểu (chỉ giờ đã duyệt)">Tổng giờ OT</span>,
+      key: 'ot', width: 104, align: 'right', render: (_, item) => <b>{hoursText(item.totals.ot, '0')}</b>,
+    },
+    {
+      title: <span title="Số công bù từ OT ngày thường đủ tỉ lệ quy đổi (cộng ngày công, không trừ ngày nghỉ)">Công bù</span>,
+      key: 'comp', width: 84, align: 'right', render: (_, item) => daysText(item.totals.comp_days),
+    },
+    {
+      title: <span title="Giờ OT thực làm còn lại sau khi đổi công bù — mỗi cột giữ hệ số của loại ngày, kế toán tính tiền theo các cột này">OT còn lại (theo hệ số)</span>,
+      key: 'left',
+      children: [
+        { title: `Thường ×${rateLabel('weekday_rate')}`, key: 'lw', width: 92, align: 'right', render: (_, item) => <b>{hoursText(item.totals.left_weekday)}</b> },
+        { title: `Nghỉ ×${rateLabel('rest_day_rate')}`, key: 'lr', width: 84, align: 'right', render: (_, item) => <b>{hoursText(item.totals.left_rest_day)}</b> },
+        { title: `Lễ ×${rateLabel('holiday_rate')}`, key: 'lh', width: 76, align: 'right', render: (_, item) => <b>{hoursText(item.totals.left_holiday)}</b> },
+      ],
+    },
     { title: 'Trong đó đêm', key: 'night', width: 104, align: 'right', render: (_, item) => hoursText(item.totals.night) },
     {
       title: <span title="Giờ bù lên mức tối thiểu gọi ra — đã gồm trong Tổng giờ OT">Giờ bù tối thiểu</span>,
       key: 'bonus', width: 120, align: 'right', render: (_, item) => hoursText(item.totals.bonus),
     },
-    { title: 'Lượt', key: 'count', width: 64, align: 'right', render: (_, item) => item.totals.count || '–' },
     {
-      title: 'Chờ duyệt', key: 'pending', width: 100, align: 'right',
-      render: (_, item) => (item.pending.count
-        ? <StatusTag tone="warning">{hoursText(item.pending.ot, '0')} giờ</StatusTag>
-        : '–'),
+      title: <span title="Số lần OT đã tính (mỗi phiếu OT / mỗi dòng từ Lịch công tác là một lượt)">Lượt</span>,
+      key: 'count', width: 64, align: 'right', render: (_, item) => item.totals.count || '–',
+    },
+    {
+      title: <span title="Phiếu đã làm xong nhưng chưa duyệt (hoặc chờ nhân viên xác nhận) — chưa cộng vào Tổng giờ OT">Chờ duyệt</span>,
+      key: 'pending', width: 100, align: 'right',
+      render: (_, item) => (item.pending.count ? (
+        <Tooltip title={item.pending.confirm ? `${item.pending.confirm} lượt chờ nhân viên xác nhận, ${item.pending.count - item.pending.confirm} lượt chờ quản lý duyệt` : 'Chờ quản lý duyệt'}>
+          <StatusTag tone="warning">{hoursText(item.pending.ot, '0')} giờ</StatusTag>
+        </Tooltip>
+      ) : '–'),
     },
   ]
 
@@ -350,6 +396,12 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
         loading={loading && !board}
         onItemClick={(key) => { if (key === 'pending') navigate(reviewPath) }}
       />
+      {board?.pay_rates?.length ? (
+        <div className="ot-board__legend cov-muted">
+          {payLegend(board.pay_rates).map((line) => <div key={line}>{line}</div>)}
+          <div>Giờ OT tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00). <Link to="/hr/ot-settings?tab=pay">Sửa hệ số / quy đổi</Link></div>
+        </div>
+      ) : null}
       <PageToolbar
         left={(
           <>
@@ -402,6 +454,8 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
                   <div className="cov-muted">
                     Thường {hoursText(item.totals.weekday, '0')} · Nghỉ {hoursText(item.totals.rest_day, '0')} · Lễ {hoursText(item.totals.holiday, '0')}
                     {item.totals.night ? ` · Đêm ${hoursText(item.totals.night)}` : ''}
+                    {item.totals.comp_days ? ` · ${item.totals.comp_days} công bù` : ''}
+                    {` · Còn ${hoursText(item.totals.left_weekday + item.totals.left_rest_day + item.totals.left_holiday, '0')} giờ OT`}
                     {item.pending.count ? ` · Chờ duyệt ${hoursText(item.pending.ot)}` : ''}
                   </div>
                   {open ? <DetailRows rows={item.rows} actions={rowActions} isMobile /> : null}
@@ -426,7 +480,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
             expandedRowRender: (item) => <DetailRows rows={item.rows} actions={rowActions} isMobile={false} />,
             expandRowByClick: true,
           }}
-          scroll={{ x: 960 }}
+          scroll={{ x: 1320 }}
           locale={{ emptyText: <Empty description="Không có OT trong tháng" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
         />
       )}
@@ -446,7 +500,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="Lưu sẽ khóa dòng này — đồng bộ từ Lịch công tác không ghi đè. Dùng «Bỏ khóa» để lấy lại theo lịch."
+          message="Giờ OT tính như phiếu OT theo Cài đặt OT: ngày thường chỉ phần ngoài giờ hành chính (từ 17:00) và bỏ nghỉ trưa; ngày nghỉ / lễ tính cả khoảng. Phút nghỉ dưới đây trừ thêm. Lưu sẽ khóa dòng — đồng bộ từ Lịch công tác không ghi đè; «Bỏ khóa» để lấy lại theo lịch."
         />
         <Form form={form} layout="vertical">
           <Form.Item
@@ -468,7 +522,6 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
           <Form.Item label="Ghi chú" name="note">
             <Input.TextArea rows={2} maxLength={500} showCount />
           </Form.Item>
-          {preview ? <Alert type="success" showIcon message={formatOtPreviewLabel(preview, { prefix: 'Số giờ OT', fractionDigits: 1 })} /> : null}
         </Form>
       </Modal>
     </>
