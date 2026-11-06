@@ -94,7 +94,8 @@ services:
       NO_PROXY: mysql,redis,backend,localhost,127.0.0.1
       DJANGO_DEBUG: "false"
       USE_PYMYSQL: "false"
-      DEFAULT_ADMIN_PASSWORD: "Admin123"
+      # Chỉ dùng khi tạo admin lần đầu (DB mới) hoặc `ensure_default_admin --reset-password`
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin123}
       WEB_CONCURRENCY: "4"
       GUNICORN_WORKER_CLASS: "sync"
       GUNICORN_MAX_REQUESTS: "2000"
