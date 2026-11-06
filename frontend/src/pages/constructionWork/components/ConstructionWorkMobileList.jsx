@@ -2,13 +2,13 @@ import { useMemo } from 'react'
 import {
   Button,
   Card,
-  Progress,
   Popconfirm,
   Space,
   Tag,
   Tooltip,
   Typography,
 } from 'antd'
+import StepProgress from '../../../components/workQueue/StepProgress'
 import {
   CheckOutlined,
   DeleteOutlined,
@@ -31,9 +31,10 @@ import {
   getConstructionStatusAdvanceMeta,
   getConstructionStatusColor,
   getConstructionStatusLabel,
-  getConstructionTimelineColor,
-  getConstructionTimelineProgress,
   getConstructionTimelineTooltip,
+  CONSTRUCTION_STEPS,
+  constructionStep,
+  constructionStepCaption,
   getConstructionDueInfo,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { StatusTag } from '../../../components/ui'
@@ -173,14 +174,7 @@ const MobileConstructionWorkCard = ({
   onOpenDocuments,
 }) => {
   const statusColor = CONSTRUCTION_STATUS_BORDER_COLORS[work.status] || '#d9d9d9'
-  const percent = getConstructionTimelineProgress(
-    work.start_date,
-    work.end_date,
-    work.status,
-    work.excluded_dates,
-    work.daily_staffing
-  )
-  const strokeColor = getConstructionTimelineColor(work.start_date, work.end_date, work.status)
+  const step = constructionStep(work)
   const timelineTip = getConstructionTimelineTooltip(
     work.start_date,
     work.end_date,
@@ -207,12 +201,14 @@ const MobileConstructionWorkCard = ({
             {work.name || '—'}
           </Text>
         </Space>
-        <Tag
-          color={getConstructionStatusColor(work.status)}
-          style={{ margin: 0, fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px', flexShrink: 0 }}
-        >
-          {getConstructionStatusLabel(work.status)}
-        </Tag>
+        {step < 0 && (
+          <Tag
+            color={getConstructionStatusColor(work.status)}
+            style={{ margin: 0, fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px', flexShrink: 0 }}
+          >
+            {getConstructionStatusLabel(work.status)}
+          </Tag>
+        )}
         <DueBadge work={work} />
       </div>
 
@@ -241,9 +237,10 @@ const MobileConstructionWorkCard = ({
             <Text type="secondary" style={{ fontSize: 11 }}>
               {startLabel || '—'} → {endLabel || '—'}
             </Text>
-            <Text style={{ fontSize: 12, fontWeight: 700, color: strokeColor }}>{percent}%</Text>
           </div>
-          <Progress percent={percent} size="small" showInfo={false} strokeColor={strokeColor} />
+          {step >= 0 && (
+            <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
+          )}
         </div>
       </Tooltip>
 
@@ -297,14 +294,7 @@ const MobileConstructionWorkListRow = ({
   onOpenDocuments,
 }) => {
   const statusColor = CONSTRUCTION_STATUS_BORDER_COLORS[work.status] || '#d9d9d9'
-  const percent = getConstructionTimelineProgress(
-    work.start_date,
-    work.end_date,
-    work.status,
-    work.excluded_dates,
-    work.daily_staffing
-  )
-  const strokeColor = getConstructionTimelineColor(work.start_date, work.end_date, work.status)
+  const step = constructionStep(work)
   const startShort = formatMetaDate(work.start_date)
   const endShort = formatMetaDate(work.end_date, true)
   const employeeNames = collectEmployeeNames(work, users)
@@ -316,26 +306,27 @@ const MobileConstructionWorkListRow = ({
           <Text type="secondary" style={{ fontSize: 10, flexShrink: 0 }}>
             {work.name || '—'}
           </Text>
-          <Tag
-            color={getConstructionStatusColor(work.status)}
-            style={{ margin: 0, fontSize: 10, borderRadius: 999, padding: '0 5px', flexShrink: 0 }}
-          >
-            {getConstructionStatusLabel(work.status)}
-          </Tag>
+          {step < 0 && (
+            <Tag
+              color={getConstructionStatusColor(work.status)}
+              style={{ margin: 0, fontSize: 10, borderRadius: 999, padding: '0 5px', flexShrink: 0 }}
+            >
+              {getConstructionStatusLabel(work.status)}
+            </Tag>
+          )}
           <DueBadge work={work} />
         </div>
         <div className="cw-mobile-row-title" onClick={() => onView(work)}>
           <HomeOutlined style={{ color: '#1677ff', marginRight: 4, fontSize: 12 }} />
           {work.building_name || 'Chưa có công trình'}
         </div>
-        <div className="cw-mobile-row-progress">
-          <div style={{ flex: 1 }}>
-            <Progress percent={percent} size="small" showInfo={false} strokeColor={strokeColor} />
+        {step >= 0 && (
+          <div className="cw-mobile-row-progress">
+            <div style={{ flex: 1 }}>
+              <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
+            </div>
           </div>
-          <Text style={{ fontSize: 11, fontWeight: 700, color: strokeColor, flexShrink: 0 }}>
-            {percent}%
-          </Text>
-        </div>
+        )}
         <div className="cw-mobile-row-meta">
           <span>
             {startShort || '—'} → {endShort || '—'}

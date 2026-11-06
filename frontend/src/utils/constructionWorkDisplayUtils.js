@@ -383,3 +383,41 @@ export function getConstructionDueInfo(work) {
   if (days <= 2) return { kind: 'due_soon', days, label: `Còn ${days} ngày`, tone: 'warning' }
   return { kind: 'ok', days, label: `Còn ${days} ngày`, tone: 'neutral' }
 }
+
+/* ── Quy trình 4 bước (danh sách, mobile, xem chi tiết, form) — chỉ hiển thị, suy từ trạng thái + lưới ── */
+
+export const CONSTRUCTION_STEPS = ['Lên lịch', 'Có người làm', 'Đang thi công', 'Hoàn thành']
+
+/**
+ * Chờ thực hiện chưa có ai trên lưới 0 · Chờ thực hiện đã có người 1 · Đang làm 2 · Hoàn thành 3.
+ * Bước 3 theo trạng thái (đã bắt đầu thật), không theo ngày — tới ngày mà chưa bắt đầu đã có nhãn "Trễ bắt đầu".
+ * Đã hủy: -1 (không hiện thanh bước).
+ */
+export function constructionStepFromParts({ status, hasStaff }) {
+  if (status === 'cancelled') return -1
+  if (status === 'completed') return 3
+  if (status === 'in_progress') return 2
+  return hasStaff ? 1 : 0
+}
+
+export function constructionHasStaff(record) {
+  return collectEmployeeNames(record).length > 0 || getAssignedStaffingDates(record?.daily_staffing).length > 0
+}
+
+export function constructionStep(record) {
+  return constructionStepFromParts({ status: record?.status, hasStaff: constructionHasStaff(record) })
+}
+
+export function constructionStepCaption(step) {
+  return step < 0 ? 'Đã hủy' : `Bước ${step + 1}/${CONSTRUCTION_STEPS.length} · ${CONSTRUCTION_STEPS[step]}`
+}
+
+/** Việc cần làm tiếp ở bước hiện tại (form + tooltip) */
+export function constructionStepNote({ status, hasStaff, startDate }) {
+  if (status === 'cancelled' || status === 'completed') return null
+  const started = startDate && !dayjs(startDate).startOf('day').isAfter(dayjs().startOf('day'))
+  if (status === 'pending' && !hasStaff) return 'Xếp người vào lưới phân công để sang Có người làm'
+  if (status === 'pending') return started ? 'Đã tới ngày bắt đầu — chuyển sang Đang làm khi bắt đầu thi công' : 'Chuyển sang Đang làm khi bắt đầu thi công'
+  if (!hasStaff) return 'Đang thi công nhưng lưới chưa có người'
+  return null
+}

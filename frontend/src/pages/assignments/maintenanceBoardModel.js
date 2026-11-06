@@ -318,3 +318,44 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
 
   return list.filter((building) => building.systems.length > 0)
 }
+
+/* ── Bố cục Danh sách + chi tiết (MaintenanceSiteBoard) — chỉ hiển thị, dựa trên groupMaintenanceBoard ── */
+
+/** Tông hiện tại của một hệ: đang làm nếu có việc đang làm, không thì tông của mốc mới nhất */
+export const systemCurrentTone = (system) => {
+  if (system.activeCount > 0) return 'in_progress'
+  const last = system.items[system.items.length - 1]
+  return last ? (last.roundTone || taskStatusKey(last.status)) : 'pending'
+}
+
+/**
+ * Ma trận Hệ thống × Đợt của một công trình (kỳ hợp đồng hiện tại — items đã qua decorateRounds).
+ * Cột = các số đợt có việc (tăng dần) + "Chưa gắn đợt" nếu có; một ô có thể có nhiều việc.
+ */
+export const buildSiteMatrix = (building) => {
+  const dots = new Set()
+  let hasNoDot = false
+  building.systems.forEach((system) => system.items.forEach((item) => {
+    const dot = dotValue(item.so_thu_tu_dot)
+    if (Number.isFinite(dot)) dots.add(dot)
+    else hasNoDot = true
+  }))
+  const columns = [...dots].sort((a, b) => a - b).map((dot) => ({ key: `d${dot}`, label: `Đợt ${dot}` }))
+  if (hasNoDot) columns.push({ key: 'none', label: 'Chưa gắn đợt' })
+  const rows = building.systems.map((system) => {
+    const cells = {}
+    system.items.forEach((item) => {
+      const dot = dotValue(item.so_thu_tu_dot)
+      const key = Number.isFinite(dot) ? `d${dot}` : 'none'
+      ;(cells[key] = cells[key] || []).push(item)
+    })
+    return { key: system.key, systemName: system.systemName, activeCount: system.activeCount, cells }
+  })
+  return { columns, rows }
+}
+
+/** Ngày ngắn trên ô ma trận */
+export const shortTaskDate = (record) => {
+  const d = record?.execution_date && dayjs(record.execution_date).isValid() ? dayjs(record.execution_date) : null
+  return d ? d.format('DD/MM') : '—'
+}

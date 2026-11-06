@@ -230,3 +230,148 @@
   font-size: 12px;
   font-weight: 600;
 }
+
+/* ── Layout mới Điều phối bảo trì (components/workQueue) ── */
+.dispatch-page-top {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.dispatch-page-top .dispatch-attention-alert.ant-alert {
+  margin: 0;
+}
+
+/* Hàng đợi + cột chi tiết cạnh nhau (≥ 1200px) */
+.dispatch-queue-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.dispatch-queue-layout > .wqp-queue {
+  flex: 1 1 640px;
+}
+
+.dispatch-filter-note {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ── Drawer Chi tiết phân công ── */
+.assignments-detail-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.assignments-detail-title-main {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.assignments-detail-title-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--app-text-secondary);
+}
+
+.assignments-detail-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.assignments-detail-status .ant-tag {
+  margin-inline-end: 0;
+}
+
+.assignments-detail-steps {
+  margin-bottom: 14px;
+}
+
+.assignments-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.assignments-detail-wide {
+  grid-column: 1 / -1;
+}
+
+.assignments-detail-label {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.assignments-detail-value {
+  font-weight: 600;
+}
+
+.assignments-detail-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.assignments-detail-thumb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+}
+
+.assignments-detail-thumb-remove.ant-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  min-width: 20px;
+  height: 20px;
+  padding: 0;
+}
+
+.assignments-detail-thumb-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-layout);
+  border: 1px dashed var(--app-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+@media (max-width: 575px) {
+  .assignments-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Form Thêm / Sửa phân công: thanh 4 bước ở đầu drawer */
+.assignment-form-steps {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.assignment-form-steps-caption {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.assignment-form-steps-caption strong {
+  color: var(--app-text);
+  font-weight: 600;
+}

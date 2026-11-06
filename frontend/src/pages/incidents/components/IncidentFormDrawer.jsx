@@ -8,9 +8,9 @@ import {
   Input,
   Radio,
   Row,
+  Segmented,
   Select,
   Space,
-  Steps,
   Tag,
   Typography,
   Upload,
@@ -25,8 +25,6 @@ const EXECUTION_MODE_OPTIONS = [
 import {
   SaveOutlined,
   ArrowRightOutlined,
-  PrinterOutlined,
-  FileExcelOutlined,
   FilePdfOutlined,
   UploadOutlined,
   CheckCircleOutlined,
@@ -42,7 +40,9 @@ import {
 } from '../../../constants/incidentRepairLabels'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from '../../assignments/components/staffingGridParts'
-import { DateTimeField, FormDrawerFooter, FormSection } from '../../../components/ui'
+import { DateTimeField, ExportMenu, FormDrawerFooter, FormSection } from '../../../components/ui'
+import StepProgress from '../../../components/workQueue/StepProgress'
+import { INCIDENT_STEPS, incidentStep } from '../incidentQueueModel'
 import {
   enumerateTaskDates,
   gridToDaysPayload,
@@ -61,7 +61,6 @@ import { printIncidentDetail, exportIncidentDetailExcel } from '../exportHelpers
 import { openIncidentConfirmationPdf } from '../openConfirmationPdf'
 import {
   INCIDENT_STATUS_STEP,
-  INCIDENT_STEP_TITLES,
   PRIORITY_OPTIONS,
   buildIncidentPayload,
   digitsOnlyPhone,
@@ -125,6 +124,7 @@ export default function IncidentFormDrawer({
   const executionEnd = Form.useWatch('execution_end', form)
   const leaderId = Form.useWatch('leader_id', form)
   const selectedSiteKey = Form.useWatch('site_key', form)
+  const assignStatus = Form.useWatch('assign_status', form)
 
   const isCreate = !currentIncident?.id
   const status = currentIncident?.status || 'open'
@@ -218,9 +218,23 @@ export default function IncidentFormDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, executionStart, executionEnd])
 
-  const stepItems = useMemo(
-    () => INCIDENT_STEP_TITLES.map((title) => ({ title })),
-    [],
+  // Tiến độ (4 bước như hàng đợi, theo trạng thái đã lưu) tách khỏi việc chọn khối để sửa
+  const currentStep = isCreate ? 0 : incidentStep(status)
+  // Bước sau khi bấm lưu ở khối đang mở (chỉ để nhắc, không đổi luật lưu)
+  const previewStep = isCreate || isCompleted
+    ? currentStep
+    : activeStep === 1
+      ? (assignStatus === 'in_progress' ? 2 : 1)
+      : activeStep === 2 ? 3 : currentStep
+  const stepCaption = (step) => `Bước ${step + 1}/${INCIDENT_STEPS.length} · ${INCIDENT_STEPS[step]}`
+  const sectionOptions = useMemo(
+    () => ['Thông tin', 'Phân công', 'Kết quả'].map((label, index) => ({
+      label: `${index + 1}. ${label}`,
+      value: index,
+      // Chỉ mở khối đã tới (cùng luật cũ: step <= workflowStep), kể cả khối vừa chuyển sang sau khi lưu
+      disabled: isCreate ? index > 0 : index > Math.max(workflowStep, activeStep),
+    })),
+    [isCreate, workflowStep, activeStep],
   )
 
   const siteOptions = useMemo(() => {
@@ -418,7 +432,7 @@ export default function IncidentFormDrawer({
   const titleNode = (
     <Space wrap>
       <span>{isCreate ? 'Ghi nhận sự cố mới' : (currentIncident?.title || 'Sửa sự cố')}</span>
-      {!isCreate && (
+      {status === 'closed' && (
         <Tag color={colorIncidentStatus(status)}>{labelIncidentStatus(status)}</Tag>
       )}
     </Space>
@@ -501,42 +515,39 @@ export default function IncidentFormDrawer({
       footer={footer}
       extra={
         currentIncident?.id ? (
-          <Space>
-            <Button
-              size="small"
-              icon={<PrinterOutlined />}
-              onClick={() => printIncidentDetail(currentIncident)}
-            >
-              In
-            </Button>
-            <Button
-              size="small"
-              icon={<FileExcelOutlined />}
-              onClick={() => exportIncidentDetailExcel(currentIncident)}
-            >
-              Excel
-            </Button>
-            <Button
-              size="small"
-              icon={<FilePdfOutlined />}
-              onClick={() => printIncidentDetail(currentIncident)}
-            >
-              PDF
-            </Button>
-          </Space>
+          <ExportMenu
+            items={[
+              { key: 'excel', label: 'Xuất Excel', onClick: () => exportIncidentDetailExcel(currentIncident) },
+              { key: 'pdf', label: 'Xuất PDF', onClick: () => printIncidentDetail(currentIncident) },
+              { key: 'print', label: 'In', onClick: () => printIncidentDetail(currentIncident) },
+            ]}
+          />
         ) : null
       }
     >
       <Spin spinning={loadingDetail || saving}>
-        <Steps
-          size="small"
-          current={Math.min(activeStep, 2)}
-          items={stepItems}
-          style={{ marginBottom: 20 }}
-          onChange={(step) => {
-            if (step <= workflowStep) setActiveStep(step)
-          }}
-        />
+        <div className="incident-form-steps">
+          <StepProgress steps={INCIDENT_STEPS} current={currentStep} showLabels />
+          <div className="incident-form-steps-caption">
+            {isCreate ? (
+              <strong>Khi lưu: {stepCaption(0)}</strong>
+            ) : (
+              <>
+                <strong>Hiện tại: {stepCaption(currentStep)}</strong>
+                {canEdit && previewStep !== currentStep && <span> → Khi lưu: {stepCaption(previewStep)}</span>}
+              </>
+            )}
+          </div>
+          {!isCreate && (
+            <Segmented
+              block
+              className="incident-form-sections"
+              value={activeStep}
+              onChange={setActiveStep}
+              options={sectionOptions}
+            />
+          )}
+        </div>
 
         <Form form={form} layout="vertical" className="incident-form" disabled={!canEdit}>
           {activeStep === 0 && (

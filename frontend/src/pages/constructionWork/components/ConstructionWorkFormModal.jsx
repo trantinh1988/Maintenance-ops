@@ -10,7 +10,14 @@ import { useAuthStore } from '../../../store/authStore'
 import api, { getResponseObject } from '../../../utils/api'
 import { useStaffingBusy } from '../../assignments/useStaffingBusy'
 import { enumerateTaskDates, unionUserIdsFromChecked } from '../../assignments/staffingUtils'
-import { constructionStatusOptionsFor } from '../../../utils/constructionWorkDisplayUtils'
+import {
+  CONSTRUCTION_STEPS,
+  constructionStatusOptionsFor,
+  constructionStepCaption,
+  constructionStepFromParts,
+  constructionStepNote,
+} from '../../../utils/constructionWorkDisplayUtils'
+import StepProgress from '../../../components/workQueue/StepProgress'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -273,6 +280,21 @@ const ConstructionWorkFormModal = ({
       }
     >
       <Form form={form} layout="vertical" size="small" onFinish={handleFinish}>
+        {(() => {
+          // Quy trình 4 bước (cùng danh sách): theo Trạng thái đang chọn + người trên lưới
+          const parts = { status: watchedStatus || 'pending', hasStaff: poolUserIds.length > 0, startDate: watchedStartDate }
+          const step = constructionStepFromParts(parts)
+          const note = constructionStepNote(parts)
+          return (
+            <div className="cw-form-steps">
+              {step >= 0 && <StepProgress steps={CONSTRUCTION_STEPS} current={step} showLabels />}
+              <div className="cw-form-steps-caption">
+                <strong>Khi lưu: {constructionStepCaption(step)}</strong>
+                {note && <span> — {note}</span>}
+              </div>
+            </div>
+          )
+        })()}
         <FormSection step={1} title="Thông tin hạng mục">
           <Row gutter={12}>
             <Col span={colSpan}>

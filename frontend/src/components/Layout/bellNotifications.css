@@ -12,6 +12,14 @@
   max-height: min(520px, calc(100vh - 96px));
 }
 
+/* Mobile: popover căn mép phải theo nút chuông (bên phải còn avatar) nên bảng rộng gần hết màn hình
+   bị đẩy tràn mép trái. Ghim bảng cách đều hai mép màn hình 12px (ghi đè left inline của antd). */
+.bell-popover.is-mobile {
+  left: 12px !important;
+  right: auto !important;
+  max-width: calc(100vw - 24px);
+}
+
 .bell-popover.is-mobile .bell-panel {
   width: calc(100vw - 24px);
   max-height: calc(100vh - 96px - var(--app-bottom-nav-h, 0px));

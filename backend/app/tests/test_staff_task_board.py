@@ -52,13 +52,16 @@ class StaffTaskBoardTests(TestCase):
 
     def test_closed_tasks_newest_first_and_closed_from(self):
         now = timezone.now()
+        # Phiếu nguồn phải tồn tại: việc của phiếu đã xóa bị dọn khi đồng bộ.
+        old_src = ConstructionWork.objects.create(name=f'Cũ {self.suffix}', building_name='B', status='completed')
+        new_src = ConstructionWork.objects.create(name=f'Mới {self.suffix}', building_name='B', status='completed')
         old = StaffTask.objects.create(
-            source_type='construction', source_id=901, assignee=self.owner,
+            source_type='construction', source_id=old_src.id, assignee=self.owner,
             status=StaffTask.STATUS_DONE, completed_at=now - timedelta(days=40),
             due_at=now - timedelta(days=41),
         )
         recent = StaffTask.objects.create(
-            source_type='construction', source_id=902, assignee=self.owner,
+            source_type='construction', source_id=new_src.id, assignee=self.owner,
             status=StaffTask.STATUS_DONE, completed_at=now - timedelta(days=1),
             due_at=now - timedelta(days=60),
         )

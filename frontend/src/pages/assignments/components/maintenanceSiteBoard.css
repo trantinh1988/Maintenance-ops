@@ -1,0 +1,336 @@
+/* Tab "Theo công trình" — Danh sách + chi tiết (msb-*). Màu qua --app-* và --msb-tone (TONE, inline) */
+
+.msb {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+/* ── Danh sách công trình ── */
+.msb-list {
+  flex: 0 0 340px;
+  max-width: 380px;
+  position: sticky;
+  top: 80px;
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.msb-list-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.msb-sites {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.msb-site {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--app-text);
+  background: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+
+.msb-site:hover {
+  background: var(--app-bg-layout);
+}
+
+.msb-site.is-selected {
+  background: var(--app-primary-soft);
+  border-left-color: var(--app-primary);
+}
+
+.msb-site-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.msb-site-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msb-site-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.msb-site-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.msb-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--msb-tone);
+}
+
+.msb-site-status {
+  font-size: 11px;
+  color: var(--app-text-secondary);
+}
+
+.msb-site-status.is-active {
+  font-weight: 600;
+  color: var(--app-primary);
+}
+
+.msb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+  border-top: 1px solid var(--app-border);
+}
+
+.msb-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ── Chi tiết công trình ── */
+.msb-detail-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.msb-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+
+.msb-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.msb-detail-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.msb-detail-title strong {
+  font-size: 17px;
+}
+
+.msb-active {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  background: var(--msb-tone-bg);
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--msb-tone);
+  border-radius: 10px;
+}
+
+.msb-active-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msb-active-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--msb-tone);
+}
+
+.msb-active-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.msb-chip {
+  padding: 2px 8px;
+  font-size: 12px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+}
+
+.msb-idle {
+  padding: 10px 14px;
+  background: var(--app-bg-layout);
+  border-radius: 10px;
+}
+
+.msb-matrix-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.msb-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.msb-matrix th,
+.msb-matrix td {
+  padding: 8px 10px;
+  text-align: center;
+  border-top: 1px solid var(--app-border);
+  white-space: nowrap;
+}
+
+.msb-matrix thead th {
+  border-top: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-layout);
+}
+
+.msb-matrix .msb-sys-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 150px;
+  text-align: left;
+  font-weight: 600;
+  background: var(--app-surface);
+}
+
+.msb-matrix thead .msb-sys-col {
+  background: var(--app-bg-layout);
+}
+
+.msb-matrix tr.is-active .msb-sys-col {
+  box-shadow: inset 3px 0 0 var(--app-primary);
+}
+
+.msb-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.msb-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 72px;
+  justify-content: center;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text);
+  background: var(--msb-tone-bg);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.msb-task .anticon {
+  color: var(--msb-tone);
+}
+
+.msb-task:hover,
+.msb-task:focus-visible {
+  border-color: var(--msb-tone);
+  outline: none;
+}
+
+.msb-task.is-in_progress {
+  font-weight: 600;
+  border-color: var(--msb-tone);
+}
+
+.msb-empty-cell {
+  color: var(--app-border);
+}
+
+.msb-note {
+  margin: 0;
+}
+
+.msb-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 300px;
+  font-size: 13px;
+}
+
+.msb-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.msb-pop-actions {
+  margin-top: 4px;
+}
+
+.msb-empty {
+  padding: 24px;
+}
+
+@media (max-width: 991px) {
+  .msb {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .msb-list {
+    position: static;
+    flex: none;
+    max-width: none;
+    max-height: 360px;
+  }
+}

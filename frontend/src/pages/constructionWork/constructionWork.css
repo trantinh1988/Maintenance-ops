@@ -576,3 +576,37 @@
   align-items: flex-start;
   gap: 2px;
 }
+
+/* Quy trình 4 bước: form + xem chi tiết (thay thanh % timeline) */
+.cw-form-steps {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.cw-form-steps-caption {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.cw-form-steps-caption strong {
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.cw-detail-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cw-detail-steps-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}

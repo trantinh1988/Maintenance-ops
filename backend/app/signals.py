@@ -187,6 +187,40 @@ def incident_pre_delete_cleanup(sender, instance, **kwargs):
         logger.warning('incident delete: OT cleanup skipped', exc_info=True)
 
 
+_STAFF_TASK_SOURCE_MODELS = {
+    'app.Repair': 'repair',
+    'app.Incident': 'incident',
+    'app.ConstructionWork': 'construction',
+    'app.PersonnelTask': 'maintenance',
+    'app.Project': 'project',
+}
+
+
+def _purge_staff_tasks_on_delete(sender, instance, **kwargs):
+    """Xóa phiếu nguồn → xóa luôn việc của nó trên Bảng công việc.
+
+    Trước đây việc đã xong / đã hủy của phiếu đã xóa vẫn nằm ở «Đã kết thúc» (đồng bộ chỉ quét phiếu còn tồn tại).
+    """
+    source_type = _STAFF_TASK_SOURCE_MODELS.get(sender._meta.label)
+    if not source_type or not instance.pk:
+        return
+    if source_type == 'maintenance' and getattr(instance, 'work_type', None) != 'maintenance':
+        return
+    try:
+        with transaction.atomic():
+            from app.services.staff_task_service import purge_source_tasks
+
+            purge_source_tasks(source_type, instance.pk)
+    except Exception:
+        logger.exception('[staff task] purge on delete failed %s#%s', source_type, instance.pk)
+
+
+for _label in _STAFF_TASK_SOURCE_MODELS:
+    post_delete.connect(
+        _purge_staff_tasks_on_delete, sender=_label, dispatch_uid=f'staff_task_purge_{_label}',
+    )
+
+
 def _schedule_maintenance_history_bump(instance):
     if getattr(instance, 'work_type', None) != 'maintenance':
         return

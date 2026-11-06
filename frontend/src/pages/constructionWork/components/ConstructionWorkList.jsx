@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
-import { Table, Button, Tag, Tooltip, Progress } from 'antd'
+import { Table, Button, Tag, Tooltip } from 'antd'
 import { RowActions, StatusTag } from '../../../components/ui'
+import StepProgress from '../../../components/workQueue/StepProgress'
 import {
   EditOutlined,
   DeleteOutlined,
@@ -8,7 +9,6 @@ import {
   ToolOutlined,
   UserOutlined,
   TeamOutlined,
-  CheckCircleFilled,
   CheckOutlined,
   PlayCircleOutlined,
   SafetyCertificateOutlined,
@@ -25,9 +25,10 @@ import {
   getConstructionStatusAdvanceMeta,
   getConstructionStatusColor,
   getConstructionStatusLabel,
-  getConstructionTimelineColor,
-  getConstructionTimelineProgress,
   getConstructionTimelineTooltip,
+  CONSTRUCTION_STEPS,
+  constructionStep,
+  constructionStepCaption,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { useModulePermission } from '../../../hooks/useModulePermission'
 import { isProjectManagerRole } from '../../../utils/permissions'
@@ -178,24 +179,13 @@ const ConstructionWorkList = ({
         },
       },
       {
-        title: 'Timeline',
-        key: 'timeline',
-        width: 132,
-        className: 'construction-work-col-timeline',
+        title: 'Tiến độ',
+        key: 'steps',
+        width: 150,
+        className: 'construction-work-col-steps',
         render: (_, record) => {
-          const isCompleted = record.status === 'completed'
-          const percent = getConstructionTimelineProgress(
-            record.start_date,
-            record.end_date,
-            record.status,
-            record.excluded_dates,
-            record.daily_staffing
-          )
-          const strokeColor = getConstructionTimelineColor(
-            record.start_date,
-            record.end_date,
-            record.status
-          )
+          const step = constructionStep(record)
+          // Thời gian thi công đã qua (thanh % cũ) chuyển vào tooltip
           const tooltip = getConstructionTimelineTooltip(
             record.start_date,
             record.end_date,
@@ -203,22 +193,11 @@ const ConstructionWorkList = ({
             record.excluded_dates,
             record.daily_staffing
           )
+          if (step < 0) return <Tag color={getConstructionStatusColor(record.status)} style={{ margin: 0 }}>{getConstructionStatusLabel(record.status)}</Tag>
           return (
             <Tooltip title={tooltip}>
-              <div className="construction-work-timeline">
-                <Progress
-                  percent={percent}
-                  size="small"
-                  strokeColor={strokeColor}
-                  trailColor="#f0f0f0"
-                  showInfo={false}
-                />
-                <span className="construction-work-timeline-percent" style={{ color: strokeColor }}>
-                  {percent}%
-                </span>
-                {isCompleted ? (
-                  <CheckCircleFilled className="construction-work-timeline-tick" />
-                ) : null}
+              <div>
+                <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
               </div>
             </Tooltip>
           )
@@ -260,19 +239,19 @@ const ConstructionWorkList = ({
         },
       },
       {
-        title: 'Trạng thái',
+        // Trạng thái đã nằm ở thanh Tiến độ — cột này chỉ còn hạn và bảo hành
+        title: 'Hạn · BH',
         dataIndex: 'status',
         key: 'status',
         width: 118,
         render: (status, record) => {
           const due = getConstructionDueInfo(record)
-          const showDue = due && ['overdue', 'late_start', 'due_today'].includes(due.kind)
+          const showDue = due && ['overdue', 'late_start', 'due_today', 'due_soon'].includes(due.kind)
           return (
             <div className="cw-status-cell">
-              <Tag color={getConstructionStatusColor(status)} style={{ margin: 0 }}>
-                {getConstructionStatusLabel(status)}
-              </Tag>
               {showDue && <StatusTag tone={due.tone}>{due.label}</StatusTag>}
+              {record.converted_to_warranty && <StatusTag tone="success">Đã chuyển BH</StatusTag>}
+              {!showDue && !record.converted_to_warranty && <span style={{ color: 'var(--app-text-secondary)' }}>—</span>}
             </div>
           )
         },

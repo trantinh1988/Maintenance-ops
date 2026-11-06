@@ -4,7 +4,7 @@ import './workQueuePage.css'
 
 /**
  * Thẻ KPI bấm để lọc (trang tự xử lý `onSelect`, bấm lại thẻ đang chọn để bỏ lọc).
- *   items: [{ key, label, value, tone?, hint? }] — tone tô màu con số (neutral = màu chữ thường)
+ *   items: [{ key, label, value, suffix?, tone?, hint? }] — tone tô màu con số (neutral = màu chữ thường), suffix = đơn vị
  * Mobile (< 768px) xếp 2 cột.
  */
 const toneColor = (tone) => (tone && tone !== 'neutral' && TONE[tone] ? TONE[tone].color : 'var(--app-text)')
@@ -25,7 +25,10 @@ const KpiFilterCards = ({ items = [], activeKey = null, onSelect, loading = fals
           {loading ? (
             <Skeleton.Button active size="small" style={{ width: 48, height: 30 }} />
           ) : (
-            <span className="wqp-kpi-value" style={{ color: toneColor(item.tone) }}>{item.value ?? 0}</span>
+            <span className="wqp-kpi-value" style={{ color: toneColor(item.tone) }}>
+              {item.value ?? 0}
+              {item.suffix && <span className="wqp-kpi-suffix">{item.suffix}</span>}
+            </span>
           )}
           {item.hint && <span className="wqp-kpi-hint">{item.hint}</span>}
         </button>

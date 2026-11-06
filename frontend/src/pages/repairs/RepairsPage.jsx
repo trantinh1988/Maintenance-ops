@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Alert,
-  Segmented,
   Table,
   Tag,
   Button,
-  Card,
+  Grid,
+  Input,
   Select,
   Tooltip,
   Empty,
@@ -29,7 +29,6 @@ import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/ho
 import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import useIsMobile from '../../hooks/useIsMobile'
-import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
 import { ExportMenu, FilterButton, ReloadButton, RowActions } from '../../components/ui'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
 import FilterDateModeControl from '../../components/incidentsRepairs/FilterDateModeControl'
@@ -47,11 +46,23 @@ import {
 } from '../../constants/incidentRepairLabels'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import RepairDrawer from './components/RepairDrawer'
-import RepairKpiCards, { repairKpiKey } from './components/RepairKpiCards'
+import RepairDetailPanel from './components/RepairDetailPanel'
+import { repairKpiKey } from './components/RepairKpiCards'
 import { useRepairKpi } from './hooks/useRepairKpi'
-import { REPAIR_QUEUE_LABELS, fetchRepairQueue, toRepairQueueItem } from './repairQueueModel'
-import WorkQueue from '../../components/workQueue/WorkQueue'
+import {
+  REPAIR_QUEUE_HINTS,
+  REPAIR_QUEUE_LABELS,
+  fetchRepairQueue,
+  toRepairQueueItem,
+  toRepairStepItem,
+} from './repairQueueModel'
 import { useWorkQueue } from '../../components/workQueue/useWorkQueue'
+import PageHeader from '../../components/workQueue/PageHeader'
+import KpiFilterCards from '../../components/workQueue/KpiFilterCards'
+import SummaryList from '../../components/workQueue/SummaryList'
+import SuggestionBar from '../../components/workQueue/SuggestionBar'
+import ViewSwitch from '../../components/workQueue/ViewSwitch'
+import StepQueue from '../../components/workQueue/StepQueue'
 import RepairFilters from './components/RepairFilters'
 import RepairsMobileList from './components/mobile/RepairsMobileList'
 import {
@@ -152,6 +163,11 @@ const RepairsPage = () => {
   const [totalCount, setTotalCount] = useState(0)
   const fetchingRef = useRef(false)
   const pendingFetchRef = useRef(null)
+  // State giao diện của layout hàng đợi (không ảnh hưởng dữ liệu)
+  const screens = Grid.useBreakpoint()
+  const [queueKeyword, setQueueKeyword] = useState('')
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(['done']))
+  const [selectedQueueId, setSelectedQueueId] = useState(null)
 
   const [activeOperatingYear, setActiveOperatingYear] = useState(() =>
     parseOperatingYearFromSearchParams(searchParams, getStoredOperatingYear()),
@@ -759,56 +775,131 @@ const RepairsPage = () => {
     }
   }
 
-  const viewSwitch = (
-    <div className="repairs-view-row">
-      <Segmented
-        value={repairView}
-        onChange={setRepairView}
-        options={[{ label: 'Hàng đợi', value: 'queue' }, { label: 'Danh sách', value: 'list' }]}
+  const toggleQueueGroup = (key) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const reloadAll = () => {
+    fetchRepairs(true, pagination.current, pagination.pageSize, true)
+    refreshKpi()
+    reloadQueue()
+  }
+
+  const queueItems = queueRecords.map((r) => toRepairStepItem(toRepairQueueItem(r, {
+    canEdit,
+    onStart: (rec) => patchRepairStatus(rec, 'in_progress', 'Đã chuyển sang Đang sửa'),
+    onComplete: handleComplete,
+    onReturned: (rec) => patchRepairStatus(rec, 'returned', 'Đã ghi nhận trả thiết bị'),
+  })))
+
+  // ≥ 1200px ở Hàng đợi: bấm phiếu mở khung chi tiết bên cạnh; còn lại mở thẳng phiếu (RepairDrawer) như cũ
+  const inlineDetail = Boolean(screens.xl) && repairView === 'queue'
+  const selectedQueueItem = inlineDetail && selectedQueueId != null
+    ? queueItems.find((i) => i.key === selectedQueueId) || null
+    : null
+  const openFromQueue = (record) => {
+    if (inlineDetail) setSelectedQueueId(record.id)
+    else openRepair(record)
+  }
+
+  const attention = kpi?.attention || {}
+  const headline = kpi
+    ? (attention.open || attention.not_returned
+      ? `${attention.overdue ?? 0} phiếu quá hạn · ${attention.unassigned ?? 0} phiếu chưa có người nhận · ${attention.not_returned ?? 0} phiếu chờ trả khách`
+      : 'Không có phiếu sửa chữa đang mở')
+    : null
+
+  const kpiTiles = [
+    {
+      key: 'attention:overdue',
+      label: 'Quá hạn',
+      value: attention.overdue,
+      tone: attention.overdue ? 'danger' : 'neutral',
+      hint: 'Mở quá ngày dự kiến kết thúc',
+    },
+    {
+      key: 'attention:unassigned',
+      label: 'Chưa giao người',
+      value: attention.unassigned,
+      tone: attention.unassigned ? 'warning' : 'neutral',
+      hint: 'Cần phân công ngay',
+    },
+    {
+      key: 'attention:not_returned',
+      label: 'Chờ trả khách',
+      value: attention.not_returned,
+      tone: attention.not_returned ? 'info' : 'neutral',
+      hint: 'Đã sửa xong tại công ty',
+    },
+    {
+      key: 'attention:in_progress',
+      label: 'Đang sửa',
+      value: attention.in_progress,
+      tone: 'neutral',
+      hint: 'Kỹ thuật viên đang xử lý',
+    },
+  ]
+
+  const doneInPeriod = (kpi?.by_status?.completed || 0) + (kpi?.by_status?.returned || 0)
+  const receivedInPeriod = kpi?.total ?? 0
+  const donePct = receivedInPeriod
+    ? ` (${(Math.round((doneInPeriod / receivedInPeriod) * 1000) / 10).toLocaleString('vi-VN')}%)`
+    : ''
+  const periodTitle = kpiPeriodLabel.charAt(0).toUpperCase() + kpiPeriodLabel.slice(1)
+  const summaryItems = [
+    { key: 'period:received', static: true, label: <>{periodTitle}: <b>{receivedInPeriod}</b> phiếu nhận</> },
+    { key: 'status:completed', tone: 'success', label: <><b>{doneInPeriod}</b> hoàn thành{donePct}</> },
+    { key: 'attention:received', label: <><b>{attention.received ?? 0}</b> chờ thực hiện</> },
+    attention.no_due > 0 && { key: 'attention:no_due', label: <><b>{attention.no_due}</b> chưa hẹn ngày xong</> },
+    attention.no_cost > 0 && {
+      key: 'attention:no_cost',
+      chip: true,
+      tone: 'warning',
+      label: `${attention.no_cost} phiếu thu phí chưa tính doanh thu →`,
+    },
+  ].filter(Boolean)
+
+  const kpiActiveKey = filters.status === 'done' ? 'status:completed' : repairKpiKey(filters)
+
+  const queueView = (
+    <div className="repairs-queue-layout">
+      <StepQueue
+        items={queueItems}
+        loading={queueLoading}
+        labels={REPAIR_QUEUE_LABELS}
+        hints={REPAIR_QUEUE_HINTS}
+        keyword={queueKeyword}
+        collapsed={collapsedGroups}
+        onToggleGroup={toggleQueueGroup}
+        selectedKey={selectedQueueItem?.key ?? null}
+        columns={['Phiếu', 'Tiến độ', 'Kỹ thuật viên', 'Hạn']}
+        unassignedLabel="Chưa giao"
+        emptyText="Không có phiếu sửa chữa đang mở"
+        onOpen={openFromQueue}
       />
-      <span className="repairs-muted">
-        {repairView === 'queue'
-          ? 'Phiếu đang mở xếp theo mức gấp — quá hẹn lên đầu. Bộ lọc và thẻ áp dụng cho Danh sách.'
-          : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
-      </span>
+      {selectedQueueItem && (
+        <RepairDetailPanel
+          item={selectedQueueItem}
+          onClose={() => setSelectedQueueId(null)}
+          onOpenFull={openRepair}
+        />
+      )}
     </div>
   )
 
-  const queueView = (
-    <WorkQueue
-      items={queueRecords.map((r) => toRepairQueueItem(r, {
-        canEdit,
-        onStart: (rec) => patchRepairStatus(rec, 'in_progress', 'Đã chuyển sang Đang sửa'),
-        onComplete: handleComplete,
-        onReturned: (rec) => patchRepairStatus(rec, 'returned', 'Đã ghi nhận trả thiết bị'),
-      }))}
-      loading={queueLoading}
-      labels={REPAIR_QUEUE_LABELS}
-      emptyText="Không có phiếu sửa chữa đang mở"
-      searchPlaceholder="Tìm phiếu / công trình / thiết bị / người"
-      onOpen={openRepair}
+  const attentionAlert = filters.attention && (
+    <Alert
+      type="info"
+      showIcon
+      className="repairs-attention-alert"
+      message={`Đang xem: ${REPAIR_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / ngày / trạng thái.`}
+      action={<Button size="small" onClick={() => setFilters((prev) => ({ ...prev, attention: null }))}>Bỏ lọc</Button>}
     />
-  )
-
-  const kpiCards = (
-    <>
-      <RepairKpiCards
-        kpi={kpi}
-        loading={kpiLoading}
-        periodLabel={kpiPeriodLabel}
-        activeKey={filters.status === 'done' ? 'status:completed' : repairKpiKey(filters)}
-        onSelect={handleSelectKpi}
-      />
-      {filters.attention && (
-        <Alert
-          type="info"
-          showIcon
-          className="repairs-attention-alert"
-          message={`Đang xem: ${REPAIR_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / ngày / trạng thái.`}
-          action={<Button size="small" onClick={() => setFilters((prev) => ({ ...prev, attention: null }))}>Bỏ lọc</Button>}
-        />
-      )}
-    </>
   )
 
   const clearRepairFilters = () => {
@@ -876,173 +967,175 @@ const RepairsPage = () => {
     </>
   )
 
-  return (
-    <div style={{ background: 'transparent', minHeight: '100%' }}>
-      <Card
-        className="fade-in glass"
-      >
-        {isMobile ? (
-          <>
-            {kpiCards}
-            {viewSwitch}
-            <div className="mnt-m-toolbar">
-              <div className="mnt-m-toolbar-row">
-                {canCreate && (
-                  <Tooltip title="Thêm">
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={openCreate}
-                      className="mnt-m-btn-icon mnt-m-btn-add"
-                      aria-label="Thêm"
-                    />
-                  </Tooltip>
-                )}
-                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                    Lọc
-                  </Button>
-                </Badge>
-                <Select
-                  value={activeOperatingYear}
-                  onChange={setActiveOperatingYear}
-                  style={{ minWidth: 96, flex: '0 0 auto' }}
-                  options={yearOptions}
-                />
-                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                  <Tooltip title="Làm mới">
-                    <Button
-                      icon={<ReloadOutlined />}
-                      onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize, true)}
-                      className="mnt-m-btn-icon mnt-m-btn-reload"
-                      aria-label="Làm mới"
-                    />
-                  </Tooltip>
-                  <ExportMenuButton
-                    iconOnly
-                    onPrint={() => handleExportRepairs('print')}
-                    onExcel={() => handleExportRepairs('excel')}
-                    onPdf={() => handleExportRepairs('pdf')}
-                    loading={exportLoading}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <MaintenanceFilterDrawer
-              open={filterOpen}
-              onClose={() => setFilterOpen(false)}
-              activeCount={activeFilterCount}
-              onClear={clearRepairFilters}
-            >
-              {filterFields}
-            </MaintenanceFilterDrawer>
-
-            {repairView === 'queue' ? queueView : (
-              <>
-            <Spin spinning={loading}>
-              <RepairsMobileList
-                items={repairs}
-                canEdit={canEdit}
-                canDelete={canDelete}
-                getTitle={getRepairTitle}
-                onOpen={openRepair}
-                onComplete={handleComplete}
-                onDelete={(record) => handleDelete(record?.id ?? record)}
-              />
-            </Spin>
-            {paginationBar}
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <ModuleActionBar
-              left={(
-                <>
-                  {canCreate && (
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={openCreate}
-                    >
-                      Thêm sửa chữa
-                    </Button>
-                  )}
-                </>
-              )}
-              center={(
-                <>
-                  <span className="ui-toolbar-count">Năm:</span>
-                  <Select
-                    value={activeOperatingYear}
-                    onChange={setActiveOperatingYear}
-                    style={{ minWidth: 130 }}
-                    options={yearOptions}
-                  />
-                </>
-              )}
-              right={(
-                <>
-                  <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
-                  <ReloadButton
-                    onClick={() => {
-                      fetchRepairs(true, pagination.current, pagination.pageSize, true)
-                      refreshKpi()
-      reloadQueue()
-                    }}
-                  />
-                  <ExportMenu
-                    loading={exportLoading}
-                    items={[
-                      { key: 'excel', label: 'Xuất Excel', onClick: () => handleExportRepairs('excel') },
-                      { key: 'pdf', label: 'Xuất PDF', onClick: () => handleExportRepairs('pdf') },
-                      { key: 'print', label: 'In', onClick: () => handleExportRepairs('print') },
-                    ]}
-                  />
-                </>
-              )}
+  const mobileToolbar = (
+    <div className="mnt-m-toolbar">
+      <div className="mnt-m-toolbar-row">
+        {canCreate && (
+          <Tooltip title="Thêm">
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={openCreate}
+              className="mnt-m-btn-icon mnt-m-btn-add"
+              aria-label="Thêm"
             />
-
-            {kpiCards}
-            {viewSwitch}
-
-            <RepairFilters
-              visible={filterVisible}
-              filters={filters}
-              statusOptions={statusFilterOptions}
-              keywordOptions={keywordSuggestOptions}
-              onFilterChange={handleFilterChange}
-              onReset={clearRepairFilters}
-            />
-
-            {repairView === 'queue' ? queueView : (
-              <>
-            <Table
-              className="repairs-page-table"
-              columns={columns}
-              dataSource={repairs}
-              loading={loading}
-              sticky={{ offsetHeader: 64 }}
-              rowKey="id"
-              tableLayout="fixed"
-              pagination={false}
-              rowClassName={(record) => [
-                isChargeableRepair(record) ? 'task-row-chargeable' : '',
-                describeRepairDue(record)?.tone === 'danger' ? 'repairs-row-overdue' : '',
-              ].filter(Boolean).join(' ')}
-              onRow={(record) => ({
-                onClick: () => openRepair(record),
-                title: isChargeableRepair(record) ? 'Có thu phí' : undefined,
-              })}
-              locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
-            />
-            {paginationBar}
-              </>
-            )}
-          </>
+          </Tooltip>
         )}
-      </Card>
+        <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+          <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+            Lọc
+          </Button>
+        </Badge>
+        <Select
+          value={activeOperatingYear}
+          onChange={setActiveOperatingYear}
+          style={{ minWidth: 96, flex: '0 0 auto' }}
+          options={yearOptions}
+        />
+        <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+          <Tooltip title="Làm mới">
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize, true)}
+              className="mnt-m-btn-icon mnt-m-btn-reload"
+              aria-label="Làm mới"
+            />
+          </Tooltip>
+          <ExportMenuButton
+            iconOnly
+            onPrint={() => handleExportRepairs('print')}
+            onExcel={() => handleExportRepairs('excel')}
+            onPdf={() => handleExportRepairs('pdf')}
+            loading={exportLoading}
+          />
+        </div>
+      </div>
+    </div>
+  )
+
+  const desktopActions = (
+    <>
+      <span className="ui-toolbar-count">Năm</span>
+      <Select
+        value={activeOperatingYear}
+        onChange={setActiveOperatingYear}
+        style={{ minWidth: 110 }}
+        options={yearOptions}
+      />
+      <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
+      <ReloadButton onClick={reloadAll} />
+      <ExportMenu
+        loading={exportLoading}
+        items={[
+          { key: 'excel', label: 'Xuất Excel', onClick: () => handleExportRepairs('excel') },
+          { key: 'pdf', label: 'Xuất PDF', onClick: () => handleExportRepairs('pdf') },
+          { key: 'print', label: 'In', onClick: () => handleExportRepairs('print') },
+        ]}
+      />
+      {canCreate && (
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+          Thêm sửa chữa
+        </Button>
+      )}
+    </>
+  )
+
+  const listView = isMobile ? (
+    <section className="repairs-view-card">
+      <Spin spinning={loading}>
+        <RepairsMobileList
+          items={repairs}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          getTitle={getRepairTitle}
+          onOpen={openRepair}
+          onComplete={handleComplete}
+          onDelete={(record) => handleDelete(record?.id ?? record)}
+        />
+      </Spin>
+      {paginationBar}
+    </section>
+  ) : (
+    <section className="repairs-view-card">
+      <Table
+        className="repairs-page-table"
+        columns={columns}
+        dataSource={repairs}
+        loading={loading}
+        sticky={{ offsetHeader: 64 }}
+        rowKey="id"
+        tableLayout="fixed"
+        pagination={false}
+        rowClassName={(record) => [
+          isChargeableRepair(record) ? 'task-row-chargeable' : '',
+          describeRepairDue(record)?.tone === 'danger' ? 'repairs-row-overdue' : '',
+        ].filter(Boolean).join(' ')}
+        onRow={(record) => ({
+          onClick: () => openRepair(record),
+          title: isChargeableRepair(record) ? 'Có thu phí' : undefined,
+        })}
+        locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
+      />
+      {paginationBar}
+    </section>
+  )
+
+  return (
+    <div className="repairs-page fade-in">
+      <PageHeader headline={headline} actions={isMobile ? null : desktopActions}>
+        {isMobile && mobileToolbar}
+      </PageHeader>
+
+      {isMobile ? (
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={activeFilterCount}
+          onClear={clearRepairFilters}
+        >
+          {filterFields}
+        </MaintenanceFilterDrawer>
+      ) : (
+        <RepairFilters
+          visible={filterVisible}
+          filters={filters}
+          statusOptions={statusFilterOptions}
+          keywordOptions={keywordSuggestOptions}
+          onFilterChange={handleFilterChange}
+          onReset={clearRepairFilters}
+        />
+      )}
+
+      <KpiFilterCards
+        items={kpiTiles}
+        loading={kpiLoading && !kpi}
+        activeKey={kpiActiveKey}
+        onSelect={handleSelectKpi}
+      />
+
+      <SummaryList items={summaryItems} activeKey={kpiActiveKey} onSelect={handleSelectKpi} />
+
+      {attentionAlert}
+
+      {/* Gợi ý giao người — giai đoạn sau */}
+      <SuggestionBar visible={false} />
+
+      <ViewSwitch
+        value={repairView}
+        onChange={setRepairView}
+        options={[{ label: 'Hàng đợi', value: 'queue' }, { label: 'Danh sách', value: 'list' }]}
+        extra={repairView === 'queue' ? (
+          <Input.Search
+            allowClear
+            placeholder="Tìm phiếu, công trình, thiết bị…"
+            value={queueKeyword}
+            onChange={(e) => setQueueKeyword(e.target.value)}
+            aria-label="Tìm phiếu trong hàng đợi"
+          />
+        ) : null}
+      />
+
+      {repairView === 'queue' ? queueView : listView}
 
       <RepairDrawer
         open={drawerOpen}

@@ -987,8 +987,52 @@ def settle_finished_sources(source_type=None, source_id=None):
     return changed
 
 
+def _existing_source_ids(source_type, source_ids):
+    """Tập id phiếu nguồn còn tồn tại trong số id cho trước."""
+    if not source_ids:
+        return set()
+    if source_type == StaffTask.SOURCE_CONSTRUCTION:
+        qs = ConstructionWork.objects.filter(pk__in=source_ids)
+    elif source_type == StaffTask.SOURCE_MAINTENANCE:
+        qs = PersonnelTask.objects.filter(pk__in=source_ids, work_type='maintenance')
+    elif source_type == StaffTask.SOURCE_INCIDENT:
+        qs = Incident.objects.filter(pk__in=source_ids)
+    elif source_type == StaffTask.SOURCE_REPAIR:
+        qs = Repair.objects.filter(pk__in=source_ids)
+    elif source_type == StaffTask.SOURCE_PROJECT:
+        qs = Project.objects.filter(pk__in=source_ids)
+    else:
+        return set(source_ids)
+    return set(qs.values_list('id', flat=True))
+
+
+def purge_source_tasks(source_type, source_id):
+    """Phiếu nguồn bị xóa → bỏ mọi việc của nó trên Bảng công việc (kể cả việc đã xong / đã hủy).
+
+    Ảnh, ghi chú ngày và phiếu OT chỉ trỏ tới StaffTask bằng SET_NULL nên không mất.
+    """
+    return StaffTask.objects.filter(source_type=source_type, source_id=source_id).delete()[0]
+
+
+def purge_orphan_tasks():
+    """Dọn việc mà phiếu nguồn không còn (xóa trước khi có signal, hoặc xóa bằng SQL thẳng)."""
+    removed = 0
+    for source_type, _label in StaffTask.SOURCE_CHOICES:
+        ids = set(
+            StaffTask.objects.filter(source_type=source_type)
+            .values_list('source_id', flat=True).distinct()
+        )
+        missing = ids - _existing_source_ids(source_type, ids)
+        if missing:
+            removed += StaffTask.objects.filter(
+                source_type=source_type, source_id__in=missing,
+            ).delete()[0]
+    return removed
+
+
 def sync_open_sources():
     """Quét phiếu đang mở và hủy task không còn người được giao."""
+    purge_orphan_tasks()
     settle_finished_sources()
     works = ConstructionWork.objects.exclude(status__in=CLOSED_CONSTRUCTION)
     tasks = PersonnelTask.objects.filter(work_type='maintenance').exclude(
@@ -1016,6 +1060,9 @@ def sync_open_sources():
 def sync_source(source_type, source_id):
     """Đồng bộ một phiếu sau khi phân công thay đổi. Các phiếu khác giữ nguyên."""
     source_id = int(source_id)
+    if source_type in dict(StaffTask.SOURCE_CHOICES) and not _existing_source_ids(source_type, {source_id}):
+        purge_source_tasks(source_type, source_id)
+        return 0
     settle_finished_sources(source_type, source_id)
     if source_type == StaffTask.SOURCE_CONSTRUCTION:
         works = ConstructionWork.objects.filter(pk=source_id)

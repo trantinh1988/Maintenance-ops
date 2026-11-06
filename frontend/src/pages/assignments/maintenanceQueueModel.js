@@ -76,3 +76,67 @@ export function toMaintenanceQueueItem(record, { canEdit, onComplete, onEdit }, 
     actions,
   }
 }
+
+/* ── Layout hàng đợi theo bước (components/workQueue/StepQueue) — chỉ hiển thị, không đổi nhóm / nút ── */
+
+export const MAINTENANCE_STEPS = ['Lên lịch', 'Có người làm', 'Đang làm', 'Hoàn thành']
+export const MAINTENANCE_QUEUE_HINTS = { overdue: 'Hết ngày làm, chưa xác nhận Hoàn thành', today: 'Hôm nay nằm trong khoảng ngày làm' }
+
+const staffNames = (record) => (record?.assignments || []).map((a) => a.user_name).filter(Boolean)
+
+/**
+ * Bước chuẩn của việc bảo trì — một định nghĩa cho form Thêm / Sửa, hàng đợi, khung chi tiết, drawer:
+ * Lên lịch 0 (đã lưu phiếu) · Có người làm 1 (lưới phân công có ≥ 1 người — khớp thẻ "Chưa có nhân sự")
+ * · Đang làm 2 (đã tới ngày bắt đầu) · Hoàn thành 3 (đã xác nhận Hoàn thành).
+ * Người phụ trách không tính (ô bắt buộc nên việc nào cũng có).
+ */
+export function maintenanceStepFromParts({ status, startDate, hasStaff }, today = dayjs().startOf('day')) {
+  if (status === 'completed') return 3
+  // Tuần tự: chưa có người trên lưới thì vẫn ở Lên lịch, dù đã tới ngày
+  if (!hasStaff) return 0
+  const start = day(startDate)
+  return start && !start.isAfter(today) ? 2 : 1
+}
+
+/** Ghi chú kèm bước khi có điều cần làm tiếp (đã tới ngày mà chưa có người, …) */
+export function maintenanceStepNote({ status, startDate, hasStaff }, today = dayjs().startOf('day')) {
+  if (status === 'completed') return null
+  const start = day(startDate)
+  if (!hasStaff) {
+    return start && !start.isAfter(today) ? 'Đã tới ngày làm nhưng lưới chưa có người — vẫn lưu được, nhớ xếp người' : 'Lưu được ngay; xếp người vào lưới để sang bước Có người làm'
+  }
+  if (start && start.isAfter(today)) return `Tự sang Đang làm từ ${start.format('DD/MM')}`
+  return null
+}
+
+export function maintenanceStep(record, today = dayjs().startOf('day')) {
+  return maintenanceStepFromParts({
+    status: record?.status,
+    startDate: record?.execution_date,
+    hasStaff: staffNames(record).length > 0,
+  }, today)
+}
+
+/** Item của toMaintenanceQueueItem + trường hiển thị của StepQueue */
+export function toMaintenanceStepItem(item, today = dayjs().startOf('day')) {
+  const r = item.record
+  const step = maintenanceStep(r, today)
+  const caption = item.group === 'overdue'
+    ? 'Quá ngày kết thúc'
+    : (step === 0 && staffNames(r).length === 0 && day(r.execution_date) && !day(r.execution_date).isAfter(today)
+      ? 'Lên lịch · tới ngày, chưa có người'
+      : MAINTENANCE_STEPS[step])
+  return {
+    ...item,
+    meta: item.sub,
+    desc: r.category_name || '',
+    steps: MAINTENANCE_STEPS,
+    step,
+    stepCaption: `Bước ${step + 1}/${MAINTENANCE_STEPS.length} · ${caption}`,
+  }
+}
+
+/** Nhãn hạn của một việc (cùng luật nhóm hàng đợi) — dùng cho drawer Chi tiết phân công */
+export function describeMaintenanceDue(record, today = dayjs().startOf('day')) {
+  return dueOf(record, groupOf(record, today), today)
+}

@@ -11,8 +11,9 @@ import './workQueuePage.css'
 /**
  * Hàng đợi có thanh tiến độ theo bước (layout mới của Sự cố). Chỉ hiển thị — nhóm và nút lấy từ item
  * do *QueueModel.js của trang dựng (cùng luật nhóm với WorkQueue):
- *   { key, group, record, title, desc?, meta?, priority?: {label, color}, steps, step, stepCaption,
- *     leader, staff, due?: {text, tone, title}, dueSub?, actions: [{ key, label, type?, confirm?, onClick }] }
+ *   { key, group, record, title, desc?, meta?, priority?: {label, color}, tags?: [{text, tone}],
+ *     steps, step, stepCaption, leader, staff, person? (tên chính thay leader), staffLine? (dòng phụ, null = ẩn),
+ *     due?: {text, tone, title}, dueSub?, actions: [{ key, label, type?, confirm?, onClick }] }
  * Desktop: bảng lưới cuộn ngang trong khung; mobile: thẻ. Nhóm bấm để thu gọn (`collapsed`, `onToggleGroup`).
  */
 const fold = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -41,23 +42,31 @@ const Actions = ({ actions = [] }) => (
   </span>
 )
 
-const Person = ({ item }) => (
-  <div className="wqp-person">
-    <Avatar size={28} className={`wqp-avatar${item.leader ? '' : ' is-none'}`}>
-      {item.leader ? initialsOf(item.leader) : '?'}
-    </Avatar>
-    <div className="wqp-person-text">
-      <div className="wqp-person-name">{item.leader || 'Chưa phân công'}</div>
-      <div className="wqp-muted wqp-ellipsis" title={item.staff || ''}>NV: {item.staff || '—'}</div>
+const Person = ({ item, unassignedLabel }) => {
+  // `person` (nếu có) = tên hiển thị chính; mặc định là người phụ trách
+  const name = item.person !== undefined ? item.person : item.leader
+  return (
+    <div className="wqp-person">
+      <Avatar size={28} className={`wqp-avatar${name ? '' : ' is-none'}`}>
+        {name ? initialsOf(name) : '?'}
+      </Avatar>
+      <div className="wqp-person-text">
+        <div className="wqp-person-name">{name || unassignedLabel}</div>
+        {item.staffLine !== null && (
+          <div className="wqp-muted wqp-ellipsis" title={item.staffLine ?? item.staff ?? ''}>
+            {item.staffLine ?? `NV: ${item.staff || '—'}`}
+          </div>
+        )}
+      </div>
     </div>
-  </div>
-)
+  )
+}
 
 const Due = ({ item }) => (
   <div>
     {item.due ? (
       <StatusTag tone={item.due.tone} title={item.due.title}>{item.due.text}</StatusTag>
-    ) : <span className="wqp-muted">—</span>}
+    ) : !item.dueSub && <span className="wqp-muted">—</span>}
     {item.dueSub && <div className="wqp-muted wqp-due-sub">{item.dueSub}</div>}
   </div>
 )
@@ -68,10 +77,11 @@ const TitleLine = ({ item, onOpen }) => (
       {item.title}
     </button>
     {item.priority && <Tag bordered={false} color={item.priority.color}>{item.priority.label}</Tag>}
+    {(item.tags || []).map((t) => <StatusTag key={t.text} tone={t.tone}>{t.text}</StatusTag>)}
   </div>
 )
 
-const Row = ({ item, selected, onOpen }) => (
+const Row = ({ item, selected, onOpen, unassignedLabel }) => (
   <div
     className={`wqp-row is-${item.group}${selected ? ' is-selected' : ''}`}
     onClick={() => onOpen(item.record)}
@@ -82,13 +92,13 @@ const Row = ({ item, selected, onOpen }) => (
       {item.meta && <div className="wqp-muted">{item.meta}</div>}
     </div>
     <StepProgress steps={item.steps} current={item.step} caption={item.stepCaption} />
-    <Person item={item} />
+    <Person item={item} unassignedLabel={unassignedLabel} />
     <Due item={item} />
     <div className="wqp-row-actions">{item.actions?.length > 0 && <Actions actions={item.actions} />}</div>
   </div>
 )
 
-const Card = ({ item, selected, onOpen, tone }) => (
+const Card = ({ item, selected, onOpen, tone, unassignedLabel }) => (
   <li className={`wqp-card${selected ? ' is-selected' : ''}`} style={{ borderLeftColor: toneColor(tone) }}>
     <div className="wqp-card-main" onClick={() => onOpen(item.record)}>
       <div className="wqp-card-head">
@@ -98,7 +108,7 @@ const Card = ({ item, selected, onOpen, tone }) => (
       {item.desc && <div className="wqp-desc">{item.desc}</div>}
       {item.meta && <div className="wqp-muted">{item.meta}</div>}
       <StepProgress steps={item.steps} current={item.step} caption={item.stepCaption} />
-      <Person item={item} />
+      <Person item={item} unassignedLabel={unassignedLabel} />
     </div>
     {item.actions?.length > 0 && <Actions actions={item.actions} />}
   </li>
@@ -114,6 +124,7 @@ const StepQueue = ({
   onToggleGroup,
   selectedKey = null,
   emptyText = 'Không có việc nào',
+  unassignedLabel = 'Chưa phân công',
   onOpen,
   columns = ['Công việc', 'Tiến độ', 'Phụ trách · nhân viên', 'Hạn xử lý'],
 }) => {
@@ -176,7 +187,7 @@ const StepQueue = ({
               {!isCollapsed && (
                 <ul className="wqp-cards">
                   {g.items.map((item) => (
-                    <Card key={item.key} item={item} tone={g.tone} selected={selectedKey === item.key} onOpen={onOpen} />
+                    <Card key={item.key} item={item} tone={g.tone} selected={selectedKey === item.key} onOpen={onOpen} unassignedLabel={unassignedLabel} />
                   ))}
                 </ul>
               )}
@@ -201,7 +212,7 @@ const StepQueue = ({
               <div key={g.key}>
                 {groupHead(g, isCollapsed)}
                 {!isCollapsed && g.items.map((item) => (
-                  <Row key={item.key} item={item} selected={selectedKey === item.key} onOpen={onOpen} />
+                  <Row key={item.key} item={item} selected={selectedKey === item.key} onOpen={onOpen} unassignedLabel={unassignedLabel} />
                 ))}
               </div>
             )

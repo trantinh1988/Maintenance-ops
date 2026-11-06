@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { Alert, Button, Descriptions, Drawer, Modal, Progress, Space, Table, Tag, Tooltip, Typography, message } from 'antd'
+import { Alert, Button, Descriptions, Drawer, Modal, Space, Table, Tag, Tooltip, Typography, message } from 'antd'
+import StepProgress from '../../../components/workQueue/StepProgress'
 import {
   CheckOutlined,
   EditOutlined,
@@ -21,8 +22,9 @@ import {
   getConstructionDueInfo,
   getConstructionStatusAdvanceMeta,
   getConstructionStatusLabel,
-  getConstructionTimelineProgress,
   getConstructionTimelineTooltip,
+  CONSTRUCTION_STEPS,
+  constructionStep,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { canOpenProjectDocument, openProjectDocument } from '../../../utils/documentUrl'
 import { formatStaffingLaborStats } from '../../assignments/staffingUtils'
@@ -30,7 +32,6 @@ import DailyLaborDetailPanel from '../../assignments/components/DailyLaborDetail
 import { shiftsOverlap, useStaffingBusy } from '../../assignments/useStaffingBusy'
 import { useModulePermission } from '../../../hooks/useModulePermission'
 import { isProjectManagerRole } from '../../../utils/permissions'
-import { TONE } from '../../../theme'
 
 const { Text } = Typography
 
@@ -88,9 +89,7 @@ const ConstructionWorkViewModal = ({
       })
     : null
   const due = getConstructionDueInfo(work)
-  const progress = work
-    ? getConstructionTimelineProgress(work.start_date, work.end_date, work.status, work.excluded_dates, work.daily_staffing)
-    : 0
+  const step = work ? constructionStep(work) : 0
   const isOpenWork = work && ['pending', 'in_progress'].includes(work.status)
 
   // Trùng lịch các ngày sắp tới của chính hạng mục này (bỏ chính nó khi tra)
@@ -187,9 +186,11 @@ const ConstructionWorkViewModal = ({
                 <Text type="secondary">{[work.name, work.system].filter(Boolean).join(' · ')}</Text>
               </div>
               <Space size={4} wrap>
-                <Tag color={workStatusTagColor(work.status)} style={{ margin: 0 }}>
-                  {getConstructionStatusLabel(work.status)}
-                </Tag>
+                {step < 0 && (
+                  <Tag color={workStatusTagColor(work.status)} style={{ margin: 0 }}>
+                    {getConstructionStatusLabel(work.status)}
+                  </Tag>
+                )}
                 {due?.label && <StatusTag tone={due.tone}>{due.label}</StatusTag>}
                 {work.converted_to_warranty && (
                   <Tag
@@ -207,15 +208,13 @@ const ConstructionWorkViewModal = ({
             <Tooltip
               title={getConstructionTimelineTooltip(work.start_date, work.end_date, work.status, work.excluded_dates, work.daily_staffing)}
             >
-              <div className="cw-detail-timeline">
-                <span>{formatDateTime(work.start_date) || 'Chưa có ngày bắt đầu'}</span>
-                <Progress
-                  percent={progress}
-                  size="small"
-                  showInfo={false}
-                  strokeColor={due?.kind === 'overdue' ? TONE.danger.color : work.status === 'completed' ? TONE.success.color : TONE.info.color}
-                />
-                <span>{formatDateTime(work.end_date) || 'Chưa có hạn'}</span>
+              <div className="cw-detail-steps">
+                {step >= 0 && <StepProgress steps={CONSTRUCTION_STEPS} current={step} showLabels />}
+                <div className="cw-detail-steps-dates">
+                  <span>{formatDateTime(work.start_date) || 'Chưa có ngày bắt đầu'}</span>
+                  <span>→</span>
+                  <span>{formatDateTime(work.end_date) || 'Chưa có hạn'}</span>
+                </div>
               </div>
             </Tooltip>
             <div className="cw-detail-facts">

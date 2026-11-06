@@ -180,3 +180,29 @@
     width: 100%;
   }
 }
+
+/* Drawer Ghi nhận / sửa sự cố: tiến độ 4 bước (chỉ xem) + chọn khối */
+.incident-form-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.incident-form-steps-caption {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.incident-form-steps-caption strong {
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.incident-form-sections.ant-segmented {
+  margin-top: 4px;
+}

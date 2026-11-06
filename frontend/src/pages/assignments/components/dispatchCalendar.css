@@ -1,0 +1,323 @@
+/* Lịch theo kỹ thuật viên + cột Chưa điều phối (trang Điều phối bảo trì). Màu chỉ qua biến --app-* */
+
+.dispatch-cal-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+/* ── Cột Chưa điều phối ── */
+.dcal-pending {
+  flex: 0 0 300px;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+
+.dcal-pending-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.dcal-pending-head strong {
+  font-size: 15px;
+}
+
+.dcal-pending-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dcal-pending-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.dcal-pending-top {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.dcal-pending-top .ant-tag {
+  margin-inline-end: 0;
+  flex: none;
+}
+
+.dcal-pending-more.ant-btn {
+  align-self: center;
+}
+
+/* ── Lịch tuần ── */
+.dcal {
+  flex: 1 1 640px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0 0;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.dcal > .ant-alert {
+  margin: 0 14px;
+}
+
+.dcal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 0 14px;
+}
+
+.dcal-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dcal-week {
+  min-width: 150px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.dcal-scroll {
+  overflow-x: auto;
+}
+
+.dcal-inner {
+  min-width: 980px;
+}
+
+.dcal-row {
+  display: flex;
+  min-height: 64px;
+  border-top: 1px solid var(--app-border);
+}
+
+.dcal-head {
+  min-height: 0;
+}
+
+.dcal-person {
+  width: 210px;
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.dcal-head-cell {
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--app-text-secondary);
+}
+
+.dcal-person-text {
+  min-width: 0;
+}
+
+.dcal-person-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dcal-days {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.dcal-day-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  border-left: 1px solid var(--app-border);
+}
+
+.dcal-day-head strong {
+  font-size: 14px;
+  color: var(--app-text);
+}
+
+.dcal-day-head.is-today {
+  background: var(--app-primary-soft);
+}
+
+.dcal-day-head.is-today strong {
+  color: var(--app-primary);
+}
+
+.dcal-day-head.is-off {
+  background: var(--app-bg-layout);
+}
+
+/* Vùng của một dòng: lớp nền (ô ngày) + lớp khối, cả hai là lưới 7 cột chồng lên nhau */
+.dcal-track {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+.dcal-bg {
+  position: absolute;
+  inset: 0;
+}
+
+.dcal-bg-cell {
+  border-left: 1px solid var(--app-border);
+}
+
+.dcal-bg-cell.is-today {
+  background: color-mix(in srgb, var(--app-primary) 5%, transparent);
+}
+
+.dcal-bg-cell.is-off {
+  background: var(--app-bg-layout);
+}
+
+.dcal-blocks {
+  position: relative;
+  grid-auto-flow: row dense;
+  gap: 4px 0;
+  padding: 6px 0;
+  align-content: start;
+}
+
+.dcal-block {
+  min-width: 0;
+  margin: 0 3px;
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--app-text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  --dcal-tone: var(--app-primary);
+  background: color-mix(in srgb, var(--dcal-tone) 10%, var(--app-surface));
+  border-left: 3px solid var(--dcal-tone);
+}
+
+button.dcal-block {
+  cursor: pointer;
+}
+
+button.dcal-block:hover,
+button.dcal-block:focus-visible {
+  border-color: var(--dcal-tone);
+  outline: none;
+}
+
+.dcal-block strong,
+.dcal-block span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dcal-block span {
+  color: var(--app-text-secondary);
+}
+
+.dcal-block.is-sched { --dcal-tone: var(--app-primary); }
+.dcal-block.is-doing { --dcal-tone: var(--app-success); }
+.dcal-block.is-late { --dcal-tone: var(--app-danger); }
+.dcal-block.is-done { --dcal-tone: var(--app-text-secondary); }
+.dcal-block.is-leave {
+  --dcal-tone: var(--app-border);
+  background: var(--app-bg-layout);
+  color: var(--app-text-secondary);
+}
+
+.dcal-loading,
+.dcal-empty {
+  padding: 24px;
+  border-top: 1px solid var(--app-border);
+}
+
+.dcal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  border-top: 1px solid var(--app-border);
+}
+
+.dcal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dcal-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  --dcal-tone: var(--app-primary);
+  background: color-mix(in srgb, var(--dcal-tone) 15%, var(--app-surface));
+  border-left: 3px solid var(--dcal-tone);
+}
+
+.dcal-swatch.is-doing { --dcal-tone: var(--app-success); }
+.dcal-swatch.is-late { --dcal-tone: var(--app-danger); }
+.dcal-swatch.is-done { --dcal-tone: var(--app-text-secondary); }
+.dcal-swatch.is-leave { --dcal-tone: var(--app-border); background: var(--app-bg-layout); }
+
+@media (max-width: 991px) {
+  .dispatch-cal-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dcal-pending {
+    flex: none;
+    max-width: none;
+  }
+
+  .dcal-person {
+    width: 150px;
+  }
+
+  .dcal-inner {
+    min-width: 820px;
+  }
+}

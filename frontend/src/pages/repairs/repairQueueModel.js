@@ -75,3 +75,62 @@ export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onRetu
     actions,
   }
 }
+
+/* ── Layout hàng đợi theo bước (components/workQueue/StepQueue) — chỉ hiển thị, không đổi nhóm / nút ── */
+
+export const REPAIR_STEPS = ['Tiếp nhận', 'Đã giao người', 'Đang sửa', 'Xong – chờ trả khách', 'Đã trả khách']
+export const REPAIR_QUEUE_HINTS = { overdue: 'Quá ngày dự kiến kết thúc', today: 'Hẹn xong hôm nay' }
+
+const assigneeNames = (r) => (Array.isArray(r?.assigned_to_names) ? r.assigned_to_names.filter(Boolean) : [])
+
+/**
+ * Trạng thái + người được giao → chỉ số bước:
+ * Chờ thực hiện chưa có ai 0 · đã có người 1 · Đang làm 2 · Hoàn thành sửa tại công ty 3 · Đã trả / xong tại công trình 4.
+ * Đã hủy không có bước (trả -1).
+ */
+export function repairStep(record) {
+  const status = record?.status
+  if (status === 'cancelled') return -1
+  if (status === 'returned') return 4
+  if (status === 'completed') return record.repair_location === 'at_company' ? 3 : 4
+  if (status === 'in_progress') return 2
+  return record?.leader || assigneeNames(record).length ? 1 : 0
+}
+
+export function repairStepCaption(record) {
+  const step = repairStep(record)
+  if (step < 0) return labelRepairStatus(record.status)
+  return `Bước ${step + 1}/${REPAIR_STEPS.length} · ${REPAIR_STEPS[step]}`
+}
+
+/** Nơi sửa: "Tại công ty" / "Tại công trình" */
+export const repairLocationText = (record) => (
+  record?.repair_location === 'at_company' ? 'Tại công ty' : record?.repair_location === 'at_site' ? 'Tại công trình' : null
+)
+
+/** Thiết bị: "Motor FAAC · model · serial" */
+export const repairEquipmentText = (record) => (
+  [record?.equipment_name || record?.equipment?.name, record?.model, record?.serial_number].filter(Boolean).join(' · ')
+)
+
+/** Item của toRepairQueueItem + trường hiển thị của StepQueue */
+export function toRepairStepItem(item) {
+  const r = item.record
+  const names = assigneeNames(r)
+  const step = repairStep(r)
+  const person = r.leader_name || names[0] || null
+  const others = names.filter((n) => n !== person)
+  return {
+    ...item,
+    desc: repairEquipmentText(r),
+    meta: item.sub,
+    // Chỉ giữ nhãn Thu phí trên dòng; "Chưa giao người" = avatar, "Chờ trả khách" = thanh bước
+    tags: (item.flags || []).filter((f) => f.text.startsWith('Thu phí')),
+    steps: REPAIR_STEPS,
+    step: Math.max(step, 0),
+    stepCaption: repairStepCaption(r),
+    person,
+    staffLine: others.length ? `Cùng làm: ${others.join(', ')}` : null,
+    dueSub: isNotReturned(r) && r.actual_return_date ? `Xong ${dayjs(r.actual_return_date).format('DD/MM')}` : '',
+  }
+}

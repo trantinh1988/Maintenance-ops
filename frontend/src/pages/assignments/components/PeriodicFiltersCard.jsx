@@ -17,7 +17,12 @@ const PeriodicFiltersCard = ({
   availableDots,
   bare = false,
   defaultDateRange = undefined,
+  // Ô không áp dụng cho chế độ xem đang mở (vd. Theo công trình: building, dot, status)
+  hiddenFields = [],
+  // Chữ gợi ý khi trống (Theo công trình: trống = cả năm vận hành)
+  dateRangePlaceholder = ['Từ ngày', 'Đến ngày'],
 }) => {
+  const hidden = new Set(hiddenFields)
   const fieldClass = bare ? 'mnt-m-filter-field' : 'dispatch-filter-field'
   const labelClass = bare ? undefined : 'dispatch-filter-label'
   const Label = bare
@@ -33,7 +38,7 @@ const PeriodicFiltersCard = ({
         <div className={fieldClass}>
           <Label>Khoảng ngày</Label>
           <RangePicker
-            placeholder={['Từ ngày', 'Đến ngày']}
+            placeholder={dateRangePlaceholder}
             value={filters.date_range && filters.date_range.length === 2 ? [filters.date_range[0], filters.date_range[1]] : null}
             onChange={(dates) => onFiltersChange({ date_range: dates && dates.length === 2 ? dates : null })}
             style={{ width: '100%' }}
@@ -93,6 +98,7 @@ const PeriodicFiltersCard = ({
         </div>
       </Col>
 
+      {!hidden.has('building') && (
       <Col {...colProps}>
         <div className={fieldClass}>
           <Label>Công trình</Label>
@@ -123,6 +129,7 @@ const PeriodicFiltersCard = ({
           </Select>
         </div>
       </Col>
+      )}
 
       <Col {...colProps}>
         <div className={fieldClass}>
@@ -149,6 +156,7 @@ const PeriodicFiltersCard = ({
         </div>
       </Col>
 
+      {!hidden.has('dot') && (
       <Col {...colProps}>
         <div className={fieldClass}>
           <Label>Đợt</Label>
@@ -173,7 +181,9 @@ const PeriodicFiltersCard = ({
           </Select>
         </div>
       </Col>
+      )}
 
+      {!hidden.has('status') && (
       <Col {...colProps}>
         <div className={fieldClass}>
           <Label>Trạng thái</Label>
@@ -196,6 +206,7 @@ const PeriodicFiltersCard = ({
           </Select>
         </div>
       </Col>
+      )}
 
       {!bare && (
         <Col flex="0 0 auto" className="reset-button-col dispatch-filter-reset-col">

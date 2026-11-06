@@ -3,8 +3,8 @@ import './workQueuePage.css'
 
 /**
  * Dòng số liệu phụ dưới thẻ KPI (vd. "Năm 2026: 185 phát sinh · 180 hoàn thành · Lặp lại 90 ngày →").
- *   items: [{ key, label (node), tone?, chip? }] — chip = nút nhấn dạng nhãn màu
- * Có `onSelect` thì mỗi mục là một nút lọc (cùng khóa với thẻ KPI).
+ *   items: [{ key, label (node), tone?, chip?, static? }] — chip = nút nhấn dạng nhãn màu
+ * Có `onSelect` thì mỗi mục là một nút lọc (cùng khóa với thẻ KPI); `static` = chỉ hiển thị.
  */
 const SummaryList = ({ items = [], activeKey = null, onSelect }) => (
   <div className="wqp-summary">
@@ -15,7 +15,7 @@ const SummaryList = ({ items = [], activeKey = null, onSelect }) => (
         ? { color: t.color, background: t.bg }
         : { '--wqp-sum-tone': item.tone ? t.color : 'var(--app-text)' }
       const className = `${item.chip ? 'wqp-sum-chip' : 'wqp-sum-item'}${active ? ' is-active' : ''}`
-      if (!onSelect) return <span key={item.key} className={className} style={style}>{item.label}</span>
+      if (!onSelect || item.static) return <span key={item.key} className={className} style={style}>{item.label}</span>
       return (
         <button
           key={item.key}

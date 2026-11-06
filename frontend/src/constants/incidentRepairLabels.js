@@ -16,8 +16,8 @@ export const INCIDENT_STATUS_COLORS = Object.fromEntries(
 
 /** Trạng thái chọn được ở bước Phân công */
 export const INCIDENT_ASSIGN_STATUS_OPTIONS = [
-  { value: 'pending', label: 'Chờ thực hiện' },
-  { value: 'in_progress', label: 'Đang làm' },
+  { value: 'pending', label: 'Chờ thực hiện — chưa bắt đầu' },
+  { value: 'in_progress', label: 'Đang làm — đã bắt đầu xử lý' },
 ]
 
 export const INCIDENT_PRIORITY_LABELS = {

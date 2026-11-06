@@ -12,6 +12,7 @@ from uuid import uuid4
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
+from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from rest_framework.test import APIClient
 
 from app.models import GeminiSettings, User
@@ -270,6 +271,147 @@ class DocTranslateTests(TempJobsMixin, SimpleTestCase):
         doc_translate.translate_docx(source, TagLosingTranslator())
         self.assertEqual(Document(str(source)).paragraphs[0].text, 'KIỂM TRA CAMERA TẠI CỔNG')
 
+    def test_docx_keeps_tabs_dot_leaders_breaks_and_page_break(self):
+        # Mục lục / biểu mẫu: tab + dấu chấm dẫn, xuống dòng trong đoạn, ngắt trang nằm cùng run với chữ.
+        from docx import Document
+        from docx.enum.text import WD_BREAK
+        from docx.oxml.ns import qn
+
+        source = self.jobs / 'form.docx'
+        doc = Document()
+        doc.add_paragraph('Scope of work\t5')
+        doc.add_paragraph('Name: ..................  Date: ........')
+        lines = doc.add_paragraph()
+        run = lines.add_run('First line')
+        run.add_break()
+        run.add_text('Second line')
+        run.add_break(WD_BREAK.PAGE)
+        doc.add_paragraph('  Indented   column text')
+        doc.save(str(source))
+
+        doc_translate.translate_docx(source, FakeTranslator())
+        doc = Document(str(source))
+        texts = [p.text for p in doc.paragraphs]
+        self.assertEqual(texts[0], 'VI Scope of work\t5')
+        # Dấu chấm dẫn bớt đúng bằng độ rộng chữ dịch thêm vào ("VI "), tối thiểu 3 chấm.
+        self.assertEqual(texts[1], 'VI Name: ..........  VI Date: ...')
+        # Hai dòng ngắt bằng xuống dòng = một câu: dịch chung một lần rồi chia lại đúng 2 dòng; dòng đầu
+        # không rộng hơn "First line" gốc nên chữ thừa sang dòng sau.
+        self.assertEqual(texts[2], 'VI First\nline Second line')
+        self.assertEqual(texts[3], '  VI Indented   VI column text')
+        page_breaks = doc.paragraphs[2]._p.xpath('.//w:br[@w:type="page"]')
+        self.assertEqual(len(page_breaks), 1)
+        self.assertEqual(len(doc.paragraphs[0]._p.findall(f'.//{qn("w:tab")}')), 1)
+
+    def test_docx_toc_keeps_line_width_numbers_and_wrapped_heading(self):
+        # Mục lục do pdf2docx dựng (tài liệu thật 58150008EN.pdf, 2026-11): dấu chấm thật + tự xuống dòng theo
+        # độ rộng ô; hai mục chung một đoạn; tiêu đề 2 dòng bằng ngắt dòng.
+        from docx import Document
+
+        source = self.jobs / 'toc.docx'
+        doc = Document()
+        doc.add_paragraph('Design ' + '.' * 40 + ' 32')
+        doc.add_paragraph('Design notes for induction loops ' + '.' * 20 + ' 37 ').add_run('Assembly ' + '.' * 30 + ' 41')
+        wrapped = doc.add_paragraph().add_run('Foundation and empty conduits for the ')
+        wrapped.add_break()
+        wrapped.add_text('barrier ' + '.' * 30 + ' 44')
+        doc.save(str(source))
+        vi = {
+            'Design': 'Thiết kế',
+            'Design notes for induction loops': 'Lưu ý thiết kế cho vòng cảm ứng',
+            'Assembly': 'Lắp ráp',
+            'Foundation and empty conduits for the barrier': 'Móng và ống chờ cho thanh chắn',
+        }
+        sent = []
+
+        class VietTranslator:
+            def translate_many(self, texts):
+                sent.extend(texts)
+                return [vi[text] for text in texts]
+
+        doc_translate.translate_docx(source, VietTranslator())
+        # Số mục / số trang không gửi dịch; câu 2 dòng gửi một lần.
+        self.assertEqual(sorted(sent), sorted(vi))
+        paragraphs = Document(str(source)).paragraphs
+        # Chấm + số trang → tab phải có dấu chấm dẫn ở mép phải: số trang luôn sát mép phải, không rơi dòng
+        # dù font máy người xem khác (bản tự tính số chấm vẫn làm số trang rơi xuống dòng và bị che).
+        self.assertEqual(paragraphs[0].text, 'Thiết kế \t 32')
+        # Hai mục chung một đoạn: thêm ngắt dòng sau số trang, không thì Word canh phải cả "37 Lắp ráp".
+        self.assertEqual(paragraphs[1].runs[0].text, 'Lưu ý thiết kế cho vòng cảm ứng \t 37 \n')
+        self.assertEqual(paragraphs[1].runs[1].text, 'Lắp ráp \t 41')
+        for paragraph in paragraphs:
+            stops = list(paragraph.paragraph_format.tab_stops)
+            self.assertEqual(len(stops), 1)
+            self.assertEqual(stops[0].alignment, WD_TAB_ALIGNMENT.RIGHT)
+            self.assertEqual(stops[0].leader, WD_TAB_LEADER.DOTS)
+            # Trang A4 mặc định của python-docx: 12240 − 1800 − 1800 twip, trừ 10 twip.
+            self.assertEqual(stops[0].position.twips, 12240 - 3600 - 10)
+        first, second = paragraphs[2].text.split('\n')
+        # Dòng trên lấy chữ tới khi đầy độ rộng gốc, phần còn lại + tab + số trang xuống dòng dưới.
+        head, tail = second.split(' \t ')
+        self.assertEqual(tail, '44')
+        self.assertEqual(f'{first.strip()} {head}', 'Móng và ống chờ cho thanh chắn')
+        self.assertLessEqual(doc_translate.text_width(first.strip()),
+                             doc_translate.text_width('Foundation and empty conduits for the'))
+        self.assertIsNone(paragraphs[0].runs[0].font.size)  # tab hấp thụ phần dài thêm, không thu nhỏ chữ
+
+    def test_docx_leader_without_room_for_tab_shrinks_dots_with_margin(self):
+        # Đoạn đã có tab stop riêng (pdf2docx: "8.12.1 ⇥ Setting springs ..... 66") → không thêm tab phải,
+        # tự tính số chấm và chừa khoảng an toàn để dòng hẹp hơn bản gốc.
+        from docx import Document
+        from docx.shared import Twips
+
+        source = self.jobs / 'tabs.docx'
+        doc = Document()
+        paragraph = doc.add_paragraph('Design ' + '.' * 40 + ' 32')
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Twips(4678))
+        doc.save(str(source))
+
+        class VietTranslator:
+            def translate_many(self, texts):
+                return ['Thiết kế' for _text in texts]
+
+        doc_translate.translate_docx(source, VietTranslator())
+        text = Document(str(source)).paragraphs[0].text
+        self.assertTrue(text.startswith('Thiết kế .') and text.endswith(' 32') and '\t' not in text, text)
+        before = doc_translate.text_width('Design ' + '.' * 40 + ' 32')
+        self.assertLess(doc_translate.text_width(text), before - doc_translate.LEADER_SAFETY_EM + 0.3)
+
+    def test_docx_longer_translation_shrinks_font(self):
+        from docx import Document
+        from docx.shared import Pt
+
+        source = self.jobs / 'fit.docx'
+        doc = Document()
+        doc.add_paragraph().add_run('Short label').font.size = Pt(12)
+        doc.add_paragraph('Same size')
+        doc.save(str(source))
+
+        class LongTranslator:
+            def translate_many(self, texts):
+                return ['Nhãn ngắn gọn dài hơn nhiều' if text == 'Short label' else text for text in texts]
+
+        doc_translate.translate_docx(source, LongTranslator())
+        doc = Document(str(source))
+        self.assertEqual(doc.paragraphs[0].runs[0].font.size, Pt(8.5))  # 12 pt × 70% (tối thiểu), làm tròn nửa point
+        self.assertIsNone(doc.paragraphs[1].runs[0].font.size)
+        # Không thu nhỏ khi tắt.
+        doc_translate.translate_docx(source, LongTranslator(), target=self.jobs / 'nofit.docx', fit=False)
+
+    def test_xlsx_keeps_line_breaks_and_shrinks_long_cells(self):
+        from openpyxl import Workbook, load_workbook
+
+        source = self.jobs / 'lines.xlsx'
+        wb = Workbook()
+        ws = wb.active
+        ws['A1'] = 'Line one\n  Line two'
+        ws['A2'] = 'Code 12'
+        wb.save(str(source))
+        doc_translate.translate_xlsx(source, FakeTranslator())
+        ws = load_workbook(source).active
+        self.assertEqual(ws['A1'].value, 'VI Line one\n  VI Line two')
+        self.assertTrue(ws['A2'].alignment.shrink_to_fit)
+
     def test_long_document_translates_every_paragraph(self):
         # pdf2docx xen đoạn trống giữa các đoạn chữ; bản cũ nhận diện đoạn bằng id() của đối tượng lxml tạm
         # nên id bị dùng lại → bài báo 2 trang chỉ dịch 3 đoạn đầu (code cũ tìm được 4 / 300 đoạn ở ca này).
@@ -315,7 +457,7 @@ class DocTranslateTests(TempJobsMixin, SimpleTestCase):
             ], rendered)
             # Header lặp ở mọi trang → luôn dịch.
             self.assertEqual(Document(str(target)).sections[0].header.paragraphs[0].text, 'VI Header text')
-            self.assertEqual(doc_translate.count_chars(source, 'docx', [3]), len('Page 3 line 1') * 2 + len('Header text'))
+            self.assertEqual(doc_translate.count_chars(source, 'docx', [3]), len('Page 3 line') * 2 + len('Header text'))  # số cuối không gửi dịch
 
     def test_docx_without_page_breaks_cannot_pick(self):
         source = self.jobs / 'a.docx'

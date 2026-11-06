@@ -18,6 +18,7 @@ import {
   Badge,
   Pagination,
   Tooltip,
+  Grid,
 } from 'antd'
 import {
   PlusOutlined,
@@ -39,7 +40,7 @@ import { buildAssignmentsColumns } from './assignments/components/assignmentsTab
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
 import AssignmentDailyStaffingGrid from './assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from './assignments/components/staffingGridParts'
-import { DateTimeField, FormDrawerFooter, FormSection } from '../components/ui'
+import { DateTimeField, ExportMenu, FilterButton, FormDrawerFooter, FormSection, ReloadButton } from '../components/ui'
 import { BRAND, TONE } from '../theme'
 import ExportOptionsModal from './assignments/components/ExportOptionsModal'
 import {
@@ -102,20 +103,41 @@ import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
 import { useAuthStore } from '../store/authStore'
-import { isTechnicianRole } from '../utils/permissions'
+import { canViewModule, isTechnicianRole } from '../utils/permissions'
 import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMobileList'
-import MaintenanceWorkBoard, { MaintenanceViewSwitch } from './assignments/components/MaintenanceWorkBoard'
+import MaintenanceSiteBoard from './assignments/components/MaintenanceSiteBoard'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
-import DispatchKpiCards from './assignments/components/DispatchKpiCards'
 import NeedDispatchPanel from './assignments/components/NeedDispatchPanel'
 import { useDispatchSummary } from './assignments/hooks/useDispatchSummary'
-import WorkQueue from '../components/workQueue/WorkQueue'
 import { useWorkQueue } from '../components/workQueue/useWorkQueue'
 import {
+  MAINTENANCE_QUEUE_HINTS,
   MAINTENANCE_QUEUE_LABELS,
+  MAINTENANCE_STEPS,
+  maintenanceStepFromParts,
+  maintenanceStepNote,
   fetchMaintenanceQueue,
   toMaintenanceQueueItem,
+  toMaintenanceStepItem,
 } from './assignments/maintenanceQueueModel'
+import PageHeader from '../components/workQueue/PageHeader'
+import KpiFilterCards from '../components/workQueue/KpiFilterCards'
+import SummaryList from '../components/workQueue/SummaryList'
+import SuggestionBar from '../components/workQueue/SuggestionBar'
+import ViewSwitch from '../components/workQueue/ViewSwitch'
+import StepQueue from '../components/workQueue/StepQueue'
+import StepProgress from '../components/workQueue/StepProgress'
+import TechWeekCalendar from './assignments/components/TechWeekCalendar'
+import PendingDispatchList from './assignments/components/PendingDispatchList'
+import MaintenanceDetailPanel from './assignments/components/MaintenanceDetailPanel'
+import { useMaintenanceWeekBoard } from './assignments/hooks/useMaintenanceWeekBoard'
+import {
+  buildTechRows,
+  buildWeekDays,
+  weekLabel as calendarWeekLabel,
+  weekStartOf,
+  weekSummary,
+} from './assignments/dispatchCalendarModel'
 import './assignments/assignmentsPage.css'
 import './Maintenance/maintenance.css'
 
@@ -224,6 +246,7 @@ const Assignments = () => {
   const watchedSystemTypeId = Form.useWatch('system_type_id', form)
   const watchedDot = Form.useWatch('so_thu_tu_dot', form)
   const watchedTaskId = Form.useWatch('task_id', form)
+  const watchedStatus = Form.useWatch('status', form)
   const formSystemTypeId =
     (Array.isArray(watchedSystemTypeIds) && watchedSystemTypeIds.length > 0
       ? watchedSystemTypeIds[0]
@@ -267,6 +290,13 @@ const Assignments = () => {
     enabled: isMaintenancePage,
   })
   const [boardPage, setBoardPage] = useState({ current: 1, pageSize: 6 })
+  // State giao diện của layout mới (không ảnh hưởng dữ liệu)
+  const screens = Grid.useBreakpoint()
+  const [queueKeyword, setQueueKeyword] = useState('')
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(['done']))
+  const [selectedQueueId, setSelectedQueueId] = useState(null)
+  const [calendarWeek, setCalendarWeek] = useState(() => weekStartOf())
+  const boardYearRangeRef = useRef(false)
   const [boardRounds, setBoardRounds] = useState([])
   const [filterVisible, setFilterVisible] = useState(false)
   const [sortState, setSortState] = useState({
@@ -392,7 +422,9 @@ const Assignments = () => {
   useEffect(() => {
     const prefill = createPrefillRef.current
     if (!prefill || !modalVisible || editingAssignment || !isMaintenancePage) return
-    const building = allBuildings.find((b) => b.id === prefill.building)
+    // `allBuildings` (GET /buildings) chỉ có trang đầu → tìm cả trong danh sách đầy đủ của ô Công trình (cây)
+    const known = allBuildings.find((b) => b.id === prefill.building)
+    const building = known || buildings.find((b) => b.id === prefill.building)
     if (!building) return
     createPrefillRef.current = null
     const place = getCategoryAndZoneForBuilding(prefill.building)
@@ -404,19 +436,22 @@ const Assignments = () => {
       system_type_ids: prefill.systemTypeId ? [prefill.systemTypeId] : undefined,
       so_thu_tu_dot: prefill.dot || undefined,
     })
-    if (!Array.isArray(building.system_types) || building.system_types.length === 0) {
+    if (!known || !Array.isArray(known.system_types) || known.system_types.length === 0) {
+      // Ô Hệ thống đọc system_types từ allBuildings → nạp chi tiết, thêm công trình nếu chưa có
       api.get(`/buildings/${prefill.building}/`)
         .then((response) => {
           const data = response.data
           if (!Array.isArray(data?.system_types)) return
-          setAllBuildings((prev) =>
-            prev.map((b) => (b.id === prefill.building ? { ...b, system_types: data.system_types } : b))
-          )
+          setAllBuildings((prev) => (
+            prev.some((b) => b.id === prefill.building)
+              ? prev.map((b) => (b.id === prefill.building ? { ...b, system_types: data.system_types } : b))
+              : [...prev, data]
+          ))
         })
         .catch(() => {})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modalVisible, allBuildings, editingAssignment, isMaintenancePage])
+  }, [modalVisible, allBuildings, buildings, editingAssignment, isMaintenancePage])
 
   // Khi mở modal "Sửa phân công" (bảo trì), đảm bảo công trình có system_types trong allBuildings để dropdown "Hệ thống" hiển thị
   useEffect(() => {
@@ -844,6 +879,14 @@ const Assignments = () => {
         : JSON.stringify(error?.response?.data)) ||
       'Lỗi không xác định'
     message.error(`Lỗi khi xác nhận hoàn thành: ${errorDetail}`)
+  }
+
+  const closeViewModal = () => {
+    setViewModalVisible(false)
+    setViewingAssignment(null)
+    setInspectionImageFiles([])
+    inspectionImageFilesRef.current = []
+    setInspectionImageRemovedSlots([])
   }
 
   const handleView = (record) => {
@@ -1764,7 +1807,9 @@ const Assignments = () => {
     const editingTaskId = getEditingTaskId(values, editingAssignment)
     const isEditing = editingTaskId != null
 
-    if (!hasAnyDailyAssignment(dailyStaffingChecked)) {
+    // Bảo trì: được lưu khi lưới chưa có người (bước 1 · Lên lịch — lên lịch đợt trước, giao người sau;
+    // hiện ở thẻ "Chưa có nhân sự"). Loại việc khác vẫn bắt buộc ít nhất một người.
+    if (!isMaintenancePage && !hasAnyDailyAssignment(dailyStaffingChecked)) {
       message.error('Vui lòng phân công ít nhất một nhân viên theo ngày')
       return
     }
@@ -2194,219 +2239,433 @@ const Assignments = () => {
     setActiveOperatingYear(y ?? null)
   }
 
+  // ── Layout mới trang Điều phối bảo trì (chỉ trình bày; số liệu / handler như cũ) ──
+  const canSeeSchedule = canViewModule(currentUser, 'hr_schedule')
+  const weekBoard = useMaintenanceWeekBoard({
+    weekStart: calendarWeek,
+    enabled: isMaintenancePage && maintenanceView === 'calendar' && canSeeSchedule,
+  })
+  const calendarDays = buildWeekDays(weekBoard.board, calendarWeek)
+  const calendarRows = buildTechRows(weekBoard.board, calendarDays)
+
+  const toggleQueueGroup = (key) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const maintenanceQueueItems = queueRecords.map((r) => toMaintenanceStepItem(toMaintenanceQueueItem(r, {
+    canEdit,
+    onComplete: handleComplete,
+    onEdit: handleEdit,
+  })))
+  // ≥ 1200px ở Hàng đợi: bấm việc mở khung chi tiết bên cạnh; còn lại mở modal chi tiết như cũ
+  const inlineDetail = Boolean(screens.xl) && maintenanceView === 'queue'
+  const selectedQueueItem = inlineDetail && selectedQueueId != null
+    ? maintenanceQueueItems.find((i) => i.key === selectedQueueId) || null
+    : null
+  const openFromQueue = (record) => {
+    if (inlineDetail) setSelectedQueueId(record.id)
+    else handleView(record)
+  }
+
+  /** Bấm khối trên lịch: tải việc (chỉ đọc) rồi mở modal chi tiết sẵn có */
+  const openTaskFromCalendar = async (taskId) => {
+    try {
+      const res = await api.get(`/personnel/tasks/${taskId}/`)
+      if (res?.data) handleView(res.data)
+    } catch (err) {
+      message.error('Không tải được việc bảo trì')
+    }
+  }
+
+  const dispatchRounds = dispatchData?.rounds
+  const dispatchTasks = dispatchData?.tasks || {}
+  const dispatchHeadline = dispatchRounds
+    ? `${dispatchRounds.overdue_unplanned_buildings ?? 0} công trình quá hạn chưa điều phối · ${dispatchTasks.late ?? 0} việc quá ngày kết thúc`
+    : null
+  const dispatchKpiKey = needState ? `need:${needState}` : (filters.attention ? `attention:${filters.attention}` : null)
+  // Số trên thẻ = số dòng khi bấm (cùng luật thẻ cũ DispatchKpiCards)
+  const dispatchTiles = [
+    dispatchRounds && {
+      key: 'need:overdue',
+      label: 'Bảo trì quá hạn',
+      value: dispatchRounds.overdue_buildings,
+      suffix: 'CT',
+      tone: dispatchRounds.overdue_buildings ? 'danger' : 'neutral',
+      hint: `${dispatchRounds.overdue_unplanned_buildings} chưa điều phối · ${dispatchRounds.overdue_scheduled_buildings} đã lên lịch trễ`,
+    },
+    {
+      key: 'attention:late',
+      label: 'Quá ngày kết thúc',
+      value: dispatchTasks.late,
+      suffix: 'việc',
+      tone: dispatchTasks.late ? 'danger' : 'neutral',
+      hint: 'Chưa xác nhận hoàn thành',
+    },
+    {
+      key: 'attention:today',
+      label: 'Làm hôm nay',
+      value: dispatchTasks.today,
+      suffix: 'việc',
+      tone: dispatchTasks.today ? 'info' : 'neutral',
+      hint: `${dispatchTasks.active ?? 0} việc đang thực hiện`,
+    },
+    dispatchRounds && {
+      key: 'need:due',
+      label: `Tới hạn ≤ ${dispatchData.due_days} ngày`,
+      value: dispatchRounds.due_buildings,
+      suffix: 'CT',
+      tone: dispatchRounds.due_buildings ? 'warning' : 'neutral',
+      hint: `${dispatchRounds.need_due_buildings} chưa điều phối · nên lên lịch trước`,
+    },
+  ].filter(Boolean)
+  const dispatchSummary = [
+    dispatchRounds && {
+      key: 'attention:active',
+      label: <>Đang làm: <b>{dispatchRounds.in_progress_buildings}</b> CT</>,
+    },
+    {
+      key: 'attention:upcoming',
+      label: <><b>{dispatchTasks.upcoming ?? 0}</b> việc sắp bắt đầu ({dispatchData?.upcoming_days ?? 7} ngày)</>,
+    },
+    dispatchTasks.no_staff > 0 && {
+      key: 'attention:no_staff',
+      chip: true,
+      tone: 'warning',
+      label: `${dispatchTasks.no_staff} việc chưa có nhân sự →`,
+    },
+  ].filter(Boolean)
+
+  // Bộ lọc của trang chỉ tác dụng ở Theo công trình và Danh sách (Hàng đợi / Lịch có nguồn riêng)
+  const filtersApply = maintenanceView === 'board' || maintenanceView === 'table'
+  // Theo công trình: ẩn ô trùng với danh sách công trình (tìm, nút Đang làm) và ma trận đợt
+  const BOARD_HIDDEN_FILTERS = ['building', 'dot', 'status']
+  const hiddenFilterFields = maintenanceView === 'board' ? BOARD_HIDDEN_FILTERS : []
+  const hiddenActiveFilters = maintenanceView === 'board'
+    ? [
+      filters.building && 'Công trình',
+      filters.dot && 'Đợt',
+      filters.status && 'Trạng thái',
+      filters.search && 'Từ khóa',
+    ].filter(Boolean)
+    : []
+  // Số trên nút Bộ lọc = điều kiện có tác dụng ở chế độ đang xem
+  const viewFilterCount = maintenanceView === 'board'
+    ? activeFilterCount - (filters.building ? 1 : 0) - (filters.dot ? 1 : 0) - (filters.status ? 1 : 0) - (filters.search ? 1 : 0)
+    : activeFilterCount
+  const filterNote = <span className="wqp-muted dispatch-filter-note">Bộ lọc áp dụng cho Theo công trình và Danh sách</span>
+
+  // Theo công trình xem cả năm vận hành: khoảng ngày mặc định (±3 ngày, người dùng chưa chọn) được bỏ khi vào tab
+  // và trả lại khi rời tab, để Danh sách giữ mặc định cũ. Khoảng ngày người dùng tự chọn thì giữ nguyên.
+  const isDefaultDateRange = (range) => {
+    if (!Array.isArray(range) || range.length !== 2) return false
+    const [from, to] = buildDefaultMaintenanceDateRange()
+    return Boolean(range[0]?.isSame?.(from, 'day') && range[1]?.isSame?.(to, 'day'))
+  }
+  const changeMaintenanceView = (next) => {
+    if (next === 'board' && isDefaultDateRange(filters.date_range)) {
+      boardYearRangeRef.current = true
+      patchFilters({ date_range: null })
+    } else if (next !== 'board' && boardYearRangeRef.current) {
+      boardYearRangeRef.current = false
+      if (!filters.date_range) patchFilters({ date_range: buildDefaultMaintenanceDateRange() })
+    }
+    setMaintenanceView(next)
+  }
+
+  const dispatchViewOptions = [
+    { label: 'Hàng đợi', value: 'queue' },
+    canSeeSchedule && { label: 'Lịch theo kỹ thuật viên', value: 'calendar' },
+    { label: 'Theo công trình', value: 'board' },
+    { label: 'Danh sách', value: 'table' },
+  ].filter(Boolean)
+
+  const reloadDispatchPage = () => {
+    fetchAssignments()
+    if (maintenanceView === 'calendar') weekBoard.reload()
+  }
+
+  const dispatchDesktopActions = (
+    <>
+      <span className="ui-toolbar-count">Năm vận hành</span>
+      <Select
+        value={activeOperatingYear}
+        onChange={handleOperatingYearChange}
+        options={operatingYearOptions}
+        style={{ minWidth: 110 }}
+      />
+      {filtersApply
+        ? <FilterButton active={filterVisible} count={viewFilterCount} onClick={() => setFilterVisible((v) => !v)} />
+        : filterNote}
+      <ReloadButton onClick={reloadDispatchPage} />
+      <ExportMenu
+        items={[
+          { key: 'excel', label: 'Xuất Excel', onClick: () => openExportOptions('excel', 'list') },
+          { key: 'pdf', label: 'Xuất PDF', onClick: () => openExportOptions('pdf', 'list') },
+          { key: 'print', label: 'In', onClick: () => openExportOptions('print', 'list') },
+        ]}
+      />
+      {canCreate && (
+        <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
+          Thêm phân công
+        </Button>
+      )}
+    </>
+  )
+
+  const periodicFilters = (bare) => (
+    <PeriodicFiltersCard
+      bare={bare}
+      hiddenFields={hiddenFilterFields}
+      dateRangePlaceholder={maintenanceView === 'board' ? ['Cả năm', 'vận hành'] : undefined}
+      filters={filters}
+      defaultDateRange={maintenanceView === 'board' || isTechnicianRole(currentUser) ? null : buildDefaultMaintenanceDateRange()}
+      onFiltersChange={patchFilters}
+      getCategories={getCategories}
+      getZones={getZones}
+      getZonesByCategory={getZonesByCategory}
+      getBuildingsByZone={getBuildingsByZone}
+      getBuildingsByCategory={getBuildingsByCategory}
+      allBuildings={allBuildings}
+      effectiveSystemTypes={effectiveSystemTypes}
+      availableDots={availableDots}
+    />
+  )
+
   return (
     <div
       className={usePlainTableCard ? 'assignments-table-page' : undefined}
       style={{ background: 'transparent', minHeight: '100%' }}
     >
-      {/* Bộ lọc + Actions */}
-      {showMobileList ? (
-        <>
-          <div className="mnt-m-toolbar">
-            <div className="mnt-m-toolbar-row">
-              {canCreate && (
-                <Tooltip title="Thêm">
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={handleCreate}
-                    className="mnt-m-btn-icon mnt-m-btn-add"
-                    aria-label="Thêm"
+      {/* Đầu trang + thẻ + chọn kiểu xem */}
+      {isMaintenancePage ? (
+        <div className="dispatch-page-top">
+          <PageHeader headline={dispatchHeadline} actions={isMobile ? null : dispatchDesktopActions}>
+            {isMobile && (
+              <div className="mnt-m-toolbar">
+                <div className="mnt-m-toolbar-row">
+                  {canCreate && (
+                    <Tooltip title="Thêm">
+                      <Button
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        onClick={handleCreate}
+                        className="mnt-m-btn-icon mnt-m-btn-add"
+                        aria-label="Thêm"
+                      />
+                    </Tooltip>
+                  )}
+                  <Select
+                    className="mnt-m-year-select"
+                    value={activeOperatingYear}
+                    onChange={handleOperatingYearChange}
+                    options={operatingYearOptions}
+                    placeholder="Năm"
+                    allowClear
+                    style={{ minWidth: 100 }}
                   />
-                </Tooltip>
-              )}
-              <Select
-                className="mnt-m-year-select"
-                value={activeOperatingYear}
-                onChange={handleOperatingYearChange}
-                options={operatingYearOptions}
-                placeholder="Năm"
-                allowClear
-                style={{ minWidth: 100 }}
-              />
-              <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-                <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                  Lọc
-                </Button>
-              </Badge>
-              <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                <Tooltip title="Làm mới">
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={fetchAssignments}
-                    loading={loading}
-                    className="mnt-m-btn-icon mnt-m-btn-reload"
-                    aria-label="Làm mới"
-                  />
-                </Tooltip>
-                <ExportMenuButton
-                  iconOnly
-                  onPrint={() => openExportOptions('print', 'list')}
-                  onExcel={() => openExportOptions('excel', 'list')}
-                  onPdf={() => openExportOptions('pdf', 'list')}
-                />
+                  {filtersApply && (
+                    <Badge count={viewFilterCount} size="small" offset={[-4, 4]}>
+                      <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                        Lọc
+                      </Button>
+                    </Badge>
+                  )}
+                  <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                    <Tooltip title="Làm mới">
+                      <Button
+                        icon={<ReloadOutlined />}
+                        onClick={reloadDispatchPage}
+                        loading={loading}
+                        className="mnt-m-btn-icon mnt-m-btn-reload"
+                        aria-label="Làm mới"
+                      />
+                    </Tooltip>
+                    <ExportMenuButton
+                      iconOnly
+                      onPrint={() => openExportOptions('print', 'list')}
+                      onExcel={() => openExportOptions('excel', 'list')}
+                      onPdf={() => openExportOptions('pdf', 'list')}
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-
-          <MaintenanceFilterDrawer
-            open={filterOpen}
-            onClose={() => setFilterOpen(false)}
-            activeCount={activeFilterCount}
-            onClear={handleClearFilters}
-          >
-            {isMaintenancePage && (
-              <PeriodicFiltersCard
-                bare
-                filters={filters}
-                defaultDateRange={isTechnicianRole(currentUser) ? null : buildDefaultMaintenanceDateRange()}
-                onFiltersChange={patchFilters}
-                getCategories={getCategories}
-                getZones={getZones}
-                getZonesByCategory={getZonesByCategory}
-                getBuildingsByZone={getBuildingsByZone}
-                getBuildingsByCategory={getBuildingsByCategory}
-                allBuildings={allBuildings}
-                effectiveSystemTypes={effectiveSystemTypes}
-                availableDots={availableDots}
-              />
             )}
-          </MaintenanceFilterDrawer>
-        </>
-      ) : (
-      <Card className="fade-in glass" style={{ marginBottom: 16 }}>
-        <AssignmentsActionBar
-          isMaintenancePage={isMaintenancePage}
-          filterVisible={filterVisible}
-          onToggleFilter={() => setFilterVisible(!filterVisible)}
-          activeFilterCount={activeFilterCount}
-          onCreate={handleCreate}
-          canCreate={canCreate}
-          onRefresh={fetchAssignments}
-          activeOperatingYear={activeOperatingYear}
-          onOperatingYearChange={handleOperatingYearChange}
-          operatingYearsList={operatingYearsList}
-          onPrint={() => openExportOptions('print', 'list')}
-          onExportExcel={() => openExportOptions('excel', 'list')}
-          onExportPDF={() => openExportOptions('pdf', 'list')}
-        />
+          </PageHeader>
 
-      {/* Advanced Filters - Chỉ hiển thị cho Công việc định kỳ */}
-      {isMaintenancePage && filterVisible && (
-      <PeriodicFiltersCard
-        filters={filters}
-        defaultDateRange={isTechnicianRole(currentUser) ? null : buildDefaultMaintenanceDateRange()}
-        onFiltersChange={patchFilters}
-        getCategories={getCategories}
-        getZones={getZones}
-        getZonesByCategory={getZonesByCategory}
-        getBuildingsByZone={getBuildingsByZone}
-        getBuildingsByCategory={getBuildingsByCategory}
-        allBuildings={allBuildings}
-        effectiveSystemTypes={effectiveSystemTypes}
-        availableDots={availableDots}
-      />
-      )}
+          {isMobile ? (
+            <MaintenanceFilterDrawer
+              open={filterOpen && filtersApply}
+              onClose={() => setFilterOpen(false)}
+              activeCount={viewFilterCount}
+              onClear={() => {
+                handleClearFilters()
+                if (maintenanceView === 'board') patchFilters({ date_range: null })
+              }}
+            >
+              {periodicFilters(true)}
+            </MaintenanceFilterDrawer>
+          ) : filtersApply && filterVisible && periodicFilters(false)}
 
-      </Card>
-      )}
+          {hiddenActiveFilters.length > 0 && (
+            <Alert
+              type="info"
+              showIcon
+              className="dispatch-attention-alert"
+              message={`Đang áp dụng bộ lọc đặt ở Danh sách: ${hiddenActiveFilters.join(', ')}.`}
+              action={(
+                <Button size="small" onClick={() => patchFilters({ building: null, dot: null, status: null, search: '' })}>
+                  Bỏ
+                </Button>
+              )}
+            />
+          )}
 
-      {isMaintenancePage && (
-        <DispatchKpiCards
-          data={dispatchData}
-          loading={dispatchLoading}
-          activeKey={needState ? `need:${needState}` : (filters.attention ? `attention:${filters.attention}` : null)}
-          onSelect={handleSelectDispatchKpi}
-        />
-      )}
+          <KpiFilterCards
+            items={dispatchTiles}
+            loading={dispatchLoading && !dispatchData}
+            activeKey={dispatchKpiKey}
+            onSelect={handleSelectDispatchKpi}
+          />
 
-      {isMaintenancePage && !needState && filters.attention && (
-        <Alert
-          type="info"
-          showIcon
-          className="dispatch-attention-alert"
-          message={`Đang xem: ${DISPATCH_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / khoảng ngày / trạng thái.`}
-          action={<Button size="small" onClick={() => patchFilters({ attention: null })}>Bỏ lọc</Button>}
-        />
-      )}
+          <SummaryList items={dispatchSummary} activeKey={dispatchKpiKey} onSelect={handleSelectDispatchKpi} />
 
-      {isMaintenancePage && needState && (
-        <NeedDispatchPanel
-          data={dispatchData}
-          loading={dispatchLoading}
-          state={needState}
-          onStateChange={setNeedState}
-          onDispatch={handleDispatchRound}
-          onOpenTask={(row) => {
-            setNeedState(null)
-            const next = new URLSearchParams(searchParams)
-            next.delete('need')
-            next.set('id', String(row.task_id))
-            setSearchParams(next, { replace: true })
-          }}
-          onClose={() => setNeedState(null)}
-          canCreate={canCreate}
-          isMobile={isMobile}
-        />
-      )}
+          {!needState && filters.attention && (
+            <Alert
+              type="info"
+              showIcon
+              className="dispatch-attention-alert"
+              message={`Đang xem: ${DISPATCH_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / khoảng ngày / trạng thái.`}
+              action={<Button size="small" onClick={() => patchFilters({ attention: null })}>Bỏ lọc</Button>}
+            />
+          )}
 
-      {isMaintenancePage && !needState && (
-        <div className="mwb-switch-row">
-          <MaintenanceViewSwitch value={maintenanceView} onChange={setMaintenanceView} />
-          <span className="mwb-switch-hint">
-            {maintenanceView === 'queue'
-              ? 'Việc đang thực hiện xếp theo mức gấp. Đợt chưa có việc: bấm thẻ "chưa điều phối". Bộ lọc áp dụng cho Danh sách.'
-              : maintenanceView === 'board'
-                ? 'Chỉ hiện kỳ hợp đồng hiện tại. Đợt đã bảo trì trước có màu tím. Hợp đồng cũ xem ở Lịch sử bảo trì.'
-                : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
-          </span>
+          {needState && (
+            <NeedDispatchPanel
+              data={dispatchData}
+              loading={dispatchLoading}
+              state={needState}
+              onStateChange={setNeedState}
+              onDispatch={handleDispatchRound}
+              onOpenTask={(row) => {
+                setNeedState(null)
+                const next = new URLSearchParams(searchParams)
+                next.delete('need')
+                next.set('id', String(row.task_id))
+                setSearchParams(next, { replace: true })
+              }}
+              onClose={() => setNeedState(null)}
+              canCreate={canCreate}
+              isMobile={isMobile}
+            />
+          )}
+
+          {/* Gợi ý xếp lịch — giai đoạn sau */}
+          <SuggestionBar visible={false} />
+
+          {!needState && (
+            <ViewSwitch
+              value={maintenanceView}
+              onChange={changeMaintenanceView}
+              options={dispatchViewOptions}
+              extra={maintenanceView === 'queue' ? (
+                <Input.Search
+                  allowClear
+                  placeholder="Tìm công trình, hệ thống, người…"
+                  value={queueKeyword}
+                  onChange={(e) => setQueueKeyword(e.target.value)}
+                  aria-label="Tìm việc trong hàng đợi"
+                />
+              ) : null}
+            />
+          )}
         </div>
-      )}
-
-      {/* Table / Mobile list (ẩn khi đang mở bảng Cần điều phối) */}
-      {isMaintenancePage && needState ? null : isMaintenancePage && maintenanceView === 'queue' ? (
-        <Card className="fade-in glass assignments-table-card">
-          <WorkQueue
-            items={queueRecords.map((r) => toMaintenanceQueueItem(r, {
-              canEdit,
-              onComplete: handleComplete,
-              onEdit: handleEdit,
-            }))}
-            loading={queueLoading}
-            labels={MAINTENANCE_QUEUE_LABELS}
-            emptyText="Không có việc bảo trì đang thực hiện"
-            searchPlaceholder="Tìm công trình / hệ thống / người"
-            onOpen={handleView}
+      ) : (
+        <Card className="fade-in glass" style={{ marginBottom: 16 }}>
+          <AssignmentsActionBar
+            isMaintenancePage={isMaintenancePage}
+            filterVisible={filterVisible}
+            onToggleFilter={() => setFilterVisible(!filterVisible)}
+            activeFilterCount={activeFilterCount}
+            onCreate={handleCreate}
+            canCreate={canCreate}
+            onRefresh={fetchAssignments}
+            activeOperatingYear={activeOperatingYear}
+            onOperatingYearChange={handleOperatingYearChange}
+            operatingYearsList={operatingYearsList}
+            onPrint={() => openExportOptions('print', 'list')}
+            onExportExcel={() => openExportOptions('excel', 'list')}
+            onExportPDF={() => openExportOptions('pdf', 'list')}
           />
         </Card>
-      ) : isMaintenancePage && maintenanceView === 'board' ? (
-        <Card
-          className="fade-in glass assignments-table-card mwb-card"
-        >
-          <Spin spinning={loading}>
-            <MaintenanceWorkBoard
-              items={sortedAssignments}
-              rounds={boardRounds}
-              loading={loading}
-              page={boardPage.current}
-              pageSize={boardPage.pageSize}
-              onPageChange={(nextPage, nextSize) => {
-                setBoardPage({
-                  current: nextPage,
-                  pageSize: nextSize || boardPage.pageSize,
-                })
-              }}
-              compact={isMobile}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              onView={handleView}
-              onEdit={handleEdit}
-              onComplete={handleComplete}
-              onDelete={handleDelete}
-              onExportBuilding={handleExportBuilding}
+      )}
+
+      {/* Nội dung theo kiểu xem (ẩn khi đang mở bảng Cần điều phối) */}
+      {isMaintenancePage && needState ? null : isMaintenancePage && maintenanceView === 'queue' ? (
+        <div className="dispatch-queue-layout">
+          <StepQueue
+            items={maintenanceQueueItems}
+            loading={queueLoading}
+            labels={MAINTENANCE_QUEUE_LABELS}
+            hints={MAINTENANCE_QUEUE_HINTS}
+            keyword={queueKeyword}
+            collapsed={collapsedGroups}
+            onToggleGroup={toggleQueueGroup}
+            selectedKey={selectedQueueItem?.key ?? null}
+            columns={['Công trình · hệ thống', 'Tiến độ', 'Phụ trách · nhân viên', 'Hạn']}
+            unassignedLabel="Chưa có phụ trách"
+            emptyText="Không có việc bảo trì đang thực hiện"
+            onOpen={openFromQueue}
+          />
+          {selectedQueueItem && (
+            <MaintenanceDetailPanel
+              item={selectedQueueItem}
+              onClose={() => setSelectedQueueId(null)}
+              onOpenFull={handleView}
             />
-          </Spin>
-        </Card>
+          )}
+        </div>
+      ) : isMaintenancePage && maintenanceView === 'calendar' ? (
+        <div className="dispatch-cal-layout">
+          <PendingDispatchList
+            rows={dispatchData?.rows || []}
+            loading={dispatchLoading}
+            canCreate={canCreate}
+            onDispatch={handleDispatchRound}
+            onShowAll={() => setNeedState('overdue')}
+          />
+          <TechWeekCalendar
+            days={calendarDays}
+            rows={calendarRows}
+            loading={weekBoard.loading}
+            error={weekBoard.error}
+            weekLabel={calendarWeekLabel(calendarWeek)}
+            summary={weekBoard.board ? weekSummary(calendarRows) : null}
+            onPrev={() => setCalendarWeek((w) => w.subtract(7, 'day'))}
+            onNext={() => setCalendarWeek((w) => w.add(7, 'day'))}
+            onToday={() => setCalendarWeek(weekStartOf())}
+            onOpenTask={openTaskFromCalendar}
+          />
+        </div>
+      ) : isMaintenancePage && maintenanceView === 'board' ? (
+        <Spin spinning={loading}>
+          <MaintenanceSiteBoard
+            items={sortedAssignments}
+            rounds={boardRounds}
+            loading={loading}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            onView={handleView}
+            onEdit={handleEdit}
+            onComplete={handleComplete}
+            onDelete={handleDelete}
+            onExportBuilding={handleExportBuilding}
+          />
+        </Spin>
       ) : showMobileList ? (
         <>
           <Spin spinning={loading}>
@@ -2611,6 +2870,24 @@ const Assignments = () => {
           layout="vertical"
           onFinish={(values) => handleSubmit(values)}
         >
+          {isMaintenancePage && editingAssignment?.status !== 'completed' && (() => {
+            const parts = {
+              status: watchedStatus,
+              startDate: watchedExecutionDate,
+              hasStaff: unionUserIdsFromChecked(dailyStaffingChecked).length > 0,
+            }
+            const step = maintenanceStepFromParts(parts)
+            const note = maintenanceStepNote(parts)
+            return (
+              <div className="assignment-form-steps">
+                <StepProgress steps={MAINTENANCE_STEPS} current={step} showLabels />
+                <div className="assignment-form-steps-caption">
+                  <strong>{editingAssignment ? 'Hiện tại' : 'Khi lưu'}: Bước {step + 1}/{MAINTENANCE_STEPS.length} · {MAINTENANCE_STEPS[step]}</strong>
+                  {note && <span> — {note}</span>}
+                </div>
+              </div>
+            )
+          })()}
           <FormSection step={1} title="Thông tin công việc">
             <Form.Item name="task_id" hidden>
               <Input />
@@ -2812,10 +3089,10 @@ const Assignments = () => {
               )}
             </Row>
 
-            {/* Đợt + Trạng thái */}
+            {/* Đợt + Trạng thái (bảo trì chưa Hoàn thành: không có ô Trạng thái → Đợt rộng hết hàng) */}
             <Row gutter={12}>
               {isMaintenancePage && (
-                <Col span={12}>
+                <Col span={editingAssignment?.status === 'completed' ? 12 : 24}>
               <Form.Item
                 noStyle
                 shouldUpdate={(prevValues, currentValues) => 
@@ -2905,19 +3182,29 @@ const Assignments = () => {
                 </Col>
               )}
               <Col span={isMaintenancePage ? 12 : 24}>
+            {isMaintenancePage && editingAssignment?.status !== 'completed' ? (
+              // Bảo trì: trạng thái không chọn tay — việc mới = đã điều phối (in_progress), hoàn thành bằng nút Hoàn thành
+              <Form.Item name="status" initialValue="in_progress" hidden>
+                <Input />
+              </Form.Item>
+            ) : (
             <Form.Item
               name="status"
               label="Trạng thái"
               initialValue="in_progress"
             >
               <Select placeholder="Chọn trạng thái">
-                {getStatusOptions(isMaintenancePage ? 'maintenance' : selectedWorkType).map(option => (
+                {(isMaintenancePage
+                  ? [{ value: 'completed', label: 'Hoàn thành' }, { value: 'in_progress', label: 'Mở lại (Đang làm)' }]
+                  : getStatusOptions(selectedWorkType)
+                ).map(option => (
                   <Select.Option key={option.value} value={option.value}>
                     {option.label}
                   </Select.Option>
                 ))}
               </Select>
             </Form.Item>
+            )}
               </Col>
             </Row>
 
@@ -3018,12 +3305,15 @@ const Assignments = () => {
         getStatusColor={getStatusColor}
         getStatusLabel={getStatusLabel}
         isMobile={isMobile}
-        onClose={() => {
-          setViewModalVisible(false)
-          setViewingAssignment(null)
-          setInspectionImageFiles([])
-          inspectionImageFilesRef.current = []
-          setInspectionImageRemovedSlots([])
+        canEdit={canEdit}
+        onClose={closeViewModal}
+        onEdit={(record) => {
+          closeViewModal()
+          handleEdit(record)
+        }}
+        onComplete={async (record) => {
+          await handleComplete(record)
+          closeViewModal()
         }}
         onSave={handleSavePhuongAn}
         onPrint={() => openExportOptions('print', 'single', viewingAssignment)}

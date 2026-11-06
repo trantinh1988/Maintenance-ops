@@ -159,3 +159,86 @@
   margin-bottom: 12px;
   font-size: 12px;
 }
+
+/* ── Layout hàng đợi theo bước (components/workQueue) ── */
+.repairs-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100%;
+}
+
+.repairs-page .repairs-attention-alert.ant-alert {
+  margin: 0;
+}
+
+/* Khung trắng cho Danh sách (Hàng đợi tự có khung) */
+.repairs-view-card {
+  min-width: 0;
+  padding: 16px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+
+/* Hàng đợi + cột chi tiết cạnh nhau (≥ 1200px) */
+.repairs-queue-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.repairs-queue-layout > .wqp-queue {
+  flex: 1 1 640px;
+}
+
+.repair-detail-title {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.repair-detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.repair-detail-tags .ant-tag {
+  margin-inline-end: 0;
+}
+
+.repair-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.repair-detail-field {
+  font-size: 13px;
+  min-width: 0;
+}
+
+.repair-detail-value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.repair-detail-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+/* Drawer: thanh 5 bước (cùng bước với hàng đợi) — điện thoại cuộn ngang trong khung */
+.repair-drawer-steps.ant-steps {
+  margin-bottom: 20px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.repair-drawer-steps .ant-steps-item {
+  min-width: 96px;
+}
