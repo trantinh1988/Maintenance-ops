@@ -283,6 +283,22 @@ def _lock_status(year, month):
         return {'ready': False, 'locked': False}
 
 
+def _ot_scope(year, month):
+    """Phiếu OT quản lý từ ngày nào; cả tháng do phiếu quản lý thì đồng bộ Lịch công tác không còn tác dụng
+    (FE ẩn nút Đồng bộ). Lỗi đọc cài đặt → coi như chưa bật (vẫn hiện nút)."""
+    from app.services.ot_sync_rules import managed_scope, month_fully_managed
+
+    try:
+        scope = managed_scope()
+    except Exception:
+        return {'start': None, 'all': False, 'month_managed': False}
+    return {
+        'start': scope.start.isoformat() if scope.start else None,
+        'all': scope.all,
+        'month_managed': month_fully_managed(scope, year, month),
+    }
+
+
 def build_board(year, month):
     first = datetime(year, month, 1).date()
     last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
@@ -432,5 +448,6 @@ def build_board(year, month):
         'pending': pending_total,
         'pay_rates': _pay_versions(first, last),
         'lock': _lock_status(year, month),
+        'ot_scope': _ot_scope(year, month),
         'employees': employees,
     }

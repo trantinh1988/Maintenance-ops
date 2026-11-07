@@ -46,12 +46,12 @@ export default function JobRow({ job, showOt, onOpen, onOt }) {
       <div className="wsb-job__side">
         <StatusTag status={job.status}>{STATUS_LABELS[job.status] || job.status_label}</StatusTag>
         {onOt ? (
-          <Tooltip title="Ghi giờ OT cho việc này trong ngày">
+          <Tooltip title={job.ot_managed ? 'Xem phiếu OT của việc này trong ngày' : 'Ghi giờ OT cho việc này trong ngày'}>
             <Button
               size="small"
               type="text"
               icon={<FieldTimeOutlined />}
-              aria-label="Ghi giờ OT"
+              aria-label={job.ot_managed ? 'Phiếu OT' : 'Ghi giờ OT'}
               onClick={(e) => {
                 e.stopPropagation()
                 onOt(job)

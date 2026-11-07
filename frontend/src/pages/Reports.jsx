@@ -41,6 +41,7 @@ import { exportBoard } from './workSchedule/board/boardExport'
 import DayView from './workSchedule/board/components/DayView'
 import PersonView from './workSchedule/board/components/PersonView'
 import OtNoteModal from './workSchedule/board/components/OtNoteModal'
+import OtTicketsModal from './workSchedule/board/components/OtTicketsModal'
 import WorkHoursSettingsModal from './workSchedule/board/components/WorkHoursSettingsModal'
 import './Maintenance/maintenance.css'
 import './workSchedule/workSchedule.css'
@@ -443,8 +444,14 @@ const Reports = () => {
         loading={detail.loading}
         onClose={() => setDetail({ open: false, loading: false, record: null })}
       />
+      {/* Việc do phiếu OT quản lý (job.ot_managed) → chỉ xem phiếu; ngày trước / việc ngoài phạm vi → ghi giờ kiểu cũ */}
+      <OtTicketsModal
+        target={otTarget?.job?.ot_managed ? otTarget : null}
+        managedFrom={board?.ot_managed_from}
+        onClose={() => setOtTarget(null)}
+      />
       <OtNoteModal
-        target={otTarget}
+        target={otTarget?.job?.ot_managed ? null : otTarget}
         scheduleConfig={scheduleConfig}
         onClose={() => setOtTarget(null)}
         onSaved={() => {

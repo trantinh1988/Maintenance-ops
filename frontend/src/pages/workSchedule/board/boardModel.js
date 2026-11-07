@@ -51,6 +51,7 @@ export const jobRecordId = (job) => jobRecordIds(job)[0]
 /**
  * Gắn trạng thái Phiên OT (hr/overtime-review/schedule/) vào từng người: đang OT / chờ duyệt.
  * Phiên đã duyệt đã thành bản ghi OT của Chấm công (person.ot.from_session) nên không cộng lại giờ.
+ * Việc có phiếu còn nhận thêm job.ot_sessions = các phiếu của việc ngày đó (gồm phiếu Chưa bắt đầu).
  */
 export function attachSessions(board, sessions) {
   if (!board || !Array.isArray(sessions) || !sessions.length) return board
@@ -68,6 +69,8 @@ export function attachSessions(board, sessions) {
       const keys = jobRecordIds(job).map((id) => `${kind}:${id}:${day.date}`)
       const found = keys.flatMap((k) => byKey.get(k) || [])
       if (!found.length) return job
+      // Danh sách phiếu (chỉ đọc) cho bảng «Phiếu OT» khi việc do phiếu OT quản lý (OtTicketsModal)
+      const withTickets = { ...job, ot_sessions: found }
       const people = job.people.map((p) => {
         let session = null
         found.forEach((s) => {
@@ -80,7 +83,7 @@ export function attachSessions(board, sessions) {
         })
         return session ? { ...p, session } : p
       })
-      return { ...job, people }
+      return { ...withTickets, people }
     }),
   }))
   return { ...board, days }
@@ -214,3 +217,36 @@ export const exportColumns = (team) => [
   { key: 'status', label: 'Trạng thái', width: 14 },
   ...(TEAMS[team]?.hasOt ? [{ key: 'ot', label: 'OT (giờ)', width: 9, align: 'right' }] : []),
 ]
+
+/* ── Phiếu OT của một việc trong ngày (OtTicketsModal) ── */
+
+/** Màu trạng thái phiếu: chưa bắt đầu = cam, đang OT = xanh, xong = xanh lá, tự đóng thiếu ảnh = đỏ. */
+export const OT_TICKET_TONE = { planned: 'warning', open: 'info', closed: 'success', auto_closed: 'danger' }
+export const OT_REVIEW_TONE = { pending: 'warning', approved: 'success', auto_approved: 'success', rejected: 'danger' }
+
+/** Phút → «2 giờ 30» / «45 phút» / «—». */
+export function otMinutesText(minutes) {
+  const value = Number(minutes) || 0
+  if (value <= 0) return '—'
+  const h = Math.floor(value / 60)
+  const m = value % 60
+  if (!h) return `${m} phút`
+  return m ? `${h} giờ ${m}` : `${h} giờ`
+}
+
+/**
+ * Đường dẫn cho việc do phiếu OT quản lý:
+ * - grid: mở phiếu nguồn để lập ô 🌙 Tăng ca trên lưới phân công (OT có kế hoạch);
+ * - task: mở việc đúng ngày trên Bảng công việc (khối OT: Yêu cầu tăng ca / Xin tăng ca);
+ * - canPlan: chỉ lập ô / yêu cầu từ hôm nay trở đi.
+ */
+export function jobOtLinks(job, dateStr, todayStr) {
+  const id = jobRecordId(job)
+  const kind = job.source
+  const taskSourceId = kind === 'project' ? job.project_id : id
+  return {
+    grid: job.detail_path || null,
+    task: taskSourceId ? `/tasks?source_type=${kind}&source_id=${taskSourceId}&day=${dateStr}` : null,
+    canPlan: Boolean(dateStr && todayStr && dateStr >= todayStr),
+  }
+}

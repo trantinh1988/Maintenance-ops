@@ -448,8 +448,13 @@ def build_board(
     field_marks = presence_marks(
         {ref for job in jobs.values() for ref in _job_refs(job)}, date_from, date_to,
     )
+    # Việc / ngày do phiếu OT quản lý: Lịch công tác không cho ghi giờ OT kiểu cũ (Bảng OT bỏ qua), chỉ xem phiếu
+    from app.services.ot_sync_rules import managed_scope, scope_covers
+
+    ot_scope = managed_scope()
     for (j_iso, _key), job in jobs.items():
         job['field'] = merge_marks(field_marks, _job_refs(job), j_iso)
+        job['ot_managed'] = scope_covers(ot_scope, _job_refs(job), date.fromisoformat(j_iso))
 
     day_out = []
     person_days: dict[int, dict] = defaultdict(dict)
@@ -533,6 +538,7 @@ def build_board(
         'date_from': date_from.isoformat(),
         'date_to': date_to.isoformat(),
         'team': team,
+        'ot_managed_from': ot_scope.start.isoformat() if ot_scope.start else None,
         'days': day_out,
         'people': people_out,
         'summary': {

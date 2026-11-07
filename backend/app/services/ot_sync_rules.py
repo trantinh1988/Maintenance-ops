@@ -68,6 +68,47 @@ def uncovered(span, taken):
     return sum(y - x for x, y in pieces)
 
 
+def managed_scope():
+    """Phạm vi «phiếu OT quản lý» (Cài đặt OT → Bật & phạm vi). Dùng chung cho đồng bộ Bảng OT, Lịch công tác
+    và Bảng OT (ẩn nút / ô nhập giờ cũ).
+
+    start  = ngày bắt đầu dùng phiếu OT (None = chưa bật → mọi giờ OT vẫn lấy từ Lịch công tác như cũ);
+    all    = áp dụng cho mọi việc (danh sách người áp dụng trống);
+    sources = {(loại, id phiếu)} của việc do người được áp dụng phụ trách (khi all = False).
+    Từ ngày start, việc thuộc phạm vi không còn tự tính OT từ Lịch công tác: chỉ phiếu OT đã duyệt vào Bảng OT."""
+    from types import SimpleNamespace
+
+    from app.models import StaffTask, User
+    from app.services.overtime_settings import get_ot_settings
+    from app.services.staff_task_service import task_subject_ids
+
+    values = get_ot_settings()
+    if not values.enabled or not values.sessions_from:
+        return SimpleNamespace(start=None, all=False, sources=set())
+    if not values.pilot_lead_ids:
+        return SimpleNamespace(start=values.sessions_from, all=True, sources=set())
+    pilots = set()
+    for person in User.objects.filter(pk__in=values.pilot_lead_ids):
+        pilots |= task_subject_ids(person)
+    sources = set(StaffTask.objects.filter(assignee_id__in=pilots).values_list('source_type', 'source_id'))
+    return SimpleNamespace(start=values.sessions_from, all=False, sources=sources)
+
+
+def scope_covers(scope, refs, day):
+    """Việc (refs = {(loại StaffTask, id)}: dự án theo id dự án, bảo trì theo từng PersonnelTask) ngày day
+    do phiếu OT quản lý?"""
+    if scope.start is None or day < scope.start:
+        return False
+    if scope.all:
+        return True
+    return any(ref in scope.sources for ref in refs)
+
+
+def month_fully_managed(scope, year, month):
+    """Cả tháng do phiếu OT quản lý (mọi việc, từ ngày đầu tháng) → đồng bộ từ Lịch công tác không thêm giờ nào."""
+    return bool(scope.start and scope.all and scope.start <= date(year, month, 1))
+
+
 class SyncRules:
     def __init__(self, year=None, month=None):
         self.year, self.month = year, month
@@ -178,20 +219,8 @@ class SyncRules:
         return set(rows.values_list('user_id', 'session__work_date'))
 
     def _load_managed(self):
-        from app.models import StaffTask, User
-        from app.services.overtime_settings import get_ot_settings
-        from app.services.staff_task_service import task_subject_ids
-
-        values = get_ot_settings()
-        if not values.enabled or not values.sessions_from:
-            return None, set(), False
-        if not values.pilot_lead_ids:
-            return values.sessions_from, set(), True
-        pilots = set()
-        for person in User.objects.filter(pk__in=values.pilot_lead_ids):
-            pilots |= task_subject_ids(person)
-        sources = set(StaffTask.objects.filter(assignee_id__in=pilots).values_list('source_type', 'source_id'))
-        return values.sessions_from, sources, False
+        scope = managed_scope()
+        return scope.start, scope.sources, scope.all
 
     def _managed(self, record_type, source_id, day):
         if self.managed_from is None or day < self.managed_from:

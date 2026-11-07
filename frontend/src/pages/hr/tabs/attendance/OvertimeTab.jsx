@@ -296,6 +296,13 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
 
   // Chốt tháng OT (services/ot_lock.py): người duyệt OT chốt, chỉ quản trị viên mở chốt (lý do)
   const role = useAuthStore((state) => state.user?.role)
+  // Phiếu OT quản lý từ ngày ot_scope.start: giờ OT ghi trên Lịch công tác chỉ còn tính cho ngày trước đó
+  // (services/ot_sync_rules.managed_scope). Cả tháng do phiếu quản lý → ẩn nút đồng bộ (trang vẫn tự đồng bộ ngầm).
+  const otScope = board?.ot_scope || {}
+  const scopeStart = otScope.start ? dayjs(otScope.start).format('DD/MM/YYYY') : ''
+  const syncHint = otScope.start
+    ? `Lấy lại giờ OT ghi trên Lịch công tác cho các ngày trước ${scopeStart}${otScope.all ? '' : ' và việc ngoài phạm vi phiếu OT'}. Từ ${scopeStart} giờ OT chỉ lấy từ phiếu OT đã duyệt.`
+    : 'Quét lại Lịch công tác của tháng — phiên OT và dòng chỉnh tay giữ nguyên'
   const lock = board?.lock || {}
   const locked = Boolean(lock.locked)
   const monthEnded = dayjs(`${year}-${monthPad}-01`).endOf('month').isBefore(dayjs())
@@ -487,11 +494,13 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
             {lock.ready && locked && role === 'admin' ? (
               <Button danger onClick={() => toggleLock(true)}>Mở chốt</Button>
             ) : null}
-            <Tooltip title={locked ? 'Tháng đã chốt — không đồng bộ lại' : 'Quét lại Lịch công tác của tháng theo luật mới — phiên OT và dòng chỉnh tay giữ nguyên'}>
-              <Button icon={<SyncOutlined />} loading={syncing} disabled={locked} onClick={() => handleSync()}>
-                {isMobile ? null : 'Đồng bộ từ Lịch công tác'}
-              </Button>
-            </Tooltip>
+            {otScope.month_managed ? null : (
+              <Tooltip title={locked ? 'Tháng đã chốt — không đồng bộ lại' : syncHint}>
+                <Button icon={<SyncOutlined />} loading={syncing} disabled={locked} onClick={() => handleSync()}>
+                  {isMobile ? null : (otScope.start ? 'Đồng bộ dữ liệu cũ' : 'Đồng bộ từ Lịch công tác')}
+                </Button>
+              </Tooltip>
+            )}
             <Select
               allowClear
               showSearch

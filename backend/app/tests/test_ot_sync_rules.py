@@ -110,3 +110,56 @@ class OtSyncRulesTests(TestCase):
         self.assertTrue(self._sync().filter(employee=self.worker).exists())  # người phụ trách không trong danh sách
         enable_ot(self, sessions_from=date(2026, 10, 1), pilot_lead_ids=[self.other.id])
         self.assertFalse(self._sync().filter(employee=self.worker).exists())
+
+
+class ManagedScopeTests(TestCase):
+    """Phạm vi phiếu OT dùng chung: Lịch công tác (job.ot_managed → chỉ xem phiếu) và Bảng OT (ẩn nút đồng bộ)."""
+
+    setUp = OtSyncRulesTests.setUp
+    _repair = OtSyncRulesTests._repair
+
+    def test_scope_helpers(self):
+        from app.services.overtime_settings import clear_cache
+        from app.services.ot_sync_rules import managed_scope, month_fully_managed, scope_covers
+
+        clear_cache()
+        scope = managed_scope()
+        self.assertIsNone(scope.start)  # chưa bật → mọi ngày ghi giờ kiểu cũ
+        self.assertFalse(scope_covers(scope, {('repair', 1)}, SUNDAY))
+        self.assertFalse(month_fully_managed(scope, 2026, 10))
+
+        enable_ot(self, sessions_from=date(2026, 10, 5))
+        scope = managed_scope()
+        self.assertTrue(scope.all)
+        self.assertFalse(scope_covers(scope, {('repair', 1)}, SUNDAY))  # trước ngày bắt đầu
+        self.assertTrue(scope_covers(scope, {('repair', 1)}, date(2026, 10, 5)))
+        self.assertFalse(month_fully_managed(scope, 2026, 10))  # tháng còn ngày trước ngày bắt đầu
+        self.assertTrue(month_fully_managed(scope, 2026, 11))
+
+        enable_ot(self, sessions_from=date(2026, 10, 1), pilot_lead_ids=[self.other.id])
+        StaffTask.objects.create(
+            source_type='repair', source_id=77, assignee=self.other, role=StaffTask.ROLE_LEAD,
+            status=StaffTask.STATUS_IN_PROGRESS, title='SC',
+        )
+        scope = managed_scope()
+        self.assertTrue(scope_covers(scope, {('repair', 77)}, SUNDAY))
+        self.assertFalse(scope_covers(scope, {('repair', 78)}, SUNDAY))  # việc ngoài phạm vi
+        self.assertFalse(month_fully_managed(scope, 2026, 11))  # chỉ một số người → còn việc ghi giờ kiểu cũ
+
+    def test_schedule_board_marks_managed_job_days(self):
+        from app.services.work_schedule_board import build_board
+
+        self._repair('Nhà Chị Nhiên', grid_days=[(SUNDAY, self.worker), (date(2026, 10, 5), self.worker)])
+        enable_ot(self, sessions_from=date(2026, 10, 5))
+        board = build_board(date_from=SUNDAY, date_to=date(2026, 10, 5))
+        flags = {day['date']: [job['ot_managed'] for job in day['jobs']] for day in board['days']}
+        self.assertEqual(board['ot_managed_from'], '2026-10-05')
+        self.assertEqual(flags['2026-10-04'], [False])
+        self.assertEqual(flags['2026-10-05'], [True])
+
+    def test_ot_board_scope(self):
+        from app.services.overtime_board import build_board
+
+        enable_ot(self, sessions_from=date(2026, 10, 5))
+        self.assertFalse(build_board(2026, 10)['ot_scope']['month_managed'])
+        self.assertTrue(build_board(2026, 11)['ot_scope']['month_managed'])
