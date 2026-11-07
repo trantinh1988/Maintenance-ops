@@ -3156,20 +3156,29 @@ class TimesheetSerializer(serializers.ModelSerializer):
                         })
         status = attrs.get('status')
         if status in Timesheet.COMP_WEIGHT and year and month and employee is not None:
-            from app.services.overtime_board import comp_balance
+            from app.services.ot_convert import hours_text
+            from app.services.overtime_board import comp_balance, comp_needs
 
             emp_id = getattr(employee, 'id', employee)
+            day = attrs.get('day', getattr(self.instance, 'day', None))
+            needs = comp_needs(year, month)
+            need = needs.get(day, {}).get(status)
+            if not need:
+                raise serializers.ValidationError({
+                    'status': 'Ngày này không có giờ hành chính cho ca đã chọn — không ghi nghỉ bù được.',
+                })
             used = sum(
-                Timesheet.COMP_WEIGHT[cell_status] for cell_status in
+                needs.get(cell_day, {}).get(cell_status, 0) for cell_day, cell_status in
                 Timesheet.objects.filter(employee_id=emp_id, year=year, month=month,
                                          status__in=list(Timesheet.COMP_WEIGHT))
-                .exclude(pk=getattr(self.instance, 'pk', None)).values_list('status', flat=True)
+                .exclude(pk=getattr(self.instance, 'pk', None)).values_list('day', 'status')
             )
-            available = comp_balance(year, month).get(emp_id, {}).get('available', 0)
-            if used + Timesheet.COMP_WEIGHT[status] > available:
+            pool = comp_balance(year, month).get(emp_id, {}).get('pool', 0)
+            if used + need > pool:
                 raise serializers.ValidationError({
-                    'status': (f'Không đủ giờ OT để nghỉ bù tháng {month:02d}/{year}: đổi được tối đa {available:g} công '
-                               f'(giờ OT ngày thường đã duyệt), đã nghỉ bù {used:g}. Ghi nghỉ phép (X / S / C) thay vì nghỉ bù.'),
+                    'status': (f'Không đủ giờ OT để nghỉ bù tháng {month:02d}/{year}: ô này cần {hours_text(need)}h OT ngày '
+                               f'thường (giờ của ca ÷ hệ số), quỹ tháng {hours_text(pool)}h, đã dùng {hours_text(used)}h. '
+                               'Ghi nghỉ phép (X / S / C) thay vì nghỉ bù.'),
                 })
         return attrs
 

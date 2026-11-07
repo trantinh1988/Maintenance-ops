@@ -435,15 +435,19 @@ class TimesheetViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='comp-days')
     def comp_days(self, request):
-        """GET hr/timesheets/comp-days/?year=&month= — quỹ nghỉ bù theo nhân viên {id: {available, taken}}:
-        số công tối đa đổi được từ giờ OT ngày thường đã duyệt của tháng (chỉ người có OT mới chọn được B / BS / BC)."""
-        from .services.overtime_board import comp_balance
+        """GET hr/timesheets/comp-days/?year=&month= — nghỉ bù từ giờ OT:
+        employees = {id: {pool, left, taken}} (phút OT ngày thường đã duyệt của tháng, còn lại, công đã ghi),
+        needs = {ngày: {COMP, COMP_MORNING, COMP_AFTERNOON}} phút OT cần cho từng ô (giờ của ca ÷ hệ số ngày thường)."""
+        from .services.overtime_board import comp_balance, comp_needs
 
         try:
             year, month = int(request.query_params.get('year')), int(request.query_params.get('month'))
         except (TypeError, ValueError):
             return Response({'detail': 'Tháng không hợp lệ'}, status=http_status.HTTP_400_BAD_REQUEST)
-        return Response({str(k): v for k, v in comp_balance(year, month).items()})
+        return Response({
+            'employees': {str(k): v for k, v in comp_balance(year, month).items()},
+            'needs': {str(k): v for k, v in comp_needs(year, month).items()},
+        })
 
     @action(
         detail=False,

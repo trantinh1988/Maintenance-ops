@@ -39,15 +39,16 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
   const isCurrentMonth = year === today.year() && month === today.month() + 1
   const todayDay = isCurrentMonth ? today.date() : null
 
-  // Quỹ nghỉ bù {employee_id: {available, taken}} — số công tối đa đổi được từ giờ OT ngày thường đã duyệt của tháng.
-  // Chỉ người có quỹ mới chọn được B / BS / BC (ô nghỉ bù lấy giờ OT trên Bảng OT, không trừ phép).
-  const [compEarned, setCompEarned] = useState({})
+  // Nghỉ bù từ giờ OT: employees = {id: {pool}} phút OT ngày thường đã duyệt của tháng; needs = {ngày: {COMP,
+  // COMP_MORNING, COMP_AFTERNOON}} phút OT cần cho từng ô (giờ hành chính của ca ÷ hệ số ngày thường).
+  // Chỉ người còn đủ giờ mới chọn được B / BS / BC (ô nghỉ bù lấy giờ OT trên Bảng OT, không trừ phép).
+  const [compEarned, setCompEarned] = useState({ employees: {}, needs: {} })
 
   const fetch = useCallback(async () => {
     setLoading(true)
     api.get('/hr/timesheets/comp-days/', { params: { year, month } })
-      .then((res) => setCompEarned(res.data || {}))
-      .catch(() => setCompEarned({}))
+      .then((res) => setCompEarned({ employees: res.data?.employees || {}, needs: res.data?.needs || {} }))
+      .catch(() => setCompEarned({ employees: {}, needs: {} }))
     try {
       const [tsRes, holRes] = await Promise.all([
         api.get('/hr/timesheets/', { params: { year, month } }),
@@ -182,9 +183,9 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
       leave += w.leave
       compUsed += w.comp
     }
-    const available = Number(compEarned[String(row.employee?.id)]?.available || 0)
+    const pool = Number(compEarned.employees[String(row.employee?.id)]?.pool || 0)
     // Nghỉ bù được tính như ngày công (đã đổi từ giờ OT) → Tổng công = đi làm + nghỉ bù
-    return { work, leave, compUsed, available, total: work + compUsed }
+    return { work, leave, compUsed, pool, total: work + compUsed }
   }
 
   const getWeekday = (d) =>
@@ -416,13 +417,13 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
   }
 
   // Build dynamic columns (memo — tránh recreate mỗi render)
-  /** Số công nghỉ bù còn chọn được của một dòng (quỹ − ô B / BS / BC đã ghi). */
+  /** Phút OT còn dùng được cho nghỉ bù của một dòng (quỹ − phút cần của các ô B / BS / BC đã ghi). */
   function compLeftOf(row) {
-    const available = Number(compEarned[String(row.employee?.id)]?.available || 0)
-    if (!available) return 0
+    const pool = Number(compEarned.employees[String(row.employee?.id)]?.pool || 0)
+    if (!pool) return 0
     let used = 0
-    for (let d = 1; d <= daysInMonth; d++) used += cellWeights(row[d]?.status).comp
-    return available - used
+    for (let d = 1; d <= daysInMonth; d++) used += compEarned.needs[String(d)]?.[row[d]?.status] || 0
+    return pool - used
   }
 
   const dayColumns = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => {
@@ -518,6 +519,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
             ts={row[d]}
             day={d}
             compLeft={compLeftOf(row)}
+            compNeed={compEarned.needs[String(d)]}
             employeeId={row.key}
             year={year}
             month={month}
@@ -564,8 +566,8 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
       render: (_, row) => {
         const sums = sumRow(row)
         const fmt = (v) => (v % 1 === 0 ? v : v.toFixed(1))
-        const hint = sums.compUsed || sums.available
-          ? `Đi làm ${fmt(sums.work)} + nghỉ bù ${fmt(sums.compUsed)} (đổi từ giờ OT; quỹ tháng ${fmt(sums.available)} công)`
+        const hint = sums.compUsed || sums.pool
+          ? `Đi làm ${fmt(sums.work)} + nghỉ bù ${fmt(sums.compUsed)} (đổi từ giờ OT; quỹ OT ngày thường tháng ${fmt(Math.round(sums.pool / 6) / 10)}h)`
           : ''
         return (
           <div style={{ fontSize: 11, lineHeight: 1.6, textAlign: 'center' }} title={hint}>

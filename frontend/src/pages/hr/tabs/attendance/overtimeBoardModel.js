@@ -82,14 +82,28 @@ export function payLegend(payRates) {
     const head = index ? `Từ ${dayjs(pay.from).format('DD/MM')}: ` : ''
     const rates = `Hệ số: thường × ${rateText(pay.weekday_rate)} · nghỉ × ${rateText(pay.rest_day_rate)} · lễ × ${rateText(pay.holiday_rate)}`
     const convert = pay.convert_enabled
-      ? `Nghỉ bù (B / BS / BC trên bảng chấm công): 1 công = ${hoursText(pay.convert_threshold_minutes)}h hệ số 1 = ${hoursText(pay.convert_threshold_minutes)} ÷ ${rateText(pay.weekday_rate)} = ${hoursText(Math.round(pay.convert_threshold_minutes / (pay.weekday_rate || 1)))}h OT ngày thường của tháng (nửa công = một nửa), OT trước dùng trước; giờ còn lại giữ hệ số; không nghỉ bù = OT thường`
+      ? `Nghỉ bù (B / BS / BC trên bảng chấm công): giờ OT ngày thường dùng = giờ hành chính của ca nghỉ ÷ ${rateText(pay.weekday_rate)} (${compShiftText(pay)}), OT trước dùng trước; giờ còn lại giữ hệ số; không nghỉ bù = OT thường`
       : 'Nghỉ bù từ OT: tắt — toàn bộ giờ OT giữ theo hệ số, tính công tác phí'
     const night = pay.night_allowance_percent ? ` · Phụ cấp đêm ${rateText(pay.night_allowance_percent)}% cho giờ trong khung đêm (kế toán tính)` : ''
     return `${head}${rates} · ${convert}${night}`
   })
 }
 
-/** Phần giờ của một dòng OT đã dùng cho ô nghỉ bù: "BS 03/11 (2,5h)". */
+/** Ví dụ từng ca theo giờ hành chính: "BS 3,5h ÷ 1,5 = 2,33h · BC 4h ÷ 1,5 = 2,67h · BC Thứ 7 3h ÷ 1,5 = 2h". */
+function compShiftText(pay) {
+  const rate = pay.weekday_rate || 1
+  const item = (label, minutes) => (minutes
+    ? `${label} ${hoursText(minutes)}h ÷ ${rateText(rate)} = ${hoursText(Math.round(minutes / rate))}h` : null)
+  const week = pay.comp_shifts?.weekday || {}
+  const sat = pay.comp_shifts?.saturday || {}
+  return [
+    item('B', week.B), item('BS', week.BS), item('BC', week.BC),
+    sat.BS && sat.BS !== week.BS ? item('BS Thứ 7', sat.BS) : null,
+    sat.BC && sat.BC !== week.BC ? item('BC Thứ 7', sat.BC) : null,
+  ].filter(Boolean).join(' · ')
+}
+
+/** Phần giờ của một dòng OT đã dùng cho ô nghỉ bù: "BS 03/11 (2,33h)". */
 export const compOffText = (list) => (list || [])
   .map((item) => `${item.code} ${dayjs(item.day).format('DD/MM')} (${hoursText(item.minutes)}h)`).join(', ')
 

@@ -140,51 +140,102 @@ def _convert_row(row, month_pay, comp_minutes=0, comp_parts=None):
                               comp_parts=comp_parts)
 
 
-def _allocate_comp(rows, cells, pay):
-    """Quy đổi theo NGHỈ BÙ THỰC TẾ (2026-11-07): từng ô B / BS / BC của tháng (theo ngày) lấy giờ từ quỹ OT ngày
-    thường đã duyệt của tháng, OT trước dùng trước. Mỗi dòng OT ghi rõ phần giờ đã dùng cho ô nghỉ bù nào
-    (row['comp_off'] = [{day, code, days, minutes}]), phần còn lại giữ hệ số. Không nghỉ bù / tắt → không trừ.
-    Trả dict comp: available (quỹ tối đa, bước 0,5), taken (công đã ghi trên bảng công), granted (công được
-    đổi), cells (từng ô kèm số giờ OT đã dùng và các ngày OT nguồn)."""
+def _allocate_comp(rows, cells, pay, holidays=()):
+    """Nghỉ bù theo CA NGHỈ THỰC TẾ (2026-11-07, lần 4): từng ô B / BS / BC của tháng (theo ngày) cần
+    giờ ca nghỉ (giờ hành chính của ca đó vào ngày nghỉ bù) ÷ hệ số ngày thường phút OT, lấy từ quỹ OT ngày thường
+    đã duyệt của tháng, OT trước dùng trước. Quỹ còn ít hơn số cần → ô đó không được đổi (covered=False).
+    Mỗi dòng OT ghi rõ phần giờ đã dùng cho ô nào (row['comp_off']), phần còn lại giữ hệ số. Tắt → không trừ.
+    Trả dict comp: pool (phút quỹ), left (phút còn lại), taken (công đã ghi trên bảng công), granted (công được
+    đổi), cells (từng ô: ca, giờ ca, phút OT cần / đã dùng, các ngày OT nguồn)."""
     approved = sorted((row for row in rows if row['origin'] != 'pending'),
                       key=lambda row: (row['work_date'], row['start'] or ''))
     enabled = bool(getattr(pay, 'convert_enabled', False))
-    per_day = ot_convert.minutes_per_day(int(pay.convert_threshold_minutes or ot_convert.DEFAULT_THRESHOLD),
-                                         ot_convert.rates_of(pay)[0]['weekday'])
-    free = [_convert_row(row, pay)['done']['weekday'] for row in approved]
+    weekday_rate = ot_convert.rates_of(pay)[0]['weekday']
+    free = [_convert_row(row, pay)['done']['weekday'] for row in approved] if enabled else [0] * len(approved)
     pool = sum(free)
-    available = int(pool * 2 // per_day) / 2 if enabled else 0
     for row in approved:
         row['comp_off'] = []
     used_by_row = [0] * len(approved)
     out_cells = []
     granted = 0.0
     for day, code, weight in cells:
-        cell = {'day': day.isoformat(), 'code': code, 'days': weight, 'minutes': 0, 'sources': [], 'covered': False}
-        if enabled and granted + weight <= available:
-            need = int(round(weight * per_day))
+        shift = ot_convert.comp_shift(day, code, ot_policy.policy_for(day), holidays)
+        need = ot_convert.comp_need(shift['minutes'], weekday_rate) if shift else 0
+        cell = {'day': day.isoformat(), 'code': code, 'days': weight, 'minutes': 0, 'sources': [], 'covered': False,
+                'shift_label': shift['label'] if shift else '', 'shift_minutes': shift['minutes'] if shift else 0,
+                'need': need}
+        if enabled and need and sum(free) >= need:
+            rest = need
             for index, row in enumerate(approved):
-                if not need:
+                if not rest:
                     break
-                take = min(need, free[index])
+                take = min(rest, free[index])
                 if not take:
                     continue
                 free[index] -= take
                 used_by_row[index] += take
-                need -= take
+                rest -= take
                 cell['minutes'] += take
                 cell['sources'].append(row['work_date'])
-                row['comp_off'].append({'day': day.isoformat(), 'code': code, 'cell_days': weight,
-                                        'days': round(take / per_day, 2), 'minutes': take})
-            cell['covered'] = need == 0
+                row['comp_off'].append({
+                    'day': day.isoformat(), 'code': code, 'cell_days': weight, 'need': need, 'minutes': take,
+                    'days': round(take / need * weight, 2),
+                    'shift_label': shift['label'], 'shift_minutes': shift['minutes'],
+                })
+            cell['covered'] = True
             granted += weight
         out_cells.append(cell)
     for index, row in enumerate(approved):
-        parts = [{'label': f"{item['code']} {date.fromisoformat(item['day']):%d/%m}", 'minutes': item['minutes'],
-                  'cell_days': item['cell_days']} for item in row['comp_off']]
+        parts = [{**item, 'label': f"{item['code']} {date.fromisoformat(item['day']):%d/%m}"} for item in row['comp_off']]
         row['conversion'] = _convert_row(row, pay, comp_minutes=used_by_row[index], comp_parts=parts)
     taken = sum(weight for _day, _code, weight in cells)
-    return {'available': available, 'taken': taken, 'granted': granted, 'per_day': per_day, 'cells': out_cells}
+    return {'pool': pool, 'left': sum(free), 'taken': taken, 'granted': granted, 'cells': out_cells}
+
+
+def _month_pay(first, last):
+    """Cài đặt nghỉ bù / hệ số của tháng = bản đang hiệu lực trong tháng (tới hôm nay; tháng đã qua = ngày cuối tháng).
+    Không lấy ngày 1: bật giữa tháng (Áp dụng từ hôm nay) thì vẫn nghỉ bù được bằng OT của cả tháng đó."""
+    return ot_policy.pay_rate_for(max(first, min(last, timezone.localdate())))
+
+
+def _month_range(year, month):
+    first = date(year, month, 1)
+    last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return first, last
+
+
+def comp_needs(year, month):
+    """Phút OT ngày thường cần cho mỗi ô nghỉ bù theo ngày của tháng: {ngày: {COMP, COMP_MORNING, COMP_AFTERNOON}}.
+    Chỉ ngày làm việc; ca không có giờ hành chính thì không có khóa đó (không ghi được nghỉ bù)."""
+    first, last = _month_range(year, month)
+    holidays = ot_policy.holidays_between(first, last + timedelta(days=1))
+    weekday_rate = ot_convert.rates_of(_month_pay(first, last))[0]['weekday']
+    out = {}
+    day = first
+    while day <= last:
+        policy = ot_policy.policy_for(day)
+        needs = {}
+        for status, code in COMP_CODE.items():
+            shift = ot_convert.comp_shift(day, code, policy, holidays)
+            if shift:
+                needs[status] = ot_convert.comp_need(shift['minutes'], weekday_rate)
+        if needs:
+            out[day.day] = needs
+        day += timedelta(days=1)
+    return out
+
+
+def _comp_shift_minutes(policy):
+    """Giờ ca nghỉ bù theo giờ hành chính (cho chú thích cách tính): {weekday: {BS, BC, B}, saturday: {…} | None}."""
+    lunch = (ot_calc.hm(policy.lunch_start), ot_calc.hm(policy.lunch_end))
+
+    def of(raw):
+        windows = sorted((ot_calc.hm(a), ot_calc.hm(b)) for a, b in (raw or []))
+        if not windows:
+            return None
+        return {code: sum(b - a for a, b in ot_convert.shift_windows(windows, *lunch, code)) for code in ('BS', 'BC', 'B')}
+
+    return {'weekday': of(policy.weekday_hours), 'saturday': of(policy.saturday_hours)}
 
 
 def _pay_versions(first, last):
@@ -207,19 +258,19 @@ def _pay_versions(first, last):
             'rest_day_rate': float(rates['rest_day']),
             'holiday_rate': None if holiday_fallback else float(rates['holiday']),
             'convert_enabled': bool(pay.convert_enabled),
-            'convert_threshold_minutes': int(pay.convert_threshold_minutes or ot_convert.DEFAULT_THRESHOLD),
+            'comp_shifts': _comp_shift_minutes(ot_policy.policy_for(day)),
             'night_allowance_percent': float(pay.night_allowance_percent) if pay.night_allowance_percent is not None else None,
         })
     return out
 
 
 def comp_balance(year, month):
-    """Quỹ nghỉ bù theo nhân viên: available = số công tối đa đổi được từ giờ OT ngày thường đã duyệt của tháng
-    (bước 0,5; 0 khi tắt quy đổi), taken = số công nghỉ bù đã ghi trên bảng chấm công. Chỉ người có OT."""
+    """Quỹ nghỉ bù theo nhân viên: pool = phút OT ngày thường đã duyệt của tháng (0 khi tắt nghỉ bù), taken = số
+    công nghỉ bù đã ghi trên bảng chấm công. Chỉ người có quỹ hoặc đã ghi nghỉ bù. Số phút cần mỗi ô: comp_needs."""
     board = build_board(year, month)
     return {
-        item['employee_id']: {'available': item['comp']['available'], 'taken': item['comp']['taken']}
-        for item in board['employees'] if item['comp']['available'] or item['comp']['taken']
+        item['employee_id']: {'pool': item['comp']['pool'], 'left': item['comp']['left'], 'taken': item['comp']['taken']}
+        for item in board['employees'] if item['comp']['pool'] or item['comp']['taken']
     }
 
 
@@ -355,11 +406,9 @@ def build_board(year, month):
         })
 
     comp_cells = _comp_cells(first)
-    # Cài đặt nghỉ bù / tỉ lệ của tháng = bản đang hiệu lực trong tháng (tới hôm nay; tháng đã qua = ngày cuối tháng).
-    # Không lấy ngày 1: bật giữa tháng (Áp dụng từ hôm nay) thì vẫn nghỉ bù được bằng OT của cả tháng đó.
-    month_pay = ot_policy.pay_rate_for(max(first, min(last, timezone.localdate())))
+    month_pay = _month_pay(first, last)
     for entry in people.values():
-        entry['comp'] = _allocate_comp(entry['rows'], comp_cells.get(entry['employee_id'], []), month_pay)
+        entry['comp'] = _allocate_comp(entry['rows'], comp_cells.get(entry['employee_id'], []), month_pay, holidays)
         entry['totals']['comp_days'] = entry['comp']['granted']
         for row in entry['rows']:
             if row['origin'] == 'pending':  # dòng chờ duyệt: xem trước quy đổi riêng, chưa cộng vào tổng

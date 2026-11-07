@@ -222,3 +222,11 @@
 .ot-history-line {
   font-size: 13px;
 }
+
+.ot-comp-examples {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}

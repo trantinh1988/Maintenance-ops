@@ -420,7 +420,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
         <Tooltip title={compCellsText(item.comp?.cells) || 'Chưa ghi nghỉ bù trên bảng chấm công'}>
           <div>
             <b>{daysText(item.totals.comp_days)}</b>
-            {item.comp?.available ? <span className="cov-muted"> / quỹ {daysText(item.comp.available)}</span> : null}
+            {item.comp?.pool ? <span className="cov-muted"> · còn {hoursText(item.comp.left)}h / quỹ {hoursText(item.comp.pool)}h</span> : null}
           </div>
           {(item.comp?.cells || []).map((cell) => (
             <div key={`${cell.day}${cell.code}`} className="cov-muted" style={{ fontSize: 12 }}>

@@ -1,15 +1,19 @@
-"""Quy đổi giờ OT ra ngày công bù — THEO NGHỈ BÙ THỰC TẾ (người dùng chốt 2026-11-07, sửa lần 3). Hàm thuần.
+"""Quy đổi giờ OT ra nghỉ bù — THEO CA NGHỈ BÙ THỰC TẾ (người dùng chốt 2026-11-07, sửa lần 4). Hàm thuần.
 
 Luật:
 - OT bắt đầu tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00 — theo Cài đặt OT; ot_calc đã cắt sẵn).
 - Mỗi giờ OT mang hệ số của loại ngày (Cài đặt OT → Hệ số lương): ngày thường weekday_rate, ngày nghỉ rest_day_rate,
   ngày lễ holiday_rate (chưa đặt → tạm dùng hệ số ngày nghỉ, ghi rõ).
-- Công bù CHỈ phát sinh khi nhân viên nghỉ bù trên bảng chấm công (B = 1 công, BS / BC = 0,5 công) và đang bật
-  «Quy đổi ra ngày công». Mỗi công bù lấy từ quỹ giờ OT NGÀY THƯỜNG đã duyệt trong tháng:
-  1 công = tỉ lệ quy đổi (7,5 giờ hệ số 1) ÷ hệ số ngày thường = 5 giờ OT thực làm; nửa công = 2,5 giờ.
-  Lấy theo thứ tự thời gian (OT trước dùng trước) — overtime_board._allocate_comp.
-  Ví dụ: 21:00 → 06:00 = 9 giờ hệ số 1,5; hôm sau nghỉ bù B → dùng 5 giờ, còn 4 giờ hệ số 1,5.
-  Không nghỉ bù → toàn bộ là OT thường (không tự đổi ra công). Ngày nghỉ / lễ không dùng cho nghỉ bù.
+- Nghỉ bù CHỈ phát sinh khi nhân viên nghỉ bù trên bảng chấm công (B = cả ngày, BS = ca sáng, BC = ca chiều) và
+  đang bật «Cho nghỉ bù từ giờ OT». Giờ nghỉ = số giờ hành chính thật của ca đó vào NGÀY NGHỈ BÙ (Cài đặt OT →
+  Quy định tính OT): ca sáng = khung giờ trước nghỉ trưa, ca chiều = khung giờ sau nghỉ trưa, cả ngày = cả hai.
+  Giờ OT ngày thường cần dùng = giờ nghỉ ÷ hệ số ngày thường. Ví dụ (giờ HC 08:00–11:30, 13:00–17:00, T7 13:00–16:00,
+  hệ số 1,5), OT ngày thường 3,5h:
+    BS (sáng T2–T7, 3,5h): 3,5 ÷ 1,5 = 2,33h OT → còn 1,17h hệ số 1,5
+    BC (chiều T2–T6, 4h):  4 ÷ 1,5 = 2,67h OT   → còn 0,83h hệ số 1,5
+    BC (chiều T7, 3h):     3 ÷ 1,5 = 2h OT      → còn 1,5h hệ số 1,5
+  Lấy từ quỹ giờ OT ngày thường đã duyệt của tháng, OT trước dùng trước (overtime_board._allocate_comp); quỹ còn
+  ít hơn số giờ cần thì không ghi được ô đó. Không nghỉ bù → toàn bộ là OT thường. Ngày nghỉ / lễ không dùng.
 - Bảng OT chỉ xuất số giờ (theo hệ số) — kế toán tính tiền / công tác phí.
 - Giờ bù tối thiểu gọi ra (B1 / B3) tính vào loại ngày có nhiều phút nhất của lượt đó.
 """
@@ -19,7 +23,6 @@ from decimal import ROUND_HALF_UP, Decimal
 
 KINDS = ('weekday', 'rest_day', 'holiday')
 KIND_LABEL = {'weekday': 'Ngày thường', 'rest_day': 'Ngày nghỉ', 'holiday': 'Ngày lễ'}
-DEFAULT_THRESHOLD = 450
 
 
 def hours_text(minutes):
@@ -49,35 +52,70 @@ def days_text(days):
     return hours_text(int(round(days * 60)))
 
 
-def minutes_per_day(threshold, weekday_rate):
-    """Số phút OT thực làm (hệ số ngày thường) đổi được 1 công bù: 450 ÷ 1,5 = 300."""
-    rate = weekday_rate if weekday_rate and weekday_rate > 0 else Decimal(1)
-    return int((Decimal(threshold) / rate).quantize(Decimal(1), rounding=ROUND_HALF_UP)) or 1
+SHIFT_LABEL = {'B': 'cả ngày', 'BS': 'ca sáng', 'BC': 'ca chiều'}
+
+
+def _clip(windows, lo, hi):
+    return [(max(a, lo), min(b, hi)) for a, b in windows if min(b, hi) > max(a, lo)]
+
+
+def _hhmm(minutes):
+    return f'{minutes // 60:02d}:{minutes % 60:02d}'
+
+
+def shift_windows(windows, lunch_start, lunch_end, code):
+    """Khung giờ hành chính của ca nghỉ bù (phút trong ngày): BS = phần trước nghỉ trưa, BC = phần sau, B = cả ngày."""
+    if code == 'BS':
+        return _clip(windows, 0, lunch_start)
+    if code == 'BC':
+        return _clip(windows, lunch_end, 24 * 60)
+    return list(windows)
+
+
+def comp_shift(day, code, policy, holidays=()):
+    """Ca nghỉ bù của một ngày theo bản Cài đặt OT của ngày đó → {'minutes', 'label'}; None nếu ngày đó không phải
+    ngày làm việc (nghỉ tuần / lễ / Thứ 7 không có giờ HC) hoặc ca không có giờ hành chính."""
+    from app.services import ot_calc
+
+    if ot_calc.day_type(day, policy, holidays) != ot_calc.NORMAL:
+        return None
+    parts = shift_windows(ot_calc.business_windows(day, policy), ot_calc.hm(policy.lunch_start),
+                          ot_calc.hm(policy.lunch_end), code)
+    minutes = sum(b - a for a, b in parts)
+    if not minutes:
+        return None
+    spans = ', '.join(f'{_hhmm(a)}–{_hhmm(b)}' for a, b in parts)
+    return {'minutes': minutes, 'label': f'{SHIFT_LABEL[code]} {spans}'}
+
+
+def comp_need(shift_minutes, weekday_rate):
+    """Phút OT ngày thường cần cho một ca nghỉ bù = giờ nghỉ ÷ hệ số ngày thường: 210 ÷ 1,5 = 140 (2,33h)."""
+    rate = Decimal(str(weekday_rate)) if weekday_rate and Decimal(str(weekday_rate)) > 0 else Decimal(1)
+    return int((Decimal(shift_minutes) / rate).quantize(Decimal(1), rounding=ROUND_HALF_UP)) or 1
 
 
 def convert(split, bonus_minutes, pay, *, day_kind='weekday', night_minutes=0, comp_minutes=0, comp_parts=None):
     """split = {'weekday', 'rest_day', 'holiday'} phút OT thực làm (chưa gồm bù), bonus_minutes = giờ bù tối thiểu,
-    comp_minutes = phút OT ngày thường của lượt này đã dùng cho nghỉ bù (do Bảng OT phân bổ theo ô B / BS / BC).
+    comp_minutes = phút OT ngày thường của lượt này đã dùng cho nghỉ bù (do Bảng OT phân bổ theo ô B / BS / BC),
+    comp_parts = từng ô nghỉ bù lượt này góp giờ: {label, shift_label, shift_minutes, need, minutes, cell_days}.
 
     Trả dict:
       done          phút thực làm (+ bù) theo loại ngày
       rates         hệ số theo loại ngày
-      comp_days     số công nghỉ bù lấy từ lượt này (comp_minutes ÷ per_day, có thể lẻ)
+      comp_days     số công nghỉ bù lượt này góp (phần giờ góp ÷ giờ cần của ô × công của ô, có thể lẻ)
       comp_used     = comp_minutes (đã kẹp ≤ phút ngày thường)
       left          phút OT còn lại theo loại ngày (vẫn mang hệ số của loại đó)
-      per_day       phút thực làm ngày thường cho 1 công (tỉ lệ ÷ hệ số)
-      convert_enabled, threshold, note (câu giải thích cho kế toán)"""
+      convert_enabled, note (câu giải thích cho kế toán)"""
     done = {kind: int(split.get(kind) or 0) for kind in KINDS}
     if bonus_minutes:
         target = max(KINDS, key=lambda k: (done[k], k == day_kind))
         done[target] += int(bonus_minutes)
     rates, holiday_fallback = rates_of(pay)
     enabled = bool(getattr(pay, 'convert_enabled', False))
-    threshold = int(getattr(pay, 'convert_threshold_minutes', 0) or DEFAULT_THRESHOLD)
-    per_day = minutes_per_day(threshold, rates['weekday'])
 
     comp_used = max(0, min(int(comp_minutes or 0), done['weekday'])) if enabled else 0
-    comp_days = round(comp_used / per_day, 2) if comp_used else 0
+    parts_in = [part for part in (comp_parts or []) if part.get('minutes')] if comp_used else []
+    comp_days = round(sum(part['minutes'] / part['need'] * part['cell_days'] for part in parts_in), 2)
     left = {**done, 'weekday': done['weekday'] - comp_used}
 
     parts = []
@@ -87,19 +125,13 @@ def convert(split, bonus_minutes, pay, *, day_kind='weekday', night_minutes=0, c
         rate = rate_text(rates[kind])
         text = f'{KIND_LABEL[kind]} {hours_text(done[kind])}h × hệ số {rate}'
         if kind == 'weekday' and comp_used:
-            # Công thức từng bước cho người đọc phiếu: công nghỉ bù × tỉ lệ (giờ hệ số 1) ÷ hệ số = giờ OT dùng
-            for part in comp_parts or [{'label': '', 'minutes': comp_used, 'cell_days': comp_days}]:
-                label = f" {part['label']}" if part.get('label') else ''
-                cell_days = part.get('cell_days') or comp_days
-                full = int(round(cell_days * per_day))
-                if part['minutes'] >= full:
-                    text += (f'. Nghỉ bù{label}: {days_text(cell_days)} công × {hours_text(threshold)}h = '
-                             f'{hours_text(int(round(cell_days * threshold)))}h (hệ số 1) ÷ {rate} = '
-                             f"{hours_text(part['minutes'])}h OT")
-                else:
-                    text += (f". Nghỉ bù{label}: cần {hours_text(full)}h OT "
-                             f"({days_text(cell_days)} công × {hours_text(threshold)}h ÷ {rate}), lấy {hours_text(part['minutes'])}h "
-                             f'từ lượt này, phần còn lại từ lượt OT khác')
+            # Từng bước cho người đọc phiếu: giờ của ca nghỉ ÷ hệ số = giờ OT dùng
+            for part in parts_in:
+                head = (f"Nghỉ bù {part['label']} ({part['shift_label']} = {hours_text(part['shift_minutes'])}h): "
+                        f"{hours_text(part['shift_minutes'])}h ÷ {rate} = {hours_text(part['need'])}h OT")
+                if part['minutes'] < part['need']:
+                    head += f", lấy {hours_text(part['minutes'])}h từ lượt này, phần còn lại từ lượt OT khác"
+                text += f'. {head}'
             text += (f'. Còn lại: {hours_text(done[kind])}h − {hours_text(comp_used)}h = '
                      f'{hours_text(left[kind])}h × hệ số {rate}') if left[kind] else '. Không còn giờ OT'
         if kind == 'holiday' and holiday_fallback:
@@ -116,8 +148,6 @@ def convert(split, bonus_minutes, pay, *, day_kind='weekday', night_minutes=0, c
         'comp_days': comp_days,
         'comp_used': comp_used,
         'left': left,
-        'per_day': per_day,
         'convert_enabled': enabled,
-        'threshold': threshold,
         'note': '; '.join(parts),
     }

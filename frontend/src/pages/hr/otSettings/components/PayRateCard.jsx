@@ -83,28 +83,25 @@ export default function PayRateCard({ data, canEdit, onSaved, onDirtyChange }) {
         desc={(
           <>
             Giờ OT bắt đầu tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00). Chỉ khi nhân viên nghỉ bù
-            trên bảng chấm công (B = 1 công, BS / BC = nửa công — ô chỉ hiện với người có giờ OT) thì giờ OT ngày thường
-            của tháng mới đổi ra công: 1 công = tỉ lệ ÷ hệ số ngày thường (7,5 ÷ 1,5 = 5 giờ). Ví dụ 21:00 → 06:00 = 9 giờ,
-            hôm sau nghỉ bù B → dùng 5 giờ, còn 4 giờ hệ số 1,5. Không nghỉ bù = OT thường. Ngày nghỉ / lễ không dùng cho nghỉ bù.
-            Tắt = không cho nghỉ bù từ OT, toàn bộ giờ OT tính công tác phí.
+            trên bảng chấm công thì giờ OT ngày thường của tháng mới được dùng: giờ OT cần = giờ hành chính của ca nghỉ
+            ÷ hệ số ngày thường, OT trước dùng trước; phần còn lại giữ hệ số. Không nghỉ bù = OT thường. Ngày nghỉ / lễ
+            không dùng cho nghỉ bù. Tắt = không cho nghỉ bù từ OT, toàn bộ giờ OT tính công tác phí.
           </>
         )}
       >
-        <SettingRow title="Cho nghỉ bù từ giờ OT" help="Bật thì bảng chấm công hiện B / BS / BC cho người có giờ OT ngày thường.">
+        <SettingRow title="Cho nghỉ bù từ giờ OT" help="Bật thì bảng chấm công hiện B / BS / BC cho người còn đủ giờ OT ngày thường.">
           <Form.Item name="convert_enabled" valuePropName="checked" className="ot-field">
             <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
           </Form.Item>
         </SettingRow>
-        <SettingRow title="Tỉ lệ quy đổi" help="Số giờ nghỉ bù (hệ số 1) của 1 công. Giờ OT cần = số này ÷ hệ số ngày thường (7,5 ÷ 1,5 = 5 giờ).">
-          <Form.Item noStyle shouldUpdate={(prev, next) => prev.convert_enabled !== next.convert_enabled}>
-            {({ getFieldValue }) => (
-              <Form.Item name="convert_threshold_minutes" className="ot-field"
-                rules={[{ required: true, message: 'Nhập số giờ' }]}>
-                <InputNumber min={1} max={24} step={0.5} className="ot-input-number" addonAfter="giờ = 1 công"
-                  disabled={!getFieldValue('convert_enabled')} />
-              </Form.Item>
-            )}
-          </Form.Item>
+        <SettingRow title="Giờ OT dùng cho mỗi ca nghỉ bù"
+          help="Giờ ca lấy theo giờ hành chính ở tab Quy định tính OT, vào đúng ngày nghỉ bù. Ví dụ hệ số 1,5, OT 3,5h:">
+          <div className="ot-comp-examples">
+            <div><b>BS</b> ca sáng 08:00–11:30 (T2–T7): 3,5h ÷ 1,5 = 2,33h → còn 1,17h × 1,5</div>
+            <div><b>BC</b> ca chiều 13:00–17:00 (T2–T6): 4h ÷ 1,5 = 2,67h → còn 0,83h × 1,5</div>
+            <div><b>BC</b> ca chiều 13:00–16:00 (Thứ 7): 3h ÷ 1,5 = 2h → còn 1,5h × 1,5</div>
+            <div><b>B</b> cả ngày = ca sáng + ca chiều (T2–T6: 7,5h ÷ 1,5 = 5h)</div>
+          </div>
         </SettingRow>
       </SettingSection>
       {canEdit ? (

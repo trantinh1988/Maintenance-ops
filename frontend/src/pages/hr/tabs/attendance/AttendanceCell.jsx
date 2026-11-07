@@ -7,7 +7,7 @@ const { Option } = Select
 
 /** Lazy Select — chỉ mount khi click ô */
 const AttendanceCell = memo(function AttendanceCell({
-  ts, day, employeeId, year, month, isSunday, readOnly = false, onCellChange, compLeft = 0,
+  ts, day, employeeId, year, month, isSunday, readOnly = false, onCellChange, compLeft = 0, compNeed,
 }) {
   const [editing, setEditing] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -85,9 +85,12 @@ const AttendanceCell = memo(function AttendanceCell({
           popupMatchSelectWidth={false}
         >
           {STATUS_OPTIONS.filter((o) => {
-            // B / BS / BC chỉ hiện cho người còn đủ quỹ nghỉ bù từ giờ OT (ô đang là nghỉ bù thì tính lại phần của nó)
-            const need = cellWeights(o.value).comp
-            return !need || o.value === status || need <= compLeft + cellWeights(status).comp
+            // B / BS / BC chỉ hiện khi còn đủ giờ OT cho đúng ca đó của ngày này (giờ ca ÷ hệ số; ngày không có
+            // giờ hành chính thì không có) — ô đang là nghỉ bù thì trả lại phần của nó trước khi so
+            if (!cellWeights(o.value).comp) return true
+            if (o.value === status) return true
+            const need = compNeed?.[o.value]
+            return Boolean(need) && need <= compLeft + (compNeed?.[status] || 0)
           }).map(o => (
             <Option key={o.value} value={o.value}>
               <span style={{ fontWeight: 700, color: STATUS_CONFIG[o.value].color }}>
