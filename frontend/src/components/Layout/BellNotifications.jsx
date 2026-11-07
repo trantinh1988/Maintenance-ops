@@ -88,8 +88,33 @@ function MaterialsBlock({ count, rows, onOpen }) {
   )
 }
 
+function MaterialsPanel({ bell, onOpen }) {
+  const { materialsLoaded, materialsOverdueCount, materialsOverdueItems } = bell
+  return (
+    <div className="bell-panel">
+      <div className="bell-panel-head">
+        <span className="bell-panel-title">Thông báo</span>
+      </div>
+      <div className="bell-panel-body">
+        {!materialsLoaded ? (
+          <div className="bell-panel-empty"><Spin size="small" /></div>
+        ) : materialsOverdueCount > 0 ? (
+          <MaterialsBlock count={materialsOverdueCount} rows={materialsOverdueItems} onOpen={onOpen} />
+        ) : (
+          <div className="bell-panel-empty">
+            <InboxOutlined className="bell-panel-empty-icon" />
+            <div>Không có vật tư quá hạn trả</div>
+          </div>
+        )}
+      </div>
+      <div className="bell-panel-foot">Vật tư quá hạn trả · cập nhật mỗi phút</div>
+    </div>
+  )
+}
+
 function BellPanel({ bell, openSeenId, onOpen }) {
-  const { events, loaded, isWarehouse, materialsOverdueCount, materialsOverdueItems } = bell
+  if (bell.isWarehouse) return <MaterialsPanel bell={bell} onOpen={onOpen} />
+  const { events, loaded } = bell
   const groups = groupBellEventsByDay(events)
   const unreadInPanel = events.filter((ev) => Number(ev.id) > openSeenId).length
 
@@ -100,9 +125,6 @@ function BellPanel({ bell, openSeenId, onOpen }) {
         {unreadInPanel > 0 && <span className="bell-panel-sub">{unreadInPanel} mới</span>}
       </div>
       <div className="bell-panel-body">
-        {isWarehouse && (
-          <MaterialsBlock count={materialsOverdueCount} rows={materialsOverdueItems} onOpen={onOpen} />
-        )}
         {!loaded && events.length === 0 ? (
           <div className="bell-panel-empty"><Spin size="small" /></div>
         ) : groups.length === 0 ? (

@@ -1,4 +1,6 @@
 """Tests for bell feed API and create signals."""
+from unittest import mock
+
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -348,3 +350,12 @@ class BellFeedPermissionTests(TestCase):
         theirs = self._get(other, after_id=0)['results']
         self.assertTrue(mine[0]['mine'])
         self.assertFalse(theirs[0]['mine'])
+
+    def test_warehouse_keeper_hears_no_work_events_even_with_module_rights(self):
+        self._event('incident_created', 'incident')
+        self._event('work_completed', 'incident', source_type='incident')
+        # Ma trận vai trò Thủ kho có tích Xem module công việc / Xem tất cả — chuông vẫn chỉ Vật tư.
+        with mock.patch('app.permissions.user_has_module_action', return_value=True),                 mock.patch('app.services.staff_task_service.user_oversees_tasks', return_value=True):
+            self.assertEqual(self._types(self.keeper), [])
+            self.assertEqual(self._get(self.keeper, recent=1)['results'], [])
+            self.assertEqual(sorted(self._types(self.manager)), ['incident_created', 'work_completed'])

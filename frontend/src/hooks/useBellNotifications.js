@@ -69,7 +69,7 @@ function tryBeep(soundArmedRef) {
 
 /**
  * Chuông: nạp sự kiện gần nhất khi mở app (`/bell-feed/?recent=1`), sau đó poll `after_id`.
- * Chưa đọc = id > mốc đã xem. Thủ kho có thêm vật tư quá hạn trả.
+ * Chưa đọc = id > mốc đã xem. Thủ kho chỉ có vật tư quá hạn trả (không đọc /bell-feed/).
  */
 export default function useBellNotifications(user) {
   const userId = user?.id
@@ -80,6 +80,7 @@ export default function useBellNotifications(user) {
   const [loaded, setLoaded] = useState(false)
   const [materialsOverdueCount, setMaterialsOverdueCount] = useState(0)
   const [materialsOverdueItems, setMaterialsOverdueItems] = useState([])
+  const [materialsLoaded, setMaterialsLoaded] = useState(false)
 
   const cursorRef = useRef(0)
   const seenRef = useRef(0)
@@ -137,6 +138,8 @@ export default function useBellNotifications(user) {
     }
 
     const pollFeed = async () => {
+      // Thủ kho: chuông chỉ có Vật tư — không đọc sự kiện công việc.
+      if (isWarehouse) return
       if (feedFetchingRef.current) return
       if (shouldSkipFetchDueToBackoff(backoffUntilRef.current)) return
       feedFetchingRef.current = true
@@ -181,8 +184,9 @@ export default function useBellNotifications(user) {
         const data = getResponseData(res)
         const rows = Array.isArray(data) ? data : data?.results || []
         const count = typeof res.data?.count === 'number' ? res.data.count : rows.length
-        setMaterialsOverdueItems(rows.slice(0, 3))
+        setMaterialsOverdueItems(rows.slice(0, 5))
         setMaterialsOverdueCount(count)
+        setMaterialsLoaded(true)
       } catch (err) {
         const backoff = computeBackoffUntilMs(err)
         if (backoff) backoffUntilRef.current = backoff
@@ -196,7 +200,7 @@ export default function useBellNotifications(user) {
       pollMaterials()
     }, isWarehouse ? 800 : 1500)
 
-    const clearFeedPoll = setVisibleInterval(pollFeed, FEED_POLL_MS)
+    const clearFeedPoll = isWarehouse ? () => {} : setVisibleInterval(pollFeed, FEED_POLL_MS)
     const clearMaterialsPoll = isWarehouse
       ? setVisibleInterval(pollMaterials, MATERIALS_POLL_MS)
       : () => {}
@@ -238,6 +242,7 @@ export default function useBellNotifications(user) {
     unreadCount,
     materialsOverdueCount,
     materialsOverdueItems,
+    materialsLoaded,
     isWarehouse,
     markAllSeen,
     badgeCount: unreadCount + (isWarehouse ? materialsOverdueCount : 0),

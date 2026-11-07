@@ -13,6 +13,10 @@ logger = logging.getLogger(__name__)
 
 WORK_EVENT_TYPES = ('work_photo_uploaded', 'work_completed', 'work_day_done')
 
+# Vai trò chỉ nghe chuông Vật tư (vật tư quá hạn trả — FE đọc /equipment-movements/overdue/),
+# không nhận sự kiện công việc dù ma trận có tích Xem module khác.
+MATERIALS_ONLY_ROLES = frozenset({'warehouse_keeper'})
+
 # entity_type của sự kiện tạo / giao → module quyền Xem tương ứng (ma trận tab Vai trò).
 ENTITY_MODULES = {
     'incident': ('incidents', 'assignments_incidents'),
@@ -83,12 +87,16 @@ def _led_work_q(leader_ids) -> Q:
 def filter_bell_queryset_for_user(queryset, user):
     """Chuông theo ma trận quyền.
 
+    - Thủ kho (`MATERIALS_ONLY_ROLES`): không có sự kiện công việc, chuông chỉ có Vật tư.
     - Vai trò giới hạn (kỹ thuật viên, QL dự án): chỉ việc mình phụ trách.
     - Còn lại: sự kiện tạo / giao của module có quyền Xem; cập nhật của người phụ trách
       (ảnh, đã làm ngày, hoàn thành) cần quyền «Xem tất cả» của Bảng công việc — link mở ở đó.
     """
     from app.permissions import is_scoped_role, user_has_module_action
     from app.services.staff_task_service import task_subject_ids, user_oversees_tasks
+
+    if getattr(user, 'role', None) in MATERIALS_ONLY_ROLES:
+        return queryset.none()
 
     if is_scoped_role(user):
         leader_ids = list(task_subject_ids(user))
