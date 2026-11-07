@@ -5,6 +5,8 @@ import {
   ORIGIN,
   WORK_TYPE_LABEL,
   breakText,
+  compCellsText,
+  compOffText,
   flattenRows,
   hoursText,
   payLegend,
@@ -13,15 +15,15 @@ import {
 
 const SUMMARY_HEADERS = [
   'STT', 'Nhân viên', 'Mã NV', 'OT thực hiện ngày thường (giờ)', 'OT thực hiện ngày nghỉ (giờ)', 'OT thực hiện ngày lễ (giờ)',
-  'Giờ bù tối thiểu', 'Tổng giờ OT thực hiện', 'Trong đó đêm', 'Công bù (quy đổi)', 'Giờ đã đổi ra công',
+  'Giờ bù tối thiểu', 'Tổng giờ OT thực hiện', 'Trong đó đêm', 'Công nghỉ bù', 'Ngày nghỉ bù (← ngày OT)', 'Giờ OT dùng cho nghỉ bù',
   'OT còn lại ngày thường', 'OT còn lại ngày nghỉ', 'OT còn lại ngày lễ', 'Số lượt', 'Chờ duyệt (chưa tính)',
 ]
 const DETAIL_HEADERS = [
   'STT', 'Nhân viên', 'Ngày', 'Loại ngày', 'Việc', 'Công trình / việc', 'Khoản giờ', 'Nghỉ',
-  'Giờ OT thực hiện', 'Đêm', 'Bù tối thiểu', 'Công bù', 'Giờ đổi ra công', 'OT còn lại', 'Cách tính (hệ số / quy đổi)', 'Nguồn', 'Ghi chú',
+  'Giờ OT thực hiện', 'Đêm', 'Bù tối thiểu', 'Công nghỉ bù', 'Nghỉ bù cho ngày (giờ dùng)', 'Giờ dùng nghỉ bù', 'OT còn lại', 'Cách tính (hệ số / quy đổi)', 'Nguồn', 'Ghi chú',
 ]
-const SUMMARY_NUMERIC = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-const DETAIL_NUMERIC = [8, 9, 10, 11, 12, 13]
+const SUMMARY_NUMERIC = [3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16]
+const DETAIL_NUMERIC = [8, 9, 10, 11, 13, 14]
 
 const num = (minutes) => (minutes ? Math.round((minutes / 60) * 100) / 100 : 0)
 
@@ -37,6 +39,7 @@ function summaryRows(employees) {
     num(item.totals.ot),
     num(item.totals.night),
     item.totals.comp_days || 0,
+    compCellsText(item.comp?.cells),
     num(item.totals.comp_used),
     num(item.totals.left_weekday),
     num(item.totals.left_rest_day),
@@ -60,6 +63,7 @@ function detailRows(employees) {
     row.night_minutes ? num(row.night_minutes) : '',
     row.bonus_minutes ? num(row.bonus_minutes) : '',
     row.conversion?.comp_days || '',
+    compOffText(row.comp_off),
     row.conversion?.comp_used ? num(row.conversion.comp_used) : '',
     row.conversion ? num(row.conversion.left.weekday + row.conversion.left.rest_day + row.conversion.left.holiday) : '',
     row.conversion?.note || '',
@@ -73,10 +77,10 @@ function methodLines(payRates) {
   return [
     ...payLegend(payRates),
     'Giờ OT thực hiện: tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00); ngày nghỉ / lễ tính cả khoảng; không tính nghỉ trưa. Chỉ gồm giờ đã duyệt.',
-    'Công bù: 1 công = tỉ lệ quy đổi (7,5 giờ hệ số 1) = 7,5 ÷ hệ số ngày thường giờ OT thực làm (7,5 ÷ 1,5 = 5 giờ). Chỉ OT ngày thường; cộng ngày công, không trừ ngày nghỉ. Chưa đủ = OT thường.',
-    'OT còn lại = giờ OT thực làm còn lại sau khi đổi công bù, mỗi cột giữ hệ số của loại ngày (thường / nghỉ / lễ). Kế toán tính tiền / công tác phí theo các cột này × hệ số.',
-    'Ví dụ: 21:00 → 06:00 ngày thường = 9 giờ hệ số 1,5. Nghỉ bù 7,5 giờ hệ số 1 = 7,5 ÷ 1,5 = 5 giờ → 1 công bù, còn 9 − 5 = 4 giờ hệ số 1,5.',
-    'Tổng giờ OT thực hiện = Giờ đã đổi ra công + OT còn lại (thường + nghỉ + lễ).',
+    'Công nghỉ bù: chỉ khi nhân viên nghỉ bù trên bảng chấm công (B = 1 công, BS / BC = 0,5 công). 1 công = 7,5 giờ hệ số 1 = 7,5 ÷ hệ số ngày thường giờ OT thực làm (7,5 ÷ 1,5 = 5 giờ), lấy từ giờ OT ngày thường đã duyệt của tháng, OT trước dùng trước. Không trừ phép. Không nghỉ bù = OT thường.',
+    'OT còn lại = giờ OT thực làm còn lại sau khi trừ phần dùng cho nghỉ bù, mỗi cột giữ hệ số của loại ngày (thường / nghỉ / lễ). Kế toán tính tiền / công tác phí theo các cột này × hệ số.',
+    'Công thức giờ OT dùng cho nghỉ bù = số công nghỉ bù × 7,5h (hệ số 1) ÷ hệ số ngày thường. Ví dụ OT 3,5h × hệ số 1,5, nghỉ bù BS (0,5 công): 0,5 × 7,5h = 3,75h ÷ 1,5 = 2,5h OT → còn lại 3,5h − 2,5h = 1h × hệ số 1,5. Nghỉ bù B (1 công): 1 × 7,5h ÷ 1,5 = 5h OT.',
+    'Tổng giờ OT thực hiện = Giờ dùng cho nghỉ bù + OT còn lại (thường + nghỉ + lễ).',
     'Trong đó đêm (22:00–06:00) là một phần của giờ thực hiện, không cộng thêm. Dòng «Chờ duyệt» chỉ để đối chiếu, chưa tính.',
   ]
 }
@@ -121,12 +125,12 @@ const subtitle = (totals, pending) => [
   `ngày nghỉ ${hoursText(totals.rest_day, '0')}`,
   `ngày lễ ${hoursText(totals.holiday, '0')}`,
   `trong đó đêm ${hoursText(totals.night, '0')}`,
-  totals.comp_days ? `${totals.comp_days} công bù` : '',
+  totals.comp_days ? `${totals.comp_days} công nghỉ bù` : '',
   `OT còn lại ${hoursText(totals.left_weekday + totals.left_rest_day + totals.left_holiday, '0')} giờ`,
   pending.count ? `chờ duyệt ${hoursText(pending.ot, '0')} giờ (${pending.count} lượt, chưa cộng)` : '',
 ].filter(Boolean).join(' · ')
 
-export async function exportBoardExcel({ employees, totals, pending, monthLabel, fileName, payRates }) {
+export async function exportBoardExcel({ employees, totals, pending, monthLabel, fileName, payRates, withMethod = true }) {
   const XLSX = (await import('xlsx-js-style')).default
   const wb = XLSX.utils.book_new()
   const sub = subtitle(totals, pending)
@@ -134,20 +138,22 @@ export async function exportBoardExcel({ employees, totals, pending, monthLabel,
   const summary = summaryRows(employees)
   const ws1 = XLSX.utils.aoa_to_sheet([[`TỔNG HỢP NGOÀI GIỜ (OT) THÁNG ${monthLabel}`], [sub], SUMMARY_HEADERS, ...summary])
   styleSheet(XLSX, ws1, SUMMARY_HEADERS, summary.length, SUMMARY_NUMERIC)
-  ws1['!cols'] = [{ wch: 5 }, { wch: 26 }, { wch: 10 }, ...SUMMARY_HEADERS.slice(3).map(() => ({ wch: 12 }))]
+  ws1['!cols'] = [{ wch: 5 }, { wch: 26 }, { wch: 10 }, ...SUMMARY_HEADERS.slice(3).map((h) => ({ wch: h.startsWith('Ngày nghỉ bù') ? 30 : 12 }))]
   XLSX.utils.book_append_sheet(wb, ws1, 'Tổng hợp')
 
   const detail = detailRows(employees)
   const ws2 = XLSX.utils.aoa_to_sheet([[`CHI TIẾT NGOÀI GIỜ (OT) THÁNG ${monthLabel}`], [sub], DETAIL_HEADERS, ...detail])
   styleSheet(XLSX, ws2, DETAIL_HEADERS, detail.length, DETAIL_NUMERIC)
   ws2['!cols'] = [{ wch: 5 }, { wch: 22 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 30 }, { wch: 12 }, { wch: 7 },
-    { wch: 9 }, { wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 10 }, { wch: 52 }, { wch: 16 }, { wch: 30 }]
+    { wch: 9 }, { wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 22 }, { wch: 10 }, { wch: 10 }, { wch: 52 }, { wch: 16 }, { wch: 30 }]
   XLSX.utils.book_append_sheet(wb, ws2, 'Chi tiết')
 
-  const ws3 = XLSX.utils.aoa_to_sheet([[`CÁCH TÍNH OT THÁNG ${monthLabel}`], ...methodLines(payRates).map((line) => [line])])
-  if (ws3.A1) ws3.A1.s = { font: { bold: true, sz: 12 } }
-  ws3['!cols'] = [{ wch: 140 }]
-  XLSX.utils.book_append_sheet(wb, ws3, 'Cách tính')
+  if (withMethod) {
+    const ws3 = XLSX.utils.aoa_to_sheet([[`CÁCH TÍNH OT THÁNG ${monthLabel}`], ...methodLines(payRates).map((line) => [line])])
+    if (ws3.A1) ws3.A1.s = { font: { bold: true, sz: 12 } }
+    ws3['!cols'] = [{ wch: 140 }]
+    XLSX.utils.book_append_sheet(wb, ws3, 'Cách tính')
+  }
 
   XLSX.writeFile(wb, fileName)
 }
@@ -161,7 +167,7 @@ const tableHtml = (headers, rows, numericCols) => `<table>
     : `<tr><td colspan="${headers.length}" class="empty">Không có dữ liệu</td></tr>`}</tbody>
 </table>`
 
-export function printBoard({ employees, totals, pending, monthLabel, payRates }) {
+export function printBoard({ employees, totals, pending, monthLabel, payRates, withMethod = true }) {
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/><title>Ngoài giờ OT tháng ${monthLabel}</title>
 <style>
   * { box-sizing: border-box; }
@@ -180,7 +186,7 @@ export function printBoard({ employees, totals, pending, monthLabel, payRates })
 </style></head><body>
   <h2>Ngoài giờ (OT) tháng ${monthLabel}</h2>
   <p class="sub">${escapeHtml(subtitle(totals, pending))}</p>
-  <div class="method"><b>Cách tính</b><ul>${methodLines(payRates).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></div>
+  ${withMethod ? `<div class="method"><b>Cách tính</b><ul>${methodLines(payRates).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></div>` : ''}
   <h3>Tổng hợp theo nhân viên</h3>
   ${tableHtml(SUMMARY_HEADERS, summaryRows(employees), SUMMARY_NUMERIC)}
   <h3>Chi tiết</h3>

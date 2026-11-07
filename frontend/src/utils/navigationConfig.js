@@ -308,6 +308,17 @@ export const NAVIGATION_TREE = [
             adminOnly: true,
           },
           {
+            key: 'ot_board',
+            label: 'Bảng OT',
+            path: '/hr/ot-board',
+            iconName: 'TableOutlined',
+            module: 'ot_board',
+            // edit = chỉnh tay dòng OT / bỏ khóa (xem, xuất, đồng bộ = view)
+            actions: ['view', 'edit'],
+            routes: ['/hr/ot-board'],
+            adminOnly: true,
+          },
+          {
             key: 'ot_settings',
             label: 'Cài đặt OT',
             path: '/hr/ot-settings',

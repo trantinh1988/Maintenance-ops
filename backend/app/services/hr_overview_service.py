@@ -501,11 +501,11 @@ class HROverviewService:
             if uid in result[d]:
                 continue
             status = row['status']
-            if status == 'LEAVE':
+            if status in ('LEAVE', 'COMP'):
                 result[d][uid] = 'FULL_DAY'
-            elif status == 'MORNING':
+            elif status in ('MORNING', 'COMP_MORNING'):
                 result[d][uid] = 'MORNING'
-            elif status == 'AFTERNOON':
+            elif status in ('AFTERNOON', 'COMP_AFTERNOON'):
                 result[d][uid] = 'AFTERNOON'
 
         return result
@@ -520,6 +520,7 @@ class HROverviewService:
             'leave_afternoon': 0, # Nghỉ phép (C) — nửa chiều
             'leave': 0,           # Nghỉ phép cả ngày
             'absent': 0,          # Vắng không phép
+            'comp_off': 0,        # Nghỉ bù (B / BS / BC — công bù OT, không trừ phép)
             'marked': 0,          # Số ô đã có trên bảng công
         }
 
@@ -542,6 +543,8 @@ class HROverviewService:
             bucket['leave'] += 1
         elif status == 'ABSENT':
             bucket['absent'] += 1
+        elif status in ('COMP', 'COMP_MORNING', 'COMP_AFTERNOON'):
+            bucket['comp_off'] += 1
         elif status in PRESENT_TIMESHEET:
             bucket['present'] += 1
 

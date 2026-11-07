@@ -6,7 +6,18 @@ export const STATUS_CONFIG = {
   MORNING:   { label: 'S', color: '#d46b08', bg: '#fffbe6', border: '#ffe58f', title: 'Nghỉ sáng' },
   AFTERNOON: { label: 'C', color: '#d46b08', bg: '#fff7e6', border: '#ffd591', title: 'Nghỉ chiều' },
   LEAVE:     { label: 'X', color: '#cf1322', bg: '#fff1f0', border: '#ffccc7', title: 'Nghỉ phép cả ngày' },
+  // Nghỉ bù đổi từ giờ OT ngày thường (không trừ phép; chỉ hiện khi còn quỹ — GET hr/timesheets/comp-days/)
+  COMP:           { label: 'B',  color: '#531dab', bg: '#f9f0ff', border: '#d3adf7', title: 'Nghỉ bù cả ngày' },
+  COMP_MORNING:   { label: 'BS', color: '#531dab', bg: '#f9f0ff', border: '#d3adf7', title: 'Nghỉ bù buổi sáng' },
+  COMP_AFTERNOON: { label: 'BC', color: '#531dab', bg: '#f9f0ff', border: '#d3adf7', title: 'Nghỉ bù buổi chiều' },
 }
+
+/** Công / phép / nghỉ bù của một ô — cùng luật backend (hr/timesheets/summary). */
+export const cellWeights = (status) => ({
+  work: status === 'FULL' ? 1 : (['MORNING', 'AFTERNOON', 'COMP_MORNING', 'COMP_AFTERNOON'].includes(status) ? 0.5 : 0),
+  leave: status === 'LEAVE' ? 1 : (['MORNING', 'AFTERNOON'].includes(status) ? 0.5 : 0),
+  comp: status === 'COMP' ? 1 : (['COMP_MORNING', 'COMP_AFTERNOON'].includes(status) ? 0.5 : 0),
+})
 
 export const STATUS_OPTIONS = Object.entries(STATUS_CONFIG).map(([v, c]) => ({
   value: v, label: `${c.label} – ${c.title}`,

@@ -122,6 +122,12 @@ export const requestOvertime = async (body) => {
   return data
 }
 
+/** «Có người đến»: thêm người vào phiên đang OT, giờ vào = lúc bấm. */
+export const overtimeJoin = async (sessionId, userId) => {
+  const { data } = await api.post(`/staff-tasks/overtime/${sessionId}/join/`, { user_id: userId })
+  return data
+}
+
 export const overtimeLeave = async (sessionId, userId) => {
   const { data } = await api.post(`/staff-tasks/overtime/${sessionId}/leave/`, { user_id: userId })
   return data

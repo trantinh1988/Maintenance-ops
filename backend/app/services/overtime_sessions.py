@@ -76,18 +76,24 @@ FLAG_SAME_PHOTO = 'same_photo'
 FLAG_ADJUSTED = 'adjusted'
 FLAG_MISSING_END = 'missing_end'
 FLAG_MISSING_START = 'missing_start'
+FLAG_SELF_REVIEW = 'self_review'
+FLAG_OPEN_END = 'open_end'
+FLAG_NO_CONFIRM = 'no_confirm'
 FLAG_OFF_PLAN = 'off_plan'
 FLAG_REJECTED_STARTED = 'rejected_after_start'
 FLAG_LABELS = {
     FLAG_DISPUTED: 'Nhân viên báo không đúng',
     FLAG_AUTO_CLOSED: 'Quên kết thúc — tự đóng',
     FLAG_LONG: 'Phiên quá dài',
-    FLAG_ON_LEAVE: 'Trùng đơn nghỉ phép đã duyệt',
+    FLAG_ON_LEAVE: 'Trùng ngày nghỉ (đơn nghỉ / bảng công X, B, vắng)',
     FLAG_REUSED_PHOTO: 'Ảnh giống ảnh phiên OT khác',
     FLAG_SAME_PHOTO: 'Ảnh kết thúc giống ảnh bắt đầu',
     FLAG_ADJUSTED: 'Quản lý đã chỉnh giờ',
     FLAG_MISSING_END: 'Thiếu ảnh Xong việc',
     FLAG_MISSING_START: 'Quên bấm Bắt đầu (không có ảnh)',
+    FLAG_SELF_REVIEW: 'Tự lập / tự duyệt phiếu — cần người duyệt khác',
+    FLAG_OPEN_END: 'Duyệt trước nhưng không có giờ dự kiến xong — làm dài hơn mức cho phép',
+    FLAG_NO_CONFIRM: 'Chưa liên kết Telegram — nhân viên chưa xác nhận giờ',
     FLAG_OFF_PLAN: 'Lệch giờ dự kiến',
     FLAG_REJECTED_STARTED: 'Bị từ chối khi đã bắt đầu',
 }
@@ -150,15 +156,55 @@ def is_outside_business_hours(moment, settings=None, holidays=None):
 
 
 def can_review(user):
-    """Quyền duyệt OT (Sửa Chấm công). Hồ sơ nhân viên (nơi liên kết Telegram) mượn quyền của tài khoản đăng nhập
-    trỏ tới nó (User.staff_profile) — người duyệt thường liên kết Telegram ở hồ sơ, không ở tài khoản."""
+    """Quyền duyệt OT: quyền Duyệt OT (ot_review.edit / hr_attendance.edit) VÀ nằm trong danh sách «Người duyệt OT»
+    của Cài đặt OT (trống = mọi người có quyền — services/ot_reviewers.py). Hồ sơ nhân viên (nơi liên kết Telegram)
+    mượn quyền của tài khoản đăng nhập trỏ tới nó (User.staff_profile)."""
+    from app.services import ot_reviewers
+
     def allowed(person):
-        return user_has_module_action(person, 'ot_review', 'edit') or user_has_module_action(person, 'hr_attendance', 'edit')
+        return ot_reviewers.has_review_permission(person) and ot_reviewers.listed(person)
 
     if allowed(user):
         return True
     accounts = User.objects.filter(staff_profile_id=user.id, status='active', is_terminated=False)
     return any(allowed(account) for account in accounts)
+
+
+def is_own_member(user, member):
+    """Dòng OT của chính người thao tác (tài khoản ↔ hồ sơ). Không ai tự duyệt / chỉnh giờ OT của mình, kể cả admin."""
+    return member.user_id in task_subject_ids(user)
+
+
+OWN_REVIEW_ERROR = 'Không tự duyệt / chỉnh giờ OT của chính mình — cần người duyệt OT khác.'
+
+
+def ensure_month_open(session):
+    """Tháng của phiếu đã chốt OT (services/ot_lock.py) → không đổi gì nữa."""
+    from app.services import ot_lock
+
+    if ot_lock.is_day_locked(session.work_date):
+        raise OvertimeError(ot_lock.error_for(session.work_date))
+
+
+def _check_adjust_window(member, started_at, ended_at):
+    """Chỉnh giờ: tối đa 24 giờ, bắt đầu trong ngày công hoặc rạng sáng hôm sau, không chồng giờ phiếu OT khác
+    của cùng người (không tính phiếu hủy / giờ bị từ chối)."""
+    session = member.session
+    if ended_at - started_at > timedelta(hours=24):
+        raise OvertimeError('Một lượt OT tối đa 24 giờ — kiểm tra lại ngày kết thúc.')
+    if _local(started_at).date() not in (session.work_date, session.work_date + timedelta(days=1)):
+        raise OvertimeError(f'Giờ bắt đầu phải thuộc ngày công {session.work_date:%d/%m} (hoặc rạng sáng hôm sau).')
+    others = (OvertimeSessionMember.objects.filter(user_id=member.user_id, started_at__isnull=False)
+              .exclude(pk=member.pk).exclude(session__status=OvertimeSession.STATUS_CANCELLED)
+              .exclude(review_status=OvertimeSessionMember.REVIEW_REJECTED)
+              .filter(started_at__lt=ended_at).select_related('session'))
+    for other in others:
+        other_end = other.left_at or other.session.ended_at or timezone.now()
+        if other_end > started_at:
+            raise OvertimeError(
+                f'Trùng giờ với phiếu OT khác của người này: {source_label(other.session)} '
+                f'{_local(other.started_at):%d/%m %H:%M} → {_local(other_end):%H:%M}.'
+            )
 
 
 def plan_creator_id(session):
@@ -249,10 +295,19 @@ def candidates(user, source_type, source_id, *, project_task_id=None, now=None):
 
 
 def _on_leave_ids(user_ids, day):
-    return set(LeaveRequest.objects.filter(
+    """Người nghỉ cả ngày hôm đó: đơn nghỉ đã duyệt, hoặc ô bảng công X (nghỉ phép) / B (nghỉ bù) / vắng —
+    ghi OT vẫn được nhưng gắn cờ để quản lý xem lại."""
+    from app.models import Timesheet
+
+    on_leave = set(LeaveRequest.objects.filter(
         employee_id__in=user_ids, status=LeaveRequest.Status.APPROVED,
         start_date__lte=day, end_date__gte=day,
     ).values_list('employee_id', flat=True))
+    on_leave |= set(Timesheet.objects.filter(
+        employee_id__in=user_ids, year=day.year, month=day.month, day=day.day,
+        status__in=['LEAVE', 'COMP', 'ABSENT'],
+    ).values_list('employee_id', flat=True))
+    return on_leave
 
 
 def default_approval(source_type, ot_source):
@@ -553,6 +608,43 @@ def member_leave(user, session_id, member_user_id, now=None):
     return member
 
 
+def join_candidates(session):
+    """Người vào giữa phiên được: có tên trên lưới ngày công (hoặc ô Tăng ca) + người phụ trách, còn làm việc,
+    phòng được tính OT, chưa có trong phiên."""
+    ids = _grid_user_ids(session.source_type, session.source_id, session.work_date, session.project_task)
+    ids.add(_person_id(session.lead))
+    ids -= set(session.members.values_list('user_id', flat=True))
+    people = User.objects.filter(pk__in=ids, status='active', is_terminated=False).order_by('full_name', 'id')
+    return [person for person in people if _ot_eligible(person)]
+
+
+def member_join(user, session_id, member_user_id, now=None):
+    """«Có người đến»: người vào giữa phiên, giờ vào = lúc bấm (không lấy giờ bắt đầu của cả phiếu)."""
+    now = now or timezone.now()
+    with transaction.atomic():
+        session = _lead_session(user, session_id)
+        if session.status != OvertimeSession.STATUS_OPEN:
+            raise OvertimeError('Phiên OT đã kết thúc.')
+        if session.members.filter(user_id=member_user_id).exists():
+            raise OvertimeError('Người này đã có trong phiên OT.')
+        allowed = {person.id: person for person in join_candidates(session)}
+        if member_user_id not in allowed:
+            raise OvertimeError('Người này không có tên trên lưới phân công ngày đó hoặc không được tính OT.')
+        busy = OvertimeSessionMember.objects.filter(
+            user_id=member_user_id, session__status=OvertimeSession.STATUS_OPEN, left_at__isnull=True,
+        ).exists()
+        if busy:
+            raise OvertimeError(f'{allowed[member_user_id].full_name} đang trong phiên OT khác.')
+        member = OvertimeSessionMember(session=session, user_id=member_user_id, started_at=now)
+        if member_user_id in _on_leave_ids([member_user_id], session.work_date):
+            _add_flag(member, FLAG_ON_LEAVE)
+        member.save()
+        session.last_activity_at = now
+        session.save(update_fields=['last_activity_at', 'updated_at'])
+        _event(session, OvertimeSessionEvent.KIND_MEMBER_JOIN, actor=user, member=member, at=now)
+    return member
+
+
 def close_session(user, session_id, *, photo, now=None):
     """Kết thúc khi có ảnh kết thúc. Giờ kết thúc = now."""
     now = now or timezone.now()
@@ -606,6 +698,7 @@ def cancel_session(user, session_id, *, reason, now=None):
         session = OvertimeSession.objects.select_for_update().filter(pk=session_id).first()
         if session is None:
             raise OvertimeError('Không tìm thấy phiên OT.')
+        ensure_month_open(session)
         if session.status == OvertimeSession.STATUS_PLANNED:
             return _cancel_planned(user, session, reason, now)
         manager = can_review(user)
@@ -703,7 +796,8 @@ def _cancel_planned(user, session, reason, now):
 def _policy_of(session):
     """Bản Cài đặt OT dùng để tính: bản đã lưu trên phiếu, không có thì bản hiệu lực ở ngày bắt đầu."""
     if session.policy_id:
-        return session.policy
+        # Không dùng session.policy: nạp FK lấy mọi cột, cột chưa migrate (0197) làm worker lỗi
+        return ot_policy.policy_by_id(session.policy_id)
     start = session.started_at or session.planned_start
     return ot_policy.policy_for(_local(start).date() if start else session.work_date)
 
@@ -735,11 +829,43 @@ def _below_b2_threshold(session):
 
 def _plan_flags(session):
     """Giờ thực tế lệch giờ dự kiến quá dung sai → gắn cờ (không chặn)."""
-    tolerance = timedelta(minutes=_policy_of(session).planned_tolerance_minutes)
+    policy = _policy_of(session)
+    tolerance = timedelta(minutes=policy.planned_tolerance_minutes)
     pairs = ((session.planned_start, session.started_at), (session.planned_end, session.ended_at))
+    flags = []
     if any(plan and actual and abs(actual - plan) > tolerance for plan, actual in pairs):
-        return [FLAG_OFF_PLAN]
-    return []
+        flags.append(FLAG_OFF_PLAN)
+    # Duyệt trước mà không có giờ dự kiến xong: không có mốc so → làm quá trần (Cài đặt OT) thì quản lý xem lại
+    cap = ot_policy.field_value(policy, 'open_end_flag_minutes')
+    if cap and session.approval in DONE_APPROVALS and not session.planned_end and session.started_at \
+            and session.ended_at and session.ended_at - session.started_at > timedelta(minutes=cap):
+        flags.append(FLAG_OPEN_END)
+    return flags
+
+
+def shift_break(split, policy):
+    """Trừ nghỉ giữa ca (Cài đặt OT → Cách tính giờ OT): lượt OT ngày thường (gồm làm đêm) đủ «làm từ» phút thì trừ
+    «phút nghỉ» ngày thường; phần ngày nghỉ / lễ tương tự với thông số riêng (cộng thêm nghỉ trưa đã trừ sẵn).
+    Phút đêm giảm theo cùng tỉ lệ. Thông số 0 = không trừ."""
+    before = split.total
+    taken = 0
+    minutes = ot_policy.field_value(policy, 'weekday_break_minutes')
+    if minutes and split.normal and split.normal >= ot_policy.field_value(policy, 'weekday_break_after_minutes'):
+        cut = min(minutes, split.normal)
+        split.normal -= cut
+        taken += cut
+    minutes = ot_policy.field_value(policy, 'offday_break_minutes')
+    off = split.rest + split.holiday
+    if minutes and off and off >= ot_policy.field_value(policy, 'offday_break_after_minutes'):
+        cut = min(minutes, off)
+        for name in sorted(('rest', 'holiday'), key=lambda n: -getattr(split, n)):
+            take = min(cut, getattr(split, name))
+            setattr(split, name, getattr(split, name) - take)
+            cut -= take
+            taken += take
+    if taken and before:
+        split.night = max(0, min(split.total, split.night - round(taken * split.night / before)))
+    return split
 
 
 def compute_member(member, settings=None, *, rounding=True):
@@ -751,7 +877,7 @@ def compute_member(member, settings=None, *, rounding=True):
         return member
     policy = _policy_of(session)
     holidays = ot_policy.holidays_between(_local(member.started_at).date(), _local(end).date())
-    split = ot_calc.split_minutes(member.started_at, end, policy, holidays)
+    split = shift_break(ot_calc.split_minutes(member.started_at, end, policy, holidays), policy)
     member.gross_minutes = max(0, int((end - member.started_at).total_seconds() // 60))
     member.break_minutes = max(0, member.gross_minutes - split.total)
     member.ot_weekday_minutes = split.normal
@@ -801,7 +927,7 @@ def _apply_callout_clusters(user_id):
             user_id=user_id, session__status__in=CLOSED_STATUSES,
             session__ot_source__in=(OvertimeSession.SOURCE_URGENT, OvertimeSession.SOURCE_REQUESTED),
         ).exclude(review_status=OvertimeSessionMember.REVIEW_REJECTED)
-         .select_related('session', 'session__policy')
+         .select_related('session')
          # Phiếu tự đóng (thiếu ảnh) chỉ vào cụm khi quản lý đã ghi giờ (có giờ về)
          if _callout_applies(m.session) and m.started_at
          and (m.session.status == OvertimeSession.STATUS_CLOSED or m.left_at)),
@@ -822,7 +948,11 @@ def _apply_callout_clusters(user_id):
         clusters.append(current)
     changed = []
     fields = ['ot_weekday_minutes', 'ot_rest_day_minutes', 'ot_holiday_minutes', 'night_minutes', 'bonus_minutes']
+    from app.services import ot_lock
+
     for cluster in clusters:
+        if any(ot_lock.is_day_locked(m.session.work_date) for m in cluster):
+            continue  # cụm có lượt thuộc tháng đã chốt: giữ nguyên số đã chốt
         policy = _policy_of(cluster[0].session)
         before = {m.pk: tuple(getattr(m, f) for f in fields) for m in cluster}
         for member in cluster:
@@ -881,16 +1011,34 @@ def confirm(user, member_id, *, agreed, note='', now=None):
     return member
 
 
+def _self_reviewed(session, member):
+    """Phiếu được chính người làm OT duyệt (approved_by), hoặc tự lập phiếu Duyệt trước (A / B3) cho mình."""
+    if session.approved_by_id and member.user_id in task_subject_ids(session.approved_by):
+        return True
+    if session.approval == OvertimeSession.APPROVAL_PRE:
+        creator = User.objects.filter(pk=plan_creator_id(session)).first() if plan_creator_id(session) else None
+        if creator is not None and member.user_id in task_subject_ids(creator):
+            return True
+    return False
+
+
 def _settle_member(member, now=None):
     """Hoàn tất (đặc tả 10.1): phiếu Duyệt trước / Đã duyệt (hoặc bật Tự duyệt) + người đó Đúng / Tự đồng ý
     + không cờ → ghi nhận (OvertimeRecord). Không đủ thì để Quản lý xem lại."""
     session = member.session
     if session.status != OvertimeSession.STATUS_CLOSED or member.review_status != OvertimeSessionMember.REVIEW_PENDING:
         return False
+    from app.services import ot_lock
+    if ot_lock.is_day_locked(session.work_date):
+        return False
     approved = session.approval in DONE_APPROVALS or (
         _policy_of(session).auto_approve and session.approval != OvertimeSession.APPROVAL_REJECTED
     )
     if not approved or member.confirm_status not in AGREED or member.flags:
+        return False
+    if _self_reviewed(session, member):
+        _add_flag(member, FLAG_SELF_REVIEW)
+        member.save(update_fields=['flags', 'updated_at'])
         return False
     member.review_status = OvertimeSessionMember.REVIEW_AUTO_APPROVED
     member.reviewed_at = now or timezone.now()
@@ -916,6 +1064,7 @@ def approve_ticket(user, session_id, *, approve, note='', now=None):
         session = OvertimeSession.objects.select_for_update().filter(pk=session_id).first()
         if session is None or session.status == OvertimeSession.STATUS_CANCELLED:
             raise OvertimeError('Không tìm thấy phiếu OT.')
+        ensure_month_open(session)
         if session.approval in (OvertimeSession.APPROVAL_APPROVED, OvertimeSession.APPROVAL_PRE) and approve:
             raise OvertimeError('Phiếu đã được duyệt.')
         session.approval = OvertimeSession.APPROVAL_APPROVED if approve else OvertimeSession.APPROVAL_REJECTED
@@ -987,6 +1136,9 @@ def review(user, member_id, *, approve, note='', now=None):
             raise OvertimeError('Không tìm thấy giờ OT.')
         if member.session.status not in CLOSED_STATUSES:
             raise OvertimeError('Phiên OT chưa kết thúc.')
+        ensure_month_open(member.session)
+        if approve and is_own_member(user, member):
+            raise OvertimeError(OWN_REVIEW_ERROR)
         if member.session.status == OvertimeSession.STATUS_AUTO_CLOSED and approve and not member.ot_minutes:
             raise OvertimeError('Chưa có giờ (thiếu ảnh Bắt đầu / Xong việc): bấm Chỉnh giờ trước khi duyệt.')
         member.review_status = OvertimeSessionMember.REVIEW_APPROVED if approve else OvertimeSessionMember.REVIEW_REJECTED
@@ -1019,9 +1171,13 @@ def adjust(user, member_id, *, started_at, ended_at, reason, now=None):
         member = OvertimeSessionMember.objects.select_for_update().select_related('session').filter(pk=member_id).first()
         if member is None:
             raise OvertimeError('Không tìm thấy giờ OT.')
+        if is_own_member(user, member):
+            raise OvertimeError(OWN_REVIEW_ERROR)
         session = member.session
         if session.status not in CLOSED_STATUSES:
             raise OvertimeError('Phiên OT chưa kết thúc.')
+        ensure_month_open(session)
+        _check_adjust_window(member, started_at, ended_at)
         old_end = member.left_at or session.ended_at
         before = {
             'started_at': timezone.localtime(member.started_at).isoformat() if member.started_at else None,
@@ -1053,9 +1209,14 @@ def adjust_ticket(user, session_id, *, started_at, ended_at, reason, now=None):
         session = OvertimeSession.objects.select_for_update().filter(pk=session_id).first()
         if session is None or session.status not in CLOSED_STATUSES:
             raise OvertimeError('Chỉ ghi giờ được cho phiếu đã kết thúc / tự đóng.')
+        ensure_month_open(session)
         members = [m for m in session.members.all() if m.review_status not in APPROVED]
         if not members:
             raise OvertimeError('Mọi người trong phiếu đã được duyệt.')
+        # Dòng của chính người ghi giờ để người duyệt khác xử lý
+        members = [m for m in members if not is_own_member(user, m)]
+        if not members:
+            raise OvertimeError(OWN_REVIEW_ERROR)
         for member in members:
             adjust(user, member.id, started_at=started_at, ended_at=ended_at, reason=reason, now=now)
         if session.started_at is None:
@@ -1206,15 +1367,28 @@ def _as_time(value):
     return time(int(hours), int(minutes))
 
 
+def _telegram_reachable(person):
+    """Người này (hồ sơ hoặc tài khoản đăng nhập liên kết với hồ sơ) đã liên kết Telegram."""
+    if person.telegram_chat_id:
+        return True
+    return User.objects.filter(staff_profile_id=person.id, telegram_chat_id__isnull=False).exists()
+
+
 def _auto_confirm(now):
     count = 0
     members = OvertimeSessionMember.objects.filter(
         confirm_status=OvertimeSessionMember.CONFIRM_PENDING,
         session__status=OvertimeSession.STATUS_CLOSED,
-    ).select_related('session', 'session__policy')
+    ).select_related('session', 'user')
     for member in members:
         hours = _policy_of(member.session).staff_auto_agree_hours
         if member.session.ended_at > now - timedelta(hours=hours):
+            continue
+        if not _telegram_reachable(member.user):
+            # Không nhận được tin xác nhận → không coi là đồng ý; quản lý xem lại (hoặc nhân viên xác nhận trên web)
+            if FLAG_NO_CONFIRM not in (member.flags or []):
+                _add_flag(member, FLAG_NO_CONFIRM)
+                member.save(update_fields=['flags', 'updated_at'])
             continue
         member.confirm_status = OvertimeSessionMember.CONFIRM_AUTO
         member.confirmed_at = now
@@ -1229,7 +1403,7 @@ def _awaiting_review():
     """Phiếu đã xong còn người chưa được duyệt (Duyệt sau / Chờ duyệt / có cờ / thiếu ảnh xong)."""
     return OvertimeSession.objects.filter(
         status__in=CLOSED_STATUSES, members__review_status=OvertimeSessionMember.REVIEW_PENDING,
-    ).distinct().select_related('policy', 'lead')
+    ).distinct().select_related('lead')
 
 
 def due_review_reminders(now=None):

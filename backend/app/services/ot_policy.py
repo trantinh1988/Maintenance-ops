@@ -62,7 +62,18 @@ POLICY_FIELDS = {
     'gps_required': ('Lấy GPS khi chụp ảnh', 'bool'),
     'gps_radius_m': ('Bán kính GPS hợp lệ (m)', 'meters'),
     'allow_gallery': ('Cho chọn ảnh từ thư viện', 'bool'),
+    'weekday_break_minutes': ('Nghỉ giữa ca OT ngày thường (phút)', 'minutes'),
+    'weekday_break_after_minutes': ('Trừ nghỉ giữa ca ngày thường khi làm từ (phút)', 'minutes'),
+    'offday_break_minutes': ('Nghỉ giữa ca OT ngày nghỉ / lễ (phút)', 'minutes'),
+    'offday_break_after_minutes': ('Trừ nghỉ giữa ca ngày nghỉ / lễ khi làm từ (phút)', 'minutes'),
+    'open_end_flag_minutes': ('Phiếu duyệt trước không có giờ xong: gắn cờ khi quá (phút)', 'minutes'),
 }
+# Cột thêm sau 0191 (migration 0197): worker / gunicorn chạy code mới trước migrate thì bỏ qua (defer) các cột này
+# và đọc giá trị mặc định qua field_value(). Thêm cột mới vào OvertimePolicy thì thêm tên vào đây.
+LATE_POLICY_FIELDS = (
+    'weekday_break_minutes', 'weekday_break_after_minutes', 'offday_break_minutes', 'offday_break_after_minutes',
+    'open_end_flag_minutes',
+)
 PAY_FIELDS = {
     'weekday_rate': ('Hệ số ngày thường', 'rate'),
     'rest_day_rate': ('Hệ số ngày nghỉ hằng tuần', 'rate'),
@@ -93,6 +104,36 @@ def clear_cache():
     _cache.clear()
 
 
+_columns = {'ok': False, 'at': 0.0}
+
+
+def late_columns_ready():
+    """Cột LATE_POLICY_FIELDS đã có trong overtime_policies (đã chạy migrate 0197)."""
+    now = clock.monotonic()
+    if _columns['ok'] or now - _columns['at'] < 60:
+        return _columns['ok']
+    _columns['at'] = now
+    try:
+        with connection.cursor() as cursor:
+            names = {col.name for col in connection.introspection.get_table_description(cursor, 'overtime_policies')}
+        _columns['ok'] = set(LATE_POLICY_FIELDS) <= names
+    except Exception:
+        _columns['ok'] = False
+    return _columns['ok']
+
+
+def _policy_qs():
+    qs = OvertimePolicy.objects.all()
+    return qs if late_columns_ready() else qs.defer(*LATE_POLICY_FIELDS)
+
+
+def field_value(obj, name):
+    """Giá trị một trường của bản Cài đặt OT; cột chưa migrate (bị defer) → mặc định của model."""
+    if name in obj.get_deferred_fields():
+        return obj._meta.get_field(name).get_default()
+    return getattr(obj, name)
+
+
 def _cached(key, loader):
     hit = _cache.get(key)
     now = clock.monotonic()
@@ -118,9 +159,17 @@ def policy_for(day=None):
     def load():
         if not _tables_ready():
             return default_policy()
-        return OvertimePolicy.objects.filter(effective_from__lte=day).order_by('-effective_from').first() or default_policy()
+        return _policy_qs().filter(effective_from__lte=day).order_by('-effective_from').first() or default_policy()
 
     return _cached(('policy', day), load)
+
+
+def policy_by_id(pk):
+    """Bản Cài đặt OT đã lưu trên phiếu (OvertimeSession.policy) — qua _policy_qs để an toàn khi chưa migrate."""
+    def load():
+        return _policy_qs().filter(pk=pk).first() or default_policy()
+
+    return _cached(('policy_id', pk), load)
 
 
 def pay_rate_for(day=None):
@@ -295,13 +344,15 @@ def _save_version(model, fields, kind, user, effective_from, data, check=None):
     cleaned = _clean_all(fields, data)
     loader = policy_for if model is OvertimePolicy else pay_rate_for
     base = loader(effective_from)
-    values = {name: getattr(base, name) for name in fields}
+    if model is OvertimePolicy and not late_columns_ready():
+        raise ValueError('CSDL chưa cập nhật (migration 0197) — chưa lưu được Quy định tính OT')
+    values = {name: field_value(base, name) for name in fields}
     values.update(cleaned)
     if check:
         check(values)
     changes = []
     for name, (label, ftype) in fields.items():
-        old, new = getattr(base, name), values[name]
+        old, new = field_value(base, name), values[name]
         if _comparable(ftype, old) != _comparable(ftype, new):
             changes.append([name, label, _display(ftype, old), _display(ftype, new)])
     existing = model.objects.filter(effective_from=effective_from).first()
@@ -390,21 +441,22 @@ def sync_work_schedule():
 def serialize(row, fields):
     data = {'effective_from': row.effective_from.isoformat(), 'saved': bool(row.pk), 'note': row.note}
     for name, (_label, kind) in fields.items():
-        value = getattr(row, name)
+        current = field_value(row, name)
         if kind in ('time', 'time_or_none'):
-            value = _hm(value) if value is not None else None
-            if isinstance(value, str):
-                value = value[:5]
-        elif isinstance(value, Decimal):
-            value = float(value)
-        data[name] = value
+            current = _hm(current) if current is not None else None
+            if isinstance(current, str):
+                current = current[:5]
+        elif isinstance(current, Decimal):
+            current = float(current)
+        data[name] = current
     return data
 
 
 def versions(model, fields):
     today = timezone.localdate()
     current = (policy_for if model is OvertimePolicy else pay_rate_for)(today)
-    upcoming = model.objects.filter(effective_from__gt=today).order_by('effective_from') if _tables_ready() else []
+    base_qs = _policy_qs() if model is OvertimePolicy else model.objects.all()
+    upcoming = base_qs.filter(effective_from__gt=today).order_by('effective_from') if _tables_ready() else []
     return {
         'current': serialize(current, fields),
         'upcoming': [serialize(row, fields) for row in upcoming],

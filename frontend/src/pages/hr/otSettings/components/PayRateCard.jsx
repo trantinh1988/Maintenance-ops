@@ -79,17 +79,18 @@ export default function PayRateCard({ data, canEdit, onSaved, onDirtyChange }) {
         </SettingRow>
       </SettingSection>
       <SettingSection
-        title="Quy đổi OT ra ngày công"
+        title="Nghỉ bù từ giờ OT"
         desc={(
           <>
-            Giờ OT bắt đầu tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00). 1 công bù = tỉ lệ quy đổi
-            (giờ hệ số 1) = tỉ lệ ÷ hệ số ngày thường giờ OT thực làm; giờ còn lại vẫn là OT với hệ số ngày thường.
-            Ví dụ 21:00 → 06:00 = 9 giờ hệ số 1,5: nghỉ bù 7,5 giờ hệ số 1 = 7,5 ÷ 1,5 = 5 giờ → 1 công, còn 4 giờ hệ số 1,5.
-            Chưa đủ = OT thường. Ngày nghỉ / lễ không quy đổi. Tắt = không có công bù, toàn bộ giờ OT tính công tác phí.
+            Giờ OT bắt đầu tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00). Chỉ khi nhân viên nghỉ bù
+            trên bảng chấm công (B = 1 công, BS / BC = nửa công — ô chỉ hiện với người có giờ OT) thì giờ OT ngày thường
+            của tháng mới đổi ra công: 1 công = tỉ lệ ÷ hệ số ngày thường (7,5 ÷ 1,5 = 5 giờ). Ví dụ 21:00 → 06:00 = 9 giờ,
+            hôm sau nghỉ bù B → dùng 5 giờ, còn 4 giờ hệ số 1,5. Không nghỉ bù = OT thường. Ngày nghỉ / lễ không dùng cho nghỉ bù.
+            Tắt = không cho nghỉ bù từ OT, toàn bộ giờ OT tính công tác phí.
           </>
         )}
       >
-        <SettingRow title="Bật quy đổi ra ngày công" help="Chỉ áp cho phần OT ngày thường.">
+        <SettingRow title="Cho nghỉ bù từ giờ OT" help="Bật thì bảng chấm công hiện B / BS / BC cho người có giờ OT ngày thường.">
           <Form.Item name="convert_enabled" valuePropName="checked" className="ot-field">
             <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
           </Form.Item>

@@ -138,6 +138,9 @@ function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, o
 
   const memberActions = (row) => {
     if (!canReview || !memberReviewable(row)) return null
+    if (row.is_own) {
+      return <StatusTag tone="neutral">Của bạn — người duyệt khác duyệt</StatusTag>
+    }
     const done = row.review_status === 'approved' || row.review_status === 'auto_approved'
     return (
       <RowActions

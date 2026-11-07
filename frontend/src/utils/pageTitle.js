@@ -87,6 +87,7 @@ const ROUTE_ENTRIES = [
   { path: '/hr/attendance', title: 'Chấm công' },
   { path: '/hr/ot-settings', title: 'Cài đặt OT' },
   { path: '/hr/ot-review', title: 'Duyệt OT' },
+  { path: '/hr/ot-board', title: 'Bảng OT' },
   // Tạm ẩn KPI — chờ phát triển sau
   // { path: '/hr/kpi', title: 'KPI Nhân viên' },
   { path: '/hr', title: 'Nhân viên' },

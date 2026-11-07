@@ -1,11 +1,13 @@
 /**
- * Trang Chấm công — một tháng chung cho 5 tab:
- *   Bảng chấm công · Nghỉ phép · Ngày lễ · Ngoài giờ (OT) · Nghỉ việc.
+ * Trang Chấm công — một tháng chung cho 4 tab:
+ *   Bảng chấm công · Nghỉ phép · Ngày lễ · Nghỉ việc.
+ * Ngoài giờ (OT) tách thành trang Nhân sự → Bảng OT (2026-11-07): thẻ «Giờ OT» mở trang đó đúng tháng,
+ * ?tab=overtime cũ tự chuyển sang /hr/ot-board.
  * Thẻ số liệu lấy từ GET /api/hr/timesheets/summary/ (cùng phạm vi NV với bảng công) và bấm để mở tab.
  * URL: ?tab=, ?year=&month=, ?status= (lọc đơn nghỉ phép — link "Cần xử lý" ở Tổng quan Nhân sự).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Card, DatePicker, Tabs, Typography, message } from 'antd'
 import {
   CalendarOutlined,
@@ -26,7 +28,6 @@ import TimesheetMatrix from './tabs/attendance/TimesheetMatrix'
 import HolidayTab from './tabs/attendance/HolidayTab'
 import LeaveTab from './tabs/attendance/LeaveTab'
 import TerminatedTab from './tabs/attendance/TerminatedTab'
-import OvertimeTab from './tabs/attendance/OvertimeTab'
 import { isInTimesheetMonth } from './tabs/attendance/helpers'
 import '../Maintenance/maintenance.css'
 import './hr.css'
@@ -39,7 +40,7 @@ const isTimesheetDept = (dept) => {
   const name = dept?.toLowerCase?.().trim?.()
   return Boolean(name) && !EXCLUDED_DEPTS.includes(name)
 }
-const TAB_KEYS = ['timesheet', 'leave', 'holiday', 'overtime', 'terminated']
+const TAB_KEYS = ['timesheet', 'leave', 'holiday', 'terminated']
 const fmt = (v) => {
   const n = Number(v) || 0
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
@@ -52,6 +53,7 @@ const asList = (res) => {
 
 const AttendancePage = () => {
   const isMobile = useIsMobile()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { canCreate, canEdit } = useModulePermission('hr_attendance')
   const canWrite = canCreate || canEdit
@@ -66,6 +68,12 @@ const AttendancePage = () => {
   const month = period.month() + 1
 
   const tabParam = searchParams.get('tab')
+  const otBoardPath = `/hr/ot-board?year=${year}&month=${month}`
+
+  // Đường dẫn cũ tab Ngoài giờ → trang Bảng OT cùng tháng
+  useEffect(() => {
+    if (tabParam === 'overtime') navigate(otBoardPath, { replace: true })
+  }, [tabParam, otBoardPath, navigate])
   const activeTab = TAB_KEYS.includes(tabParam) ? tabParam : 'timesheet'
   const leaveStatus = searchParams.get('status') || ''
 
@@ -181,8 +189,8 @@ const AttendancePage = () => {
       suffix: 'giờ',
       tone: 'accent',
       icon: <ClockCircleOutlined />,
-      hint: `${s.ot_people ?? 0} người · ${s.ot_records ?? 0} lượt`,
-      tab: 'overtime',
+      hint: `${s.ot_people ?? 0} người · ${s.ot_records ?? 0} lượt · mở Bảng OT`,
+      href: otBoardPath,
     },
     {
       key: 'terminated',
@@ -239,11 +247,6 @@ const AttendancePage = () => {
       children: <HolidayTab year={year} month={month} canEdit={canWrite} onChanged={handleChanged} />,
     },
     {
-      key: 'overtime',
-      label: <TabLabel icon={<ClockCircleOutlined />} label={isMobile ? 'OT' : 'Ngoài giờ (OT)'} />,
-      children: <OvertimeTab year={year} month={month} canEdit={canWrite} onChanged={fetchSummary} />,
-    },
-    {
       key: 'terminated',
       label: <TabLabel icon={<StopOutlined />} label="Nghỉ việc" />,
       children: <TerminatedTab employees={employees} year={year} month={month} />,
@@ -274,7 +277,8 @@ const AttendancePage = () => {
         activeKey={activeTab === 'leave' && leaveStatus === 'PENDING' ? 'pending' : null}
         onItemClick={(key) => {
           const k = kpiByKey[key]
-          if (k) setTab(k.tab, { status: k.status })
+          if (k?.href) navigate(k.href)
+          else if (k) setTab(k.tab, { status: k.status })
         }}
       />
       <Card className="hr-page-card">

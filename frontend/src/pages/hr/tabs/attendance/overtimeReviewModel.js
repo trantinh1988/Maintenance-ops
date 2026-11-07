@@ -9,7 +9,7 @@ export const ticketUndecided = (row) => row.approval === 'pending' || row.approv
 const DONE_REVIEWS = ['approved', 'auto_approved', 'rejected']
 
 /** Dòng duyệt hàng loạt được: phiếu chưa duyệt (chưa hủy), hoặc giờ đã xong của người còn chờ duyệt. */
-export const bulkApprovable = (row) => row.session_status !== 'open' && row.summary !== 'cancelled' && (
+export const bulkApprovable = (row) => !row.is_own && row.session_status !== 'open' && row.summary !== 'cancelled' && (
   ticketUndecided(row)
   || (row.session_status !== 'planned' && !DONE_REVIEWS.includes(row.review_status))
 )

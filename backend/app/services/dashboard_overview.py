@@ -135,7 +135,8 @@ def _site_rows(on_site_list: list, limit: int) -> list:
     ]
 
 
-TIMESHEET_LEAVE_TYPE = {'LEAVE': 'FULL_DAY', 'MORNING': 'MORNING', 'AFTERNOON': 'AFTERNOON'}
+TIMESHEET_LEAVE_TYPE = {'LEAVE': 'FULL_DAY', 'MORNING': 'MORNING', 'AFTERNOON': 'AFTERNOON',
+                        'COMP': 'FULL_DAY', 'COMP_MORNING': 'MORNING', 'COMP_AFTERNOON': 'AFTERNOON'}
 
 
 def _company_leave_list(today: date) -> list:

@@ -3154,6 +3154,23 @@ class TimesheetSerializer(serializers.ModelSerializer):
                                 '— không thể chấm công từ ngày nghỉ trở đi.'
                             ),
                         })
+        status = attrs.get('status')
+        if status in Timesheet.COMP_WEIGHT and year and month and employee is not None:
+            from app.services.overtime_board import comp_balance
+
+            emp_id = getattr(employee, 'id', employee)
+            used = sum(
+                Timesheet.COMP_WEIGHT[cell_status] for cell_status in
+                Timesheet.objects.filter(employee_id=emp_id, year=year, month=month,
+                                         status__in=list(Timesheet.COMP_WEIGHT))
+                .exclude(pk=getattr(self.instance, 'pk', None)).values_list('status', flat=True)
+            )
+            available = comp_balance(year, month).get(emp_id, {}).get('available', 0)
+            if used + Timesheet.COMP_WEIGHT[status] > available:
+                raise serializers.ValidationError({
+                    'status': (f'Không đủ giờ OT để nghỉ bù tháng {month:02d}/{year}: đổi được tối đa {available:g} công '
+                               f'(giờ OT ngày thường đã duyệt), đã nghỉ bù {used:g}. Ghi nghỉ phép (X / S / C) thay vì nghỉ bù.'),
+                })
         return attrs
 
 

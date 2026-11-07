@@ -21,6 +21,7 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'hr_kpi',
     'ot_settings',
     'ot_review',
+    'ot_board',
     'users_admin',
     'system_backup',
     'system_log',
@@ -62,6 +63,8 @@ MODULE_ACTIONS = {
     'ot_settings': ['view', 'edit', 'edit_pay'],
     # Duyệt OT (đặc tả 13.3 #6): edit = duyệt / từ chối / chỉnh giờ phiếu OT
     'ot_review': ['view', 'edit'],
+    # Bảng OT (tách khỏi Chấm công 2026-11-07): edit = chỉnh tay dòng OT / bỏ khóa
+    'ot_board': ['view', 'edit'],
     'hr_kpi': ['view', 'create', 'edit', 'delete'],
     'materials': ['view', 'create', 'edit', 'delete'],
     'resources_operation': ['view', 'create', 'edit', 'delete'],
@@ -182,6 +185,7 @@ def hr_permissions():
     perms['hr_schedule'] = {'view': True}
     perms['ot_settings'] = {'view': True, 'edit': False, 'edit_pay': True}
     perms['ot_review'] = {'view': True, 'edit': True}
+    perms['ot_board'] = {'view': True, 'edit': True}
     perms['tasks'] = {'view': True, 'view_all': True, 'edit': False}
     perms['hr_kpi'] = {
         'view': True,
@@ -243,6 +247,13 @@ def apply_permission_defaults(role_code, perms):
     if isinstance(perms, dict) and perms and 'ot_review' not in perms:
         attendance = perms.get('hr_attendance') or {}
         perms['ot_review'] = {'view': bool(attendance.get('view')), 'edit': bool(attendance.get('edit'))}
+    # Bảng OT (2026-11-07): trước là tab Ngoài giờ của Chấm công → giữ đúng như Chấm công của vai trò đó.
+    if isinstance(perms, dict) and perms and 'ot_board' not in perms:
+        attendance = perms.get('hr_attendance') or {}
+        perms['ot_board'] = {
+            'view': bool(attendance.get('view')),
+            'edit': bool(attendance.get('edit') or attendance.get('create')),
+        }
     return perms
 
 

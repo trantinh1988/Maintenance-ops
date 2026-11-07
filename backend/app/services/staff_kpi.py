@@ -287,7 +287,9 @@ def leave_days_by_user(user_ids, date_from: date, date_to: date) -> dict[int, fl
         months |= Q(year=cur.year, month=cur.month)
         cur = date(cur.year + (cur.month // 12), cur.month % 12 + 1, 1)
     out: dict[int, float] = {}
-    rows = Timesheet.objects.filter(months, employee_id__in=ids, status__in=['LEAVE', 'MORNING', 'AFTERNOON'])
+    rows = Timesheet.objects.filter(months, employee_id__in=ids, status__in=[
+        'LEAVE', 'MORNING', 'AFTERNOON', 'COMP', 'COMP_MORNING', 'COMP_AFTERNOON',  # nghỉ bù cũng không có mặt
+    ])
     for emp_id, y, m, d, status in rows.values_list('employee_id', 'year', 'month', 'day', 'status'):
         try:
             day = date(y, m, d)
@@ -295,7 +297,7 @@ def leave_days_by_user(user_ids, date_from: date, date_to: date) -> dict[int, fl
             continue
         if day < date_from or day > date_to or day.weekday() == 6:
             continue
-        out[emp_id] = out.get(emp_id, 0.0) + (1.0 if status == 'LEAVE' else 0.5)
+        out[emp_id] = out.get(emp_id, 0.0) + (1.0 if status in ('LEAVE', 'COMP') else 0.5)
     return out
 
 

@@ -213,10 +213,12 @@ def _sync_day(actor, source_type, source_id, project_task_id, day, now, notices)
         lead = _lead(source_type, source_id)
         if lead is None:
             raise ot.OvertimeError('Việc chưa có người phụ trách đang mở — chưa lập OT được.')
+        # Ô Tăng ca do người duyệt OT lập = Duyệt trước; người khác (chỉ có quyền Sửa lưới) lập = Chờ duyệt
         ticket = ot.create_ticket(
             actor, source_type=source_type, source_id=source_id, lead=lead, member_ids=member_ids,
             ot_source=OvertimeSession.SOURCE_PLANNED, work_date=day, project_task_id=project_task_id,
             planned_start=start, planned_end=end, reason=reason, now=now,
+            approval=OvertimeSession.APPROVAL_PRE if ot.can_review(actor) else OvertimeSession.APPROVAL_PENDING,
         )
         if day >= timezone.localdate(now):
             notices.append((ticket.id, 'create'))

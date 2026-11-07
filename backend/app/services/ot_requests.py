@@ -201,7 +201,7 @@ def request_ticket(actor, *, source_type, source_id, work_date, member_ids, plan
     if not can_request(actor):
         raise ot.OvertimeError('Cần quyền duyệt OT hoặc Sửa Bảng công việc để yêu cầu OT.')
     if not _enabled():
-        raise ot.OvertimeError('Ghi nhận OT chưa bật (Chấm công → Ngoài giờ → Cài đặt).')
+        raise ot.OvertimeError('Ghi nhận OT chưa bật (Nhân sự → Cài đặt OT).')
     lead = lead_for_source(source_type, source_id)
     if lead is None:
         raise ot.OvertimeError('Việc chưa có người phụ trách đang mở.')
@@ -226,7 +226,7 @@ def lead_request_ticket(lead, *, source_type, source_id, work_date, member_ids, 
 
     now = now or timezone.now()
     if not _enabled():
-        raise ot.OvertimeError('Ghi nhận OT chưa bật (Chấm công → Ngoài giờ → Cài đặt).')
+        raise ot.OvertimeError('Ghi nhận OT chưa bật (Nhân sự → Cài đặt OT).')
     if not StaffTask.objects.filter(
         source_type=source_type, source_id=source_id, assignee_id__in=task_subject_ids(lead),
         status__in=StaffTask.OPEN_STATUSES,

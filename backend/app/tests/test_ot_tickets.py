@@ -2,6 +2,7 @@
 hoàn tất / quản lý xem lại, không tự duyệt, nhắc duyệt và chuyển cấp trên."""
 import tempfile
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import TestCase, override_settings
@@ -244,6 +245,158 @@ class OvertimeTicketTests(TestCase):
             self.assertIn(ot.FLAG_ADJUSTED, member.flags)
             ot.review(self.manager, member.id, approve=True)
         self.assertEqual(OvertimeRecord.objects.filter(work_date=DAY).count(), 2)
+
+    def _reviewer_list(self, *people):
+        from app.models import OvertimeReviewer
+        from app.services import ot_reviewers
+
+        OvertimeReviewer.objects.all().delete()
+        for person in people:
+            OvertimeReviewer.objects.create(user=person)
+        ot_reviewers.clear_cache()
+        self.addCleanup(ot_reviewers.clear_cache)
+
+    def test_reviewer_list_limits_who_can_review(self):
+        """Có danh sách Người duyệt OT → chỉ người trong danh sách (còn quyền) duyệt được; trống = như cũ."""
+        other = User.objects.create_user(
+            username=f'tk_m2_{uuid4().hex[:6]}', email=f'm2{uuid4().hex[:6]}@t.com', password='x', full_name='QL 2',
+            role=f'tk_m2_{uuid4().hex[:6]}', permissions={'hr_attendance': {'view': True, 'edit': True}},
+        )
+        self.assertTrue(ot.can_review(self.manager) and ot.can_review(other))
+        self._reviewer_list(other)
+        self.assertFalse(ot.can_review(self.manager))
+        self.assertTrue(ot.can_review(other))
+        session = self._run(self._ticket('B1'), at(19), at(21))
+        with self.assertRaises(ot.OvertimeError):
+            ot.approve_ticket(self.manager, session.id, approve=True)
+        ot.approve_ticket(other, session.id, approve=True)
+
+    def test_no_self_approval_even_for_admin(self):
+        """Người duyệt nằm trong phiếu: duyệt phiếu được nhưng dòng của chính mình không tự hoàn tất / không tự duyệt,
+        không tự chỉnh giờ — người duyệt khác xử lý."""
+        boss = User.objects.create_user(
+            username=f'tk_ad_{uuid4().hex[:6]}', email=f'ad{uuid4().hex[:6]}@t.com', password='x', full_name='Admin',
+            role='admin', department='Kỹ thuật',
+        )
+        ConstructionWorkDailyStaffing.objects.create(construction_work=self.work, user=boss, work_date=DAY)
+        ticket = ot.create_ticket(
+            boss, source_type='construction', source_id=self.work.id, lead=self.lead,
+            member_ids=[self.lead.id, boss.id], ot_source='B3', work_date=DAY, now=at(16), planned_start=at(19),
+        )
+        session = self._run(ticket, at(19), at(21))
+        own = session.members.get(user=boss)
+        lead_row = session.members.get(user=self.lead)
+        ot.confirm(boss, own.id, agreed=True)
+        ot.confirm(self.lead, lead_row.id, agreed=True)
+        own.refresh_from_db()
+        lead_row.refresh_from_db()
+        self.assertEqual(lead_row.review_status, OvertimeSessionMember.REVIEW_AUTO_APPROVED)
+        self.assertEqual(own.review_status, OvertimeSessionMember.REVIEW_PENDING, 'Tự lập phiếu duyệt trước cho mình')
+        self.assertIn(ot.FLAG_SELF_REVIEW, own.flags)
+        with self.assertRaises(ot.OvertimeError):
+            ot.review(boss, own.id, approve=True)
+        with self.assertRaises(ot.OvertimeError):
+            ot.adjust(boss, own.id, started_at=at(18), ended_at=at(22), reason='x')
+        ot.review(self.manager, own.id, approve=True)  # người duyệt khác
+        own.refresh_from_db()
+        self.assertEqual(own.review_status, OvertimeSessionMember.REVIEW_APPROVED)
+
+    def test_ticket_approved_by_member_does_not_settle_own_row(self):
+        manager_profile_row = self._ticket('B1')
+        ConstructionWorkDailyStaffing.objects.create(construction_work=self.work, user=self.manager, work_date=DAY)
+        OvertimeSessionMember.objects.create(session=manager_profile_row, user=self.manager)
+        session = self._run(manager_profile_row, at(19), at(21))
+        for row in session.members.all():
+            ot.confirm(row.user, row.id, agreed=True)
+        ot.approve_ticket(self.manager, session.id, approve=True)
+        own = session.members.get(user=self.manager)
+        self.assertEqual(own.review_status, OvertimeSessionMember.REVIEW_PENDING)
+        self.assertEqual(session.members.get(user=self.lead).review_status, OvertimeSessionMember.REVIEW_AUTO_APPROVED)
+
+    def _policy(self, **values):
+        from app.models import OvertimePolicy
+
+        OvertimePolicy.objects.update_or_create(effective_from=date(2026, 1, 1), defaults=values)
+        ot_policy.clear_cache()
+
+    def test_shift_break_weekday_night_and_off_day(self):
+        """Nghỉ giữa ca theo Cài đặt OT: ngày thường làm từ 4h trừ 30 phút; ngày nghỉ làm từ 6h trừ 60 phút."""
+        self._policy(weekday_break_minutes=30, weekday_break_after_minutes=240,
+                     offday_break_minutes=60, offday_break_after_minutes=360)
+        night = self._run(self._ticket('A', planned_start=at(21), planned_end=at(3, day=DAY + timedelta(days=1))),
+                          at(21), at(3, day=DAY + timedelta(days=1)))
+        row = night.members.get(user=self.lead)
+        self.assertEqual(row.ot_weekday_minutes, 330)  # 6h − 30 phút
+        self.assertLess(row.night_minutes, 300)
+        sunday = date(2026, 11, 1)
+        for person in (self.lead, self.worker):
+            ConstructionWorkDailyStaffing.objects.create(construction_work=self.work, user=person, work_date=sunday)
+        ticket = ot.create_ticket(self.manager, source_type='construction', source_id=self.work.id, lead=self.lead,
+                                  member_ids=[self.lead.id], ot_source='A', work_date=sunday, now=at(16),
+                                  planned_start=at(13, day=sunday), planned_end=at(20, day=sunday))
+        session = self._run(ticket, at(13, day=sunday), at(20, day=sunday))
+        self.assertEqual(session.members.get(user=self.lead).ot_rest_day_minutes, 360)  # 7h − 60 phút
+
+    def test_pre_approved_without_planned_end_flags_long_run(self):
+        self._policy(open_end_flag_minutes=120)
+        session = self._run(self._ticket('B3', planned_start=at(19)), at(19), at(22))
+        row = session.members.get(user=self.lead)
+        self.assertIn(ot.FLAG_OPEN_END, row.flags)
+        ot.confirm(self.lead, row.id, agreed=True)
+        row.refresh_from_db()
+        self.assertEqual(row.review_status, OvertimeSessionMember.REVIEW_PENDING)
+
+    def test_plan_cell_by_non_reviewer_needs_approval(self):
+        """Ô Tăng ca do người chỉ có quyền Sửa lưới lập → phiếu A Chờ duyệt; người duyệt lập → Duyệt trước."""
+        from app.services import ot_plan
+
+        editor = User.objects.create_user(
+            username=f'tk_ed_{uuid4().hex[:6]}', email=f'ed{uuid4().hex[:6]}@t.com', password='x', full_name='Sửa lưới',
+            role=f'tk_ed_{uuid4().hex[:6]}', permissions={'assignments_construction': {'view': True, 'edit': True}},
+        )
+        self.assertFalse(ot.can_review(editor))
+        change = {'user_id': self.worker.id, 'work_date': DAY.isoformat(), 'planned_start': '19:00', 'planned_end': '21:00'}
+        with patch('app.services.staff_task_service.user_can_see_source', return_value=True):
+            ot_plan.save_cells(editor, source_type='construction', source_id=self.work.id, changes=[change], now=at(9))
+        ticket = OvertimeSession.objects.get(ot_source='A', status=OvertimeSession.STATUS_PLANNED)
+        self.assertEqual(ticket.approval, OvertimeSession.APPROVAL_PENDING)
+
+    def test_no_auto_agree_without_telegram(self):
+        session = self._run(self._ticket('A', planned_start=at(19), planned_end=at(21)), at(19), at(21))
+        ot.run_due(at(23) + timedelta(days=2))
+        row = session.members.get(user=self.worker)
+        self.assertEqual(row.confirm_status, OvertimeSessionMember.CONFIRM_PENDING)
+        self.assertIn(ot.FLAG_NO_CONFIRM, row.flags)
+        self.assertEqual(ot.summary_status(session, row), 'manager_review')
+        User.objects.filter(pk=self.lead.pk).update(telegram_chat_id='12345')
+        ot.run_due(at(23) + timedelta(days=2))
+        lead_row = session.members.get(user=self.lead)
+        self.assertEqual(lead_row.confirm_status, OvertimeSessionMember.CONFIRM_AUTO)
+
+    def test_member_join_counts_from_join_time(self):
+        """«Có người đến»: người vào lúc 20:00 tính 20:00 → 21:00, không tính từ đầu phiếu 19:00."""
+        late = self._person('Thợ đến muộn')
+        ConstructionWorkDailyStaffing.objects.create(construction_work=self.work, user=late, work_date=DAY)
+        ticket = self._ticket('A', planned_start=at(19), planned_end=at(21))
+        ot.open_session(self.lead, source_type='construction', source_id=self.work.id, member_ids=[],
+                        photo=self._photo(), ticket_id=ticket.id, now=at(19))
+        self.assertIn(late.id, [p.id for p in ot.join_candidates(ticket)])
+        with self.assertRaises(ot.OvertimeError):
+            ot.member_join(self.worker, ticket.id, late.id, now=at(20))  # không phải người phụ trách
+        ot.member_join(self.lead, ticket.id, late.id, now=at(20))
+        with self.assertRaises(ot.OvertimeError):
+            ot.member_join(self.lead, ticket.id, late.id, now=at(20, 5))  # đã có trong phiên
+        session = ot.close_session(self.lead, ticket.id, photo=self._photo(), now=at(21))
+        self.assertEqual(session.members.get(user=late).ot_minutes, 60)
+        self.assertEqual(session.members.get(user=self.lead).ot_minutes, 120)
+
+    def test_on_leave_flag_from_timesheet(self):
+        from app.models import Timesheet
+
+        Timesheet.objects.create(employee=self.worker, year=DAY.year, month=DAY.month, day=DAY.day, status='LEAVE')
+        session = self._run(self._ticket('A', planned_start=at(19), planned_end=at(21)), at(19), at(21))
+        self.assertIn(ot.FLAG_ON_LEAVE, session.members.get(user=self.worker).flags)
+        self.assertNotIn(ot.FLAG_ON_LEAVE, session.members.get(user=self.lead).flags)
 
     def test_reject_while_open_only_flags(self):
         ticket = self._ticket('B1')

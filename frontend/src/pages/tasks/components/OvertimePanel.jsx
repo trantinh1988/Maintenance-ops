@@ -9,6 +9,7 @@ import {
   confirmOvertime,
   endOvertime,
   fetchOvertime,
+  overtimeJoin,
   overtimeLeave,
   requestOvertime,
   startOvertime,
@@ -57,10 +58,11 @@ function MemberRow({ member, session, closed }) {
   )
 }
 
-function SessionCard({ session, canAct, busy, onLeave, onEnd, onCancel }) {
+function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onCancel }) {
   const closed = session.status !== 'open'
   const present = session.members.filter((member) => !member.left_at)
   const [leaver, setLeaver] = useState(null)
+  const [joiner, setJoiner] = useState(null)
   if (session.status === 'cancelled' && !session.started_at) {
     // Phiếu hủy trước khi bắt đầu: không có giờ, không có trạng thái làm
     return (
@@ -112,6 +114,25 @@ function SessionCard({ session, canAct, busy, onLeave, onEnd, onCancel }) {
                 onClick={() => onLeave(session, leaver, () => setLeaver(null))}
               >
                 Ghi về
+              </Button>
+            </span>
+          ) : null}
+          {session.join_options?.length ? (
+            <span className="task-ot__leave">
+              <Select
+                size="middle"
+                placeholder="Có người đến…"
+                value={joiner}
+                onChange={setJoiner}
+                options={session.join_options.map((person) => ({ value: person.id, label: person.name }))}
+                style={{ minWidth: 160 }}
+              />
+              <Button
+                disabled={!joiner || Boolean(busy)}
+                loading={busy === `join:${session.id}`}
+                onClick={() => onJoin(session, joiner, () => setJoiner(null))}
+              >
+                Ghi vào
               </Button>
             </span>
           ) : null}
@@ -425,6 +446,20 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged }) {
     }
   }
 
+  const join = async (session, userId, reset) => {
+    setBusy(`join:${session.id}`)
+    try {
+      await overtimeJoin(session.id, userId)
+      message.success('Đã ghi người vào (giờ vào = lúc bấm)')
+      reset()
+      await load()
+    } catch (err) {
+      message.error(errorText(err, 'Không thêm được người vào phiên'))
+    } finally {
+      setBusy('')
+    }
+  }
+
   const leave = async (session, userId, reset) => {
     setBusy(`leave:${session.id}`)
     try {
@@ -574,6 +609,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged }) {
           canAct={canAct}
           busy={busy}
           onLeave={leave}
+          onJoin={join}
           onEnd={(item) => takePhoto('end', item.id)}
           onCancel={cancel}
         />

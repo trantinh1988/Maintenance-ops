@@ -132,6 +132,11 @@ def serialize_session(session, *, viewer=None):
         and timezone.now() - session.started_at <= timedelta(minutes=ot.CANCEL_MINUTES),
         'can_cancel_plan': viewer is not None and ot.can_cancel_planned(viewer, session),
         'members': [serialize_member(member) for member in members],
+        # «Có người đến»: người vào giữa phiên được (chỉ khi đang OT và người xem là người phụ trách)
+        'join_options': [
+            {'id': person.id, 'name': (person.full_name or person.username or '').strip()}
+            for person in ot.join_candidates(session)
+        ] if is_lead and session.status == OvertimeSession.STATUS_OPEN else [],
         **ticket_fields(session),
     }
 
@@ -329,6 +334,18 @@ class OvertimeActionsMixin:
         _telegram_after(member.session)
         return Response(serialize_session(member.session, viewer=request.user))
 
+    @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/join')
+    def overtime_join(self, request, session_id=None):
+        """«Có người đến»: thêm người vào phiên đang OT, giờ vào = lúc bấm."""
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        try:
+            member = ot.member_join(request.user, int(session_id), _int(request.data.get('user_id')))
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        _telegram_after(member.session)
+        return Response(serialize_session(member.session, viewer=request.user))
+
     @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/end')
     def overtime_end(self, request, session_id=None):
         if not enabled():
@@ -495,19 +512,55 @@ class OvertimeSettingsMixin:
         if request.method.lower() == 'put':
             if not can_edit:
                 return _bad('Cần quyền Sửa Cài đặt OT (hoặc Sửa Chấm công).', status.HTTP_403_FORBIDDEN)
-            _saved, error = ots.save(request.user, request.data)
-            if error:
-                return _bad(error)
+            from app.services import ot_reviewers
+
+            data = dict(request.data)
+            if 'reviewer_ids' in data or 'escalate_user_ids' in data:
+                if getattr(request.user, 'role', None) != 'admin':
+                    return _bad('Chỉ quản trị viên sửa Người duyệt OT / Người nhận chuyển cấp trên.',
+                                status.HTTP_403_FORBIDDEN)
+                reviewer_ids = data.pop('reviewer_ids', None)
+                escalate_ids = data.pop('escalate_user_ids', None)
+                new_reviewers = reviewer_ids if reviewer_ids is not None else ot_reviewers.serialize()['reviewer_ids']
+                new_escalate = escalate_ids if escalate_ids is not None else ot_reviewers.current_escalate_ids()
+                if not isinstance(new_reviewers, list) or not isinstance(new_escalate, list):
+                    return _bad('Danh sách không hợp lệ.')
+                error = ot_reviewers.check_escalation(
+                    [int(pk) for pk in new_escalate if str(pk).isdigit()],
+                    [int(pk) for pk in new_reviewers if str(pk).isdigit()],
+                )
+                if not error and reviewer_ids is not None:
+                    error = ot_reviewers.save(request.user, reviewer_ids)
+                if not error and escalate_ids is not None:
+                    error = ot_reviewers.save_escalation(request.user, escalate_ids)
+                if error:
+                    return _bad(error)
+            if data:
+                _saved, error = ots.save(request.user, data)
+                if error:
+                    return _bad(error)
         values = ots.get_ot_settings()
         work = ot.work_settings()
         # Người phụ trách = ai từng có việc trên Bảng công việc (+ người đang trong danh sách thử).
         assignees = StaffTask.objects.values_list('assignee_id', flat=True).distinct()
         leads = User.objects.filter(
             Q(pk__in=assignees, status='active', is_terminated=False) | Q(pk__in=values.pilot_lead_ids),
-        ).order_by('full_name', 'id')
+        )
+        # Một người có cả tài khoản đăng nhập lẫn hồ sơ nhân viên → chỉ hiện hồ sơ (User.staff_profile), không trùng tên.
+        # lead_allowed so qua task_subject_ids nên chọn hồ sơ vẫn khớp cả khi người đó bấm bằng tài khoản.
+        to_profile = dict(leads.filter(staff_profile__isnull=False).values_list('id', 'staff_profile_id'))
+        keys = {to_profile.get(pk, pk) for pk in leads.values_list('id', flat=True)}
+        leads = User.objects.filter(pk__in=keys).order_by('full_name', 'id')
+        settings_data = ots.serialize(values)
+        settings_data['pilot_lead_ids'] = sorted({to_profile.get(pk, pk) for pk in settings_data['pilot_lead_ids']})
+        from app.services import ot_reviewers
+
         return Response({
-            'settings': ots.serialize(values),
+            'settings': settings_data,
             'can_edit': can_edit,
+            # Danh sách Người duyệt OT: chỉ admin sửa (ai sửa được thì tự thêm mình vào để duyệt)
+            **ot_reviewers.serialize(),
+            'can_edit_reviewers': getattr(request.user, 'role', None) == 'admin',
             'work_hours': {
                 'start': work.business_hour_start.strftime('%H:%M'),
                 'end': work.business_hour_end.strftime('%H:%M'),
@@ -516,7 +569,7 @@ class OvertimeSettingsMixin:
             },
             'lead_options': [
                 {'id': person.id, 'name': (person.full_name or person.username or '').strip(),
-                 'department': person.department or ''}
+                 'department': person.department or '', 'employee_code': person.employee_code or ''}
                 for person in leads
             ],
         })
@@ -561,6 +614,7 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
         flagged = [m for m in pending if _needs_look(m)]
         awaiting = [m for m in members if ot.summary_status(m.session, m) == 'pending_approval']
         picked = {'flagged': flagged, 'pending': pending, 'awaiting': awaiting, 'all': members}[mode]
+        own_ids = task_subject_ids(request.user)  # dòng của chính mình: không tự duyệt / chỉnh giờ
         events = {}
         for event in OvertimeSessionEvent.objects.filter(
             session_id__in={m.session_id for m in picked},
@@ -578,7 +632,7 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
             # Không còn tự duyệt sau N ngày (đặc tả OT 13.1): nhắc lại / chuyển cấp trên theo Cài đặt OT.
             'review_remind_hours': ot_policy.policy_for().review_remind_hours,
             'escalate_hours': ot_policy.policy_for().escalate_hours,
-            'results': [_review_row(m, events.get(m.session_id, [])) for m in picked],
+            'results': [{**_review_row(m, events.get(m.session_id, [])), 'is_own': m.user_id in own_ids} for m in picked],
         })
 
     @staticmethod
@@ -634,10 +688,17 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
         if not ot.can_review(request.user):
             return _bad('Cần quyền Duyệt OT để hủy phiếu.', status.HTTP_403_FORBIDDEN)
         try:
+            was_planned = OvertimeSession.objects.filter(pk=_int(session_id), status=OvertimeSession.STATUS_PLANNED).exists()
             session = ot.cancel_session(request.user, _int(session_id), reason=request.data.get('reason') or '')
         except StaffTaskError as exc:
             return _bad(exc.message)
         _telegram_after(session)
+        if not was_planned:  # phiếu chưa bắt đầu đã có tin hủy riêng (_cancel_planned)
+            try:
+                from app.services import telegram_overtime
+                telegram_overtime.notify_cancelled(session.id, request.user)
+            except Exception:
+                logger.warning('telegram ot cancel notice failed', exc_info=True)
         session = OvertimeSession.objects.select_related('lead').get(pk=session.pk)
         return Response(serialize_session(session, viewer=request.user))
 

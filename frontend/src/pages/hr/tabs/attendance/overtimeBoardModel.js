@@ -75,18 +75,29 @@ const rateText = (rate) => (rate == null ? 'chưa đặt (dùng hệ số ngày 
 
 /**
  * Câu "cách tính" của tháng cho người xem / kế toán (từ pay_rates của backend — bản ngày 1 + bản đổi giữa tháng).
- * Ví dụ: "Hệ số: thường × 1,5 · nghỉ × 2 · lễ × 3 · Quy đổi: 1 công bù = 7,5h hệ số 1 = 7,5 ÷ 1,5 = 5h OT ngày thường".
+ * Ví dụ: "Hệ số: thường × 1,5 · nghỉ × 2 · lễ × 3 · Nghỉ bù: 1 công = 7,5h hệ số 1 = 7,5 ÷ 1,5 = 5h OT ngày thường".
  */
 export function payLegend(payRates) {
   return (payRates || []).map((pay, index) => {
     const head = index ? `Từ ${dayjs(pay.from).format('DD/MM')}: ` : ''
     const rates = `Hệ số: thường × ${rateText(pay.weekday_rate)} · nghỉ × ${rateText(pay.rest_day_rate)} · lễ × ${rateText(pay.holiday_rate)}`
     const convert = pay.convert_enabled
-      ? `Quy đổi: 1 công bù = ${hoursText(pay.convert_threshold_minutes)}h hệ số 1 = ${hoursText(pay.convert_threshold_minutes)} ÷ ${rateText(pay.weekday_rate)} = ${hoursText(Math.round(pay.convert_threshold_minutes / (pay.weekday_rate || 1)))}h OT ngày thường; giờ còn lại giữ hệ số; chưa đủ = OT thường; ngày nghỉ / lễ không quy đổi`
-      : 'Quy đổi ra công: tắt — toàn bộ giờ OT giữ theo hệ số, tính công tác phí'
-    return `${head}${rates} · ${convert}`
+      ? `Nghỉ bù (B / BS / BC trên bảng chấm công): 1 công = ${hoursText(pay.convert_threshold_minutes)}h hệ số 1 = ${hoursText(pay.convert_threshold_minutes)} ÷ ${rateText(pay.weekday_rate)} = ${hoursText(Math.round(pay.convert_threshold_minutes / (pay.weekday_rate || 1)))}h OT ngày thường của tháng (nửa công = một nửa), OT trước dùng trước; giờ còn lại giữ hệ số; không nghỉ bù = OT thường`
+      : 'Nghỉ bù từ OT: tắt — toàn bộ giờ OT giữ theo hệ số, tính công tác phí'
+    const night = pay.night_allowance_percent ? ` · Phụ cấp đêm ${rateText(pay.night_allowance_percent)}% cho giờ trong khung đêm (kế toán tính)` : ''
+    return `${head}${rates} · ${convert}${night}`
   })
 }
+
+/** Phần giờ của một dòng OT đã dùng cho ô nghỉ bù: "BS 03/11 (2,5h)". */
+export const compOffText = (list) => (list || [])
+  .map((item) => `${item.code} ${dayjs(item.day).format('DD/MM')} (${hoursText(item.minutes)}h)`).join(', ')
+
+/** Các ô nghỉ bù của nhân viên kèm ngày OT nguồn: "BS 03/11 ← OT 02/11". */
+export const compCellsText = (cells) => (cells || [])
+  .map((cell) => `${cell.code} ${dayjs(cell.day).format('DD/MM')}`
+    + (cell.sources?.length ? ` ← OT ${[...new Set(cell.sources)].map((d) => dayjs(d).format('DD/MM')).join(', ')}` : ' (chưa đủ giờ OT)'))
+  .join('; ')
 
 /** Công bù: 1 → "1"; 0 → "–". */
 export const daysText = (days, empty = '–') => (days ? String(days) : empty)

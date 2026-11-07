@@ -135,6 +135,8 @@ def attendance_summary(user, args):
             slot['leave'] += 1
         elif cell.status == 'ABSENT':
             slot['absent'] += 1
+        elif cell.status in ('COMP_MORNING', 'COMP_AFTERNOON'):
+            slot['work'] += 0.5  # nghỉ bù nửa buổi: nửa còn lại đi làm, không trừ phép
         elif cell.status == 'HOLIDAY':
             slot['holiday'] += 1
     standard = _working_days(period.date_from, date_to, _holidays(period.date_from, date_to))
@@ -383,7 +385,7 @@ def overtime(user, args):
                 'hours': _num(r.ot_hours),
                 'sunday': 'Chủ nhật' if r.is_sunday else '',
                 'note': clip(r.note or '', 100),
-                'link': '/hr/attendance?tab=overtime',
+                'link': '/hr/ot-board',
                 '_sort': r.work_date.isoformat(),
             }
             for r in records
@@ -414,7 +416,7 @@ def overtime(user, args):
             'hours': _num(slot['hours']),
             'sunday': _num(slot['sunday']),
             'last': date_text(slot['last']),
-            'link': '/hr/attendance?tab=overtime',
+            'link': '/hr/ot-board',
         }
         for slot in by_person.values()
     ], key=lambda r: (-r['hours'], fold(r['employee'])))  # xếp hạng: nhiều giờ OT trước

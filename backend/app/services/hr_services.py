@@ -222,12 +222,13 @@ def summarize_year_to_date_attendance(as_of: date | None = None) -> dict:
                 ]),
             ),
             leave_full=models_Count('id', filter=models_Q(status=Timesheet.AttendanceStatus.LEAVE)),
+            comp_half=models_Count('id', filter=models_Q(status__in=list(Timesheet.COMP_HALF))),
         )
     )
     by_employee = {}
     for row in rows:
         half = row['half_days'] or 0
-        work = (row['full_days'] or 0) + half * 0.5
+        work = (row['full_days'] or 0) + half * 0.5 + (row['comp_half'] or 0) * 0.5
         leave = (row['leave_full'] or 0) + half * 0.5
         by_employee[str(row['employee_id'])] = {
             'work_days': _attendance_day_number(work),
@@ -1611,8 +1612,12 @@ class OTSyncService:
     @classmethod
     def sync_all(cls, year: int | None = None, month: int | None = None) -> dict:
         """Chạy toàn bộ sync từ tất cả nguồn Lịch công tác (lọc theo services/ot_sync_rules.py)."""
+        from app.services import ot_lock
         from app.services.ot_sync_rules import SyncRules
 
+        if year and month and ot_lock.is_locked(year, month):
+            # Tháng đã chốt OT: không quét lại Lịch công tác (giữ đúng số đã gửi kế toán)
+            return {'locked': True, 'total': 0, 'purged': 0}
         _SYNC_RULES.value = SyncRules(year, month)
         try:
             return cls._sync_all(year, month)
@@ -1733,11 +1738,12 @@ class KPIScoringService:
                 workdays=models_Count('id', filter=models_Q(status='FULL')),
                 half_days=models_Count('id', filter=models_Q(status__in=['MORNING', 'AFTERNOON'])),
                 leave_days=models_Count('id', filter=models_Q(status='LEAVE')),
+                comp_half=models_Count('id', filter=models_Q(status__in=['COMP_MORNING', 'COMP_AFTERNOON'])),
             )
         )
-        # S/C mỗi cái = 0.5 ngày → đóng góp 0.5 ngày làm và 0.5 ngày phép
+        # S/C mỗi cái = 0.5 ngày → đóng góp 0.5 ngày làm và 0.5 ngày phép; BS/BC = 0.5 ngày làm (nghỉ bù)
         half_count = ts_agg['half_days'] or 0
-        workday_count = (ts_agg['workdays'] or 0) + half_count * 0.5
+        workday_count = (ts_agg['workdays'] or 0) + half_count * 0.5 + (ts_agg['comp_half'] or 0) * 0.5
         leave_days = Decimal(str(ts_agg['leave_days'] or 0)) + Decimal(half_count) * Decimal('0.5')
 
         # ── Điểm thành phần ──────────────────────────────────────────────

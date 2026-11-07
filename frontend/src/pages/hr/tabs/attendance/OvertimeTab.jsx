@@ -26,11 +26,14 @@ import {
 } from '../../../../utils/sundayOvertimeUtils'
 import { OT_WORK_TYPE_COLOR } from './constants'
 import { Link, useNavigate } from 'react-router-dom'
+import { useAuthStore } from '../../../../store/authStore'
 import {
   DAY_KIND,
   ORIGIN,
   WORK_TYPE_LABEL,
   breakText,
+  compCellsText,
+  compOffText,
   dayText,
   daysText,
   hoursText,
@@ -77,6 +80,7 @@ function DetailRows({ rows, actions, isMobile }) {
               {row.break_minutes ? ` · nghỉ ${breakText(row.break_minutes)}` : ''}
               {row.night_minutes ? ` · đêm ${hoursText(row.night_minutes)}` : ''}
             </div>
+            {row.comp_off?.length ? <div className="cov-muted">Nghỉ bù cho: {compOffText(row.comp_off)}</div> : null}
             {row.conversion?.note ? <div className="cov-muted">Quy đổi: {row.conversion.note}</div> : null}
             {row.note ? <div className="cov-muted">{row.note}</div> : null}
             {actions(row)}
@@ -110,11 +114,23 @@ function DetailRows({ rows, actions, isMobile }) {
     },
     { title: 'Đêm', key: 'night', width: 60, align: 'right', render: (_, row) => hoursText(row.night_minutes) },
     {
-      title: <span title="Giờ bù lên mức tối thiểu gọi ra (B1, B3 phải đến công trình khác) — đã gồm trong Giờ OT">Bù</span>,
-      key: 'bonus', width: 56, align: 'right', render: (_, row) => hoursText(row.bonus_minutes),
+      title: <span title="Giờ bù lên mức tối thiểu gọi ra (B1, B3 phải đến công trình khác) — đã gồm trong Giờ OT">Bù tối thiểu</span>,
+      key: 'bonus', width: 64, align: 'right', render: (_, row) => hoursText(row.bonus_minutes),
     },
     {
-      title: <span title="Công bù đổi được và giờ OT còn lại (vẫn theo hệ số của loại ngày)">Quy đổi</span>,
+      title: <span title="Giờ OT của dòng này đã dùng cho ô nghỉ bù nào trên bảng chấm công (B / BS / BC)">Nghỉ bù cho ngày</span>,
+      key: 'comp_off', width: 150,
+      render: (_, row) => (row.comp_off?.length
+        ? row.comp_off.map((item) => (
+          <div key={`${item.day}${item.code}`}>
+            <StatusTag tone="accent">{item.code} {dayjs(item.day).format('DD/MM')}</StatusTag>
+            <span className="cov-muted"> {hoursText(item.minutes)}h</span>
+          </div>
+        ))
+        : '–'),
+    },
+    {
+      title: <span title="Giờ OT đã dùng cho nghỉ bù (B / BS / BC trên bảng chấm công) và giờ OT còn lại theo hệ số">Quy đổi</span>,
       key: 'paid', width: 120, align: 'right',
       render: (_, row) => {
         const conv = row.conversion
@@ -142,7 +158,7 @@ function DetailRows({ rows, actions, isMobile }) {
       dataSource={rows}
       columns={columns}
       rowClassName={(row) => (row.origin === 'pending' ? 'ot-board__pending' : '')}
-      scroll={{ x: 1350 }}
+      scroll={{ x: 1500 }}
     />
   )
 }
@@ -154,7 +170,7 @@ function DetailRows({ rows, actions, isMobile }) {
  *   (có tên trên lưới ngày đó, không cộng chồng nhiều việc trong ngày — backend services/ot_sync_rules.py).
  * - Duyệt OT (phiếu chờ duyệt / cần xem lại, duyệt hàng loạt): trang Nhân sự → Duyệt OT. Cài đặt OT: trang Nhân sự → Cài đặt OT.
  */
-const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
+const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = null }) => {
   const isMobile = useIsMobile()
   const navigate = useNavigate()
   const reviewPath = `/hr/ot-review?year=${year}&month=${month}`
@@ -278,11 +294,51 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
     })
   }
 
+  // Chốt tháng OT (services/ot_lock.py): người duyệt OT chốt, chỉ quản trị viên mở chốt (lý do)
+  const role = useAuthStore((state) => state.user?.role)
+  const lock = board?.lock || {}
+  const locked = Boolean(lock.locked)
+  const monthEnded = dayjs(`${year}-${monthPad}-01`).endOf('month').isBefore(dayjs())
+  const [lockForm] = Form.useForm()
+  const toggleLock = (unlock) => {
+    lockForm.resetFields()
+    Modal.confirm({
+      title: unlock ? `Mở chốt OT tháng ${monthLabel}?` : `Chốt OT tháng ${monthLabel}?`,
+      content: (
+        <Form form={lockForm} layout="vertical" style={{ marginTop: 8 }}>
+          <div className="cov-muted" style={{ marginBottom: 8 }}>
+            {unlock
+              ? 'Mở chốt cho phép đồng bộ, duyệt, chỉnh giờ, hủy phiếu của tháng này lại — số đã gửi kế toán có thể đổi.'
+              : 'Sau khi chốt: không đồng bộ Lịch công tác, không duyệt / chỉnh giờ / hủy phiếu, không sửa tay dòng OT của tháng này.'}
+          </div>
+          <Form.Item name="note" label={unlock ? 'Lý do mở chốt' : 'Ghi chú (tùy chọn)'}
+            rules={unlock ? [{ required: true, whitespace: true, message: 'Nhập lý do' }] : []}>
+            <Input.TextArea rows={2} maxLength={255} />
+          </Form.Item>
+        </Form>
+      ),
+      okText: unlock ? 'Mở chốt' : 'Chốt tháng',
+      okButtonProps: unlock ? { danger: true } : undefined,
+      cancelText: 'Đóng',
+      onOk: async () => {
+        const { note } = await lockForm.validateFields()
+        try {
+          await api.post('/hr/overtime/month-lock/', { year, month, action: unlock ? 'unlock' : 'lock', note })
+          message.success(unlock ? 'Đã mở chốt tháng' : 'Đã chốt OT tháng')
+          await fetchBoard()
+        } catch (err) {
+          message.error(errorText(err, 'Không lưu được'))
+          throw err
+        }
+      },
+    })
+  }
+
   const rowActions = (row) => {
     if (row.origin === 'pending') {
       return <Button type="link" size="small" onClick={() => navigate(reviewPath)}>Duyệt</Button>
     }
-    if (!canEdit || !editableRow(row)) return null
+    if (locked || !canEdit || !editableRow(row)) return null
     return (
       <Space size={0}>
         <Tooltip title="Chỉnh khoản OT"><Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)} aria-label="Sửa OT" /></Tooltip>
@@ -293,9 +349,11 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
     )
   }
 
-  const exportExcel = async () => {
+  const exportExcel = async (withMethod = true) => {
     try {
-      await exportBoardExcel({ ...visible, monthLabel, payRates: board?.pay_rates, fileName: `NgoaiGio_OT_T${monthPad}_${year}.xlsx` })
+      await exportBoardExcel({
+        ...visible, monthLabel, payRates: board?.pay_rates, withMethod, fileName: `NgoaiGio_OT_T${monthPad}_${year}.xlsx`,
+      })
       message.success('Đã xuất Excel')
     } catch (err) {
       console.error(err)
@@ -303,8 +361,8 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
     }
   }
 
-  const exportPdf = () => {
-    if (!printBoard({ ...visible, monthLabel, payRates: board?.pay_rates })) message.error('Trình duyệt chặn cửa sổ in')
+  const exportPdf = (withMethod = true) => {
+    if (!printBoard({ ...visible, monthLabel, payRates: board?.pay_rates, withMethod })) message.error('Trình duyệt chặn cửa sổ in')
   }
 
   const flagged = reviewCounts?.flagged || 0
@@ -321,7 +379,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
     { key: 'weekday', label: 'Ngày thường', value: hoursText(totals.weekday, '0'), suffix: 'giờ', tone: 'neutral' },
     { key: 'rest_day', label: 'Ngày nghỉ', value: hoursText(totals.rest_day, '0'), suffix: 'giờ', tone: 'warning' },
     { key: 'holiday', label: 'Ngày lễ', value: hoursText(totals.holiday, '0'), suffix: 'giờ', tone: 'danger' },
-    { key: 'comp_days', label: 'Công bù', value: daysText(totals.comp_days, '0'), suffix: 'công', tone: 'success', hint: 'Quy đổi OT ngày thường' },
+    { key: 'comp_days', label: 'Công nghỉ bù', value: daysText(totals.comp_days, '0'), suffix: 'công', tone: 'success', hint: 'Ngày nghỉ bù B / BS / BC đã ghi trên bảng chấm công' },
     {
       key: 'left', label: 'OT còn lại', suffix: 'giờ', tone: 'info',
       value: hoursText(totals.left_weekday + totals.left_rest_day + totals.left_holiday, '0'),
@@ -356,11 +414,24 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
       key: 'ot', width: 104, align: 'right', render: (_, item) => <b>{hoursText(item.totals.ot, '0')}</b>,
     },
     {
-      title: <span title="Số công bù từ OT ngày thường đủ tỉ lệ quy đổi (cộng ngày công, không trừ ngày nghỉ)">Công bù</span>,
-      key: 'comp', width: 84, align: 'right', render: (_, item) => daysText(item.totals.comp_days),
+      title: <span title="Số công nghỉ bù (B / BS / BC trên bảng chấm công) đã đổi từ giờ OT ngày thường — không trừ phép; bên dưới là ngày nghỉ bù">Nghỉ bù</span>,
+      key: 'comp', width: 150, align: 'right',
+      render: (_, item) => (
+        <Tooltip title={compCellsText(item.comp?.cells) || 'Chưa ghi nghỉ bù trên bảng chấm công'}>
+          <div>
+            <b>{daysText(item.totals.comp_days)}</b>
+            {item.comp?.available ? <span className="cov-muted"> / quỹ {daysText(item.comp.available)}</span> : null}
+          </div>
+          {(item.comp?.cells || []).map((cell) => (
+            <div key={`${cell.day}${cell.code}`} className="cov-muted" style={{ fontSize: 12 }}>
+              {cell.code} {dayjs(cell.day).format('DD/MM')}
+            </div>
+          ))}
+        </Tooltip>
+      ),
     },
     {
-      title: <span title="Giờ OT thực làm còn lại sau khi đổi công bù — mỗi cột giữ hệ số của loại ngày, kế toán tính tiền theo các cột này">OT còn lại (theo hệ số)</span>,
+      title: <span title="Giờ OT thực làm còn lại sau khi trừ phần đã dùng cho nghỉ bù — mỗi cột giữ hệ số của loại ngày, kế toán tính tiền theo các cột này">OT còn lại (theo hệ số)</span>,
       key: 'left',
       children: [
         { title: `Thường ×${rateLabel('weekday_rate')}`, key: 'lw', width: 92, align: 'right', render: (_, item) => <b>{hoursText(item.totals.left_weekday)}</b> },
@@ -405,8 +476,19 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
       <PageToolbar
         left={(
           <>
-            <Tooltip title="Quét lại Lịch công tác của tháng theo luật mới — phiên OT và dòng chỉnh tay giữ nguyên">
-              <Button icon={<SyncOutlined />} loading={syncing} onClick={() => handleSync()}>
+            {locked ? (
+              <Tooltip title={`Chốt bởi ${lock.locked_by || '—'}${lock.locked_at ? ` lúc ${dayjs(lock.locked_at).format('DD/MM HH:mm')}` : ''}${lock.note ? ` · ${lock.note}` : ''}`}>
+                <span><StatusTag tone="success">Đã chốt tháng</StatusTag></span>
+              </Tooltip>
+            ) : null}
+            {lock.ready && !locked && monthEnded ? (
+              <Button onClick={() => toggleLock(false)}>Chốt tháng</Button>
+            ) : null}
+            {lock.ready && locked && role === 'admin' ? (
+              <Button danger onClick={() => toggleLock(true)}>Mở chốt</Button>
+            ) : null}
+            <Tooltip title={locked ? 'Tháng đã chốt — không đồng bộ lại' : 'Quét lại Lịch công tác của tháng theo luật mới — phiên OT và dòng chỉnh tay giữ nguyên'}>
+              <Button icon={<SyncOutlined />} loading={syncing} disabled={locked} onClick={() => handleSync()}>
                 {isMobile ? null : 'Đồng bộ từ Lịch công tác'}
               </Button>
             </Tooltip>
@@ -424,12 +506,15 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged }) => {
         )}
         right={(
           <>
+            {periodControl}
             <ReloadButton onClick={fetchBoard} loading={loading} />
             <ExportMenu
               iconOnly={isMobile}
               items={[
-                { key: 'excel', label: 'Excel (.xlsx)', onClick: exportExcel },
-                { key: 'pdf', label: 'In / PDF', onClick: exportPdf },
+                { key: 'excel', label: 'Excel — kèm Cách tính', onClick: () => exportExcel(true) },
+                { key: 'excel-plain', label: 'Excel — không kèm Cách tính', onClick: () => exportExcel(false) },
+                { key: 'pdf', label: 'In / PDF — kèm Cách tính', onClick: () => exportPdf(true) },
+                { key: 'pdf-plain', label: 'In / PDF — không kèm Cách tính', onClick: () => exportPdf(false) },
               ]}
             />
           </>

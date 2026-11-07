@@ -213,6 +213,10 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
           help="Các lần gọi ra cách nhau ít hơn khoảng này tính chung một cụm — chỉ bù tối thiểu một lần cho cả cụm.">
           <Amount name="callout_merge_minutes" />
         </SettingRow>
+        <SettingRow title="Phiếu duyệt trước không có giờ dự kiến xong"
+          help="Làm quá số phút này thì gắn cờ «Quản lý xem lại» thay vì tự vào Bảng OT (0 = không gắn).">
+          <Amount name="open_end_flag_minutes" />
+        </SettingRow>
         <SettingRow title="Độ lệch cho phép so với giờ dự kiến"
           help="Được bắt đầu sớm hơn giờ dự kiến tối đa chừng này. Bắt đầu / kết thúc lệch quá mức này thì gắn cờ để quản lý xem lại.">
           <Amount name="planned_tolerance_minutes" />
@@ -221,6 +225,23 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
           <Form.Item name="rounding_minutes" className="ot-field">
             <Select options={ROUNDING_OPTIONS} className="ot-input-select" />
           </Form.Item>
+        </SettingRow>
+      </SettingSection>
+
+      <SettingSection title="Nghỉ giữa ca khi làm OT"
+        desc="Trừ thời gian nghỉ (ăn tối, ăn khuya…) khỏi giờ OT. Áp cho từng lượt OT; 0 phút = không trừ. Nghỉ trưa ngày nghỉ / lễ vẫn theo mục 1.">
+        <SettingRow title="Ngày thường (gồm làm đêm): phút nghỉ"
+          help="Ví dụ làm 21:00 → 06:00, nghỉ 30 phút thì giờ OT = 8,5 giờ.">
+          <Amount name="weekday_break_minutes" />
+        </SettingRow>
+        <SettingRow title="Ngày thường: chỉ trừ khi lượt OT dài từ" help="Lượt ngắn hơn mức này không trừ nghỉ.">
+          <Amount name="weekday_break_after_minutes" />
+        </SettingRow>
+        <SettingRow title="Ngày nghỉ / ngày lễ: phút nghỉ giữa ca" help="Trừ thêm ngoài giờ nghỉ trưa (nếu đã bật trừ nghỉ trưa).">
+          <Amount name="offday_break_minutes" />
+        </SettingRow>
+        <SettingRow title="Ngày nghỉ / ngày lễ: chỉ trừ khi làm từ" help="Tính trên phần giờ của ngày nghỉ / lễ trong lượt.">
+          <Amount name="offday_break_after_minutes" />
         </SettingRow>
       </SettingSection>
 
@@ -239,7 +260,7 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
           <Toggle name="allow_gallery" />
         </SettingRow>
         <SettingRow title="Ghi vị trí GPS khi chụp ảnh"
-          help="Ảnh chụp xa công trình chỉ gắn cờ, không chặn. Cần nhập tọa độ cho từng công trình trước khi bật.">
+          help="CHƯA ÁP DỤNG — ảnh Telegram không kèm vị trí, cần tọa độ công trình; bật ô này hiện chưa có tác dụng.">
           <Toggle name="gps_required" />
         </SettingRow>
         <SettingRow title="Bán kính hợp lệ quanh công trình" help="Chụp trong bán kính này coi là đúng vị trí.">
@@ -248,27 +269,21 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
       </SettingSection>
 
       <SettingSection title="6. Duyệt & xác nhận giờ"
-        desc="Người duyệt = người được Sửa ở trang Duyệt OT (hoặc Sửa Chấm công).">
+        desc="Người duyệt = người có quyền Duyệt OT và nằm trong danh sách Người duyệt OT (tab Bật & phạm vi). Không ai tự duyệt OT của mình.">
         <SettingRow title="Phiếu chờ duyệt: vẫn cho bắt đầu sau"
           help="Quản lý chưa trả lời trong khoảng này (tính từ lúc tạo phiếu) thì người làm vẫn bắt đầu được, duyệt sau.">
           <Amount name="pending_start_after_minutes" />
         </SettingRow>
         <SettingRow title="Tự đồng ý giờ OT sau"
-          help="Nhân viên không bấm Đúng / Sai giờ OT của mình trong khoảng này thì coi như đồng ý.">
+          help="Nhân viên không bấm Đúng / Sai trong khoảng này thì coi như đồng ý. Người chưa liên kết Telegram không tự đồng ý — chuyển Quản lý xem lại.">
           <Amount name="staff_auto_agree_hours" unit="giờ" max={720} />
         </SettingRow>
         <SettingRow title="Nhắc người duyệt sau"
           help="Phiếu đã xong mà chưa được duyệt quá khoảng này thì bot nhắc lại người duyệt.">
           <Amount name="review_remind_hours" unit="giờ" max={720} />
         </SettingRow>
-        <SettingRow title="Chuyển cấp trên sau" help="Vẫn chưa duyệt quá khoảng này thì gửi cho người nhận bên dưới.">
+        <SettingRow title="Chuyển cấp trên sau" help="Vẫn chưa duyệt quá khoảng này thì gửi cho «Người nhận khi chuyển cấp trên» (tab Bật & phạm vi).">
           <Amount name="escalate_hours" unit="giờ" max={720} />
-        </SettingRow>
-        <SettingRow title="Người nhận khi chuyển cấp trên">
-          <Form.Item name="escalate_user_ids" className="ot-field">
-            <Select mode="multiple" allowClear showSearch optionFilterProp="label" placeholder="Chọn người nhận"
-              options={(options.escalate_candidates || []).map((user) => ({ value: user.id, label: user.name }))} />
-          </Form.Item>
         </SettingRow>
       </SettingSection>
 

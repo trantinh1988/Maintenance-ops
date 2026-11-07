@@ -24,9 +24,12 @@ class OvertimePlanTests(TestCase):
         suffix = uuid4().hex[:8]
         self.planner = User.objects.create_user(
             username=f'otp_{suffix}', email=f'otp_{suffix}@t.com', password='x', full_name='Điều phối',
+            # Người lập ô Tăng ca có quyền duyệt OT → phiếu A Duyệt trước (người chỉ Sửa lưới → Chờ duyệt,
+            # test_ot_tickets.test_plan_cell_by_non_reviewer_needs_approval)
             role=f'otp_{suffix}', permissions={
                 'assignments_construction': {'view': True, 'edit': True},
                 'tasks': {'view': True, 'view_all': True},
+                'ot_review': {'view': True, 'edit': True},
             },
         )
 

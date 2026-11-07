@@ -39,6 +39,7 @@ const HRManagement = lazy(() => import('./pages/hr/HRManagement'))
 const AttendancePage = lazy(() => import('./pages/hr/AttendancePage'))
 const OvertimeSettingsPage = lazy(() => import('./pages/hr/otSettings/OvertimeSettingsPage'))
 const OtReviewPage = lazy(() => import('./pages/hr/otReview/OtReviewPage'))
+const OtBoardPage = lazy(() => import('./pages/hr/otBoard/OtBoardPage'))
 const MaterialsPage = lazy(() => import('./pages/hr/MaterialsPage'))
 const ResourcesPage = lazy(() => import('./pages/resources'))
 const SystemConfigPage = lazy(() => import('./pages/resources/SystemConfigPage'))
@@ -178,6 +179,7 @@ function App() {
           <Route path="hr/attendance"  element={<AdminRoute><AttendancePage /></AdminRoute>} />
           <Route path="hr/ot-settings" element={<AdminRoute><OvertimeSettingsPage /></AdminRoute>} />
           <Route path="hr/ot-review" element={<AdminRoute><OtReviewPage /></AdminRoute>} />
+          <Route path="hr/ot-board" element={<AdminRoute><OtBoardPage /></AdminRoute>} />
           {/* Tạm ẩn KPI — chờ phát triển sau
           <Route path="hr/kpi"         element={<AdminRoute><KPIPage /></AdminRoute>} />
           */}

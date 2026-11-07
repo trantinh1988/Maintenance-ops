@@ -10,7 +10,7 @@ const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
 /**
  * Tab «Bật & phạm vi»: bật ghi nhận OT, loại ngày được bắt đầu OT, người phụ trách áp dụng (chạy thử),
- * nhắc trong phiếu đang chạy. Một bản duy nhất, có hiệu lực ngay (không theo phiên bản như Quy định tính OT).
+ * Người duyệt OT (chỉ admin sửa — services/ot_reviewers.py), nhắc trong phiếu đang chạy. Một bản duy nhất, có hiệu lực ngay (không theo phiên bản như Quy định tính OT).
  * API cũ hr/overtime-review/settings/ — trước đây sửa ở Chấm công → Ngoài giờ → Cài đặt OT.
  */
 export default function OperationCard({ onSaved, onStatus, onDirtyChange }) {
@@ -19,6 +19,7 @@ export default function OperationCard({ onSaved, onStatus, onDirtyChange }) {
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const enabled = Form.useWatch('enabled', form)
+  const reviewerIds = Form.useWatch('reviewer_ids', form)
 
   useEffect(() => {
     let alive = true
@@ -26,7 +27,9 @@ export default function OperationCard({ onSaved, onStatus, onDirtyChange }) {
       .then((res) => {
         if (!alive) return
         setData(res.data)
-        form.setFieldsValue(res.data.settings)
+        form.setFieldsValue({
+          ...res.data.settings, reviewer_ids: res.data.reviewer_ids || [], escalate_user_ids: res.data.escalate_user_ids || [],
+        })
         setDirty(false)
         onStatus?.(Boolean(res.data.settings?.enabled))
       })
@@ -42,9 +45,17 @@ export default function OperationCard({ onSaved, onStatus, onDirtyChange }) {
     try {
       const values = await form.validateFields()
       setSaving(true)
-      const res = await api.put('/hr/overtime-review/settings/', { ...values, pilot_lead_ids: values.pilot_lead_ids || [] })
+      const { reviewer_ids: reviewerIds, escalate_user_ids: escalateIds, ...rest } = values
+      const body = { ...rest, pilot_lead_ids: rest.pilot_lead_ids || [] }
+      if (data?.can_edit_reviewers) {
+        body.reviewer_ids = reviewerIds || []
+        body.escalate_user_ids = escalateIds || []
+      }
+      const res = await api.put('/hr/overtime-review/settings/', body)
       setData(res.data)
-      form.setFieldsValue(res.data.settings)
+      form.setFieldsValue({
+        ...res.data.settings, reviewer_ids: res.data.reviewer_ids || [], escalate_user_ids: res.data.escalate_user_ids || [],
+      })
       setDirty(false)
       onStatus?.(Boolean(res.data.settings.enabled))
       message.success(res.data.settings.enabled ? 'Đã lưu — ghi nhận OT đang BẬT' : 'Đã lưu — ghi nhận OT đang TẮT')
@@ -99,13 +110,60 @@ export default function OperationCard({ onSaved, onStatus, onDirtyChange }) {
                   placeholder="Tất cả người phụ trách"
                   options={(data?.lead_options || []).map((person) => ({
                     value: person.id,
-                    label: person.department ? `${person.name} · ${person.department}` : person.name,
+                    label: [person.name, person.employee_code, person.department].filter(Boolean).join(' · '),
                   }))}
                 />
               </Form.Item>
             </SettingRow>
           </>
         )}
+      </SettingSection>
+
+      <SettingSection
+        title="Người duyệt OT"
+        desc="Chỉ người trong danh sách (và còn quyền Duyệt OT ở tab Vai trò) mới duyệt / chỉnh giờ / hủy phiếu OT và nhận tin Telegram xin OT, nhắc duyệt, tóm tắt buổi sáng. Để trống = mọi người có quyền Duyệt OT. Không ai tự duyệt giờ OT của chính mình, kể cả quản trị viên — dòng đó chờ người duyệt khác."
+        extra={data && !data.can_edit_reviewers ? <StatusTag tone="neutral">Chỉ quản trị viên sửa</StatusTag> : null}
+      >
+        {!data ? <div className="ot-loading" /> : (
+          <SettingRow title="Danh sách người duyệt"
+            help="Nên chọn ít nhất 2 người để OT của người duyệt này có người kia duyệt. Người chưa liên kết Telegram vẫn duyệt được trên web nhưng không nhận tin.">
+            <Form.Item name="reviewer_ids" className="ot-field">
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                disabled={!data.can_edit_reviewers}
+                placeholder="Mọi người có quyền Duyệt OT"
+                options={(data.reviewer_options || []).map((person) => ({
+                  value: person.id,
+                  label: person.telegram_linked ? person.name : `${person.name} · chưa liên kết Telegram`,
+                }))}
+              />
+            </Form.Item>
+          </SettingRow>
+        )}
+        {data ? (
+          <SettingRow title="Người nhận khi chuyển cấp trên"
+            help="Phiếu chưa được duyệt quá thời gian «Chuyển cấp trên sau» (tab Quy định tính OT) thì gửi tin cho những người này. Chỉ chọn trong danh sách người duyệt ở trên để họ duyệt được ngay.">
+            <Form.Item name="escalate_user_ids" className="ot-field">
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                disabled={!data.can_edit_reviewers}
+                placeholder="Chọn người nhận (thường là Giám đốc / Trưởng phòng)"
+                options={(data.reviewer_options || [])
+                  .filter((person) => !(reviewerIds || []).length || (reviewerIds || []).includes(person.id))
+                  .map((person) => ({
+                    value: person.id,
+                    label: person.telegram_linked ? person.name : `${person.name} · chưa liên kết Telegram`,
+                  }))}
+              />
+            </Form.Item>
+          </SettingRow>
+        ) : null}
       </SettingSection>
 
       <SettingSection title="Theo dõi phiếu đang OT"

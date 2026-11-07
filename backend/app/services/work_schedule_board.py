@@ -34,7 +34,8 @@ OT_SOURCE = {
     'PROJECT_TASK': 'project_task',
 }
 # Bảng chấm công: nghỉ cả ngày / nửa buổi (cùng luật HROverviewService)
-LEAVE_STATUS = {'LEAVE': 'full', 'MORNING': 'half', 'AFTERNOON': 'half'}
+LEAVE_STATUS = {'LEAVE': 'full', 'MORNING': 'half', 'AFTERNOON': 'half',
+                'COMP': 'full', 'COMP_MORNING': 'half', 'COMP_AFTERNOON': 'half'}  # nghỉ bù cũng vắng mặt
 
 
 def team_of(user) -> str:

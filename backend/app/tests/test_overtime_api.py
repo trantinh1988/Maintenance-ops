@@ -374,29 +374,174 @@ class OvertimeReviewApiTests(OvertimeApiBase):
         self.assertEqual(people[self.worker.id]['pending']['confirm'], 0)  # thợ đã báo sai → quản lý xem
         self.assertEqual(people[self.lead.id]['rows'][0]['review_status'], 'awaiting_confirm')
 
-    def test_board_conversion_uses_pay_settings(self):
-        """Bật quy đổi → đêm 21:00–06:00 ngày thường = 9h hệ số 1,5: 5h đổi 1 công bù, còn 4h hệ số 1,5."""
+    def test_board_page_permission_ot_board(self):
+        """Trang Bảng OT (module ot_board): Xem = xem + đồng bộ, không sửa; Sửa = chỉnh tay dòng OT."""
         from datetime import time
-        from app.models import OvertimePayRate
+
+        key = uuid4().hex[:6]
+        reader = User.objects.create_user(
+            username=f'otb_r_{key}', email=f'otbr{key}@t.com', password='x', full_name='Kế toán',
+            role=f'otb_r_{key}', permissions={'ot_board': {'view': True, 'edit': False}},
+        )
+        editor = User.objects.create_user(
+            username=f'otb_e_{key}', email=f'otbe{key}@t.com', password='x', full_name='Nhân sự OT',
+            role=f'otb_e_{key}', permissions={'ot_board': {'view': True, 'edit': True}},
+        )
+        # Đồng bộ chỉ cần Xem (trang tự đồng bộ khi mở)
+        self.assertEqual(self._as(reader).post('/api/hr/overtime/sync/', {'year': 2026, 'month': 10}).status_code, 200)
+        record = OvertimeRecord.objects.create(
+            employee=self.worker, work_date=DAY, ot_start_time=time(17), ot_end_time=time(18), ot_hours=1,
+            source_type=OvertimeRecord.SourceType.CONSTRUCTION, source_id=self.work.id, note='Lịch công tác',
+        )
+        self.assertEqual(self._as(reader).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).status_code, 200)
+        body = {'ot_start_time': '17:00:00', 'ot_end_time': '19:00:00', 'break_minutes': 0}
+        self.assertEqual(self._as(reader).patch(f'/api/hr/overtime/{record.id}/', body, format='json').status_code, 403)
+        self.assertEqual(self._as(editor).patch(f'/api/hr/overtime/{record.id}/', body, format='json').status_code, 200)
+
+    def test_ot_board_default_follows_attendance(self):
+        from app.services.role_permissions import apply_permission_defaults
+
+        perms = apply_permission_defaults('custom', {'hr_attendance': {'view': True, 'edit': False, 'create': True}})
+        self.assertEqual(perms['ot_board'], {'view': True, 'edit': True})
+        perms = apply_permission_defaults('custom', {'hr_attendance': {'view': False}})
+        self.assertEqual(perms['ot_board'], {'view': False, 'edit': False})
+
+    def test_month_lock_blocks_changes(self):
+        """Chốt tháng: người duyệt chốt; đã chốt thì không duyệt / sửa tay / đồng bộ; chỉ admin mở chốt (lý do)."""
+        from datetime import time
+        from app.services import ot_lock
+
+        self.addCleanup(ot_lock.clear_cache)
+        lock_url = '/api/hr/overtime/month-lock/'
+        self.assertIn(self._as(self.viewer).post(lock_url, {'year': 2026, 'month': 10}).status_code, (400, 403))
+        self.assertEqual(self._as(self.manager).post(lock_url, {'year': 2026, 'month': 10}).status_code, 400,
+                         'Chỉ chốt tháng đã kết thúc')
+        self.now = _at(9) + timedelta(days=5)  # sang tháng 11
+        response = self._as(self.manager).post(lock_url, {'year': 2026, 'month': 10, 'note': 'Gửi kế toán'})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['locked'])
+        self.assertTrue(self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data['lock']['locked'])
+
+        self.assertEqual(self._as(self.manager).post(f'/api/hr/overtime-review/{self.lead_row.id}/approve/', {}).status_code, 400)
+        self.assertEqual(self._as(self.manager).post('/api/hr/overtime/sync/', {'year': 2026, 'month': 10}).data.get('locked'), True)
+        record = OvertimeRecord.objects.create(
+            employee=self.worker, work_date=date(2026, 10, 20), ot_start_time=time(17), ot_end_time=time(18), ot_hours=1,
+            source_type=OvertimeRecord.SourceType.REPAIR, source_id=9, note='Lịch',
+        )
+        body = {'ot_start_time': '17:00:00', 'ot_end_time': '19:00:00', 'break_minutes': 0}
+        self.assertEqual(self._as(self.manager).patch(f'/api/hr/overtime/{record.id}/', body, format='json').status_code, 400)
+
+        self.assertEqual(self._as(self.manager).post(lock_url, {'year': 2026, 'month': 10, 'action': 'unlock', 'note': 'x'}).status_code, 400)
+        admin = User.objects.create_user(username=f'otl_a_{uuid4().hex[:6]}', email=f'l{uuid4().hex[:6]}@t.com',
+                                         password='x', full_name='QTV', role='admin')
+        self.assertEqual(self._as(admin).post(lock_url, {'year': 2026, 'month': 10, 'action': 'unlock'}).status_code, 400)
+        response = self._as(admin).post(lock_url, {'year': 2026, 'month': 10, 'action': 'unlock', 'note': 'Sửa sai'})
+        self.assertFalse(response.data['locked'])
+        self.assertEqual(self._as(self.manager).post(f'/api/hr/overtime-review/{self.lead_row.id}/approve/', {}).status_code, 200)
+
+    def test_adjust_rejects_overlap_and_too_long(self):
+        client = self._as(self.manager)
+        too_long = client.post(f'/api/hr/overtime-review/{self.worker_row.id}/adjust/', {
+            'started_at': '2026-10-29T18:00:00', 'ended_at': '2026-10-30T19:00:00', 'reason': 'x'})
+        self.assertEqual(too_long.status_code, 400)
+        self.assertIn('24 giờ', too_long.data['detail'])
+        other = OvertimeSession.objects.create(
+            source_type='construction', source_id=self.work.id, lead=self.lead, work_date=DAY,
+            status=OvertimeSession.STATUS_CLOSED, started_at=_at(21), ended_at=_at(23),
+        )
+        OvertimeSessionMember.objects.create(session=other, user=self.worker, started_at=_at(21))
+        overlap = client.post(f'/api/hr/overtime-review/{self.worker_row.id}/adjust/', {
+            'started_at': '2026-10-29T18:00:00', 'ended_at': '2026-10-29T22:00:00', 'reason': 'x'})
+        self.assertEqual(overlap.status_code, 400)
+        self.assertIn('Trùng giờ', overlap.data['detail'])
+
+    def _comp_setup(self):
+        """Bật nghỉ bù từ OT; thợ có 2 lượt OT ngày thường trong tháng: 17–21h (4h) + 21–02h (5h) = 9h."""
+        from datetime import time
+        from app.models import OvertimePayRate, Timesheet
         from app.services import ot_policy
 
         OvertimePayRate.objects.create(effective_from=date(2026, 1, 1), weekday_rate=1.5, rest_day_rate=2,
                                        convert_enabled=True, convert_threshold_minutes=450)
         ot_policy.clear_cache()
         self.addCleanup(ot_policy.clear_cache)
-        OvertimeRecord.objects.create(
-            employee=self.worker, work_date=date(2026, 10, 27), ot_start_time=time(21), ot_end_time=time(6),
-            ot_hours=9, source_type=OvertimeRecord.SourceType.CONSTRUCTION, source_id=self.work.id, note='Lịch',
-        )
+        day = date(2026, 10, 27)
+        for source_id, start, end, hours in ((1, time(17), time(21), 4), (2, time(21), time(2), 5)):
+            OvertimeRecord.objects.create(
+                employee=self.worker, work_date=day, ot_start_time=start, ot_end_time=end, ot_hours=hours,
+                source_type=OvertimeRecord.SourceType.REPAIR, source_id=source_id, note='Lịch',
+            )
+        return [Timesheet.objects.create(employee=self.worker, year=2026, month=10, day=d, status='FULL')
+                for d in (28, 29, 30)]
+
+    def _worker_totals(self):
         data = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
-        worker = {row['employee_id']: row for row in data['employees']}[self.worker.id]
+        return {row['employee_id']: row for row in data['employees']}[self.worker.id]
+
+    def test_no_comp_off_keeps_all_ot(self):
+        """Không ghi nghỉ bù → không đổi ra công: 9h vẫn là OT hệ số 1,5."""
+        self._comp_setup()
+        worker = self._worker_totals()
+        self.assertEqual((worker['totals']['comp_days'], worker['totals']['left_weekday']), (0, 540))
+        self.assertEqual(worker['comp']['available'], 1.5)  # 9h ÷ 5h = 1,8 → tối đa 1,5 công (bước 0,5)
+
+    def test_comp_off_cells_drive_conversion(self):
+        """B / BS trên bảng chấm công → lấy 5h / 2,5h từ quỹ OT ngày thường (OT trước dùng trước); vượt quỹ bị chặn;
+        chỉ người có OT mới có quỹ."""
+        cells = self._comp_setup()
+        self.assertEqual(self._as(self.manager).get('/api/hr/timesheets/comp-days/', {'year': 2026, 'month': 10}).data,
+                         {str(self.worker.id): {'available': 1.5, 'taken': 0}})
+        url = '/api/hr/timesheets/bulk_update/'
+        response = self._as(self.manager).post(url, {'updates': [
+            {'id': cells[0].id, 'status': 'COMP'}, {'id': cells[1].id, 'status': 'COMP_MORNING'},
+            {'id': cells[2].id, 'status': 'COMP_AFTERNOON'},
+        ]}, format='json')
+        self.assertEqual(len(response.data['updated']), 2)
+        self.assertEqual(len(response.data['errors']), 1)  # 1 + 0,5 = 1,5 công, ô thứ 3 vượt quỹ
+        worker = self._worker_totals()
         totals = worker['totals']
-        self.assertEqual((totals['comp_days'], totals['comp_used'], totals['left_weekday']), (1, 300, 240))
+        self.assertEqual((totals['comp_days'], totals['comp_used']), (1.5, 450))
+        self.assertEqual(totals['left_weekday'], 90)
         self.assertEqual(totals['ot'], totals['comp_used'] + totals['left_weekday'] + totals['left_rest_day']
                          + totals['left_holiday'])
-        row = next(item for item in worker['rows'] if item['origin'] != 'pending')
-        self.assertIn('1 công bù; còn 4h hệ số 1,5', row['conversion']['note'])
-        self.assertTrue(data['pay_rates'][0]['convert_enabled'])
+        first = next(row for row in worker['rows'] if row['start'] == '17:00')
+        self.assertEqual(first['conversion']['comp_used'], 240, 'OT trước dùng trước')
+
+        # Người không có OT không có quỹ → không ghi được B
+        from app.models import Timesheet
+        other = Timesheet.objects.create(employee=self.lead, year=2026, month=10, day=28, status='FULL')
+        response = self._as(self.manager).post(url, {'updates': [{'id': other.id, 'status': 'COMP'}]}, format='json')
+        self.assertEqual(len(response.data['errors']), 1)
+
+    def test_comp_switch_turned_on_mid_month_covers_whole_month(self):
+        """Bật «Cho nghỉ bù từ giờ OT» áp dụng từ giữa tháng (15/10) → OT ngày 2/10 vẫn vào quỹ tháng 10."""
+        from datetime import time
+        from app.models import OvertimePayRate
+        from app.services import ot_policy
+
+        OvertimePayRate.objects.create(effective_from=date(2026, 10, 15), weekday_rate=1.5, rest_day_rate=2,
+                                       convert_enabled=True, convert_threshold_minutes=450)
+        ot_policy.clear_cache()
+        self.addCleanup(ot_policy.clear_cache)
+        OvertimeRecord.objects.create(
+            employee=self.worker, work_date=date(2026, 10, 2), ot_start_time=time(17), ot_end_time=time(20, 30),
+            ot_hours=3.5, source_type=OvertimeRecord.SourceType.REPAIR, source_id=5, note='Lịch',
+        )
+        data = self._as(self.manager).get('/api/hr/timesheets/comp-days/', {'year': 2026, 'month': 10}).data
+        self.assertEqual(data[str(self.worker.id)]['available'], 0.5)  # 3,5h → nửa công (BS / BC)
+
+        # Ghi BS ngày 20/10 → dòng OT 2/10 bị trừ 2,5h (còn 1h) và ghi rõ nghỉ bù cho ngày nào
+        from app.models import Timesheet
+        Timesheet.objects.create(employee=self.worker, year=2026, month=10, day=20, status='COMP_MORNING')
+        board = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
+        worker = {row['employee_id']: row for row in board['employees']}[self.worker.id]
+        row = next(item for item in worker['rows'] if item['work_date'] == '2026-10-02')
+        self.assertEqual(row['conversion']['left']['weekday'], 60)
+        self.assertEqual(row['comp_off'], [{'day': '2026-10-20', 'code': 'BS', 'cell_days': 0.5, 'days': 0.5, 'minutes': 150}])
+        self.assertIn('Nghỉ bù BS 20/10: 0,5 công × 7,5h = 3,75h (hệ số 1) ÷ 1,5 = 2,5h OT. Còn lại: 3,5h − 2,5h = 1h', row['conversion']['note'])
+        self.assertEqual(worker['comp']['cells'][0]['sources'], ['2026-10-02'])
+        self.assertEqual(worker['totals']['comp_days'], 0.5)
+        self.assertEqual(worker['totals']['left_weekday'], 60)
 
     def test_board_needs_hr_attendance(self):
         self.assertEqual(self._as(self.stranger).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).status_code, 403)
@@ -431,6 +576,48 @@ class OvertimeSettingsTests(OvertimeApiBase):
             **self.source, 'member_ids': str(self.lead.id), 'photo': _photo(seed),
         }, format='multipart')
 
+    def test_escalation_recipients_must_be_reviewers(self):
+        """Người nhận chuyển cấp trên sửa ở Bật & phạm vi (chỉ admin), phải nằm trong danh sách Người duyệt OT;
+        lưu thành bản Quy định tính OT từ hôm nay."""
+        from app.services import ot_policy, ot_reviewers
+
+        self.addCleanup(ot_reviewers.clear_cache)
+        self.addCleanup(ot_policy.clear_cache)
+        admin = User.objects.create_user(username=f'otset_e_{uuid4().hex[:6]}', email=f'e{uuid4().hex[:6]}@t.com',
+                                         password='x', full_name='QTV', role='admin')
+        url = '/api/hr/overtime-review/settings/'
+        self.assertEqual(self._as(self.manager).put(url, {'escalate_user_ids': [self.manager.id]}, format='json').status_code, 403)
+        response = self._as(admin).put(url, {'reviewer_ids': [self.manager.id], 'escalate_user_ids': [admin.id]}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Người duyệt OT', response.data['detail'])
+        response = self._as(admin).put(url, {'reviewer_ids': [self.manager.id], 'escalate_user_ids': [self.manager.id]},
+                                       format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['escalate_user_ids'], [self.manager.id])
+        ot_policy.clear_cache()
+        self.assertEqual(ot_policy.policy_for().escalate_user_ids, [self.manager.id])
+        # Bỏ người đó khỏi danh sách duyệt mà vẫn để ở chuyển cấp trên → bị chặn
+        self.assertEqual(self._as(admin).put(url, {'reviewer_ids': [admin.id]}, format='json').status_code, 400)
+
+    def test_lead_options_not_duplicated_for_linked_account(self):
+        """Người phụ trách có cả tài khoản đăng nhập lẫn hồ sơ nhân viên → chỉ hiện một dòng (hồ sơ);
+        danh sách đã lưu bằng id tài khoản được quy về hồ sơ."""
+        account = User.objects.create_user(
+            username=f'otset_acc_{uuid4().hex[:6]}', email=f'acc{uuid4().hex[:6]}@t.com', password='x',
+            full_name=self.lead.full_name, role=f'otset_acc_{uuid4().hex[:6]}', staff_profile=self.lead,
+        )
+        StaffTask.objects.create(
+            source_type=StaffTask.SOURCE_CONSTRUCTION, source_id=self.work.id, assignee=account,
+            role=StaffTask.ROLE_LEAD, status=StaffTask.STATUS_IN_PROGRESS, title='Sửa tủ 2', site_name='Tòa A',
+        )
+        enable_ot(self, pilot_lead_ids=[account.id])
+        data = self._as(self.viewer).get('/api/hr/overtime-review/settings/').data
+        ids = [row['id'] for row in data['lead_options']]
+        self.assertIn(self.lead.id, ids)
+        self.assertNotIn(account.id, ids)
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(data['settings']['pilot_lead_ids'], [self.lead.id])
+
     def test_get_and_put_settings_permissions(self):
         response = self._as(self.viewer).get('/api/hr/overtime-review/settings/')
         self.assertEqual(response.status_code, 200)
@@ -449,6 +636,36 @@ class OvertimeSettingsTests(OvertimeApiBase):
         self.assertEqual(response.data['settings']['auto_approve_days'], 5)
         self.assertEqual(response.data['settings']['auto_close_time'], '07:30')
         self.assertEqual(self._start().status_code, 400)
+
+    def test_reviewer_list_admin_only(self):
+        """Danh sách Người duyệt OT: chỉ admin sửa; chỉ người có quyền Duyệt OT; Telegram chỉ gửi người trong danh sách."""
+        from app.services import ot_reviewers
+        from app.services.telegram_overtime import _reviewer_chats
+
+        self.addCleanup(ot_reviewers.clear_cache)
+        admin = User.objects.create_user(
+            username=f'otset_a_{uuid4().hex[:6]}', email=f'a{uuid4().hex[:6]}@t.com', password='x',
+            full_name='Quản trị', role='admin', telegram_chat_id=f'9{uuid4().int % 10**8}',
+        )
+        User.objects.filter(pk=self.manager.pk).update(telegram_chat_id=f'8{uuid4().int % 10**8}')
+        data = self._as(admin).get('/api/hr/overtime-review/settings/').data
+        self.assertTrue(data['can_edit_reviewers'])
+        self.assertIn(self.manager.id, [row['id'] for row in data['reviewer_options']])
+        self.assertNotIn(self.viewer.id, [row['id'] for row in data['reviewer_options']])
+
+        self.assertEqual(self._as(self.manager).put('/api/hr/overtime-review/settings/',
+                                                    {'reviewer_ids': [self.manager.id]}, format='json').status_code, 403)
+        self.assertEqual(self._as(admin).put('/api/hr/overtime-review/settings/',
+                                             {'reviewer_ids': [self.viewer.id]}, format='json').status_code, 400)
+        response = self._as(admin).put('/api/hr/overtime-review/settings/', {'reviewer_ids': [self.manager.id]}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['reviewer_ids'], [self.manager.id])
+        chats = {person.id for person in _reviewer_chats()}
+        self.assertIn(self.manager.id, chats)
+        self.assertNotIn(admin.id, chats, 'Admin không trong danh sách → không nhận tin duyệt')
+
+        self._as(admin).put('/api/hr/overtime-review/settings/', {'reviewer_ids': []}, format='json')
+        self.assertIn(admin.id, {person.id for person in _reviewer_chats()}, 'Danh sách trống = như cũ')
 
     def test_put_validates_numbers(self):
         client = self._as(self.manager)

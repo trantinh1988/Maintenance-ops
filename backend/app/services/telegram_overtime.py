@@ -311,7 +311,7 @@ def _member_line(member, *, closed):
     return f'• {name}'
 
 
-def _panel(session, *, leaving=False):
+def _panel(session, *, leaving=False, joining=False):
     members = list(session.members.select_related('user').order_by('id'))
     label = ot.source_label(session)
     if session.status == OvertimeSession.STATUS_CANCELLED:
@@ -332,6 +332,12 @@ def _panel(session, *, leaving=False):
         f'Bắt đầu {_hm(session.started_at)} · {len(present)}/{len(members)} người còn làm',
         *[_member_line(m, closed=False) for m in members],
     ]
+    if joining:
+        options = ot.join_candidates(session)
+        lines.append('\n🙋 Chọn người vừa đến (giờ vào = lúc bấm):' if options else '\nKhông còn ai trên lưới để thêm.')
+        rows = [[{'text': f'🙋 {_name(p)}'[:60], 'callback_data': f'ot:N:{p.id}:0'}] for p in options[:12]]
+        rows.append([{'text': '↩️ Quay lại', 'callback_data': f'ot:r:{session.id}:0'}])
+        return '\n'.join(lines), {'inline_keyboard': rows}
     if leaving:
         lines.append('\n🚶 Chọn người về (giờ về = lúc bấm):')
         rows = [[{'text': f'🚶 {_name(m.user)}'[:60], 'callback_data': f'ot:m:{m.id}:0'}] for m in present] \
@@ -340,6 +346,8 @@ def _panel(session, *, leaving=False):
         return '\n'.join(lines), {'inline_keyboard': rows}
     rows = [[
         {'text': '🚶 Có người về', 'callback_data': f'ot:l:{session.id}:0'},
+        {'text': '🙋 Có người đến', 'callback_data': f'ot:J:{session.id}:0'},
+    ], [
         {'text': '⏹ Kết thúc OT', 'callback_data': f'ot:e:{session.id}:0'},
     ]]
     if timezone.now() - session.started_at <= timedelta(minutes=ot.CANCEL_MINUTES):
@@ -373,6 +381,10 @@ def _session_action(token, user, chat_id, message, action, session_id):
     if action == 'l':
         _edit(token, chat_id, message_id, *_panel(session, leaving=True))
         return 'Chọn người về.', False
+    if action == 'J':
+        cache.set(f'tg:ot:join:{chat_id}', session.id, PICK_TTL)
+        _edit(token, chat_id, message_id, *_panel(session, joining=True))
+        return 'Chọn người vừa đến.', False
     if action == 'e':
         _save_state(chat_id, {'mode': 'end_photo', 'user_id': user.id, 'session_id': session.id,
                               'message_id': message_id})
@@ -388,6 +400,21 @@ def _session_action(token, user, chat_id, message, action, session_id):
         _log(user, f'hủy phiên #{session.id}', session=session)
         return 'Đã hủy phiên OT.', False
     return 'Nút không hợp lệ.', True
+
+
+def _join_action(token, user, chat_id, message, member_user_id):
+    session_id = cache.get(f'tg:ot:join:{chat_id}')
+    if not session_id:
+        return 'Hết thời gian chọn — bấm «Có người đến» lại.', True
+    try:
+        member = ot.member_join(user, session_id, member_user_id)
+    except ot.OvertimeError as exc:
+        return exc.message, True
+    cache.delete(f'tg:ot:join:{chat_id}')
+    session = OvertimeSession.objects.get(pk=session_id)
+    _edit(token, chat_id, message.get('message_id'), *_panel(session))
+    _log(user, f'{_name(member.user)} đến lúc {_hm(timezone.now())} (phiên #{session.id})', session=session)
+    return f'Đã ghi {_name(member.user)} vào lúc {_hm(timezone.now())}.', False
 
 
 def _leave_action(token, user, chat_id, message, member_id):
@@ -544,7 +571,19 @@ def notify_ticket(ticket):
             except Exception:
                 logger.warning('telegram ot member notice failed', exc_info=True)
     if ticket.approval == OvertimeSession.APPROVAL_PENDING:
+        sent += _send_review_request(token, ticket, text)
+    return sent
+
+
+def _send_review_request(token, ticket, text):
+    """Tin «⏱ Xin OT» kèm [Duyệt] [Từ chối] cho người duyệt (trừ người nằm trong chính phiếu)."""
+    sent = 0
+    if True:
+        member_ids = set(ticket.members.values_list('user_id', flat=True)) | {ticket.lead_id}
         for reviewer in _reviewer_chats():
+            # Người duyệt nằm trong chính phiếu này không nhận nút Duyệt (không tự duyệt)
+            if ot.task_subject_ids(reviewer) & member_ids:
+                continue
             try:
                 lines = text.split('\n')
                 head = f'⏱ Xin OT — {ot.source_label(ticket)}'
@@ -574,8 +613,13 @@ def _decision_action(token, user, chat_id, message, action, ticket_id):
             _send(token, lead_chat, text, {'inline_keyboard': [[button]]} if button else None)
         else:
             started = ticket.status != OvertimeSession.STATUS_PLANNED
-            text = (f'✖️ Quản lý từ chối OT — {ot.source_label(ticket)}.'
-                    + (' Giờ đã làm chuyển quản lý xem lại.' if started else ' Không ở lại làm ngoài giờ.'))
+            if ticket.status == OvertimeSession.STATUS_OPEN:
+                tail = ' Phiếu đang OT: kết thúc như bình thường, quản lý xem lại giờ từng người.'
+            elif started:
+                tail = ' Giờ OT chưa duyệt của phiếu bị từ chối, không tính vào Bảng OT.'
+            else:
+                tail = ' Phiếu đã hủy, không ở lại làm ngoài giờ.'
+            text = f'✖️ Quản lý từ chối OT — {ot.source_label(ticket)}.' + tail
             _send(token, lead_chat, text)
     _log(user, f'{"duyệt" if approve else "từ chối"} phiếu OT #{ticket.id}', session=ticket)
     return 'Đã ghi nhận.', False
@@ -861,6 +905,9 @@ def notify_plan_change(ticket_id, kind):
     else:
         head = '🌙 Tăng ca đã đổi' if kind == 'change' else _plan_head(ticket)
         sent = _send_plan(token, ticket, _plan_text(ticket, head), with_button=False)
+    if kind == 'create' and ticket.approval == OvertimeSession.APPROVAL_PENDING:
+        # Ô Tăng ca do người không có quyền duyệt lập → xin duyệt
+        sent += _send_review_request(token, ticket, _ticket_text(ticket))
     _log(ticket.lead, f'báo {kind} kế hoạch OT #{ticket.id}', session=ticket)
     return sent
 
@@ -1099,7 +1146,7 @@ def _morning_summary(token, now):
         row.append({'text': f'✅ Duyệt tất cả ({len(ready)})', 'callback_data': f'ot:A:{day:%Y%m%d}:0'})
     base = app_base_url(get_settings())
     if base.startswith('https://'):
-        row.append({'text': 'Xem', 'url': f'{base}/hr/attendance?tab=overtime'})
+        row.append({'text': 'Xem', 'url': f'{base}/hr/ot-review'})
     sent = 0
     for reviewer in _reviewer_chats():
         if not cache.add(f'tg:ot:morning:{reviewer.id}:{day.isoformat()}', 1, PANEL_TTL):
@@ -1160,8 +1207,10 @@ def handle_callback(token, callback_id, user, chat, message, action, obj_id, n=0
                 _open_picker(token, user, chat_id, message, ptask=ptask)
         elif action in ('t', 'a', 'k', 'x'):
             text, alert = _picker_action(token, user, chat_id, message, action, obj_id)
-        elif action in ('l', 'r', 'e', 'c'):
+        elif action in ('l', 'r', 'e', 'c', 'J'):
             text, alert = _session_action(token, user, chat_id, message, action, obj_id)
+        elif action == 'N':
+            text, alert = _join_action(token, user, chat_id, message, obj_id)
         elif action == 'm':
             text, alert = _leave_action(token, user, chat_id, message, obj_id)
         elif action in ('y', 'n'):
@@ -1281,7 +1330,8 @@ def _remind(token, session):
 
 
 def _reviewer_chats(user_ids=None):
-    """Người duyệt OT (quyền Sửa Chấm công) đã liên kết Telegram, hoặc đúng danh sách user_ids."""
+    """Người duyệt OT (quyền Duyệt OT + danh sách Người duyệt của Cài đặt OT) đã liên kết Telegram,
+    hoặc đúng danh sách user_ids (chuyển cấp trên)."""
     from app.models import User
 
     people = User.objects.filter(status='active', is_terminated=False, telegram_chat_id__isnull=False)
@@ -1325,13 +1375,31 @@ def _auto_closed_notice(token, session, *, missing_start=False):
     _notify_people(token, _reviewer_chats(), text, session, f'báo quản lý thiếu ảnh xong phiếu #{session.id}')
 
 
+def notify_cancelled(session_id, actor=None):
+    """Phiếu đã bắt đầu / đã làm bị người duyệt hủy → báo người phụ trách và thành viên (giờ không tính)."""
+    if not enabled():
+        return 0
+    token = _bot()
+    session = OvertimeSession.objects.select_related('lead', 'staff_task', 'project_task').filter(pk=session_id).first()
+    if not token or session is None:
+        return 0
+    why = session.cancel_reason or 'quản lý hủy'
+    text = (f'✖️ Phiếu OT {session.work_date:%d/%m} — {ot.source_label(session)} đã bị hủy ({why}).\n'
+            f'Giờ OT của phiếu không tính vào Bảng OT.' + (f' Người hủy: {_name(actor)}.' if actor else ''))
+    people = {session.lead_id: session.lead}
+    for member in session.members.select_related('user'):
+        people.setdefault(member.user_id, member.user)
+    targets = [_chat_of(person)[0] for person in people.values() if _chat_of(person)[1]]
+    return _notify_people(token, targets, text, session, f'báo hủy phiếu OT #{session.id}')
+
+
 def _review_notice(token, session, *, escalated):
     pending = session.members.filter(review_status='pending').count()
     head = '🔺 Chuyển cấp trên' if escalated else '⏳ Nhắc duyệt OT'
     text = (
         f'{head} — {ot.source_label(session)} · {session.work_date:%d/%m}\n'
         f'{pending} người chưa được duyệt ({ot.SUMMARY_LABELS.get(ot.summary_status(session), "")}). '
-        f'Duyệt ở Nhân sự → Chấm công → Ngoài giờ.'
+        f'Duyệt ở Nhân sự → Duyệt OT.'
     )
     people = _reviewer_chats(ot.escalate_user_ids(session)) if escalated else _reviewer_chats()
     sent = _notify_people(token, people, text, session, f'{"chuyển cấp trên" if escalated else "nhắc duyệt"} phiếu #{session.id}')

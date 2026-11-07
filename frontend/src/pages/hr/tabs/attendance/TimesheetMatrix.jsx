@@ -9,7 +9,7 @@ import useIsMobile from '../../../../hooks/useIsMobile'
 import { ExportMenu, FilterButton, PageToolbar, ReloadButton } from '../../../../components/ui'
 import MaintenanceFilterDrawer from '../../../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import AttendanceCell from './AttendanceCell'
-import { STATUS_CONFIG, WEEKDAY_VI, CELL_BOX } from './constants'
+import { STATUS_CONFIG, WEEKDAY_VI, CELL_BOX, cellWeights } from './constants'
 import { buildMatrix, getDaysInMonth, isPostTerminationDay } from './helpers'
 import '../../../Maintenance/maintenance.css'
 
@@ -39,8 +39,15 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
   const isCurrentMonth = year === today.year() && month === today.month() + 1
   const todayDay = isCurrentMonth ? today.date() : null
 
+  // Quỹ nghỉ bù {employee_id: {available, taken}} — số công tối đa đổi được từ giờ OT ngày thường đã duyệt của tháng.
+  // Chỉ người có quỹ mới chọn được B / BS / BC (ô nghỉ bù lấy giờ OT trên Bảng OT, không trừ phép).
+  const [compEarned, setCompEarned] = useState({})
+
   const fetch = useCallback(async () => {
     setLoading(true)
+    api.get('/hr/timesheets/comp-days/', { params: { year, month } })
+      .then((res) => setCompEarned(res.data || {}))
+      .catch(() => setCompEarned({}))
     try {
       const [tsRes, holRes] = await Promise.all([
         api.get('/hr/timesheets/', { params: { year, month } }),
@@ -157,20 +164,27 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
   const monthLabel = `${monthPad}/${year}`
 
   const calcTotals = (row) => {
-    let full = 0, halfCount = 0, leave = 0
+    const sums = sumRow(row)
+    const fmt   = v => v % 1 === 0 ? String(v) : v.toFixed(1)
+    return { work: fmt(sums.total), off: fmt(sums.leave), hasLeave: sums.leave > 0, comp: fmt(sums.compUsed) }
+  }
+
+  /** Tổng của một dòng: công đi làm + công bù OT kiếm được (nghỉ bù B / BS / BC không trừ phép). */
+  function sumRow(row) {
+    let work = 0, leave = 0, compUsed = 0
     for (let d = 1; d <= daysInMonth; d++) {
       if (holidayDays.has(d)) continue
       if (isPostTerminationDay(row.employee, year, month, d)) continue
       const ts = row[d]
       if (!ts) continue
-      if (ts.status === 'FULL') full++
-      else if (['MORNING', 'AFTERNOON'].includes(ts.status)) halfCount++
-      else if (ts.status === 'LEAVE') leave++
+      const w = cellWeights(ts.status)
+      work += w.work
+      leave += w.leave
+      compUsed += w.comp
     }
-    const work  = full + halfCount * 0.5
-    const off   = leave + halfCount * 0.5
-    const fmt   = v => v % 1 === 0 ? String(v) : v.toFixed(1)
-    return { work: fmt(work), off: fmt(off), hasLeave: off > 0 }
+    const available = Number(compEarned[String(row.employee?.id)]?.available || 0)
+    // Nghỉ bù được tính như ngày công (đã đổi từ giờ OT) → Tổng công = đi làm + nghỉ bù
+    return { work, leave, compUsed, available, total: work + compUsed }
   }
 
   const getWeekday = (d) =>
@@ -402,6 +416,15 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
   }
 
   // Build dynamic columns (memo — tránh recreate mỗi render)
+  /** Số công nghỉ bù còn chọn được của một dòng (quỹ − ô B / BS / BC đã ghi). */
+  function compLeftOf(row) {
+    const available = Number(compEarned[String(row.employee?.id)]?.available || 0)
+    if (!available) return 0
+    let used = 0
+    for (let d = 1; d <= daysInMonth; d++) used += cellWeights(row[d]?.status).comp
+    return available - used
+  }
+
   const dayColumns = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => {
     const d = i + 1
     const weekday = dayjs(`${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`).day()
@@ -494,6 +517,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
           <AttendanceCell
             ts={row[d]}
             day={d}
+            compLeft={compLeftOf(row)}
             employeeId={row.key}
             year={year}
             month={month}
@@ -504,7 +528,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
         )
       },
     }
-  }), [daysInMonth, year, month, holidayDays, holidayNames, handleCellChange, todayDay, canEdit])
+  }), [daysInMonth, year, month, holidayDays, holidayNames, handleCellChange, todayDay, canEdit, compEarned])
 
   const columns = useMemo(() => [
     {
@@ -538,31 +562,25 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
       width: TOTAL_COL_WIDTH,
       align: 'center',
       render: (_, row) => {
-        let full = 0, halfCount = 0, leave = 0
-        for (let d = 1; d <= daysInMonth; d++) {
-          if (holidayDays.has(d)) continue
-          if (isPostTerminationDay(row.employee, year, month, d)) continue
-          const ts = row[d]
-          if (!ts) continue
-          if (ts.status === 'FULL') full++
-          else if (['MORNING', 'AFTERNOON'].includes(ts.status)) halfCount++
-          else if (ts.status === 'LEAVE') leave++
-        }
-        const totalWork  = full + halfCount * 0.5
-        const totalLeave = leave + halfCount * 0.5
-        const fmtW = totalWork  % 1 === 0 ? totalWork  : totalWork.toFixed(1)
-        const fmtL = totalLeave % 1 === 0 ? totalLeave : totalLeave.toFixed(1)
+        const sums = sumRow(row)
+        const fmt = (v) => (v % 1 === 0 ? v : v.toFixed(1))
+        const hint = sums.compUsed || sums.available
+          ? `Đi làm ${fmt(sums.work)} + nghỉ bù ${fmt(sums.compUsed)} (đổi từ giờ OT; quỹ tháng ${fmt(sums.available)} công)`
+          : ''
         return (
-          <div style={{ fontSize: 11, lineHeight: 1.6, textAlign: 'center' }}>
-            <div style={{ fontWeight: 700, color: '#52c41a' }}>{fmtW}N</div>
-            {totalLeave > 0 && (
-              <div style={{ fontWeight: 700, color: '#ff4d4f' }}>{fmtL}X</div>
+          <div style={{ fontSize: 11, lineHeight: 1.6, textAlign: 'center' }} title={hint}>
+            <div style={{ fontWeight: 700, color: '#52c41a' }}>{fmt(sums.total)}N</div>
+            {sums.compUsed > 0 && (
+              <div style={{ fontWeight: 700, color: '#531dab' }}>gồm {fmt(sums.compUsed)}B</div>
+            )}
+            {sums.leave > 0 && (
+              <div style={{ fontWeight: 700, color: '#ff4d4f' }}>{fmt(sums.leave)}X</div>
             )}
           </div>
         )
       },
     },
-  ], [dayColumns, daysInMonth, holidayDays, year, month])
+  ], [dayColumns, daysInMonth, holidayDays, year, month, compEarned])
 
   // Tháng đã bắt đầu (hiện tại hoặc quá khứ) mà chưa có ô nào → nhắc khởi tạo
   const monthStarted = dayjs(`${year}-${monthPad}-01`).isBefore(dayjs().add(1, 'month').startOf('month'))

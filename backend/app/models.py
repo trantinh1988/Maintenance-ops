@@ -3389,11 +3389,20 @@ class Timesheet(models.Model):
         LEAVE     = 'LEAVE',     'P – Nghỉ phép'
         ABSENT    = 'ABSENT',    'X – Vắng không phép'
         HOLIDAY   = 'HOLIDAY',   'H – Ngày lễ/Nghỉ bù'
+        # Nghỉ bù từ công bù OT (2026-11-07): không trừ phép; số ngày nghỉ bù trong tháng ≤ công bù kiếm được
+        # trong tháng đó (overtime_board.comp_days_by_employee). B = 0 công làm, BS / BC = 0,5 công làm.
+        COMP           = 'COMP',           'B – Nghỉ bù cả ngày'
+        COMP_MORNING   = 'COMP_MORNING',   'BS – Nghỉ bù buổi sáng'
+        COMP_AFTERNOON = 'COMP_AFTERNOON', 'BC – Nghỉ bù buổi chiều'
 
     class Source(models.TextChoices):
         AUTO         = 'AUTO',         'Khởi tạo tự động'
         MANUAL       = 'MANUAL',       'Admin sửa tay'
         LEAVE_SYNC   = 'LEAVE_SYNC',   'Đồng bộ từ đơn nghỉ phép'
+
+    # Số công nghỉ bù của từng ô (B = 1, BS / BC = 0,5) và phần đi làm của ô nghỉ bù nửa buổi
+    COMP_WEIGHT = {'COMP': 1.0, 'COMP_MORNING': 0.5, 'COMP_AFTERNOON': 0.5}
+    COMP_HALF = ('COMP_MORNING', 'COMP_AFTERNOON')
 
     employee   = models.ForeignKey(User, on_delete=models.CASCADE, related_name='timesheets')
     year       = models.PositiveSmallIntegerField(help_text='Năm (VD: 2026)')
@@ -4111,6 +4120,7 @@ class OvertimeSessionEvent(models.Model):
 
     KIND_OPEN = 'open'
     KIND_MEMBER_LEFT = 'member_left'
+    KIND_MEMBER_JOIN = 'member_join'
     KIND_CLOSE = 'close'
     KIND_AUTO_CLOSE = 'auto_close'
     KIND_REMIND = 'remind'
@@ -4127,6 +4137,7 @@ class OvertimeSessionEvent(models.Model):
     KIND_CHOICES = [
         (KIND_OPEN, 'Mở phiên'),
         (KIND_MEMBER_LEFT, 'Có người về'),
+        (KIND_MEMBER_JOIN, 'Có người đến'),
         (KIND_CLOSE, 'Kết thúc'),
         (KIND_AUTO_CLOSE, 'Thiếu ảnh Xong việc'),
         (KIND_REMIND, 'Nhắc kết thúc'),
@@ -4266,6 +4277,14 @@ class OvertimePolicy(models.Model):
     gps_required = models.BooleanField(default=False)
     gps_radius_m = models.PositiveIntegerField(default=300)
     allow_gallery = models.BooleanField(default=False)
+    # Nghỉ giữa ca khi OT (2026-11-07, migration 0197 — đọc qua ot_policy.value vì worker có thể chạy trước migrate):
+    # một lượt OT ngày thường (gồm làm đêm) / ngày nghỉ, lễ dài ≥ «sau» phút thì trừ «phút nghỉ». 0 = không trừ.
+    weekday_break_minutes = models.PositiveSmallIntegerField(default=0)
+    weekday_break_after_minutes = models.PositiveSmallIntegerField(default=240)
+    offday_break_minutes = models.PositiveSmallIntegerField(default=0)
+    offday_break_after_minutes = models.PositiveSmallIntegerField(default=240)
+    # Phiếu Duyệt trước không có giờ dự kiến xong: làm quá số phút này thì gắn cờ quản lý xem lại. 0 = không gắn.
+    open_end_flag_minutes = models.PositiveSmallIntegerField(default=240)
     note = models.CharField(max_length=255, blank=True, default='')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -4324,6 +4343,46 @@ class OvertimePolicyChange(models.Model):
 
     def __str__(self):
         return f'{self.kind} {self.effective_from} {self.action}'
+
+
+class OvertimeMonthLock(models.Model):
+    """Chốt tháng OT (Bảng OT, 2026-11-07): tháng đã chốt thì không đồng bộ Lịch công tác, không duyệt / chỉnh giờ /
+    hủy phiếu, không sửa tay dòng OT — số đã gửi kế toán không bị đổi. Người duyệt OT chốt; chỉ admin mở chốt (lý do).
+    Bảng riêng, đọc qua services/ot_lock.py có kiểm tra bảng."""
+
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    is_locked = models.BooleanField(default=True)
+    locked_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    locked_at = models.DateTimeField(null=True, blank=True)
+    unlocked_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    unlocked_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=255, blank=True, default='')
+
+    class Meta:
+        db_table = 'overtime_month_locks'
+        unique_together = ('year', 'month')
+
+    def __str__(self):
+        return f'Chốt OT {self.month:02d}/{self.year}: {self.is_locked}'
+
+
+class OvertimeReviewer(models.Model):
+    """Danh sách «Người duyệt OT» (Cài đặt OT, chỉ admin sửa). Có người trong danh sách → chỉ những người này
+    (còn quyền Duyệt OT) duyệt được và nhận tin Telegram duyệt OT. Trống = mọi người có quyền Duyệt OT như trước.
+    Bảng riêng (không thêm cột vào overtime_settings / overtime_policies) để worker chạy code mới trước migrate
+    không lỗi — services/ot_reviewers.py đọc qua kiểm tra bảng."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='ot_reviewer')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'overtime_reviewers'
+        ordering = ['user__full_name', 'id']
+
+    def __str__(self):
+        return f'Người duyệt OT: {self.user_id}'
 
 
 class OvertimeSettings(models.Model):

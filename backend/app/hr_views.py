@@ -71,6 +71,32 @@ def _can_access_hr_attendance(user, *, write=False):
     return _user_has_module_action(user, 'hr_attendance', 'view')
 
 
+def _can_access_ot_board(user, *, write=False):
+    """Trang Nhân sự → Bảng OT (module ot_board, tách khỏi Chấm công 2026-11-07).
+    Quyền Chấm công cũ vẫn dùng được (vai trò lưu trước đó không mất quyền).
+    - đọc / đồng bộ từ Lịch công tác: ot_board.view hoặc hr_attendance.view
+    - chỉnh tay / bỏ khóa: ot_board.edit hoặc hr_attendance edit / create"""
+    if write:
+        return _user_has_module_action(user, 'ot_board', 'edit') or _can_access_hr_attendance(user, write=True)
+    return _user_has_module_action(user, 'ot_board', 'view') or _can_access_hr_attendance(user, write=False)
+
+
+def _month_locked_error(day):
+    from .services import ot_lock
+
+    return ot_lock.error_for(day) if ot_lock.is_day_locked(day) else ''
+
+
+class IsOtBoardAccess(IsAuthenticated):
+    """Bảng OT: GET + đồng bộ (trang tự đồng bộ khi mở) = Xem; sửa dòng / bỏ khóa = Sửa."""
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        write = request.method not in ('GET', 'HEAD', 'OPTIONS') and getattr(view, 'action', '') != 'sync'
+        return _can_access_ot_board(request.user, write=write)
+
+
 class IsEmployeeYearAttendance(IsAuthenticated):
     """Đọc thống kê năm trên tab Nhân viên: hr_employees.view hoặc hr_attendance.view."""
 
@@ -368,6 +394,8 @@ class TimesheetViewSet(viewsets.ModelViewSet):
             ])),
             leave=Count('id', filter=Q(status=Timesheet.AttendanceStatus.LEAVE)),
             absent=Count('id', filter=Q(status=Timesheet.AttendanceStatus.ABSENT)),
+            comp_full=Count('id', filter=Q(status=Timesheet.AttendanceStatus.COMP)),
+            comp_half=Count('id', filter=Q(status__in=list(Timesheet.COMP_HALF))),
         )
         initialized_employees = cells.values('employee_id').distinct().count()
 
@@ -392,8 +420,10 @@ class TimesheetViewSet(viewsets.ModelViewSet):
             'holidays': len(holidays),
             'initialized': bool(agg['total']),
             'initialized_employees': initialized_employees,
-            'work_days': (agg['full'] or 0) + half * 0.5,
+            # Công đi làm (BS / BC = nửa buổi đi làm); Tổng công của bảng = công đi làm + công bù OT
+            'work_days': (agg['full'] or 0) + half * 0.5 + (agg['comp_half'] or 0) * 0.5,
             'leave_days': (agg['leave'] or 0) + half * 0.5,
+            'comp_off_days': (agg['comp_full'] or 0) + (agg['comp_half'] or 0) * 0.5,
             'absent_days': agg['absent'] or 0,
             'pending_leaves': leaves.filter(status=LeaveRequest.Status.PENDING).count(),
             'approved_leaves': leaves.filter(status=LeaveRequest.Status.APPROVED).count(),
@@ -402,6 +432,18 @@ class TimesheetViewSet(viewsets.ModelViewSet):
             'ot_people': ot['people'] or 0,
             'terminated': terminated,
         }, status=http_status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='comp-days')
+    def comp_days(self, request):
+        """GET hr/timesheets/comp-days/?year=&month= — quỹ nghỉ bù theo nhân viên {id: {available, taken}}:
+        số công tối đa đổi được từ giờ OT ngày thường đã duyệt của tháng (chỉ người có OT mới chọn được B / BS / BC)."""
+        from .services.overtime_board import comp_balance
+
+        try:
+            year, month = int(request.query_params.get('year')), int(request.query_params.get('month'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Tháng không hợp lệ'}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response({str(k): v for k, v in comp_balance(year, month).items()})
 
     @action(
         detail=False,
@@ -787,7 +829,7 @@ class OvertimeRecordViewSet(
     Quyền: admin/manager hoặc role có hr_attendance (vd. HR).
     """
     serializer_class = OvertimeRecordSerializer
-    permission_classes = [IsHRAttendanceAccess]
+    permission_classes = [IsOtBoardAccess]
     pagination_class = None
     filter_backends = []
     http_method_names = ['get', 'patch', 'post', 'head', 'options']
@@ -819,8 +861,11 @@ class OvertimeRecordViewSet(
         return qs.order_by('-work_date', 'employee__full_name')
 
     def partial_update(self, request, *args, **kwargs):
-        if not _can_access_hr_attendance(request.user, write=True):
+        if not _can_access_ot_board(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+        locked = _month_locked_error(self.get_object().work_date)
+        if locked:
+            return Response({'detail': locked}, status=http_status.HTTP_400_BAD_REQUEST)
         if _from_overtime_session(self.get_object()):
             return Response({'detail': SESSION_RECORD_LOCKED}, status=http_status.HTTP_400_BAD_REQUEST)
         return super().partial_update(request, *args, **kwargs)
@@ -830,12 +875,15 @@ class OvertimeRecordViewSet(
         """
         Bỏ khóa chỉnh tay và đồng bộ lại tháng của bản ghi để lấy dữ liệu từ Lịch công tác.
         """
-        if not _can_access_hr_attendance(request.user, write=True):
+        if not _can_access_ot_board(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         record = self.get_object()
         if _from_overtime_session(record):
             return Response({'detail': SESSION_RECORD_LOCKED}, status=http_status.HTTP_400_BAD_REQUEST)
+        locked = _month_locked_error(record.work_date)
+        if locked:
+            return Response({'detail': locked}, status=http_status.HTTP_400_BAD_REQUEST)
         record_id = record.id
         year, month = record.work_date.year, record.work_date.month
         if record.manual_override:
@@ -850,6 +898,26 @@ class OvertimeRecordViewSet(
             'record': OvertimeRecordSerializer(updated).data if updated else None,
             'sync': result,
         }, status=http_status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='month-lock')
+    def month_lock(self, request):
+        """POST hr/overtime/month-lock/ {year, month, action: lock|unlock, note} — chốt / mở chốt tháng OT
+        (services/ot_lock.py: người duyệt OT chốt, chỉ admin mở chốt kèm lý do)."""
+        from .services import ot_lock
+        from .services.staff_task_service import StaffTaskError
+
+        try:
+            year, month = int(request.data.get('year')), int(request.data.get('month'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Tháng không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        try:
+            if request.data.get('action') == 'unlock':
+                result = ot_lock.unlock(request.user, year, month, request.data.get('note') or '')
+            else:
+                result = ot_lock.lock(request.user, year, month, request.data.get('note') or '')
+        except StaffTaskError as exc:
+            return Response({'detail': exc.message}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response(result)
 
     @action(detail=False, methods=['get'], url_path='board')
     def board(self, request):
@@ -872,8 +940,8 @@ class OvertimeRecordViewSet(
         Body: { "year": 2026, "month": 7 }   (optional)
         Quét Lịch công tác → cập nhật bảng OT.
         """
-        # Auto-sync khi mở tab — chỉ cần quyền xem
-        if not _can_access_hr_attendance(request.user, write=False):
+        # Tự đồng bộ khi mở trang Bảng OT — chỉ cần quyền xem
+        if not _can_access_ot_board(request.user, write=False):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         year = request.data.get('year')

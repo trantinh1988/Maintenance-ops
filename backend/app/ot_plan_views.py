@@ -62,7 +62,7 @@ class OvertimePlanView(APIView):
         if source is None:
             return _bad('Thiếu phiếu nguồn.')
         if not get_ot_settings().enabled:
-            return _bad('Ghi nhận OT chưa bật (Chấm công → Ngoài giờ → Cài đặt).')
+            return _bad('Ghi nhận OT chưa bật (Nhân sự → Cài đặt OT).')
         source_type, source_id, project_task_id = source
         try:
             cells = ot_plan.save_cells(
@@ -82,7 +82,7 @@ class OvertimePlanTemplateView(APIView):
         if source is None:
             return _bad('Thiếu phiếu nguồn.')
         if not get_ot_settings().enabled:
-            return _bad('Ghi nhận OT chưa bật (Chấm công → Ngoài giờ → Cài đặt).')
+            return _bad('Ghi nhận OT chưa bật (Nhân sự → Cài đặt OT).')
         source_type, source_id, project_task_id = source
         data = request.data
         try:

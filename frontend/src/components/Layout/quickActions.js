@@ -79,7 +79,7 @@ export const QUICK_LINKS = [
   { key: 'sch-external', label: 'Lịch công tác Đội ngoài', module: 'hr_schedule', path: '/reports/employee?team=external', iconName: 'ScheduleOutlined', keywords: 'doi ngoai' },
   { key: 'sch-kpi', label: 'Thống kê KPI nhân sự', module: 'hr_schedule', path: '/reports/employee?view=stats', iconName: 'ScheduleOutlined', keywords: 'kpi diem' },
   { key: 'hr-leave', label: 'Đơn nghỉ phép', module: 'hr_attendance', path: '/hr/attendance?tab=leave', iconName: 'CalendarOutlined', keywords: 'nghi phep' },
-  { key: 'hr-ot', label: 'Tăng ca (OT)', module: 'hr_attendance', path: '/hr/attendance?tab=overtime', iconName: 'CalendarOutlined', keywords: 'ot tang ca' },
+  { key: 'hr-ot', label: 'Bảng OT', module: 'ot_board', path: '/hr/ot-board', iconName: 'TableOutlined', keywords: 'ot tang ca ngoai gio bang ot' },
 ]
 
 export function allowedQuickCreate(user) {

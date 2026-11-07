@@ -10,9 +10,12 @@ const MINUTE_FIELDS = [
   'b2_threshold_minutes', 'callout_minimum_minutes', 'callout_merge_minutes', 'planned_tolerance_minutes',
   'rounding_minutes', 'pending_start_after_minutes',
   'staff_auto_agree_hours', 'review_remind_hours', 'escalate_hours', 'gps_radius_m',
+  'weekday_break_minutes', 'weekday_break_after_minutes', 'offday_break_minutes', 'offday_break_after_minutes',
+  'open_end_flag_minutes',
 ]
 const BOOL_FIELDS = ['deduct_lunch_off_days', 'auto_approve', 'gps_required', 'allow_gallery']
-const LIST_FIELDS = ['weekly_off_days', 'b2_kinds', 'quick_hours', 'escalate_user_ids']
+// escalate_user_ids sửa ở tab Bật & phạm vi (cùng Người duyệt OT) — form Quy định không gửi để khỏi ghi đè
+const LIST_FIELDS = ['weekly_off_days', 'b2_kinds', 'quick_hours']
 
 export const ROUNDING_OPTIONS = [
   { value: 0, label: 'Không làm tròn' },

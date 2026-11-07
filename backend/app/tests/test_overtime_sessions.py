@@ -304,9 +304,15 @@ class OvertimeSessionFlowTests(TestCase):
         with self.assertRaises(ot.OvertimeError):
             ot.review(self.lead, session.members.get(user=self.worker).id, approve=True)
 
+    def _link_telegram(self, session):
+        """Tự đồng ý sau N giờ chỉ áp cho người đã liên kết Telegram (người chưa liên kết → Quản lý xem lại)."""
+        for index, member in enumerate(session.members.all()):
+            User.objects.filter(pk=member.user_id).update(telegram_chat_id=880000 + member.user_id * 10 + index)
+
     def test_dispute_flags_and_blocks_auto_approve(self):
         session = self._open()
         self._close(session, _at(2026, 10, 29, 21))
+        self._link_telegram(session)
         row = session.members.get(user=self.worker)
         ot.confirm(self.worker, row.id, agreed=False, note='Tôi về lúc 19:00')
         row.refresh_from_db()
@@ -325,6 +331,7 @@ class OvertimeSessionFlowTests(TestCase):
     def test_silence_auto_agrees_after_24h_but_never_auto_approves(self):
         session = self._open()
         self._close(session, _at(2026, 10, 29, 20))
+        self._link_telegram(session)
         ot.run_due(now=_at(2026, 10, 30, 19))
         self.assertEqual(session.members.filter(confirm_status='pending').count(), 3)
         ot.run_due(now=_at(2026, 10, 30, 21))

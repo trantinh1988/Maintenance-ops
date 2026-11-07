@@ -50,6 +50,7 @@ import {
   SearchOutlined,
   FieldTimeOutlined,
   AuditOutlined,
+  TableOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems, hasPermission } from '../../utils/permissions'
@@ -110,6 +111,7 @@ const MENU_ICON_MAP = {
   RobotOutlined,
   FieldTimeOutlined,
   AuditOutlined,
+  TableOutlined,
 }
 
 const resolveMenuIcon = (iconName) => {
