@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { buildTimeline, dayDone, dayPhoto, isExecutorView, jobsOnDay, shortTitle, slotDate } from '../taskModel'
 import { displayStatus as displayStatusOf, sourceMeta } from '../constants'
 
@@ -67,9 +67,32 @@ export function TimelineLegend() {
 /** Lưới tuần (desktop): hàng = công trình, cột = ngày. */
 export function WeekGrid({ tasks, range, showLead, activeId, onOpen }) {
   const { days, sites } = useMemo(() => buildTimeline(tasks, range), [range, tasks])
-  if (!sites.length) return <div className="task-empty">Không có việc trong tuần {range.label}</div>
+  const scrollerRef = useRef(null)
+  const centeredWeek = useRef('')
+  const hasSites = sites.length > 0
+
+  // Cột Hôm nay nằm ngoài màn hình (cuối tuần, có cột Quá hạn…) → cuộn ngang đưa nó ra giữa.
+  // Chỉ làm khi mở / đổi tuần, không giật lại sau mỗi lần tải lại nền.
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller || centeredWeek.current === range.from) return
+    const cell = scroller.querySelector('.task-week-grid__head .task-week__day.is-today')
+    centeredWeek.current = range.from
+    if (!cell) {
+      scroller.scrollLeft = 0
+      return
+    }
+    const corner = scroller.querySelector('.task-week-grid__corner')?.offsetWidth || 0
+    const box = scroller.getBoundingClientRect()
+    const rect = cell.getBoundingClientRect()
+    const visible = scroller.clientWidth - corner
+    const offset = scroller.scrollLeft + (rect.left - box.left) - corner
+    scroller.scrollLeft = Math.max(0, offset - (visible - rect.width) / 2)
+  }, [range.from, hasSites])
+
+  if (!hasSites) return <div className="task-empty">Không có việc trong tuần {range.label}</div>
   return (
-    <div className="task-week-grid">
+    <div className="task-week-grid" ref={scrollerRef}>
       <div className="task-week-grid__table" style={{ '--day-count': days.length }}>
         <div className="task-week-grid__head">
           <div className="task-week-grid__corner">Công trình</div>

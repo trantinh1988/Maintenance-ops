@@ -2788,3 +2788,15 @@ body {
 .ant-table .ant-table-cell.ant-table-cell-fix-right {
   background-clip: padding-box;
 }
+
+/* ---------- Thiết bị cảm ứng: tắt tooltip hover ----------
+ * Trên điện thoại, chạm vào phần tử có Tooltip sẽ giả lập hover nên tooltip mở ra
+ * nhưng không bao giờ nhận mouseleave. Nếu lần chạm đó mở Drawer chi tiết (thẻ danh
+ * sách Hạng mục nhỏ, Sự cố, Sửa chữa…), tooltip (z-index 1070) nằm đè lên Drawer (1000).
+ * App không có Tooltip kiểu bấm, nên trên màn cảm ứng ẩn hẳn tooltip; nội dung tooltip
+ * đã có trong màn chi tiết. Popover / Popconfirm không bị ảnh hưởng (class khác). */
+@media (hover: none) and (pointer: coarse) {
+  .ant-tooltip {
+    display: none !important;
+  }
+}

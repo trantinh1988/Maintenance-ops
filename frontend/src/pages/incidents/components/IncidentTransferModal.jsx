@@ -3,7 +3,6 @@ import {
   Alert,
   Button,
   Col,
-  DatePicker,
   Drawer,
   Form,
   Input,
@@ -15,6 +14,7 @@ import {
 import { SaveOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { DateTimeField } from '../../../components/ui'
 import { useAuthStore } from '../../../store/authStore'
 import { isTechnicianRole } from '../../../utils/permissions'
 import api from '../../../utils/api'
@@ -223,13 +223,13 @@ export default function IncidentTransferModal({
           </Form.Item>
 
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item
                 name="execution_start"
                 label="Thời gian thực hiện"
                 rules={[{ required: true, message: 'Vui lòng chọn thời gian thực hiện' }]}
               >
-                <DatePicker
+                <DateTimeField
                   showTime={{ format: 'HH:mm' }}
                   format="DD/MM/YYYY HH:mm"
                   style={{ width: '100%' }}
@@ -237,9 +237,9 @@ export default function IncidentTransferModal({
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="execution_end" label="Thời gian kết thúc (tuỳ chọn)">
-                <DatePicker
+                <DateTimeField
                   showTime={{ format: 'HH:mm' }}
                   format="DD/MM/YYYY HH:mm"
                   style={{ width: '100%' }}

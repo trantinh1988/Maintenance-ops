@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react'
-import { Button, Card, Empty, Segmented, Tag } from 'antd'
-import { AlertOutlined, CheckCircleOutlined, InboxOutlined, RightOutlined, ToolOutlined } from '@ant-design/icons'
+import { Button, Card, Empty, Segmented } from 'antd'
+import {
+  AlertOutlined,
+  CheckCircleOutlined,
+  InboxOutlined,
+  RightOutlined,
+  ToolOutlined,
+  UserOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { StatusTag } from '../../../components/ui'
 import {
@@ -11,19 +18,16 @@ import {
 import { getRepairTitle } from '../../repairs/utils'
 import { formatDeadline, toneColor } from '../../incidentsRepairsOverview/overviewModel'
 
-/** Gộp danh sách rút gọn của backend (mỗi loại tối đa 8 phiếu, quá hạn lên đầu) thành một hàng đợi */
+/** Gộp danh sách rút gọn của backend (mỗi loại tối đa 8 phiếu) thành dòng cùng một khuôn */
 function queueRows(incidents, repairs) {
   const inc = (incidents?.open_list || []).map((r) => ({
     key: `incident:${r.id}`,
     kind: 'incident',
     id: r.id,
-    title: `${r.title} · ${r.building_name}`,
-    sub: [
-      r.system_type_name,
-      labelIncidentPriority(r.priority),
-      r.leader_name || null,
-      r.reported_at ? `báo ${dayjs(r.reported_at).format('DD/MM HH:mm')}` : null,
-    ].filter(Boolean).join(' · '),
+    title: r.title || `Sự cố #${r.id}`,
+    place: r.building_name || '—',
+    meta: [r.system_type_name, labelIncidentPriority(r.priority)].filter(Boolean),
+    person: r.leader_name || null,
     status: r.status,
     statusLabel: labelIncidentStatus(r.status),
     deadline: r.deadline,
@@ -37,11 +41,12 @@ function queueRows(incidents, repairs) {
     kind: 'repair',
     id: r.id,
     title: getRepairTitle(r),
-    sub: [
-      r.building_name,
+    place: r.building_name || '—',
+    meta: [
       r.repair_location === 'at_company' ? 'Tại công ty' : r.repair_location === 'at_site' ? 'Tại công trình' : null,
-      r.receive_date ? `nhận ${dayjs(r.receive_date).format('DD/MM')}` : null,
-    ].filter(Boolean).join(' · '),
+      r.receive_date ? `Nhận ${dayjs(r.receive_date).format('DD/MM')}` : null,
+    ].filter(Boolean),
+    person: null,
     status: r.status,
     statusLabel: labelRepairStatus(r.status),
     deadline: r.expected_return_date,
@@ -50,9 +55,25 @@ function queueRows(incidents, repairs) {
     unassigned: Boolean(r.unassigned),
     assignPath: `/repairs?id=${r.id}`,
   }))
-  // Quá hạn trước (quá lâu nhất lên đầu) → hạn gần nhất → chưa hẹn
+  return [...inc, ...rep]
+}
+
+/** Nhóm theo việc cần làm — cùng thứ tự với Hàng đợi của trang Sự cố / Sửa chữa */
+const GROUPS = [
+  { key: 'overdue', label: 'Quá hạn', tone: 'danger', test: (r) => r.overdue },
+  { key: 'unassigned', label: 'Chưa giao người', tone: 'warning', test: (r) => r.unassigned },
+  { key: 'doing', label: 'Đang làm', tone: 'processing', test: (r) => r.status === 'in_progress' },
+  { key: 'waiting', label: 'Chờ thực hiện', tone: 'neutral', test: () => true },
+]
+
+/** Mỗi phiếu vào nhóm đầu tiên khớp; trong nhóm: hạn sớm nhất trước (quá lâu nhất lên đầu), chưa hẹn cuối */
+function groupRows(rows) {
   const t = (row) => (row.deadline ? dayjs(row.deadline).valueOf() : Number.MAX_SAFE_INTEGER)
-  return [...inc, ...rep].sort((a, b) => (Number(b.overdue) - Number(a.overdue)) || t(a) - t(b))
+  const buckets = GROUPS.map((g) => ({ key: g.key, label: g.label, tone: g.tone, test: g.test, rows: [] }))
+  rows.forEach((r) => buckets.find((g) => g.test(r)).rows.push(r))
+  return buckets
+    .filter((g) => g.rows.length)
+    .map((g) => ({ ...g, rows: [...g.rows].sort((a, b) => t(a) - t(b)) }))
 }
 
 const KIND = {
@@ -60,9 +81,61 @@ const KIND = {
   repair: { label: 'Sửa chữa', icon: <ToolOutlined /> },
 }
 
+const QueueRow = ({ row, onOpen, onAssign }) => (
+  <div
+    role="button"
+    tabIndex={0}
+    className="dash-queue-row"
+    onClick={() => onOpen(row)}
+    onKeyDown={(e) => {
+      if (e.target !== e.currentTarget) return
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        onOpen(row)
+      }
+    }}
+  >
+    <span className={`dash-queue-icon is-${row.kind}`} title={KIND[row.kind].label} aria-label={KIND[row.kind].label}>
+      {KIND[row.kind].icon}
+    </span>
+    <span className="dash-queue-title">{row.title}</span>
+    <span className="dash-queue-due" style={{ color: toneColor(row.due.tone) }}>{row.due.text}</span>
+    <span className="dash-queue-place">{row.place}</span>
+    <span className="dash-queue-status">
+      <StatusTag status={row.status}>{row.statusLabel}</StatusTag>
+    </span>
+    <span className="dash-queue-meta">
+      <span>{KIND[row.kind].label}</span>
+      {row.meta.map((m) => <span key={m}>{m}</span>)}
+      {row.unassigned ? (
+        <b className="dash-queue-unassigned">Chưa giao người</b>
+      ) : row.person ? (
+        <span><UserOutlined /> {row.person}</span>
+      ) : null}
+    </span>
+    <span className="dash-queue-action">
+      {row.unassigned && (
+        <Button
+          size="small"
+          onClick={(e) => {
+            e.stopPropagation()
+            onAssign(row)
+          }}
+        >
+          Giao
+        </Button>
+      )}
+    </span>
+  </div>
+)
+
 /**
- * Hàng đợi sự cố & sửa chữa đang mở: lọc Tất cả / Sự cố / Sửa chữa. Bấm dòng mở chi tiết ngay trên trang;
- * phiếu chưa có người có nút "Giao" mở phiếu ở trang nguồn (`?id=`) để phân công.
+ * Hàng đợi sự cố & sửa chữa đang mở: lọc Tất cả / Sự cố / Sửa chữa, gom nhóm
+ * Quá hạn → Chưa giao người → Đang làm → Chờ thực hiện. Mỗi dòng cùng một khuôn 3 dòng:
+ *   [icon] Mã / tên phiếu ............... Hạn
+ *          Công trình ................... Trạng thái
+ *          Loại · hệ thống · mức độ · người  [Giao]
+ * Bấm dòng mở chi tiết ngay trên trang; "Giao" mở phiếu ở trang nguồn (`?id=`) để phân công.
  * Số tổng lấy từ `attention.open` (cùng số thẻ của trang nguồn); danh sách là phần rút gọn.
  */
 const WorkQueueCard = ({ incidents, repairs, loading, onOpenIncident, onOpenRepair, onGo }) => {
@@ -72,7 +145,11 @@ const WorkQueueCard = ({ incidents, repairs, loading, onOpenIncident, onOpenRepa
   const repOpen = repairs?.attention?.open || 0
   const hasInc = Boolean(incidents)
   const hasRep = Boolean(repairs)
-  const visible = kind === 'all' ? rows : rows.filter((r) => r.kind === kind)
+  const groups = useMemo(
+    () => groupRows(kind === 'all' ? rows : rows.filter((r) => r.kind === kind)),
+    [rows, kind],
+  )
+  const shown = groups.reduce((n, g) => n + g.rows.length, 0)
   const total = kind === 'incident' ? incOpen : kind === 'repair' ? repOpen : incOpen + repOpen
 
   const options = [
@@ -85,6 +162,9 @@ const WorkQueueCard = ({ incidents, repairs, loading, onOpenIncident, onOpenRepa
     if (kind === 'repair' || !hasInc) onGo('/repairs?attention=open')
     else onGo('/incidents?attention=open')
   }
+
+  const openRow = (r) => (r.kind === 'incident' ? onOpenIncident(r.id) : onOpenRepair(r.id))
+  const assignRow = (r) => onGo(r.assignPath)
 
   return (
     <Card
@@ -99,9 +179,9 @@ const WorkQueueCard = ({ incidents, repairs, loading, onOpenIncident, onOpenRepa
       )}
     >
       {options.length > 2 && (
-        <Segmented size="small" options={options} value={kind} onChange={setKind} className="dash-queue-filter" />
+        <Segmented size="small" block options={options} value={kind} onChange={setKind} className="dash-queue-filter" />
       )}
-      {visible.length === 0 ? (
+      {shown === 0 ? (
         <Empty
           image={<CheckCircleOutlined style={{ fontSize: 30, color: toneColor('success') }} />}
           styles={{ image: { height: 34 } }}
@@ -109,39 +189,26 @@ const WorkQueueCard = ({ incidents, repairs, loading, onOpenIncident, onOpenRepa
         />
       ) : (
         <>
-          <ul className="dash-queue-list">
-            {visible.map((r) => (
-              <li key={r.key} className={r.overdue ? 'is-danger' : undefined}>
-                <button
-                  type="button"
-                  className="dash-queue-row"
-                  onClick={() => (r.kind === 'incident' ? onOpenIncident(r.id) : onOpenRepair(r.id))}
-                >
-                  <Tag bordered={false} icon={KIND[r.kind].icon} className="dash-type-tag">{KIND[r.kind].label}</Tag>
-                  <span className="dash-queue-body">
-                    <span className="dash-queue-title">{r.title}</span>
-                    <span className="dash-queue-sub">
-                      {r.unassigned && <b className="dash-queue-unassigned">Chưa giao người</b>}
-                      {r.unassigned && r.sub ? ' · ' : ''}
-                      {r.sub}
-                    </span>
-                  </span>
-                  <span className="dash-queue-right">
-                    <span className="dash-queue-due" style={{ color: toneColor(r.due.tone) }}>{r.due.text}</span>
-                    <StatusTag status={r.status}>{r.statusLabel}</StatusTag>
-                  </span>
-                </button>
-                {r.unassigned && (
-                  <Button size="small" className="dash-queue-assign" onClick={() => onGo(r.assignPath)}>
-                    Giao
-                  </Button>
-                )}
-              </li>
+          <div className="dash-queue-list">
+            {groups.map((g) => (
+              <section key={g.key} className={`dash-queue-group is-${g.tone}`}>
+                <div className="dash-queue-group-head">
+                  <span>{g.label}</span>
+                  <span className="dash-queue-group-count">{g.rows.length}</span>
+                </div>
+                <ul>
+                  {g.rows.map((r) => (
+                    <li key={r.key}>
+                      <QueueRow row={r} onOpen={openRow} onAssign={assignRow} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
-          {total > visible.length && (
+          </div>
+          {total > shown && (
             <div className="dash-queue-foot">
-              <span className="cov-muted">Đang hiện {visible.length}/{total} — quá hạn lên đầu</span>
+              <span className="cov-muted">Đang hiện {shown}/{total} phiếu</span>
             </div>
           )}
         </>

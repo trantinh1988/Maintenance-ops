@@ -12,7 +12,6 @@ import {
   Form,
   Input,
   Select,
-  DatePicker,
   message,
   Popconfirm,
   Row,
@@ -70,6 +69,7 @@ import ProjectAttentionPanel from './projects/ProjectAttentionPanel'
 import ProjectSummaryStrip from './projects/workspace/ProjectSummaryStrip'
 import { buildProjectInsights } from './projects/projectInsights'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
+import DateTimeField from '../components/ui/DateTimeField'
 import './projects/projectWorkspace.css'
 import './projects/staffing/projectStaffing.css'
 
@@ -1390,12 +1390,12 @@ const ProjectDetail = () => {
           <Row gutter={12}>
             <Col xs={24} sm={12}>
               <Form.Item name="start_date" label="Ngày bắt đầu">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
+                <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
             <Col xs={24} sm={12}>
               <Form.Item name="planned_end_date" label="Ngày kết thúc">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
+                <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
           </Row>
@@ -1463,12 +1463,12 @@ const ProjectDetail = () => {
           <Row gutter={12}>
             <Col xs={24} sm={12}>
               <Form.Item name="start_date" label="Ngày bắt đầu">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
+                <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
             <Col xs={24} sm={12}>
               <Form.Item name="planned_end_date" label="Ngày kết thúc">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
+                <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
           </Row>
@@ -1589,12 +1589,12 @@ const ProjectDetail = () => {
           <Row gutter={12}>
             <Col xs={24} sm={12}>
               <Form.Item name="start_date" label="Ngày bắt đầu">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
+                <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
             <Col xs={24} sm={12}>
               <Form.Item name="due_date" label="Hạn hoàn thành">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
+                <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
           </Row>
@@ -1692,7 +1692,7 @@ const ProjectDetail = () => {
             label="Ngày bắt đầu bảo hành"
             rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
           >
-            <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} inputReadOnly={isMobile} />
+            <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Drawer>
@@ -1745,12 +1745,12 @@ const ProjectDetail = () => {
           <Row gutter={12}>
             <Col xs={24} sm={12}>
               <Form.Item name="participation_from" label="Tham gia từ">
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" inputReadOnly={isMobile} />
+                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
               </Form.Item>
             </Col>
             <Col xs={24} sm={12}>
               <Form.Item name="participation_to" label="Đến">
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" inputReadOnly={isMobile} />
+                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
               </Form.Item>
             </Col>
           </Row>

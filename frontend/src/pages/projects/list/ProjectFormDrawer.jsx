@@ -1,5 +1,6 @@
-import { AutoComplete, Button, Col, DatePicker, Drawer, Form, Input, Row, Select, Space, Typography, Upload } from 'antd'
+import { AutoComplete, Button, Col, Drawer, Form, Input, Row, Select, Space, Typography, Upload } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
+import DateTimeField from '../../../components/ui/DateTimeField'
 import { projectStatusOptionsFor } from '../constants'
 
 const { TextArea } = Input
@@ -93,7 +94,7 @@ const ProjectFormDrawer = ({
       <Row gutter={16}>
         <Col span={isMobile ? 24 : 12}>
           <Form.Item name="start_date" label="Ngày bắt đầu">
-            <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+            <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
           </Form.Item>
         </Col>
         <Col span={isMobile ? 24 : 12}>
@@ -111,7 +112,7 @@ const ProjectFormDrawer = ({
               }),
             ]}
           >
-            <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+            <DateTimeField style={{ width: '100%' }} format="DD/MM/YYYY" />
           </Form.Item>
         </Col>
       </Row>
