@@ -67,6 +67,7 @@ import MobileBottomNav from './MobileBottomNav'
 import CommandPalette from './CommandPalette'
 import useNavBadges from '../../hooks/useNavBadges'
 import './appLayoutMobile.css'
+import { disablePush, listenPushOpen, resyncPush } from '../../utils/webPush'
 
 // Tải khi mở lần đầu; giữ mount sau đó để câu hỏi đang chạy vẫn nhận kết quả khi đóng drawer.
 const AssistantDrawer = lazy(() => import('../../features/dataAssistant/AssistantDrawer'))
@@ -214,6 +215,10 @@ const AppLayout = () => {
   useAutoLogout()
   useDocumentTitle()
   useAdminActivityFeed(user)
+  useEffect(() => {
+    if (user?.id) resyncPush()
+  }, [user?.id])
+  useEffect(() => listenPushOpen(navigate), [navigate])
   const pageHeading = resolvePageHeading(location.pathname, location.search)
   const canUseAssistant = hasPermission(user, 'data_assistant', 'view')
   const [assistantOpen, setAssistantOpen] = useState(false)
@@ -361,8 +366,13 @@ const AppLayout = () => {
     if (key === 'logout') {
       sessionStorage.removeItem(WELCOME_GREETING_KEY)
       setShowWelcomeGreeting(false)
-      logout()
-      navigate('/login')
+      // Đăng xuất tay = thiết bị này thôi nhận thông báo đẩy của người này (tự đăng xuất do
+      // không thao tác thì vẫn nhận — đó là lúc thông báo có ích nhất).
+      const pushOff = Promise.race([disablePush(), new Promise((resolve) => setTimeout(resolve, 3000))])
+      pushOff.catch(() => {}).finally(() => {
+        logout()
+        navigate('/login')
+      })
     } else if (key === 'profile') {
       setProfileModalOpen(true)
     } else if (key.startsWith('/hr?')) {

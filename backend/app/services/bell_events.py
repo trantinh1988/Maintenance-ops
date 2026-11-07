@@ -142,7 +142,7 @@ def record_bell_event(
     try:
         from app.models import BellEvent
 
-        BellEvent.objects.create(
+        event = BellEvent.objects.create(
             event_type=event_type,
             actor=actor,
             actor_name=_actor_name(actor),
@@ -154,3 +154,9 @@ def record_bell_event(
         _maybe_prune()
     except Exception:
         logger.exception('[bell_events] record failed type=%s', event_type)
+        return
+
+    # Thông báo đẩy tới điện thoại / máy tính (sau commit, luồng nền, không bao giờ raise).
+    from app.services.web_push import queue_bell_event
+
+    queue_bell_event(event.id)

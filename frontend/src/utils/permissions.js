@@ -22,6 +22,8 @@ export const FULL_ACCESS_ROLES = ['admin', 'manager']
 /** Khớp backend apply_permission_defaults — ma trận lưu trước khi có ô Cài đặt / Trợ lý tra cứu. */
 const SYSTEM_SETTINGS_DEFAULT_ROLES = new Set(['admin', 'manager'])
 const DATA_ASSISTANT_DEFAULT_ROLES = new Set(['admin', 'manager'])
+// Thông báo đẩy: mọi vai trò dùng web, trừ thủ kho (khớp backend WEB_PUSH_DENIED_DEFAULT_ROLES)
+const WEB_PUSH_DENIED_DEFAULT_ROLES = new Set(['warehouse_keeper', 'technician'])
 
 /** Roles that stay off the web until the role matrix grants at least one action. */
 export const NO_UI_ROLES = ['technician']
@@ -118,6 +120,9 @@ export function hasPermission(user, module, action = 'view') {
         return action === 'view' || action === 'edit'
       }
       if (module === 'data_assistant' && DATA_ASSISTANT_DEFAULT_ROLES.has(user.role)) {
+        return action === 'view'
+      }
+      if (module === 'web_push' && !WEB_PUSH_DENIED_DEFAULT_ROLES.has(user.role)) {
         return action === 'view'
       }
       return false

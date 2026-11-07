@@ -143,6 +143,17 @@ export const NAVIGATION_TREE = [
         // Không phải trang đích: getDefaultRoute bỏ qua (tránh /assistant → trang mặc định → /assistant)
         noPage: true,
       },
+      // Thông báo đẩy của chuông (điện thoại / máy tính) — không có trang, chỉ là ô trên ma trận Vai trò.
+      // Xem = được bật và nhận trên thiết bị của mình. Cài đặt chung: Hệ thống → Cài đặt.
+      {
+        key: 'web_push',
+        label: 'Thông báo đẩy',
+        iconName: 'BellOutlined',
+        module: 'web_push',
+        actions: ['view'],
+        menuHidden: true,
+        noPage: true,
+      },
     ],
   },
   {

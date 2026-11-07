@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Alert, Card, Tabs, message } from 'antd'
 import { SafetyOutlined, SettingOutlined } from '@ant-design/icons'
 import api, { getApiErrorMessage, getResponseData } from '../utils/api'
@@ -44,7 +45,9 @@ const Users = () => {
   const [loading, setLoading] = useState(false)
   const [roles, setRoles] = useState([])
   const [departments, setDepartments] = useState([])
-  const [activeTab, setActiveTab] = useState('admin')
+  const [searchParams] = useSearchParams()
+  // ?tab=roles mở thẳng tab Vai trò (link từ Hệ thống → Cài đặt → Thông báo đẩy)
+  const [activeTab, setActiveTab] = useState(() => (searchParams.get('tab') === 'roles' ? 'roles' : 'admin'))
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [adminFilters, setAdminFilters] = useState(EMPTY_ADMIN_FILTERS)
   const [roleFilters, setRoleFilters] = useState(EMPTY_ROLE_FILTERS)

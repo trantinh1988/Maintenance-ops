@@ -7,6 +7,7 @@ import api, { getResponseObject } from '../utils/api'
 import useIsMobile from '../hooks/useIsMobile'
 import { PageToolbar, ReloadButton, StatusTag } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
+import PushSettingsCard from './systemSettings/PushSettingsCard'
 
 const { Text, Paragraph } = Typography
 
@@ -381,6 +382,10 @@ export default function SystemSettingsPage() {
           <AssistantCard assistant={assistant} loading={loading} />
           </Space>
           </Form>
+          {/* Ngoài Form Gemini: thẻ tự lưu bằng nút Lưu riêng (PUT /system/push/) */}
+          <div style={{ marginTop: 16 }}>
+            <PushSettingsCard canEdit={canEdit} />
+          </div>
         </Col>
         <Col xs={24} lg={10}>
           <Space direction="vertical" size={16} style={{ width: '100%' }}>

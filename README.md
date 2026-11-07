@@ -169,6 +169,8 @@ Sau đăng nhập, mọi trang nằm trong `AppLayout`:
 
 **Chuông** nhóm sự kiện: cập nhật công việc, sự cố mới, sửa chữa mới, dự án mới, hạng mục nhỏ mới (`GET /api/bell-feed/`).
 
+**Thông báo đẩy** (điện thoại / máy tính, kể cả khi đã đóng app): chuông → «Nhận trên điện thoại / máy tính» → bật trên từng thiết bị, chọn nhóm nhận (Việc giao cho tôi · Phiếu mới / giao việc · Cập nhật của người phụ trách), Gửi thử. Ai được nhận: ô «Thông báo đẩy» trên tab Vai trò; bật / tắt toàn hệ thống và xem thiết bị ở Hệ thống → Cài đặt. Cần https. iPhone / iPad (iOS 16.4+): Safari → Chia sẻ → «Thêm vào MH chính», mở app từ biểu tượng đó rồi mới bật được.
+
 **Trợ lý tra cứu** (nút robot trên header, quyền `data_assistant`): hỏi số liệu bằng tiếng Việt qua Gemini, vd. "Hôm nay có bao nhiêu công việc cần thực hiện?", "Thống kê công trình cần bảo trì tháng này", "Anh Hoàng Chí tuần này đã làm những việc gì?", "Công trình nào sắp hết bảo hành?", "Hôm nay ai nghỉ phép?", "Tháng này ai làm OT nhiều nhất?", "Thống kê số lượng camera Coopmart Trảng Bàng". Phạm vi: lịch công tác, bảo trì, thiết bị (đếm theo số lượng), sự cố, sửa chữa + doanh thu, dự án, hạng mục nhỏ, công trình bảo hành, chấm công, nghỉ phép, số ngày phép, OT. Câu trả lời ngắn (con số chính trước) + dải số liệu + bảng chi tiết sắp theo công trình (bỏ cột trống; Xuất Excel / PDF / In, nút mở bản ghi trên trang gốc). **Chỉ đọc**: Gemini chỉ gọi được 17 hàm xem / thống kê dựng sẵn (không có SQL tự do, không có hàm ghi), các hàm chạy qua kết nối CSDL chỉ đọc, và chỉ trả dữ liệu người hỏi có quyền xem. Tên người tìm có / không dấu, bỏ xưng hô; trùng nhiều người thì trợ lý hỏi lại. "Tuần này" tính từ Thứ Hai, giờ Việt Nam. Nhật ký câu hỏi ở trang Log → nút **Trợ lý tra cứu**. Cấu hình (bật / tắt, model, số câu / người / ngày, số lượt Gemini / ngày) ở Hệ thống → Cài đặt.
 
 **Tài khoản** (avatar): Thông tin cá nhân, Đăng xuất.
@@ -542,6 +544,11 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 | GET | `/api/health/deep/` | Health sâu (DB/cache) |
 | GET | `/api/dashboard/overview/` · `/dashboard/schedule-today/` | Dashboard (số liệu mọi khối theo quyền · lịch công tác hôm nay); `/dashboard/`, `/dashboard/home/` là API cũ |
 | GET | `/api/bell-feed/` | Chuông thông báo |
+| GET | `/api/push/config/` | Khóa công khai VAPID + nhóm nhận thông báo đẩy |
+| GET / POST / DELETE | `/api/push/subscription/` | Trạng thái / bật / tắt thông báo đẩy của thiết bị này |
+| POST | `/api/push/test/` | Gửi thông báo thử tới thiết bị này |
+| GET / PUT | `/api/system/push/` | Cài đặt thông báo đẩy (bật toàn hệ thống, nhóm mặc định, thiết bị đã bật) |
+| DELETE | `/api/system/push/devices/<id>/` | Gỡ một thiết bị |
 | GET | `/api/quick-search/?q=` | Tìm nhanh Ctrl+K: mã phiếu, công trình (kèm số việc đang mở), nhân viên — theo quyền và phạm vi của người hỏi |
 | GET | `/api/buildings/<id>/activity/?year=` | Tổng hợp công trình: việc đang mở + dòng thời gian theo năm (`buildings` Xem) |
 | GET | `/api/system/host/` | CPU, RAM, dung lượng theo menu |

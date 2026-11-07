@@ -55,6 +55,8 @@ MODULE_ACTIONS = {
     'tasks': ['view', 'view_all', 'edit'],
     # Trợ lý tra cứu (nút trên header): chỉ có Xem — trợ lý không bao giờ ghi dữ liệu
     'data_assistant': ['view'],
+    # Thông báo đẩy (chuông → điện thoại / máy tính): Xem = được bật và nhận trên thiết bị của mình
+    'web_push': ['view'],
     'hr_overview': ['view'],
     'hr_employees': ['view', 'create', 'edit', 'delete'],
     'hr_attendance': ['view', 'create', 'edit', 'delete'],
@@ -108,6 +110,7 @@ def project_manager_permissions():
         'delete': False,
     }
     perms['tasks'] = {'view': True, 'view_all': False, 'edit': True}
+    perms['web_push'] = {'view': True}
     for module in ('resources_operation', 'resources_technical', 'resources_system', 'resources_system_config'):
         perms[module] = {
             'view': True,
@@ -187,6 +190,7 @@ def hr_permissions():
     perms['ot_review'] = {'view': True, 'edit': True}
     perms['ot_board'] = {'view': True, 'edit': True}
     perms['tasks'] = {'view': True, 'view_all': True, 'edit': False}
+    perms['web_push'] = {'view': True}
     perms['hr_kpi'] = {
         'view': True,
         'create': True,
@@ -222,6 +226,9 @@ TASKS_VIEW_ALL_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr', 'office', 's
 SYSTEM_SETTINGS_DEFAULT_ROLES = frozenset({'admin', 'manager'})
 # Trợ lý tra cứu (2026-10-29): admin, manager; vai trò khác bật trên tab Vai trò.
 DATA_ASSISTANT_DEFAULT_ROLES = frozenset({'admin', 'manager'})
+# Thông báo đẩy (2026-11-07): trước khi có ô này mọi người dùng web đều bật được → giữ nguyên,
+# trừ thủ kho (chuông không có việc) và kỹ thuật viên (không vào web).
+WEB_PUSH_DENIED_DEFAULT_ROLES = frozenset({'warehouse_keeper', 'technician'})
 OT_SETTINGS_DEFAULTS = {
     'admin': {'view': True, 'edit': True, 'edit_pay': True},
     'manager': {'view': True, 'edit': True, 'edit_pay': False},
@@ -240,6 +247,8 @@ def apply_permission_defaults(role_code, perms):
         perms['system_settings'] = {'view': allowed, 'edit': allowed}
     if isinstance(perms, dict) and perms and 'data_assistant' not in perms:
         perms['data_assistant'] = {'view': role_code in DATA_ASSISTANT_DEFAULT_ROLES}
+    if isinstance(perms, dict) and perms and 'web_push' not in perms:
+        perms['web_push'] = {'view': role_code not in WEB_PUSH_DENIED_DEFAULT_ROLES}
     # Cài đặt OT (2026-10-31): admin đủ quyền, manager sửa thông số, hr sửa hệ số lương.
     if isinstance(perms, dict) and perms and 'ot_settings' not in perms:
         perms['ot_settings'] = dict(OT_SETTINGS_DEFAULTS.get(role_code, {'view': False, 'edit': False, 'edit_pay': False}))

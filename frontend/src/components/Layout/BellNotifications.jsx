@@ -7,6 +7,7 @@ import {
   CalendarOutlined,
   FileDoneOutlined,
   InboxOutlined,
+  NotificationOutlined,
   ProjectOutlined,
   RightOutlined,
   ToolOutlined,
@@ -16,6 +17,8 @@ import { useNavigate } from 'react-router-dom'
 import useBellNotifications from '../../hooks/useBellNotifications'
 import { describeBellEvent, formatBellTime, groupBellEventsByDay } from '../../utils/bellMessages'
 import { CHART_SERIES, TONE } from '../../theme'
+import PushSettingsModal from './PushSettingsModal'
+import { hasPermission } from '../../utils/permissions'
 import './bellNotifications.css'
 
 const KIND_ICONS = {
@@ -112,7 +115,7 @@ function MaterialsPanel({ bell, onOpen }) {
   )
 }
 
-function BellPanel({ bell, openSeenId, onOpen }) {
+function BellPanel({ bell, openSeenId, onOpen, onPushSettings }) {
   if (bell.isWarehouse) return <MaterialsPanel bell={bell} onOpen={onOpen} />
   const { events, loaded } = bell
   const groups = groupBellEventsByDay(events)
@@ -148,7 +151,14 @@ function BellPanel({ bell, openSeenId, onOpen }) {
           ))
         )}
       </div>
-      <div className="bell-panel-foot">Sự cố, sửa chữa, bảo trì, hạng mục nhỏ, dự án · 7 ngày gần nhất</div>
+      <div className="bell-panel-foot">
+        <span>Sự cố, sửa chữa, bảo trì, hạng mục nhỏ, dự án · 7 ngày gần nhất</span>
+        {onPushSettings && (
+          <Button type="link" size="small" icon={<NotificationOutlined />} onClick={onPushSettings} className="bell-push-link">
+            Nhận trên điện thoại / máy tính
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
@@ -159,6 +169,9 @@ export default function BellNotifications({ user, isMobile }) {
   const [open, setOpen] = useState(false)
   // Mốc đã xem lúc mở bảng: dòng mới vẫn được đánh dấu trong lần mở này dù badge đã về 0.
   const [openSeenId, setOpenSeenId] = useState(0)
+  const [pushOpen, setPushOpen] = useState(false)
+  // Ô «Thông báo đẩy» trên ma trận Vai trò
+  const canPush = hasPermission(user, 'web_push', 'view')
 
   const handleOpenChange = (next) => {
     if (next) {
@@ -177,6 +190,7 @@ export default function BellNotifications({ user, isMobile }) {
   const hasUnread = badgeCount > 0
 
   return (
+    <>
     <Popover
       open={open}
       onOpenChange={handleOpenChange}
@@ -184,7 +198,14 @@ export default function BellNotifications({ user, isMobile }) {
       placement="bottomRight"
       arrow={false}
       overlayClassName={`bell-popover${isMobile ? ' is-mobile' : ''}`}
-      content={<BellPanel bell={bell} openSeenId={open ? openSeenId : bell.seenId} onOpen={goTo} />}
+      content={(
+        <BellPanel
+          bell={bell}
+          openSeenId={open ? openSeenId : bell.seenId}
+          onOpen={goTo}
+          onPushSettings={canPush ? () => { setOpen(false); setPushOpen(true) } : null}
+        />
+      )}
     >
       <Button
         type="text"
@@ -196,5 +217,7 @@ export default function BellNotifications({ user, isMobile }) {
         </Badge>
       </Button>
     </Popover>
+    {pushOpen && <PushSettingsModal open={pushOpen} onClose={() => setPushOpen(false)} />}
+    </>
   )
 }

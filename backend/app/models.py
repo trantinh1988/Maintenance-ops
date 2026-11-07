@@ -3216,6 +3216,67 @@ class BellEvent(models.Model):
         return f'{self.event_type} #{self.id} by {self.actor_name or "?"}'
 
 
+class WebPushSubscription(models.Model):
+    """Thiết bị nhận thông báo đẩy (Web Push) của chuông — một trình duyệt / ứng dụng cài từ trình duyệt.
+
+    Gửi qua services/web_push.py; bảng đọc qua `_tables_ready()` để worker chạy code mới
+    trước khi migrate không lỗi.
+    """
+
+    CATEGORY_MINE = 'mine'
+    CATEGORY_NEW = 'new'
+    CATEGORY_UPDATES = 'updates'
+    CATEGORY_CHOICES = [
+        (CATEGORY_MINE, 'Việc giao cho tôi'),
+        (CATEGORY_NEW, 'Phiếu mới / giao việc'),
+        (CATEGORY_UPDATES, 'Cập nhật của người phụ trách'),
+    ]
+    DEFAULT_CATEGORIES = [CATEGORY_MINE, CATEGORY_NEW]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='push_subscriptions')
+    endpoint = models.TextField()
+    endpoint_hash = models.CharField(max_length=64, unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=64)
+    categories = models.JSONField(default=list, blank=True)
+    label = models.CharField(max_length=200, blank=True, default='', help_text='Tên thiết bị / trình duyệt')
+    failures = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=255, blank=True, default='')
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'web_push_subscriptions'
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f'Push #{self.id} {self.user_id} {self.label}'
+
+
+class WebPushSettings(models.Model):
+    """Cài đặt thông báo đẩy (singleton pk=1) — Hệ thống → Cài đặt.
+
+    Ai được nhận = ô «Thông báo đẩy» (module `web_push`) trên ma trận Vai trò. Đọc qua
+    services/web_push.get_settings (có kiểm tra bảng).
+    """
+
+    enabled = models.BooleanField(default=True, help_text='Bật thông báo đẩy cho toàn hệ thống')
+    default_categories = models.JSONField(default=list, blank=True, help_text='Nhóm tin bật sẵn khi bật trên thiết bị mới')
+    contact = models.CharField(
+        max_length=200, blank=True, default='',
+        help_text='Email hoặc https:// liên hệ gửi kèm (VAPID subject) — Apple / Google dùng khi cần báo lỗi',
+    )
+    updated_by = models.CharField(max_length=150, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'web_push_settings'
+
+    def __str__(self):
+        return 'Cài đặt thông báo đẩy'
+
+
 # =====================================================
 # SYSTEM LOG – Ghi nhận log hệ thống (thao tác trên Task)
 # =====================================================

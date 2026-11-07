@@ -26,6 +26,9 @@ from rest_framework.response import Response
 from .auth_views import CustomTokenObtainPairView
 from .admin_activity_views import AdminActivityFeedView
 from .bell_views import BellFeedView
+from .push_views import (
+    PushConfigView, PushSubscriptionView, PushTestView, SystemPushDeviceView, SystemPushSettingsView,
+)
 from .views import (
     UserViewSet, RoleViewSet, DepartmentViewSet, OrganizationViewSet, BuildingViewSet, SystemTypeViewSet,
     EquipmentViewSet, MaintenanceScheduleViewSet, MaintenanceLogViewSet,
@@ -280,6 +283,11 @@ urlpatterns = [
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('admin-activity-feed/', AdminActivityFeedView.as_view(), name='admin-activity-feed'),
     path('bell-feed/', BellFeedView.as_view(), name='bell-feed'),
+    path('push/config/', PushConfigView.as_view(), name='push-config'),
+    path('push/subscription/', PushSubscriptionView.as_view(), name='push-subscription'),
+    path('push/test/', PushTestView.as_view(), name='push-test'),
+    path('system/push/', SystemPushSettingsView.as_view(), name='system-push'),
+    path('system/push/devices/<int:device_id>/', SystemPushDeviceView.as_view(), name='system-push-device'),
     path('dashboard/home/', DashboardView.as_view({'get': 'home'}), name='dashboard-home'),
     path('dashboard/overview/', DashboardView.as_view({'get': 'overview'}), name='dashboard-overview'),
     path(
