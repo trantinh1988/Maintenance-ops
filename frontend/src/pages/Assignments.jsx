@@ -19,6 +19,7 @@ import {
   Pagination,
   Tooltip,
   Grid,
+  Popconfirm,
 } from 'antd'
 import {
   PlusOutlined,
@@ -28,6 +29,8 @@ import {
   TeamOutlined,
   FilterOutlined,
   ReloadOutlined,
+  CheckOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
@@ -40,7 +43,7 @@ import { buildAssignmentsColumns } from './assignments/components/assignmentsTab
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
 import AssignmentDailyStaffingGrid from './assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from './assignments/components/staffingGridParts'
-import { DateTimeField, ExportMenu, FilterButton, FormDrawerFooter, FormSection, ReloadButton } from '../components/ui'
+import { BulkBar, DateTimeField, ExportMenu, FilterButton, FormDrawerFooter, FormSection, ReloadButton } from '../components/ui'
 import { BRAND, TONE } from '../theme'
 import ExportOptionsModal from './assignments/components/ExportOptionsModal'
 import {
@@ -116,6 +119,7 @@ import {
   MAINTENANCE_STEPS,
   maintenanceStepFromParts,
   maintenanceStepNote,
+  maintenanceListRow,
   fetchMaintenanceQueue,
   toMaintenanceQueueItem,
   toMaintenanceStepItem,
@@ -812,6 +816,31 @@ const Assignments = () => {
     } catch (error) {
       message.error('Lỗi khi xóa phân công')
     }
+  }
+
+  // Tab Danh sách: chọn nhiều dòng → Hoàn thành / Xóa hàng loạt
+  const [selectedListIds, setSelectedListIds] = useState([])
+  useEffect(() => {
+    // Danh sách đổi (trang, bộ lọc, tải lại) → bỏ dòng không còn trên trang
+    setSelectedListIds((prev) => {
+      const ids = new Set(assignments.map((a) => a.id))
+      const next = prev.filter((id) => ids.has(id))
+      return next.length === prev.length ? prev : next
+    })
+  }, [assignments])
+  const selectedCompletable = useMemo(() => {
+    const ids = new Set(selectedListIds)
+    return assignments.filter((a) => ids.has(a.id) && (a.status === 'in_progress' || a.status === 'active'))
+  }, [assignments, selectedListIds])
+
+  const handleBulkDelete = async () => {
+    const ids = [...selectedListIds]
+    const results = await Promise.allSettled(ids.map((id) => api.delete(`/personnel/tasks/${id}/`)))
+    const failed = results.filter((r) => r.status === 'rejected').length
+    if (failed) message.warning(`Đã xóa ${ids.length - failed}/${ids.length} phân công. ${failed} việc chưa xóa được.`)
+    else message.success(`Đã xóa ${ids.length} phân công`)
+    setSelectedListIds([])
+    fetchAssignments()
   }
 
   const handleStatusChange = async (id, newStatus) => {
@@ -2709,17 +2738,58 @@ const Assignments = () => {
         <Card
           className="fade-in glass assignments-table-card"
         >
+          <BulkBar count={selectedListIds.length} onClear={() => setSelectedListIds([])}>
+            {canEdit && (
+              <Popconfirm
+                title={`Xác nhận hoàn thành ${selectedCompletable.length} việc?`}
+                description={selectedCompletable.length < selectedListIds.length ? 'Chỉ việc chưa hoàn thành mới được cập nhật.' : undefined}
+                okText="Hoàn thành"
+                cancelText="Hủy"
+                disabled={!selectedCompletable.length}
+                onConfirm={async () => {
+                  await handleComplete(selectedCompletable)
+                  setSelectedListIds([])
+                }}
+              >
+                <Button size="small" icon={<CheckOutlined />} disabled={!selectedCompletable.length}>
+                  Hoàn thành ({selectedCompletable.length})
+                </Button>
+              </Popconfirm>
+            )}
+            {canDelete && (
+              <Popconfirm
+                title={`Xóa ${selectedListIds.length} phân công đã chọn?`}
+                okText="Xóa"
+                okButtonProps={{ danger: true }}
+                cancelText="Hủy"
+                onConfirm={handleBulkDelete}
+              >
+                <Button size="small" danger icon={<DeleteOutlined />}>Xóa</Button>
+              </Popconfirm>
+            )}
+          </BulkBar>
           <Table
-            className="dispatch-modern-table assignments-table"
+            className="dispatch-modern-table assignments-table mlist-table"
             columns={columns}
             dataSource={sortedAssignments}
             rowKey="id"
             loading={loading}
             size="middle"
             tableLayout="fixed"
+            rowSelection={canEdit || canDelete ? {
+              selectedRowKeys: selectedListIds,
+              onChange: (keys) => setSelectedListIds(keys),
+              columnWidth: 40,
+            } : undefined}
+            onRow={(record) => ({
+              onClick: (event) => {
+                if (event.target.closest('.ant-table-selection-column, button, a, .ant-dropdown, .ant-popover')) return
+                handleView(record)
+              },
+            })}
             rowClassName={(record) => {
               const status = record?.status === 'active' ? 'in_progress' : (record?.status || 'pending')
-              return `ant-table-row-status-${status}`
+              return `ant-table-row-status-${status} mlist-row${maintenanceListRow(record).overdue ? ' is-overdue' : ''}`
             }}
             locale={{
               emptyText: (
@@ -2762,7 +2832,7 @@ const Assignments = () => {
                 items_per_page: 'Dòng / trang',
               },
             }}
-            scroll={{ x: isMaintenancePage ? 1240 : 1100 }}
+            scroll={{ x: isMaintenancePage ? 1050 : 1100 }}
           />
         </Card>
       ) : (

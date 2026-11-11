@@ -375,3 +375,35 @@
   color: var(--app-text);
   font-weight: 600;
 }
+
+/* Tab Danh sách — Điều phối bảo trì: ô 2 dòng (chính + phụ), dòng quá ngày kết thúc, bấm dòng = Xem */
+.mlist-table .ant-table-tbody > tr.mlist-row { cursor: pointer; }
+.mlist-table .mlist-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+.mlist-table .mlist-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text);
+}
+.mlist-table strong.mlist-main { font-weight: 600; }
+.mlist-table .mlist-sub,
+.mlist-table .mlist-due {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text-secondary);
+}
+.mlist-table .mlist-due.is-danger { color: var(--app-danger); font-weight: 600; }
+.mlist-table .mlist-due.is-warning { color: var(--app-warning); font-weight: 600; }
+.mlist-table .mlist-due.is-success { color: var(--app-success); }
+.mlist-table .mlist-lead { color: var(--app-warning); font-size: 12px; }
+.mlist-table .ant-table-tbody > tr.mlist-row.is-overdue > td { background: var(--app-danger-soft); }
+.mlist-table .ant-table-tbody > tr.mlist-row.is-overdue:hover > td { background: var(--app-danger-soft-hover); }
+.assignments-table-card .ui-bulk-bar { margin-bottom: 12px; }

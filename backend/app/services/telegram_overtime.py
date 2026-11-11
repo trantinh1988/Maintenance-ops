@@ -1037,6 +1037,36 @@ def notify_started(token, session):
     return sent
 
 
+def notify_reviewers_photo(token, session, *, ended=False):
+    """Người duyệt OT (danh sách Người duyệt của Cài đặt OT) nhận giờ bắt đầu / kết thúc phiếu = lúc gửi ảnh
+    (2026-11-11), để biết nhân viên bắt đầu / xong lúc nào. Bỏ người duyệt đang là người phụ trách / thành viên
+    của chính phiếu (họ đã có bảng phiên). Lỗi gửi không ảnh hưởng phiên."""
+    members = list(session.members.select_related('user').order_by('id'))
+    inside = set(ot.task_subject_ids(session.lead)) | {m.user_id for m in members}
+    people = [person for person in _reviewer_chats() if not set(ot.task_subject_ids(person)) & inside]
+    if not people:
+        return 0
+    head = f'{ot.source_label(session)} · {session.work_date:%d/%m}'
+    lead = f'Phụ trách: {_name(session.lead)}'
+    if not ended:
+        names = ', '.join(_name(m.user) for m in members if not m.left_at)
+        text = (f'🟢 Bắt đầu OT — {head}\n'
+                f'Giờ bắt đầu (ảnh): {_hm(session.started_at)} · {lead}\n'
+                f'Người làm ({len(members)}): {names or "—"}')
+        detail = f'báo người duyệt bắt đầu phiếu #{session.id}'
+    else:
+        lines = [f'🏁 Kết thúc OT — {head}',
+                 f'{_hm(session.started_at)} → {_hm(session.ended_at)} (ảnh xong việc) · {lead}']
+        if session.status == OvertimeSession.STATUS_CANCELLED:
+            lines.append(f'Phiếu hủy: {session.cancel_reason or "không có giờ OT"}.')
+        else:
+            lines += [_member_line(m, closed=True) for m in members]
+            lines.append('Duyệt ở Nhân sự → Duyệt OT sau khi nhân viên xác nhận giờ.')
+        text = '\n'.join(lines)
+        detail = f'báo người duyệt kết thúc phiếu #{session.id}'
+    return _notify_people(token, people, text, session, detail)
+
+
 def _presence_action(token, user, chat_id, message, member_id):
     member = OvertimeSessionMember.objects.select_related('session').filter(pk=member_id).first()
     if member is None or member.user_id not in ot.task_subject_ids(user):
@@ -1298,6 +1328,10 @@ def handle_photo_message(row, message):
     remember_panel(session.id, chat_id, state.get('message_id'))
     if state['mode'] == 'start_photo':
         notify_started(token, session)
+    try:
+        notify_reviewers_photo(token, session, ended=state['mode'] == 'end_photo')
+    except Exception:
+        logger.warning('telegram ot reviewer notice failed', exc_info=True)
     if session.status == OvertimeSession.STATUS_CANCELLED and session.cancel_reason:
         _send(token, chat_id, f'ℹ️ {session.cancel_reason}: phiếu OT hủy, không cần xác nhận.')
     send_confirmations(token, session)

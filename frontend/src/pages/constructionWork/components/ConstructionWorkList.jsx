@@ -12,8 +12,8 @@ import {
   CheckOutlined,
   PlayCircleOutlined,
   SafetyCertificateOutlined,
-  PaperClipOutlined,
 } from '@ant-design/icons'
+import WorkDocumentsButton from './WorkDocumentsButton'
 import dayjs from 'dayjs'
 import {
   collectEmployeeNames,
@@ -75,20 +75,7 @@ const ConstructionWorkList = ({
         ellipsis: true,
         render: (text, record) => (
           <span style={CELL_STYLE}>
-            {record.file_count > 0 && (
-              <Tooltip title="Tài liệu đính kèm">
-                <Button
-                  type="link"
-                  size="small"
-                  icon={<PaperClipOutlined />}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onOpenDocuments?.(record)
-                  }}
-                  style={{ padding: 0, height: 'auto', flexShrink: 0 }}
-                />
-              </Tooltip>
-            )}
+            <WorkDocumentsButton work={record} onShowAll={onOpenDocuments} />
             <Tooltip title={text || '-'}>
               <span className="construction-work-cell-ellipsis" style={{ fontWeight: 600 }}>
                 {text || '-'}

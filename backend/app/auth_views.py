@@ -2,10 +2,12 @@
 Custom Authentication Views
 """
 from rest_framework_simplejwt.views import TokenObtainPairView
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
 from rest_framework.exceptions import APIException, AuthenticationFailed
 import logging
 from django.core.cache import cache
@@ -48,11 +50,28 @@ def clear_login_failures(username):
         pass
 
 
-class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+def _truthy(value):
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+class CustomTokenObtainPairSerializer(TokenObtainSerializer):
+    """Đăng nhập: cấp token theo «Duy trì đăng nhập» (`remember`) — services/auth_sessions.py."""
     # Cùng một câu cho sai mật khẩu, tài khoản ngừng, nghỉ việc: không lộ tài khoản nào tồn tại.
     default_error_messages = {
         'no_active_account': 'Tài khoản đăng nhập không hợp lệ',
     }
+
+    def validate(self, attrs):
+        from app.services.auth_sessions import issue_tokens
+        from app.services.password_reset import must_change
+
+        super().validate(attrs)  # authenticate → self.user (ModelBackend, rồi mật khẩu tạm)
+        remember = _truthy(self.initial_data.get('remember'))
+        need_change = must_change(self.user)
+        data = issue_tokens(self.user, remember=remember, must_change=need_change)
+        data['remember'] = remember
+        data['must_change_password'] = need_change
+        return data
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
@@ -167,3 +186,70 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         else:
             ip = request.META.get('REMOTE_ADDR')
         return ip
+
+
+def _client_ip(request):
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR') or ''
+
+
+class SessionRefreshView(APIView):
+    """
+    POST /api/auth/refresh/ {refresh} → {access, refresh}. Giữ thời hạn của phiên
+    (Duy trì đăng nhập / không), chặn tài khoản ngừng, mật khẩu đã đổi, token đã thu hồi.
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from app.services.auth_sessions import SessionExpired, rotate_refresh
+
+        raw = str(request.data.get('refresh') or '')
+        if not raw:
+            return Response({'detail': 'Thiếu refresh token', 'code': 'token_not_valid'},
+                            status=status.HTTP_401_UNAUTHORIZED)
+        try:
+            return Response(rotate_refresh(raw))
+        except SessionExpired as exc:
+            return Response({'detail': str(exc) or 'Phiên đăng nhập đã hết hạn', 'code': 'token_not_valid'},
+                            status=status.HTTP_401_UNAUTHORIZED)
+
+
+class LogoutView(APIView):
+    """POST /api/auth/logout/ {refresh} — thu hồi refresh token của thiết bị này."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from app.services.auth_sessions import revoke_refresh
+
+        raw = str(request.data.get('refresh') or '')
+        if raw:
+            revoke_refresh(raw)
+        return Response({'detail': 'Đã đăng xuất'})
+
+
+class ForgotPasswordView(APIView):
+    """
+    POST /api/auth/forgot-password/ {phone}. Luôn trả cùng một câu (không lộ số nào có tài khoản);
+    gửi mật khẩu tạm qua Telegram — services/password_reset.py.
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'password_reset'
+
+    def post(self, request):
+        from app.services.password_reset import GENERIC_REPLY, normalize_phone, request_reset
+
+        phone = str(request.data.get('phone') or '')
+        if not normalize_phone(phone):
+            return Response({'detail': 'Số điện thoại không hợp lệ.', 'code': 'invalid_phone'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            request_reset(phone, _client_ip(request))
+        except Exception:
+            logger.exception('Quên mật khẩu lỗi')
+        return Response({'detail': GENERIC_REPLY})

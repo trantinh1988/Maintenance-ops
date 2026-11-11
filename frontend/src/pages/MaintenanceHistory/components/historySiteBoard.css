@@ -1,0 +1,103 @@
+/* Lịch sử bảo trì dạng ma trận — phần riêng trên bố cục msb-* (maintenanceSiteBoard.css). Màu qua --app-* / --msb-tone */
+
+.hsb-list-row {
+  display: flex;
+  gap: 8px;
+}
+
+.msb-site.hsb-overview-item {
+  flex: none;
+  gap: 8px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.msb-site.hsb-overview-item .anticon {
+  color: var(--app-primary);
+}
+
+.msb-site-status.hsb-status {
+  font-weight: 600;
+  color: var(--msb-tone);
+}
+
+.hsb-contract {
+  min-width: 220px;
+}
+
+.hsb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hsb-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hsb-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  background: var(--msb-tone-bg);
+  border-left: 3px solid var(--msb-tone);
+  border-radius: 6px;
+}
+
+.hsb-stat .anticon,
+.hsb-stat strong {
+  color: var(--msb-tone);
+}
+
+.hsb-sys-count {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.msb-matrix tr.hsb-row-late .msb-sys-col {
+  box-shadow: inset 3px 0 0 var(--app-danger);
+}
+
+.hsb-days {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--msb-tone);
+}
+
+.msb-legend.hsb-legend {
+  padding: 0;
+  border-top: 0;
+}
+
+/* Tổng quan năm khi chưa chọn công trình (HistoryOverview) */
+.history-ov {
+  padding: 16px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+
+.history-ov-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.history-ov-note {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .hsb-contract {
+    min-width: 0;
+    width: 100%;
+  }
+}

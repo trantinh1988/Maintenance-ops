@@ -112,6 +112,9 @@ export const LEAVE_TYPE_LABEL = {
   AFTERNOON: 'Nghỉ chiều',
   FULL_DAY: 'Cả ngày',
   MULTI_DAY: 'Nhiều ngày',
+  COMP: 'Nghỉ bù',
+  COMP_MORNING: 'Nghỉ bù sáng',
+  COMP_AFTERNOON: 'Nghỉ bù chiều',
 }
 
 /** Tổng người nghỉ phép hôm nay (cả ngày + nửa buổi) theo bảng chấm công */

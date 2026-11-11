@@ -9,7 +9,8 @@ const WARNING_TIME = 30 * 60 * 1000 // 30 phút trước khi logout (để hiể
 const useAutoLogout = () => {
   const navigate = useNavigate()
   const logout = useAuthStore((state) => state.logout)
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  // «Duy trì đăng nhập»: không tự đăng xuất khi không thao tác (hạn phiên do refresh token quyết định).
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated && !state.remember)
   const timeoutRef = useRef(null)
   const warningTimeoutRef = useRef(null)
   const warningShownRef = useRef(false)
@@ -33,7 +34,7 @@ const useAutoLogout = () => {
 
     // Set warning timer (7.5 tiếng - 30 phút trước khi logout)
     warningTimeoutRef.current = setTimeout(() => {
-      const currentAuth = useAuthStore.getState().isAuthenticated
+      const currentAuth = useAuthStore.getState().isAuthenticated && !useAuthStore.getState().remember
       if (currentAuth && !warningShownRef.current) {
         warningShownRef.current = true
         message.warning('Bạn sẽ bị đăng xuất sau 30 phút nữa do không có hoạt động', 5)
@@ -42,7 +43,7 @@ const useAutoLogout = () => {
 
     // Set logout timer (8 tiếng)
     timeoutRef.current = setTimeout(() => {
-      const currentAuth = useAuthStore.getState().isAuthenticated
+      const currentAuth = useAuthStore.getState().isAuthenticated && !useAuthStore.getState().remember
       if (currentAuth) {
         message.error('Phiên đăng nhập đã hết hạn do không có hoạt động. Vui lòng đăng nhập lại.')
         logout()

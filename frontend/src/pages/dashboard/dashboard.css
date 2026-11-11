@@ -1210,6 +1210,20 @@
   background: var(--app-warning);
 }
 
+/* Phiếu OT chưa thành giờ đã duyệt: chưa bắt đầu / chờ duyệt = nét đứt, đang OT = đặc */
+.dash-tl-ot.is-planned,
+.dash-tl-ot.is-pending,
+.dash-tl-ot.is-confirm,
+.dash-tl-ot.is-review {
+  background: transparent;
+  border-top: 3px dashed var(--app-warning);
+  height: 0;
+}
+
+.dash-tl-ot.is-review {
+  border-top-color: var(--app-danger);
+}
+
 .dash-tl-row.is-conflict .dash-tl-name-main {
   color: var(--app-danger);
 }
@@ -1279,6 +1293,7 @@
 
 .dash-tl-legend i.is-done { opacity: 0.55; }
 .dash-tl-legend i.is-ot { height: 3px; border: 0; background: var(--app-warning); }
+.dash-tl-legend i.is-ot-wait { height: 0; border: 0; border-top: 3px dashed var(--app-warning); background: transparent; }
 
 .dash-tl-names {
   max-height: 260px;

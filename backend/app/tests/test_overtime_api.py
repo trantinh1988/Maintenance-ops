@@ -486,11 +486,11 @@ class OvertimeReviewApiTests(OvertimeApiBase):
         self.assertEqual(worker['comp']['pool'], 540)
 
     def test_comp_off_cells_drive_conversion(self):
-        """B / BS / BC trên bảng chấm công → giờ ca (7,5h / 3,5h / 4h) ÷ 1,5 = 5h / 2,33h / 2,67h từ quỹ OT ngày
-        thường (OT trước dùng trước); vượt quỹ bị chặn; chỉ người có OT mới có quỹ."""
+        """B / BS / BC trên bảng chấm công → giờ ca (7,5h / 3,5h / 4h) ÷ 1,5 = 5h / 2,33h / 2,67h, CHỈ lấy OT ngày
+        làm việc liền trước (2026-11-11): OT 27/10 nuôi nghỉ bù 28/10; 29, 30/10 không có OT hôm trước → bị chặn."""
         cells = self._comp_setup()
         data = self._as(self.manager).get('/api/hr/timesheets/comp-days/', {'year': 2026, 'month': 10}).data
-        self.assertEqual(data['employees'], {str(self.worker.id): {'pool': 540, 'left': 540, 'taken': 0}})
+        self.assertEqual(data['available'], {str(self.worker.id): {'28': 540}})
         self.assertEqual(data['needs']['28'], {'COMP': 300, 'COMP_MORNING': 140, 'COMP_AFTERNOON': 160})
         self.assertNotIn('25', data['needs'], 'Chủ nhật không nghỉ bù')
         url = '/api/hr/timesheets/bulk_update/'
@@ -498,21 +498,63 @@ class OvertimeReviewApiTests(OvertimeApiBase):
             {'id': cells[0].id, 'status': 'COMP'}, {'id': cells[1].id, 'status': 'COMP_MORNING'},
             {'id': cells[2].id, 'status': 'COMP_AFTERNOON'},
         ]}, format='json')
-        self.assertEqual(len(response.data['updated']), 2)
-        self.assertEqual(len(response.data['errors']), 1)  # 5h + 2,33h = 7,33h; ô BC cần thêm 2,67h > quỹ 9h
+        self.assertEqual(len(response.data['updated']), 1)
+        self.assertEqual(len(response.data['errors']), 2)  # 29, 30/10: ngày hôm trước không có OT
         worker = self._worker_totals()
         totals = worker['totals']
-        self.assertEqual((totals['comp_days'], totals['comp_used']), (1.5, 440))
-        self.assertEqual(totals['left_weekday'], 100)
+        self.assertEqual((totals['comp_days'], totals['comp_used']), (1, 300))
+        self.assertEqual(totals['left_weekday'], 240, 'OT thừa của 27/10 giữ là OT, không dồn sang ngày sau')
         self.assertEqual(totals['ot'], totals['comp_used'] + totals['left_weekday'] + totals['left_rest_day']
                          + totals['left_holiday'])
         first = next(row for row in worker['rows'] if row['start'] == '17:00')
         self.assertEqual(first['conversion']['comp_used'], 240, 'OT trước dùng trước')
 
-        # Người không có OT không có quỹ → không ghi được B
+        # Người không có OT không ghi được B
         from app.models import Timesheet
         other = Timesheet.objects.create(employee=self.lead, year=2026, month=10, day=28, status='FULL')
         response = self._as(self.manager).post(url, {'updates': [{'id': other.id, 'status': 'COMP'}]}, format='json')
+        self.assertEqual(len(response.data['errors']), 1)
+
+    def test_comp_off_takes_only_previous_working_day(self):
+        """Ảnh người dùng 2026-11-11: OT 9/11 8,25h, OT 10/11 7,75h, nghỉ bù B 10/11 + B 11/11 (cần 5h mỗi ô) →
+        B 10/11 lấy OT 9/11 (còn 3,25h), B 11/11 lấy OT 10/11 (còn 2,75h) — không khấu trừ OT 9/11 cho 11/11.
+        OT tối Thứ Bảy 7/11 không quy đổi được (Chủ nhật 8/11 không có giờ hành chính; Thứ Hai 9/11 lấy OT Chủ nhật
+        — không có) → tính OT."""
+        from datetime import time
+        from app.models import OvertimePayRate, Timesheet
+        from app.services import ot_policy
+
+        OvertimePayRate.objects.create(effective_from=date(2026, 1, 1), weekday_rate=1.5, rest_day_rate=2,
+                                       convert_enabled=True, convert_threshold_minutes=450)
+        ot_policy.clear_cache()
+        self.addCleanup(ot_policy.clear_cache)
+        for source_id, day, start, end, hours in ((11, 7, time(16), time(19), 3), (12, 9, time(19, 45), time(4), 8.25),
+                                                  (13, 10, time(20), time(3, 45), 7.75)):
+            OvertimeRecord.objects.create(
+                employee=self.worker, work_date=date(2026, 11, day), ot_start_time=start, ot_end_time=end,
+                ot_hours=hours, source_type=OvertimeRecord.SourceType.REPAIR, source_id=source_id, note='Lịch',
+            )
+        data = self._as(self.manager).get('/api/hr/timesheets/comp-days/', {'year': 2026, 'month': 11}).data
+        self.assertEqual(data['available'][str(self.worker.id)], {'10': 495, '11': 465})
+        for day in (10, 11):
+            Timesheet.objects.create(employee=self.worker, year=2026, month=11, day=day, status='COMP')
+        board = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 11}).data
+        worker = {row['employee_id']: row for row in board['employees']}[self.worker.id]
+        by_day = {row['work_date']: row for row in worker['rows']}
+        self.assertEqual(by_day['2026-11-09']['conversion']['comp_used'], 300)
+        self.assertEqual(by_day['2026-11-09']['conversion']['left']['weekday'], 195)
+        self.assertEqual([item['day'] for item in by_day['2026-11-09']['comp_off']], ['2026-11-10'])
+        self.assertEqual(by_day['2026-11-10']['conversion']['comp_used'], 300)
+        self.assertEqual(by_day['2026-11-10']['conversion']['left']['weekday'], 165)
+        self.assertEqual([item['day'] for item in by_day['2026-11-10']['comp_off']], ['2026-11-11'])
+        self.assertEqual(by_day['2026-11-07']['conversion']['comp_used'], 0)
+        self.assertEqual(by_day['2026-11-07']['conversion']['left']['weekday'], 180, 'OT Thứ Bảy giữ nguyên là OT')
+        self.assertEqual(worker['totals']['comp_days'], 2)
+
+        # B ngày 12/11 không có OT 11/11 → chặn (không lấy phần thừa của 9/11, 10/11)
+        cell = Timesheet.objects.create(employee=self.worker, year=2026, month=11, day=12, status='FULL')
+        response = self._as(self.manager).post('/api/hr/timesheets/bulk_update/', {'updates': [
+            {'id': cell.id, 'status': 'COMP_MORNING'}]}, format='json')
         self.assertEqual(len(response.data['errors']), 1)
 
     def test_comp_switch_turned_on_mid_month_covers_whole_month(self):
@@ -530,18 +572,18 @@ class OvertimeReviewApiTests(OvertimeApiBase):
             ot_hours=3.5, source_type=OvertimeRecord.SourceType.REPAIR, source_id=5, note='Lịch',
         )
         data = self._as(self.manager).get('/api/hr/timesheets/comp-days/', {'year': 2026, 'month': 10}).data
-        self.assertEqual(data['employees'][str(self.worker.id)]['pool'], 210)
+        self.assertEqual(data['available'][str(self.worker.id)], {'3': 210})
 
-        # Ghi BS ngày 20/10 → dòng OT 2/10 bị trừ 3,5h ÷ 1,5 = 2,33h (còn 1,17h) và ghi rõ nghỉ bù cho ngày nào
+        # Ghi BS ngày 3/10 → dòng OT 2/10 bị trừ 3,5h ÷ 1,5 = 2,33h (còn 1,17h) và ghi rõ nghỉ bù cho ngày nào
         from app.models import Timesheet
-        Timesheet.objects.create(employee=self.worker, year=2026, month=10, day=20, status='COMP_MORNING')
+        Timesheet.objects.create(employee=self.worker, year=2026, month=10, day=3, status='COMP_MORNING')
         board = self._as(self.viewer).get('/api/hr/overtime/board/', {'year': 2026, 'month': 10}).data
         worker = {row['employee_id']: row for row in board['employees']}[self.worker.id]
         row = next(item for item in worker['rows'] if item['work_date'] == '2026-10-02')
         self.assertEqual(row['conversion']['left']['weekday'], 70)
-        self.assertEqual(row['comp_off'], [{'day': '2026-10-20', 'code': 'BS', 'cell_days': 0.5, 'need': 140, 'minutes': 140,
+        self.assertEqual(row['comp_off'], [{'day': '2026-10-03', 'code': 'BS', 'cell_days': 0.5, 'need': 140, 'minutes': 140,
                                             'days': 0.5, 'shift_label': 'ca sáng 08:00–11:30', 'shift_minutes': 210}])
-        self.assertIn('Nghỉ bù BS 20/10 (ca sáng 08:00–11:30 = 3,5h): 3,5h ÷ 1,5 = 2,33h OT. '
+        self.assertIn('Nghỉ bù BS 03/10 (ca sáng 08:00–11:30 = 3,5h): 3,5h ÷ 1,5 = 2,33h OT. '
                       'Còn lại: 3,5h − 2,33h = 1,17h × hệ số 1,5', row['conversion']['note'])
         self.assertEqual(worker['comp']['cells'][0]['sources'], ['2026-10-02'])
         self.assertEqual(worker['totals']['comp_days'], 0.5)

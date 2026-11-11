@@ -150,7 +150,8 @@ export default function PushSettingsCard({ canEdit }) {
       ) : draft && (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Paragraph type="secondary" style={{ margin: 0 }}>
-            Tin của chuông (giao việc, phiếu mới, cập nhật của người phụ trách) hiện trên màn hình điện thoại / máy tính,
+            Tin của chuông (giao việc, phiếu mới, hoàn thành công việc, cập nhật của người phụ trách) của sự cố, sửa chữa,
+            bảo trì, hạng mục nhỏ, dự án hiện trên màn hình điện thoại / máy tính,
             kể cả khi đã đóng ứng dụng. Mỗi người tự bật trên thiết bị của mình ở chân bảng chuông.
           </Paragraph>
 
@@ -171,9 +172,13 @@ export default function PushSettingsCard({ canEdit }) {
             <Text type="secondary" style={{ fontSize: 12 }}>
               Theo ô «Thông báo đẩy» của từng vai trò ở{' '}
               <Link to="/users?tab=roles">Quản trị viên → Vai trò</Link>. Mỗi người chỉ nhận tin của những mục vai trò đó được Xem.
+              Vai trò giới hạn (kỹ thuật viên, QL dự án) và vai trò không có «Xem tất cả» của Bảng công việc
+              chỉ nhận việc giao cho chính người đó.
             </Text>
             <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {allowedRoles.map((r) => <StatusTag key={r.code} tone="success">{r.name}</StatusTag>)}
+              {allowedRoles.map((r) => (
+                <StatusTag key={r.code} tone="success">{r.only_mine ? `${r.name}: việc của mình` : r.name}</StatusTag>
+              ))}
               {deniedRoles.map((r) => <StatusTag key={r.code} tone="neutral">{r.name}: không</StatusTag>)}
             </div>
           </div>

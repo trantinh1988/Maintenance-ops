@@ -29,7 +29,7 @@ export const ROUNDING_OPTIONS = [
 export const OT_SOURCES = {
   A: { label: 'Có kế hoạch', desc: 'lập trước bằng ô Tăng ca trên lưới phân công; được duyệt sẵn.' },
   B1: { label: 'Xử lý ngay ngoài giờ', desc: 'sự cố / sửa chữa chọn «Xử lý ngay» khi đang ngoài giờ hành chính; duyệt sau.' },
-  B2: { label: 'Làm lố giờ', desc: 'việc đang dở cuối ngày, người phụ trách bấm «Cần ở lại»; sự cố duyệt sau, loại khác chờ duyệt.' },
+  B2: { label: 'Làm ngoài giờ', desc: 'việc đang dở cuối ngày, người phụ trách bấm «Cần ở lại»; sự cố duyệt sau, loại khác chờ duyệt.' },
   B3: { label: 'Quản lý yêu cầu', desc: 'quản lý bấm «Yêu cầu tăng ca» trên chi tiết việc; được duyệt sẵn.' },
 }
 

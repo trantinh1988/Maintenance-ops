@@ -98,7 +98,7 @@ const HrOverviewPage = () => {
       icon: <CalendarOutlined />,
       hint: monthMode
         ? `Tổng ${fmtNum(att.leave_days_total)} ngày phép trong kỳ đã qua`
-        : `${att.leave ?? 0} cả ngày · ${(att.leave_morning ?? 0) + (att.leave_afternoon ?? 0)} nửa buổi${att.absent ? ` · ${att.absent} vắng` : ''}`,
+        : `${att.leave ?? 0} cả ngày · ${(att.leave_morning ?? 0) + (att.leave_afternoon ?? 0)} nửa buổi${att.comp_off ? ` · ${att.comp_off} nghỉ bù` : ''}${att.absent ? ` · ${att.absent} vắng` : ''}`,
       go: () => go(PATHS.leave),
     },
     {

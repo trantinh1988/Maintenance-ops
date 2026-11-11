@@ -230,6 +230,7 @@ function buildSingleWorkSections(work, users, { includeDailyDetail = false } = {
         ['Thời gian', formatDateLines(work.start_date, work.end_date, ' → ')],
         ['Người phụ trách', work.leader_name || '-'],
         ['Trạng thái', getConstructionStatusLabel(work.status)],
+        ['Người tạo', work.created_by_name || '-'],
       ],
     },
     {

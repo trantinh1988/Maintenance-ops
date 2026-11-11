@@ -1,7 +1,8 @@
 import React from 'react'
 import { Select, Tag, Tooltip } from 'antd'
-import { RowActions } from '../../../components/ui'
-import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons'
+import { RowActions, StatusTag } from '../../../components/ui'
+import { MAINTENANCE_STEPS, maintenanceListRow } from '../maintenanceQueueModel'
+import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined, StarFilled, TeamOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
 const ELLIPSIS_STYLE = {
@@ -205,165 +206,146 @@ export const buildAssignmentsColumns = ({
     ),
   }
 
-  const renderDateRangeCell = (_, record) => {
-    const start =
-      record.execution_date && dayjs(record.execution_date).isValid()
-        ? dayjs(record.execution_date).format(DATE_TIME_FMT)
-        : null
-    const end =
-      record.end_date && dayjs(record.end_date).isValid()
-        ? dayjs(record.end_date).format(DATE_TIME_FMT)
-        : null
+  // --- Tab Danh sách của Điều phối bảo trì: việc gì → khi nào → bước → ai → thao tác ---
+  // Bước / hạn / nhân sự cùng luật hàng đợi (maintenanceListRow); bấm dòng = Xem chi tiết.
+  const today = dayjs().startOf('day')
+  const rowInfo = (record) => maintenanceListRow(record, today)
+  const fmtDate = (v) => (v && dayjs(v).isValid() ? dayjs(v) : null)
 
-    if (!start && !end) {
-      return <span style={{ color: '#999' }}>-</span>
-    }
-
-    const tooltip = [start, end].filter(Boolean).join(' → ')
-
-    return (
-      <Tooltip title={tooltip}>
-        <div className="assignments-date-range">
-          {start ? <div>{start}</div> : null}
-          {end ? <div>{end}</div> : null}
-        </div>
-      </Tooltip>
-    )
-  }
-
-  const renderActionButtons = (record, { completeDescription } = {}) => {
-    const canComplete =
-      canEdit && (record.status === 'in_progress' || record.status === 'active')
-    return (
-      <RowActions
-        max={4}
-        actions={[
-          { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => handleView(record) },
-          {
-            key: 'complete',
-            label: 'Hoàn thành',
-            icon: <CheckOutlined />,
-            tone: 'success',
-            hidden: !canComplete,
-            confirm: 'Xác nhận hoàn thành?',
-            description: completeDescription,
-            onClick: () => handleComplete?.(record),
-          },
-          { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },
-          {
-            key: 'delete',
-            label: 'Xóa',
-            icon: <DeleteOutlined />,
-            danger: true,
-            hidden: !canDelete,
-            confirm: 'Xóa phân công này?',
-            onClick: () => handleDelete(record.id),
-          },
-        ]}
-      />
-    )
-  }
-
-  // --- Cột trang Công việc bảo trì: width cố định, cột Thời gian 2 dòng ---
   const maintenanceColumns = [
     {
-      title: 'STT',
-      key: 'stt',
-      width: 52,
-      align: 'center',
-      fixed: 'left',
-      render: (_, __, index) => (tableCurrent - 1) * tablePageSize + index + 1,
+      title: 'Công trình',
+      key: 'building_name',
+      width: 220,
+      render: (_, record) => {
+        const zone = resolveZoneName(record, buildings, buildingsTree)
+        return (
+          <div className="mlist-cell">
+            <Tooltip title={record.building_name || null}>
+              <strong className="mlist-main">{record.building_name || '—'}</strong>
+            </Tooltip>
+            {zone && zone !== '-' && <span className="mlist-sub">{zone}</span>}
+          </div>
+        )
+      },
+    },
+    {
+      title: 'Hệ thống · Đợt',
+      key: 'system_dot',
+      width: 180,
+      render: (_, record) => (
+        <div className="mlist-cell">
+          <Tooltip title={record.system_type_name || null}>
+            <span className="mlist-main">{record.system_type_name || '—'}</span>
+          </Tooltip>
+          {record.so_thu_tu_dot ? <span className="mlist-sub">Đợt {record.so_thu_tu_dot}</span> : null}
+        </div>
+      ),
     },
     {
       title: 'Thời gian',
       key: 'date_range',
-      width: 132,
-      className: 'assignments-col-date',
+      width: 160,
       sorter: true,
       sortOrder: sortState.field === 'date_range' || sortState.field === 'execution_date' ? sortState.order : null,
-      render: renderDateRangeCell,
-    },
-    {
-      title: 'Người phụ trách',
-      dataIndex: 'leader_name',
-      key: 'leader_name',
-      width: 130,
-      ellipsis: true,
-      render: (text) => renderEllipsisCell(text),
-    },
-    {
-      title: 'Nhân viên',
-      key: 'assignments',
-      width: 110,
-      ellipsis: true,
       render: (_, record) => {
-        const userNames = (record.assignments || [])
-          .map((a) => a.user_name)
-          .filter(Boolean)
-        if (userNames.length === 0) {
-          return <span style={{ color: '#999' }}>-</span>
-        }
-        const full = userNames.join(', ')
-        const label = userNames.length === 1 ? userNames[0] : `${userNames.length} người`
+        const start = fmtDate(record.execution_date)
+        const end = fmtDate(record.end_date)
+        const { due } = rowInfo(record)
+        if (!start && !end) return <span className="mlist-sub">—</span>
+        const range = start && end && !end.isSame(start, 'day')
+          ? `${start.format('DD/MM')} → ${end.format('DD/MM/YYYY')}`
+          : (start || end).format('DD/MM/YYYY')
+        const full = [start?.format('DD/MM/YYYY HH:mm'), end?.format('DD/MM/YYYY HH:mm')].filter(Boolean).join(' → ')
         return (
-          <Tooltip title={full}>
-            <span style={ELLIPSIS_STYLE}>{label}</span>
+          <div className="mlist-cell">
+            <Tooltip title={full}><span className="mlist-main">{range}</span></Tooltip>
+            {due && due.tone !== 'neutral' ? (
+              <Tooltip title={due.title || null}>
+                <span className={`mlist-due is-${due.tone}`}>{due.text}</span>
+              </Tooltip>
+            ) : due ? <span className="mlist-sub">{due.text}</span> : null}
+          </div>
+        )
+      },
+    },
+    {
+      title: 'Bước',
+      key: 'step',
+      width: 150,
+      render: (_, record) => {
+        const info = rowInfo(record)
+        const tag = <StatusTag tone={info.stepTone} style={{ margin: 0 }}>{info.stepLabel}</StatusTag>
+        return (
+          <div className="mlist-cell">
+            {info.stepNote ? <Tooltip title={info.stepNote}>{tag}</Tooltip> : tag}
+            {info.overdue && <span className="mlist-sub">{MAINTENANCE_STEPS[info.step]}</span>}
+          </div>
+        )
+      },
+    },
+    {
+      title: 'Nhân sự',
+      key: 'people',
+      width: 200,
+      render: (_, record) => {
+        const info = rowInfo(record)
+        const all = [info.leader ? `Phụ trách: ${info.leader}` : null, info.staff.length ? `Thực hiện: ${info.staff.join(', ')}` : null]
+          .filter(Boolean).join('\n')
+        return (
+          <Tooltip title={all ? <span style={{ whiteSpace: 'pre-line' }}>{all}</span> : null}>
+            <div className="mlist-cell">
+              <span className="mlist-main">
+                {info.leader ? <><StarFilled className="mlist-lead" /> {info.leader}</> : <span className="mlist-sub">Chưa có phụ trách</span>}
+              </span>
+              {info.noStaff ? (
+                <span className="mlist-due is-warning">Chưa có nhân sự</span>
+              ) : info.others.length ? (
+                <span className="mlist-sub">+{info.others.length} người thực hiện</span>
+              ) : null}
+            </div>
           </Tooltip>
         )
       },
     },
     {
-      title: 'Khu vực',
-      key: 'zone',
-      width: 100,
-      ellipsis: true,
-      render: (_, record) => renderEllipsisCell(resolveZoneName(record, buildings, buildingsTree)),
-    },
-    {
-      title: 'Công trình',
-      dataIndex: 'building_name',
-      key: 'building_name',
-      width: 150,
-      ellipsis: true,
-      render: (text) => renderEllipsisCell(text),
-    },
-    {
-      title: 'Hệ thống',
-      dataIndex: 'system_type_name',
-      key: 'system_type_name',
-      width: 120,
-      ellipsis: true,
-      render: (name) => renderEllipsisCell(name),
-    },
-    {
-      title: 'Đợt',
-      dataIndex: 'so_thu_tu_dot',
-      key: 'so_thu_tu_dot',
-      width: 72,
-      align: 'center',
-      render: (dot) => (dot ? `Đợt ${dot}` : '-'),
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      key: 'status',
-      width: 118,
-      render: (status, record) => (
-        <Tag color={getStatusColor?.(status) || 'default'} style={{ margin: 0 }}>
-          {getStatusLabel(status, record.work_type)}
-        </Tag>
-      ),
-    },
-    {
       title: 'Thao tác',
       key: 'action',
-      width: 140,
+      width: 96,
       fixed: 'right',
       align: 'right',
-      render: (_, record) =>
-        renderActionButtons(record, {
-          completeDescription: 'Đánh dấu công việc bảo trì này là hoàn thành?',
-        }),
+      render: (_, record) => {
+        const info = rowInfo(record)
+        const complete = {
+          key: 'complete',
+          label: 'Hoàn thành',
+          icon: <CheckOutlined />,
+          tone: 'success',
+          hidden: !canEdit || !info.canComplete,
+          confirm: 'Xác nhận hoàn thành?',
+          description: 'Đánh dấu công việc bảo trì này là hoàn thành?',
+          onClick: () => handleComplete?.(record),
+        }
+        const staff = { key: 'staff', label: 'Xếp người', icon: <TeamOutlined />, tone: 'warning', hidden: !canEdit, onClick: () => handleEdit(record) }
+        const view = { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => handleView(record) }
+        const edit = { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) }
+        const del = {
+          key: 'delete',
+          label: 'Xóa',
+          icon: <DeleteOutlined />,
+          danger: true,
+          hidden: !canDelete,
+          confirm: 'Xóa phân công này?',
+          onClick: () => handleDelete(record.id),
+        }
+        // Nút chính theo bước, còn lại trong "⋯"
+        const actions = info.primary === 'complete' && canEdit
+          ? [complete, view, edit, del]
+          : info.primary === 'staff' && canEdit
+            ? [staff, view, complete, del]
+            : [view, edit, complete, del]
+        return <RowActions max={2} actions={actions} />
+      },
     },
   ]
 

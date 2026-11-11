@@ -2,7 +2,7 @@ import { Alert, Button, Empty, Modal, Space } from 'antd'
 import { Link, useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import StatusTag from '../../../../components/ui/StatusTag'
-import { jobOtLinks, OT_REVIEW_TONE, OT_TICKET_TONE, otMinutesText } from '../boardModel'
+import { jobOtLinks, OT_APPROVAL_TAG, OT_TICKET_TONE, otMemberTag, otMinutesText } from '../boardModel'
 
 const hhmm = (iso) => (iso ? dayjs(iso).format('HH:mm') : '—')
 
@@ -69,6 +69,9 @@ export default function OtTicketsModal({ target, managedFrom, onClose }) {
             <div key={t.session_id} className="wsb-ot-ticket">
               <div className="wsb-ot-ticket__head">
                 <StatusTag tone={OT_TICKET_TONE[t.status] || 'neutral'}>{t.status_label}</StatusTag>
+                {OT_APPROVAL_TAG[t.approval] ? (
+                  <StatusTag tone={OT_APPROVAL_TAG[t.approval].tone}>{OT_APPROVAL_TAG[t.approval].text}</StatusTag>
+                ) : null}
                 <span>Phụ trách: <b>{t.lead_name || '—'}</b></span>
                 <span className="cov-muted">{hhmm(t.started_at)} → {hhmm(t.ended_at)}</span>
               </div>
@@ -80,9 +83,10 @@ export default function OtTicketsModal({ target, managedFrom, onClose }) {
                       <td className="cov-muted">{hhmm(m.started_at)} → {hhmm(m.ended_at)}</td>
                       <td>{otMinutesText(m.ot_minutes)}</td>
                       <td>
-                        {m.review_label
-                          ? <StatusTag tone={OT_REVIEW_TONE[m.review_status] || 'neutral'}>{m.review_label}</StatusTag>
-                          : null}
+                        {(() => {
+                          const tag = otMemberTag(t, m)
+                          return tag ? <StatusTag tone={tag.tone}>{tag.text}</StatusTag> : null
+                        })()}
                       </td>
                     </tr>
                   ))}

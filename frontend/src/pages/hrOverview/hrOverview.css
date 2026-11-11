@@ -193,6 +193,76 @@
   color: var(--app-border);
 }
 
+.hro-names li.hro-leave-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hro-leave-row .ui-status-tag {
+  margin-inline-end: 0;
+}
+
+/* Tăng ca trong ngày (phiếu OT, cùng nguồn Lịch công tác) */
+.hro-ot {
+  margin-top: 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.hro-ot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.hro-ot-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--app-border);
+  font-size: 13px;
+}
+
+.hro-ot-list li:last-child {
+  border-bottom: none;
+}
+
+.hro-ot-name {
+  font-weight: 600;
+}
+
+.hro-ot-site {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hro-ot-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hro-ot-list .ui-status-tag {
+  margin-inline-end: 0;
+}
+
+@media (max-width: 575px) {
+  .hro-ot-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .hro-ot-site,
+  .hro-ot-time {
+    grid-column: 1;
+  }
+}
+
 @media (max-width: 991px) {
   .hro-cols,
   .hro-cols.is-two {

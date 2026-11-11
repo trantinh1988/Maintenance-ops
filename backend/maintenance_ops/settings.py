@@ -53,6 +53,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'rest_framework_simplejwt',
+    # Thu hồi refresh token (đăng xuất, token đã xoay vòng) — services/auth_sessions.py
+    'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
     'django_filters',
     'app',
@@ -210,6 +212,12 @@ else:
     }
 
 # Password validation
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    # Mật khẩu tạm của «Quên mật khẩu» (chỉ thử khi mật khẩu thường sai)
+    'app.authentication.TempPasswordBackend',
+]
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
@@ -251,7 +259,8 @@ AUTH_USER_MODEL = 'app.User'
 # REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # JWT + chặn API khi phải đổi mật khẩu (claim pwd_change)
+        'app.authentication.AppJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -279,6 +288,8 @@ REST_FRAMEWORK = {
         'backup': '20/minute',
         # Đăng nhập: chặn dò mật khẩu theo IP (ScopedRateThrottle trên /api/auth/login/)
         'login': os.getenv('LOGIN_THROTTLE_RATE', '20/minute'),
+        # Quên mật khẩu: theo IP (giới hạn theo số điện thoại nằm trong services/password_reset.py)
+        'password_reset': os.getenv('PASSWORD_RESET_THROTTLE_RATE', '5/hour'),
         # Trợ lý tra cứu: mỗi câu tốn 2–4 request Gemini (Flash-Lite miễn phí 15 / phút cho cả công ty)
         'assistant': os.getenv('ASSISTANT_THROTTLE_RATE', '6/minute'),
     },
@@ -294,11 +305,15 @@ SESSION_COOKIE_SECURE = not DEBUG  # True trên production (HTTPS), False trên 
 # JWT Settings
 # ACCESS_TOKEN: 8h - đủ cho một ca làm việc, nếu token bị lộ vẫn hết hạn nhanh.
 # REFRESH_TOKEN: 1 ngày - frontend dùng sessionStorage nên token mất khi đóng browser anyway.
+# Thời hạn phiên (Duy trì đăng nhập 30 / 90 ngày, admin 7 ngày, không tích 8 / 24 giờ) đặt trong
+# app/services/auth_sessions.py; REFRESH_TOKEN_LIFETIME ở đây chỉ là mặc định của thư viện.
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(hours=8),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=int(os.getenv('JWT_ACCESS_MINUTES', '60'))),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
+    # Token mang hash mật khẩu: đổi / cấp lại mật khẩu = mọi phiên cũ hết hiệu lực.
+    'CHECK_REVOKE_TOKEN': True,
     'ALGORITHM': 'HS256',
     'SIGNING_KEY': SECRET_KEY,
     'AUTH_HEADER_TYPES': ('Bearer',),

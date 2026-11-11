@@ -1,18 +1,38 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import api, { cancelAllPendingRequests } from '../utils/api'
+import api, { cancelAllPendingRequests, setAuthBridge } from '../utils/api'
 import { clearToolDrafts } from '../utils/toolDraft'
+import { AUTH_KEY, authPersistStorage, clearAuthStorage, readAuthState } from '../utils/authStorage'
 
 const useAuthStore = create(
   persist(
-    (set) => ({
+    (set, get) => ({
       token: null,
+      refresh_token: null,
+      // «Duy trì đăng nhập»: lưu localStorage, không tự đăng xuất khi không thao tác.
+      remember: false,
+      // Đăng nhập bằng mật khẩu tạm / mật khẩu admin cấp → phải đổi trước khi vào app.
+      mustChangePassword: false,
       user: null,
       isAuthenticated: false,
       _hasHydrated: false,
       setHasHydrated: (value) => set({ _hasHydrated: value }),
 
-      login: async (username, password) => {
+      /** Nhận cặp token mới (làm mới token, đổi mật khẩu). */
+      applySession: (data = {}) => {
+        if (!data.access) return
+        api.defaults.headers.common['Authorization'] = `Bearer ${data.access}`
+        const next = { token: data.access, isAuthenticated: true }
+        if (data.refresh) next.refresh_token = data.refresh
+        if (typeof data.remember === 'boolean') next.remember = data.remember
+        if (typeof data.must_change_password === 'boolean') next.mustChangePassword = data.must_change_password
+        if (data.user?.id) next.user = data.user
+        set(next)
+      },
+
+      setMustChangePassword: (value) => set({ mustChangePassword: Boolean(value) }),
+
+      login: async (username, password, remember = false) => {
         try {
           console.log('[AuthStore] Attempting login for username:', username)
           cancelAllPendingRequests()
@@ -20,6 +40,7 @@ const useAuthStore = create(
           const response = await api.post('/auth/login/', {
             username,
             password,
+            remember: Boolean(remember),
           }, {
             timeout: 85000,
             skipConcurrencyQueue: true,
@@ -28,7 +49,7 @@ const useAuthStore = create(
           console.log('[AuthStore] Login response:', response.status, response.data)
           
           // Custom endpoint returns { access: "...", refresh: "...", user: {...} }
-          const { access, refresh, user } = response.data
+          const { access, refresh, user, must_change_password: mustChange } = response.data
           
           if (!access) {
             console.error('[AuthStore] No access token in response')
@@ -53,6 +74,8 @@ const useAuthStore = create(
           set({
             token: access_token,
             refresh_token: refresh,
+            remember: Boolean(remember),
+            mustChangePassword: Boolean(mustChange),
             user: userInfo,
             isAuthenticated: true,
           })
@@ -109,35 +132,35 @@ const useAuthStore = create(
       },
 
       logout: async () => {
-        // Record logout time before clearing auth
+        const { user, refresh_token: refresh } = get()
+        // Ghi giờ đăng xuất (cần access token) rồi thu hồi refresh token của thiết bị này.
         try {
-          // Find the most recent login history without logout_time for current user
-          const stored = sessionStorage.getItem('auth-storage')
-          if (stored) {
-            const parsed = JSON.parse(stored)
-            const userId = parsed?.state?.user?.id
-            if (userId) {
-              // Call API to record logout
-              await api.patch('/login-history/record-logout/', {
-                user_id: userId
-              }).catch(err => {
-                // Don't fail logout if history recording fails
-                console.warn('Failed to record logout:', err)
-              })
-            }
+          if (user?.id) {
+            await api.patch('/login-history/record-logout/', {
+              user_id: user.id
+            }).catch(err => {
+              // Don't fail logout if history recording fails
+              console.warn('Failed to record logout:', err)
+            })
           }
         } catch (error) {
           console.warn('Error recording logout:', error)
         }
-        
+        if (refresh) {
+          api.post('/auth/logout/', { refresh }, { skipConcurrencyQueue: true, timeout: 10000 }).catch(() => {})
+        }
+
         set({
           token: null,
+          refresh_token: null,
+          remember: false,
+          mustChangePassword: false,
           user: null,
           isAuthenticated: false,
         })
         delete api.defaults.headers.common['Authorization']
         clearToolDrafts()
-        sessionStorage.removeItem('auth-storage')
+        clearAuthStorage()
       },
 
       setToken: (token) => {
@@ -155,7 +178,9 @@ const useAuthStore = create(
           const response = await api.get('/users/me/')
           const user = response?.data
           if (user?.id) {
-            set({ user })
+            const next = { user }
+            if (typeof user.must_change_password === 'boolean') next.mustChangePassword = user.must_change_password
+            set(next)
             return user
           }
         } catch (error) {
@@ -166,7 +191,8 @@ const useAuthStore = create(
     }),
     {
       name: 'auth-storage',
-      storage: createJSONStorage(() => sessionStorage),
+      // localStorage khi «Duy trì đăng nhập», sessionStorage khi không (utils/authStorage.js).
+      storage: createJSONStorage(() => authPersistStorage),
       onRehydrateStorage: () => (state) => {
         // Called after Zustand finishes restoring state from sessionStorage.
         // Prevents ProtectedRoute from redirecting during the brief hydration window.
@@ -182,15 +208,35 @@ const useAuthStore = create(
 
 // Initialize token in axios if exists
 try {
-  const stored = sessionStorage.getItem('auth-storage')
-  if (stored) {
-    const parsed = JSON.parse(stored)
-    if (parsed?.state?.token) {
-      api.defaults.headers.common['Authorization'] = `Bearer ${parsed.state.token}`
-    }
+  const token = readAuthState()?.token
+  if (token) {
+    api.defaults.headers.common['Authorization'] = `Bearer ${token}`
   }
 } catch (e) {
   console.warn('Error reading auth storage:', e)
+}
+
+setAuthBridge({
+  onRefreshed: (data) => useAuthStore.getState().applySession(data),
+  onPasswordChangeRequired: () => useAuthStore.getState().setMustChangePassword(true),
+})
+
+// «Duy trì đăng nhập» dùng chung localStorage giữa các tab: tab khác làm mới token / đăng xuất
+// thì tab này theo cùng.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== AUTH_KEY || event.storageArea !== window.localStorage) return
+    const state = useAuthStore.getState()
+    if (!state.remember) return
+    if (event.newValue === null) {
+      if (state.isAuthenticated && window.location.pathname !== '/login') {
+        delete api.defaults.headers.common['Authorization']
+        window.location.href = '/login'
+      }
+      return
+    }
+    useAuthStore.persist.rehydrate()
+  })
 }
 
 export { useAuthStore }

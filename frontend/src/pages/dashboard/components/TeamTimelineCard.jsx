@@ -14,7 +14,8 @@ import { BRAND, CHART_SERIES } from '../../../theme'
 import { SHIFT_TEXT } from '../../workSchedule/board/boardModel'
 import useTeamBoardToday from '../hooks/useTeamBoardToday'
 import { useIsMobile } from '../../../hooks/useIsMobile'
-import { axisTicks, buildTimeline, fieldSign, fmtMin, NO_SIGN_AFTER_MIN, pct } from '../teamTimelineModel'
+import { axisTicks, buildTimeline, fieldSign, fmtMin, NO_SIGN_AFTER_MIN, OT_BAR_TEXT, pct } from '../teamTimelineModel'
+import { otState, OT_STATE_TEXT } from '../../workSchedule/board/boardModel'
 import { leaveTotal, LEAVE_TYPE_LABEL } from '../dashboardModel'
 import { SiteList } from './TeamTodayCard'
 
@@ -67,6 +68,9 @@ const JobPopover = ({ bar, onGo }) => {
             {p.shift && <Tag bordered={false}>{SHIFT_TEXT[p.shift] || p.shift}</Tag>}
             {p.lead && <Tag bordered={false} color="blue">PT</Tag>}
             {p.ot?.hours > 0 && <Tag bordered={false} color="orange">OT {p.ot.hours}h</Tag>}
+            {p.session && otState(p) !== 'approved' && (
+              <Tag bordered={false} color={p.session.state === 'review' ? 'red' : 'purple'}>{OT_STATE_TEXT[p.session.state]}</Tag>
+            )}
           </li>
         ))}
       </ul>
@@ -129,9 +133,9 @@ const TimelineRow = ({ row, axis, nowMin, onGo }) => {
           return (
             <span
               key={ot.key}
-              className="dash-tl-ot"
+              className={`dash-tl-ot is-${ot.state}`}
               style={{ left: `${left}%`, width: `${Math.max(1, pct(ot.range[1], axis) - left)}%` }}
-              title={`OT ${ot.name}: ${fmtMin(ot.range[0])}–${fmtMin(ot.range[1])} (${ot.hours} giờ)`}
+              title={`OT ${ot.name} · ${ot.job.source_label || ''} (${OT_BAR_TEXT[ot.state] || ''}): ${fmtMin(ot.range[0])}–${fmtMin(ot.range[1])}${ot.hours ? ` · ${ot.hours} giờ` : ''}`}
             />
           )
         })}
@@ -185,7 +189,8 @@ const NameList = ({ rows, render }) => (
 /**
  * "Đội kỹ thuật hôm nay": timeline theo người (trục giờ, vạch giờ hiện tại), Kỹ thuật / Đội ngoài,
  * Theo người / Theo công trình. Mỗi việc một làn; màu = loại việc, kiểu thanh = trạng thái
- * (đặc = đang làm, nét đứt = chờ, mờ = xong), cờ "Trùng giờ" cạnh tên, vạch cam = OT.
+ * (đặc = đang làm, nét đứt = chờ, mờ = xong), cờ "Trùng giờ" cạnh tên, vạch cam = OT (mọi loại việc: giờ
+ * đã duyệt + phiếu OT đang chạy / chờ duyệt; nét đứt = phiếu chưa bắt đầu / chưa duyệt).
  * Chân thẻ một dòng: chưa có việc · nghỉ phép (popover danh sách) · chú thích.
  * Cần quyền Lịch công tác; không có thì trang dùng TeamTodayCard.
  */
@@ -196,12 +201,13 @@ const TeamTimelineCard = ({ hr, refreshKey, onGo }) => {
   const [expanded, setExpanded] = useState(false)
   const isMobile = useIsMobile()
   const { board, loading, error, hours } = useTeamBoardToday({ team, enabled: true, refreshKey })
-  const timeline = useMemo(() => buildTimeline(board, hours), [board, hours])
   const [nowMin, setNowMin] = useState(() => dayjs().hour() * 60 + dayjs().minute())
   useEffect(() => {
     const t = window.setInterval(() => setNowMin(dayjs().hour() * 60 + dayjs().minute()), 60000)
     return () => window.clearInterval(t)
   }, [])
+  // nowMin: vạch phiếu OT đang chạy kéo tới giờ hiện tại
+  const timeline = useMemo(() => buildTimeline(board, hours, nowMin), [board, hours, nowMin])
 
   const kt = hr?.ky_thuat
   const ext = hr?.doi_ngoai
@@ -363,6 +369,7 @@ const TeamTimelineCard = ({ hr, refreshKey, onGo }) => {
           <span><i className="is-todo" /> Chờ</span>
           <span><i className="is-done" /> Xong</span>
           <span><i className="is-ot" /> OT</span>
+          <span><i className="is-ot-wait" /> OT chờ duyệt / kế hoạch</span>
           <span><CameraOutlined /> ảnh</span>
           <span><CheckOutlined /> đã làm hôm nay</span>
           <span><b className="dash-tl-mark is-warn">!</b> chưa có dấu hiện trường</span>

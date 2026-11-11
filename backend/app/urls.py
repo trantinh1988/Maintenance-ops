@@ -18,12 +18,11 @@ from .staffing_busy_views import StaffingBusyView
 from .quick_search_views import BuildingActivityView, QuickSearchView
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenRefreshView
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .auth_views import CustomTokenObtainPairView
+from .auth_views import CustomTokenObtainPairView, ForgotPasswordView, LogoutView, SessionRefreshView
 from .admin_activity_views import AdminActivityFeedView
 from .bell_views import BellFeedView
 from .push_views import (
@@ -280,7 +279,9 @@ urlpatterns = [
     path('health/deep/', health_deep, name='health_deep'),
     path('health/', health_check, name='health_check'),
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('auth/refresh/', SessionRefreshView.as_view(), name='token_refresh'),
+    path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
+    path('auth/forgot-password/', ForgotPasswordView.as_view(), name='auth-forgot-password'),
     path('admin-activity-feed/', AdminActivityFeedView.as_view(), name='admin-activity-feed'),
     path('bell-feed/', BellFeedView.as_view(), name='bell-feed'),
     path('push/config/', PushConfigView.as_view(), name='push-config'),

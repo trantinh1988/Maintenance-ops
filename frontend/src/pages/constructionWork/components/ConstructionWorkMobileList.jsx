@@ -38,6 +38,7 @@ import {
   getConstructionDueInfo,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { StatusTag } from '../../../components/ui'
+import WorkDocumentsButton from './WorkDocumentsButton'
 
 /** Nhãn quá hạn / trễ bắt đầu / hết hạn hôm nay cho hạng mục đang mở */
 const DueBadge = ({ work }) => {
@@ -104,16 +105,7 @@ const MobileActions = ({
             <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(work)} />
           </Tooltip>
         )}
-        {work.file_count > 0 && (
-          <Tooltip title="Tài liệu đính kèm">
-            <Button
-              type="text"
-              size="small"
-              icon={<PaperClipOutlined />}
-              onClick={() => onOpenDocuments?.(work)}
-            />
-          </Tooltip>
-        )}
+        <WorkDocumentsButton work={work} onShowAll={onOpenDocuments} />
       </div>
     )
   }
@@ -121,16 +113,7 @@ const MobileActions = ({
   return (
     <div className="cw-mobile-card-actions">
       {canAdvance && <AdvanceStatusButton work={work} onComplete={onComplete} />}
-      {work.file_count > 0 && (
-        <Button
-          type="text"
-          size="small"
-          icon={<PaperClipOutlined />}
-          onClick={() => onOpenDocuments?.(work)}
-        >
-          Tài liệu
-        </Button>
-      )}
+      <WorkDocumentsButton work={work} onShowAll={onOpenDocuments} variant="text" />
       {canMutate && work.status === 'completed' && !work.converted_to_warranty && (
         <Button
           type="text"

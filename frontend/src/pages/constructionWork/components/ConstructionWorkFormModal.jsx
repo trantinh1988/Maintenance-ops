@@ -292,6 +292,21 @@ const ConstructionWorkFormModal = ({
                 <strong>Khi lưu: {constructionStepCaption(step)}</strong>
                 {note && <span> — {note}</span>}
               </div>
+              <div className="cw-form-creator">
+                {editingWork ? (
+                  <>
+                    Người tạo: <strong>{editingWork.created_by_name || 'không rõ (tạo trước khi ghi người tạo)'}</strong>
+                    {editingWork.created_at && dayjs(editingWork.created_at).isValid() && (
+                      <span> · {dayjs(editingWork.created_at).format('DD/MM/YYYY HH:mm')}</span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    Người tạo: <strong>{currentUser?.full_name || currentUser?.username || 'bạn'}</strong>
+                    <span> (ghi tự động khi lưu)</span>
+                  </>
+                )}
+              </div>
             </div>
           )
         })()}

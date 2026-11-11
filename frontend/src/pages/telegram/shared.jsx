@@ -19,6 +19,7 @@ export const LOG_KINDS = [
   { value: 'change', label: 'Đổi lịch' },
   { value: 'removal', label: 'Rút phân công' },
   { value: 'watch', label: 'Giám sát' },
+  { value: 'account', label: 'Tài khoản / mật khẩu' },
   { value: 'action', label: 'Bấm nút trên tin' },
   { value: 'alert', label: 'Cảnh báo hệ thống' },
   { value: 'warehouse', label: 'Mượn / trả vật tư' },

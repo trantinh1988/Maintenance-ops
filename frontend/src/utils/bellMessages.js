@@ -2,7 +2,8 @@ import dayjs from 'dayjs'
 
 /**
  * Chuông thông báo — logic thuần: sự kiện từ /bell-feed/ → nội dung hiển thị.
- * Sự kiện: tạo / giao phiếu (signals_bell.py) và cập nhật của người phụ trách (staff_task_notify.py).
+ * Sự kiện: tạo / giao / hoàn thành phiếu (signals_bell.py) và cập nhật của người phụ trách (staff_task_notify.py).
+ * Mirror BE services/web_push.py#describe_event — đổi chữ thì sửa cả hai.
  */
 
 const ALL_TASK_STATUSES = 'assigned,in_progress,done,handed_over'
@@ -51,12 +52,17 @@ const EVENT_TYPES = {
   repair_created: { kind: 'repair', action: 'created' },
   project_created: { kind: 'project', action: 'created' },
   construction_work_created: { kind: 'construction', action: 'created' },
-  maintenance_created: { kind: 'maintenance', action: 'assigned' },
+  maintenance_created: { kind: 'maintenance', action: 'created' },
   incident_assigned: { kind: 'incident', action: 'assigned' },
   repair_assigned: { kind: 'repair', action: 'assigned' },
   project_assigned: { kind: 'project', action: 'assigned' },
   construction_work_assigned: { kind: 'construction', action: 'assigned' },
   maintenance_assigned: { kind: 'maintenance', action: 'assigned' },
+  incident_completed: { kind: 'incident', action: 'completed' },
+  repair_completed: { kind: 'repair', action: 'completed' },
+  project_completed: { kind: 'project', action: 'completed' },
+  construction_work_completed: { kind: 'construction', action: 'completed' },
+  maintenance_completed: { kind: 'maintenance', action: 'completed' },
   work_photo_uploaded: { kind: 'work', action: 'photo' },
   work_day_done: { kind: 'work', action: 'day_done' },
   work_completed: { kind: 'work', action: 'completed' },
@@ -77,11 +83,18 @@ function sourceKind(ev) {
   return SOURCE_PATHS[source] ? source : null
 }
 
+/** Sự kiện giao việc (gồm tạo việc bảo trì — luôn có người phụ trách) cho chính mình. */
+function isAssignedToMe(type, ev) {
+  return Boolean(ev?.mine) && (type.action === 'assigned' || ev?.event_type === 'maintenance_created')
+}
+
 function titleFor(type, ev) {
   const kindLabel = BELL_KINDS[type.kind]?.label || 'việc'
+  const source = type.kind !== 'work'
+  if (source && isAssignedToMe(type, ev)) return `Bạn được giao ${kindLabel}`
+  if (source && type.action === 'completed') return `${capitalize(kindLabel)} đã hoàn thành`
   if (type.action === 'created') return `${capitalize(kindLabel)} mới`
   if (type.action === 'assigned') {
-    if (ev.mine) return `Bạn được giao ${kindLabel}`
     const leader = ev.metadata?.leader_name
     return leader ? `Giao ${kindLabel} cho ${leader}` : `Đã giao ${kindLabel}`
   }
@@ -131,7 +144,7 @@ export function describeBellEvent(ev) {
     actor: ev.actor_name || '',
     path: type.kind === 'work' ? taskLeadPath(ev) : SOURCE_PATHS[type.kind](ev),
     // Việc vừa giao cho chính mình: in nhấn để không lẫn với tin chung.
-    highlight: type.action === 'assigned' && Boolean(ev.mine),
+    highlight: type.kind !== 'work' && isAssignedToMe(type, ev),
   }
 }
 

@@ -58,8 +58,11 @@ def _description(event_type, work_date):
     return ''
 
 
-def notify_lead_action(event_type, *, actor, source_type, source_id, task=None, work_date=None):
-    """Ghi chuông, popup và log. Lỗi ghi nhận không làm hỏng thao tác gốc."""
+def notify_lead_action(event_type, *, actor, source_type, source_id, task=None, work_date=None, bell=True):
+    """Ghi chuông, popup và log. Lỗi ghi nhận không làm hỏng thao tác gốc.
+
+    `bell=False`: không ghi chuông (phiếu nguồn đã phát sự kiện tương ứng).
+    """
     if actor is None or not event_type:
         return
     try:
@@ -76,14 +79,15 @@ def notify_lead_action(event_type, *, actor, source_type, source_id, task=None, 
         from app.services.admin_activity import record_admin_activity
         from app.services.bell_events import record_bell_event
 
-        record_bell_event(
-            event_type,
-            actor=actor,
-            entity_type=source_type,
-            entity_id=source_id,
-            entity_label=label,
-            metadata=metadata,
-        )
+        if bell:
+            record_bell_event(
+                event_type,
+                actor=actor,
+                entity_type=source_type,
+                entity_id=source_id,
+                entity_label=label,
+                metadata=metadata,
+            )
         record_admin_activity(
             event_type,
             actor=actor,

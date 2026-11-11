@@ -85,7 +85,7 @@ FLAG_LABELS = {
     FLAG_DISPUTED: 'Nhân viên báo không đúng',
     FLAG_AUTO_CLOSED: 'Quên kết thúc — tự đóng',
     FLAG_LONG: 'Phiên quá dài',
-    FLAG_ON_LEAVE: 'Trùng ngày nghỉ (đơn nghỉ / bảng công X, B, vắng)',
+    FLAG_ON_LEAVE: 'Trùng ngày nghỉ (đơn nghỉ / bảng công X, vắng)',
     FLAG_REUSED_PHOTO: 'Ảnh giống ảnh phiên OT khác',
     FLAG_SAME_PHOTO: 'Ảnh kết thúc giống ảnh bắt đầu',
     FLAG_ADJUSTED: 'Quản lý đã chỉnh giờ',
@@ -295,8 +295,9 @@ def candidates(user, source_type, source_id, *, project_task_id=None, now=None):
 
 
 def _on_leave_ids(user_ids, day):
-    """Người nghỉ cả ngày hôm đó: đơn nghỉ đã duyệt, hoặc ô bảng công X (nghỉ phép) / B (nghỉ bù) / vắng —
-    ghi OT vẫn được nhưng gắn cờ để quản lý xem lại."""
+    """Người nghỉ cả ngày hôm đó: đơn nghỉ đã duyệt, hoặc ô bảng công X (nghỉ phép) / vắng — ghi OT vẫn được nhưng
+    gắn cờ để quản lý xem lại. Nghỉ bù B / BS / BC KHÔNG tính (2026-11-11): đó chỉ là nghỉ giờ hành chính đổi từ OT
+    hôm trước, tối hôm đó làm OT vẫn tính OT bình thường."""
     from app.models import Timesheet
 
     on_leave = set(LeaveRequest.objects.filter(
@@ -305,7 +306,7 @@ def _on_leave_ids(user_ids, day):
     ).values_list('employee_id', flat=True))
     on_leave |= set(Timesheet.objects.filter(
         employee_id__in=user_ids, year=day.year, month=day.month, day=day.day,
-        status__in=['LEAVE', 'COMP', 'ABSENT'],
+        status__in=['LEAVE', 'ABSENT'],
     ).values_list('employee_id', flat=True))
     return on_leave
 
@@ -669,7 +670,7 @@ def close_session(user, session_id, *, photo, now=None):
         if _no_overtime_minutes(session):
             reason = NO_OT_REASON
         elif _below_b2_threshold(session):
-            reason = 'Dưới ngưỡng tối thiểu (làm lố giờ)'
+            reason = 'Dưới ngưỡng tối thiểu (làm ngoài giờ)'
         if reason:
             # Đặc tả 13.1: không giữ phiếu 0 giờ và không hỏi xác nhận phiếu đó
             session.status = OvertimeSession.STATUS_CANCELLED

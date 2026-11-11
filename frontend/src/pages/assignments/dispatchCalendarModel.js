@@ -66,16 +66,24 @@ function toneOf(job, lastIso, firstIso, days, lastJobIso) {
   return lastJobIso < todayIso && lastJobIso < days[days.length - 1].iso ? 'late' : 'doing'
 }
 
+/** Khóa công trình của việc (bảo trì cùng công trình trong ngày = một việc) */
+function siteKeyOf(job) {
+  const name = String(job.site_name || '').trim().toLocaleLowerCase('vi')
+  return name || job.key
+}
+
 /**
- * Dòng theo người. Người có việc trước, rồi người trong đội chưa có việc (để thấy ai còn trống);
- * ngày nghỉ phép (bảng công) hiện thành khối xám.
+ * Dòng theo người — chỉ người có lịch bảo trì trong tuần (không hiện người trống, không hiện nghỉ:
+ * bảng công có nhiều loại nghỉ — phép, nghỉ bù OT… — lịch này không phân biệt nên không vẽ).
+ * Người cùng công trình nằm liền nhau: mỗi người thuộc nhóm công trình của khối sớm nhất của mình,
+ * nhóm xếp theo ngày bắt đầu sớm nhất rồi tên công trình; trong nhóm theo ngày bắt đầu rồi tên.
  */
 export function buildTechRows(board, days) {
   const index = new Map(days.map((d, i) => [d.iso, i]))
   const people = new Map()
   const person = (p) => {
     if (!people.has(p.user_id)) {
-      people.set(p.user_id, { userId: p.user_id, name: p.full_name, ini: initials(p.full_name), jobs: new Map(), leaves: [] })
+      people.set(p.user_id, { userId: p.user_id, name: p.full_name, ini: initials(p.full_name), jobs: new Map() })
     }
     return people.get(p.user_id)
   }
@@ -97,12 +105,6 @@ export function buildTechRows(board, days) {
       })
     })
   })
-  ;(board?.people || []).forEach((p) => {
-    const row = person(p)
-    Object.entries(p.cells || {}).forEach(([iso, cell]) => {
-      if (cell?.leave && index.has(iso)) row.leaves.push(iso)
-    })
-  })
 
   const rows = Array.from(people.values()).map((row) => {
     const blocks = []
@@ -122,6 +124,7 @@ export function buildTechRows(board, days) {
           col: runStart + 1,
           span: col - runStart + 1,
           title: jobTitle(job),
+          siteKey: siteKeyOf(job),
           note: [
             job.system_type_name,
             (job.dots || []).length ? `Đợt ${job.dots.join(', ')}` : null,
@@ -135,25 +138,31 @@ export function buildTechRows(board, days) {
         runStart = next
       })
     })
-    // Nghỉ phép: gộp ngày liền nhau
-    const leaveCols = row.leaves.map((iso) => index.get(iso)).sort((a, b) => a - b)
-    let ls = leaveCols[0]
-    leaveCols.forEach((col, i) => {
-      if (leaveCols[i + 1] === col + 1) return
-      blocks.push({ key: `leave:${ls}`, col: ls + 1, span: col - ls + 1, title: 'Nghỉ phép', note: '', tone: 'leave', taskId: null })
-      ls = leaveCols[i + 1]
-    })
-    blocks.sort((a, b) => a.col - b.col || b.span - a.span)
-    const workDays = new Set(blocks.filter((b) => b.tone !== 'leave').flatMap((b) => Array.from({ length: b.span }, (_, k) => b.col + k)))
-    return { ...row, blocks, busyDays: workDays.size }
-  })
+    blocks.sort((a, b) => a.col - b.col || b.span - a.span || a.title.localeCompare(b.title, 'vi'))
+    const workDays = new Set(blocks.flatMap((b) => Array.from({ length: b.span }, (_, k) => b.col + k)))
+    const first = blocks[0]
+    return { ...row, blocks, busyDays: workDays.size, siteKey: first?.siteKey || '', siteTitle: first?.title || '', firstCol: first?.col || 0 }
+  }).filter((row) => row.blocks.length)
 
-  return rows.sort((a, b) => (b.busyDays > 0) - (a.busyDays > 0) || a.name.localeCompare(b.name, 'vi'))
+  // Nhóm theo công trình chính của từng người
+  const groups = new Map()
+  rows.forEach((row) => {
+    const g = groups.get(row.siteKey) || { title: row.siteTitle, firstCol: row.firstCol }
+    g.firstCol = Math.min(g.firstCol, row.firstCol)
+    groups.set(row.siteKey, g)
+  })
+  const groupOrder = new Map(
+    [...groups.entries()]
+      .sort(([, a], [, b]) => a.firstCol - b.firstCol || a.title.localeCompare(b.title, 'vi'))
+      .map(([key], i) => [key, i]),
+  )
+  return rows.sort((a, b) => groupOrder.get(a.siteKey) - groupOrder.get(b.siteKey)
+    || a.firstCol - b.firstCol
+    || a.name.localeCompare(b.name, 'vi'))
 }
 
 /** Số liệu nhỏ dưới tiêu đề lịch */
 export function weekSummary(rows) {
-  const busy = rows.filter((r) => r.busyDays > 0).length
-  const jobs = new Set(rows.flatMap((r) => r.blocks.filter((b) => b.taskId).map((b) => b.key.split(':').slice(0, -1).join(':'))))
-  return { busy, idle: rows.length - busy, jobs: jobs.size }
+  const jobs = new Set(rows.flatMap((r) => r.blocks.map((b) => b.key.split(':').slice(0, -1).join(':'))))
+  return { busy: rows.length, jobs: jobs.size }
 }

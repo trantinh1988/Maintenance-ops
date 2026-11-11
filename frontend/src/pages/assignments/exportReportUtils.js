@@ -506,6 +506,7 @@ export const buildListReportHtml = ({
   footnote = null,
   landscape = true,
   extraHtml = '',
+  introHtml = '',
 }) => {
   const metaHtml = metaItems.length
     ? `<div class="meta-strip">${metaItems
@@ -542,6 +543,7 @@ export const buildListReportHtml = ({
   ${headerHtml}
   ${metaHtml}
   ${kpiHtml}
+  ${introHtml || ''}
   <div class="section-title">Chi tiết dữ liệu</div>
   <table class="data-table">
     <thead><tr>${headCells}</tr></thead>

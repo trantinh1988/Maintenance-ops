@@ -1764,6 +1764,8 @@ class UserViewSet(viewsets.ModelViewSet):
         """Get current user info - tất cả user đều có quyền"""
         serializer = self.get_serializer(request.user)
         data = serializer.data
+        from app.services.password_reset import must_change
+        data['must_change_password'] = must_change(request.user)
         # Email + Mã NV lấy từ hồ sơ NV đã liên kết
         hr = self._find_hr_employee(request.user)
         if hr is not None and hr.id != request.user.id:
@@ -1812,6 +1814,10 @@ class UserViewSet(viewsets.ModelViewSet):
             )
         from django.contrib.auth.password_validation import validate_password
         from django.core.exceptions import ValidationError as DjangoValidationError
+        from app.services.password_reset import strength_message
+        weak = strength_message(new_password)
+        if weak:
+            return Response({'detail': weak}, status=http_status.HTTP_400_BAD_REQUEST)
         try:
             validate_password(new_password, request.user)
         except DjangoValidationError as exc:
@@ -1834,7 +1840,29 @@ class UserViewSet(viewsets.ModelViewSet):
 
         user.set_password(new_password)
         user.save(update_fields=['password'])
-        return Response({'detail': 'Đổi mật khẩu thành công.'}, status=http_status.HTTP_200_OK)
+
+        # Mật khẩu đổi → mọi token cũ (kể cả thiết bị khác) hết hiệu lực (CHECK_REVOKE_TOKEN).
+        # Cấp token mới cho thiết bị này, giữ kiểu phiên (Duy trì đăng nhập) nhưng tính lại từ bây giờ.
+        from app.services.auth_sessions import CLAIM_REMEMBER, issue_tokens
+        from app.services.password_reset import after_password_changed
+        after_password_changed(user)
+        token = getattr(request, 'auth', None)
+        remember = bool(token.get(CLAIM_REMEMBER)) if token is not None else False
+        tokens = issue_tokens(user, remember=remember)
+        try:
+            from app.models import ActivityLog
+            ActivityLog.log(
+                action='password_reset', module='auth',
+                object_name=user.full_name or user.username, object_id=user.pk,
+                description='Tự đổi mật khẩu', user=user,
+            )
+        except Exception:
+            logger.warning('ActivityLog change-password lỗi (bỏ qua)', exc_info=True)
+        return Response(
+            {'detail': 'Đổi mật khẩu thành công.', **tokens, 'remember': remember,
+             'user': self.get_serializer(user).data},
+            status=http_status.HTTP_200_OK,
+        )
 
     def create(self, request, *args, **kwargs):
         try:
@@ -11476,7 +11504,7 @@ class ReportsViewSet(viewsets.ViewSet):
 
 
 class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
-    queryset = ConstructionWork.objects.select_related('leader', 'employee').prefetch_related(
+    queryset = ConstructionWork.objects.select_related('leader', 'employee', 'created_by').prefetch_related(
         'daily_staffing__user'
     ).order_by(
         *_construction_work_order_by()
@@ -11766,7 +11794,10 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
-        instance = serializer.save()
+        # Người tạo = tài khoản đang đăng nhập (read-only qua API, không sửa được về sau).
+        instance = serializer.save(
+            created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+        )
         
         from app.services.construction_work_daily_staffing import apply_days_or_seed_from_employee_ids
         apply_days_or_seed_from_employee_ids(

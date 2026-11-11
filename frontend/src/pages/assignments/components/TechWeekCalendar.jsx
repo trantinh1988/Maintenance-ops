@@ -6,7 +6,8 @@ import './dispatchCalendar.css'
 /**
  * Lịch tuần theo kỹ thuật viên — chỉ hiển thị. Dữ liệu dựng sẵn bằng dispatchCalendarModel:
  *   days: [{ iso, weekday, date, isToday, isOff, holiday, isPast }]
- *   rows: [{ userId, name, ini, blocks: [{ key, col, span, title, note, tone, taskId }], busyDays }]
+ *   rows: [{ userId, name, ini, blocks: [{ key, col, span, title, note, tone, taskId }], busyDays, siteKey }]
+ *   (chỉ người có lịch bảo trì, người cùng công trình liền nhau)
  * Bấm khối có việc → onOpenTask(taskId). Cuộn ngang trong khung trên màn hình hẹp.
  */
 const LEGEND = ['sched', 'doing', 'late', 'done']
@@ -33,7 +34,7 @@ const TechWeekCalendar = ({
       </div>
       {summary && (
         <span className="wqp-muted">
-          {summary.busy} người có việc · {summary.idle} người trống · {summary.jobs} việc bảo trì
+          {summary.busy} người có lịch bảo trì · {summary.jobs} việc bảo trì
         </span>
       )}
     </div>
@@ -68,7 +69,7 @@ const TechWeekCalendar = ({
               <Avatar size={28} className="wqp-avatar">{row.ini}</Avatar>
               <div className="dcal-person-text">
                 <div className="dcal-person-name">{row.name}</div>
-                <div className="wqp-muted">{row.busyDays ? `${row.busyDays} ngày có việc` : 'Chưa có việc tuần này'}</div>
+                <div className="wqp-muted">{row.busyDays} ngày có việc</div>
               </div>
             </div>
             <div className="dcal-track">
@@ -110,7 +111,6 @@ const TechWeekCalendar = ({
           {LEGEND.map((tone) => (
             <span key={tone}><i className={`dcal-swatch is-${tone}`} />{BLOCK_TONES[tone].label}</span>
           ))}
-          <span><i className="dcal-swatch is-leave" />Nghỉ phép</span>
         </div>
       </div>
     </div>

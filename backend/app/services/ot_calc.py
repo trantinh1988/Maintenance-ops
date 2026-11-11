@@ -9,7 +9,7 @@ Luật:
 - Ngày thường: chỉ tính phần ngoài các khung giờ hành chính, không tính khung nghỉ trưa.
 - Ngày nghỉ / lễ: tính hết, trừ nghỉ trưa nếu bật «Trừ nghỉ trưa ngày nghỉ / lễ».
 - Phút đêm (mặc định 22:00–6:00) = phần đã tính rơi vào khung đêm, ghi riêng (không cộng thêm).
-- B2 (làm lố giờ) dưới ngưỡng → hủy phiếu. B1 / B3 có «phải đến công trình khác» → bù lên mức tối thiểu
+- B2 (làm ngoài giờ) dưới ngưỡng → hủy phiếu. B1 / B3 có «phải đến công trình khác» → bù lên mức tối thiểu
   gọi ra; các lần gọi gộp cụm thì so tổng thực tế của cụm, phần bù ghi ở phiếu cuối cụm.
 - Làm tròn xuống theo bước, sau ngưỡng và mức tối thiểu.
 """

@@ -293,8 +293,9 @@ const ConstructionWorkViewModal = ({
             <Descriptions.Item label="Mô tả" span={2}>
               <span style={{ whiteSpace: 'pre-wrap' }}>{work.description || '-'}</span>
             </Descriptions.Item>
+            <Descriptions.Item label="Người tạo">{work.created_by_name || '—'}</Descriptions.Item>
             <Descriptions.Item label="Tạo lúc">{formatDateTime(work.created_at) || '-'}</Descriptions.Item>
-            <Descriptions.Item label="Cập nhật">{formatDateTime(work.updated_at) || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Cập nhật" span={2}>{formatDateTime(work.updated_at) || '-'}</Descriptions.Item>
           </Descriptions>
 
           <DailyLaborDetailPanel record={work} users={users} />

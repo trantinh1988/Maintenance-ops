@@ -151,6 +151,23 @@ class OvertimeFlowTests(TestCase):
         member.refresh_from_db()
         self.assertTrue(member.presence_confirmed)
 
+    def test_reviewers_get_start_and_end_times(self):
+        """Người duyệt OT nhận giờ bắt đầu (lúc gửi ảnh Bắt đầu) và giờ kết thúc (ảnh Xong việc) — 2026-11-11."""
+        self._await_start_photo()
+        self.assertTrue(self._send_photo(photo=[{'file_id': 'f1', 'file_size': 2000}]))
+        session = OvertimeSession.objects.get(status=OvertimeSession.STATUS_OPEN)
+        start = [p for p in self._sent_to(MANAGER_CHAT) if 'Bắt đầu OT' in p['text']]
+        self.assertEqual(len(start), 1)
+        self.assertIn(f'Giờ bắt đầu (ảnh): {telegram_overtime._hm(session.started_at)}', start[0]['text'])
+        session = ot.close_session(self.lead, session.id, photo=self._upload(),
+                                   now=session.started_at + timedelta(hours=2))
+        telegram_overtime.notify_reviewers_photo(telegram_overtime._bot(), session, ended=True)
+        end = [p for p in self._sent_to(MANAGER_CHAT) if 'Kết thúc OT' in p['text']]
+        self.assertEqual(len(end), 1)
+        self.assertIn(f'→ {telegram_overtime._hm(session.ended_at)}', end[0]['text'])
+        self.assertFalse([p for p in self._sent_to(LEAD_CHAT) if 'Bắt đầu OT —' in p['text'] and 'Giờ bắt đầu (ảnh)' in p['text']],
+                         'người phụ trách không nhận tin dành cho người duyệt')
+
     # ---------------------------------------------------------------- nhắc / tóm tắt
 
     def test_end_photo_reminder_after_planned_end(self):

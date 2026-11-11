@@ -12,8 +12,8 @@ Luật:
     BS (sáng T2–T7, 3,5h): 3,5 ÷ 1,5 = 2,33h OT → còn 1,17h hệ số 1,5
     BC (chiều T2–T6, 4h):  4 ÷ 1,5 = 2,67h OT   → còn 0,83h hệ số 1,5
     BC (chiều T7, 3h):     3 ÷ 1,5 = 2h OT      → còn 1,5h hệ số 1,5
-  Lấy từ quỹ giờ OT ngày thường đã duyệt của tháng, OT trước dùng trước (overtime_board._allocate_comp); quỹ còn
-  ít hơn số giờ cần thì không ghi được ô đó. Không nghỉ bù → toàn bộ là OT thường. Ngày nghỉ / lễ không dùng.
+  Chỉ lấy giờ OT ngày thường đã duyệt của NGÀY LỊCH LIỀN TRƯỚC ngày nghỉ bù (2026-11-11,
+  overtime_board._allocate_comp / comp_source_day); không đủ thì không ghi được ô đó, OT thừa giữ là OT. Không nghỉ bù → toàn bộ là OT thường. Ngày nghỉ / lễ không dùng.
 - Bảng OT chỉ xuất số giờ (theo hệ số) — kế toán tính tiền / công tác phí.
 - Giờ bù tối thiểu gọi ra (B1 / B3) tính vào loại ngày có nhiều phút nhất của lượt đó.
 """

@@ -10,23 +10,16 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
+import { StatusTag } from '../../../../components/ui'
+import { maintenanceListRow } from '../../maintenanceQueueModel'
 
-const STATUS_META = {
-  pending: { color: 'default', border: '#bfbfbf', label: 'Chờ thực hiện' },
-  in_progress: { color: 'processing', border: '#1677ff', label: 'Đang làm' },
-  active: { color: 'processing', border: '#1677ff', label: 'Đang làm' },
-  completed: { color: 'success', border: '#52c41a', label: 'Hoàn thành' },
-  cancelled: { color: 'default', border: '#d9d9d9', label: 'Hủy' },
-}
-
-const statusLabel = (status) => {
-  if (status === 'in_progress' || status === 'active') {
-    return 'Đang làm'
-  }
-  if (status === 'pending') {
-    return 'Chờ thực hiện'
-  }
-  return (STATUS_META[status] || STATUS_META.pending).label
+// Viền trái theo tông bước (cùng maintenanceListRow với bảng desktop)
+const TONE_BORDER = {
+  danger: 'var(--app-danger)',
+  warning: 'var(--app-warning)',
+  info: 'var(--app-primary)',
+  success: 'var(--app-success)',
+  neutral: 'var(--app-border)',
 }
 
 const AssignmentsMobileList = ({
@@ -50,14 +43,14 @@ const AssignmentsMobileList = ({
   return (
     <div className="mnt-m-card-list">
       {items.map((record) => {
-        const rawStatus = record.status === 'active' ? 'in_progress' : record.status || 'pending'
-        const meta = STATUS_META[rawStatus] || STATUS_META.pending
-        const canComplete = canEdit && (rawStatus === 'in_progress' || record.status === 'active')
+        const info = maintenanceListRow(record)
+        const canComplete = canEdit && info.canComplete
+        const start = record.execution_date || record.start_date
 
         return (
           <MaintenanceMobileCard
             key={record.id}
-            borderColor={meta.border}
+            borderColor={TONE_BORDER[info.stepTone] || TONE_BORDER.neutral}
             onClick={() => onView?.(record)}
             actions={
               <>
@@ -66,14 +59,20 @@ const AssignmentsMobileList = ({
                 </Button>
                 {canComplete && (
                   <Popconfirm title="Đánh dấu hoàn thành?" onConfirm={() => onComplete?.(record)}>
-                    <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }}>
+                    <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: 'var(--app-success)' }}>
                       Xong
                     </Button>
                   </Popconfirm>
                 )}
                 {canEdit && (
-                  <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit?.(record)}>
-                    Sửa
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={info.primary === 'staff' ? <TeamOutlined /> : <EditOutlined />}
+                    style={info.primary === 'staff' ? { color: 'var(--app-warning)' } : undefined}
+                    onClick={() => onEdit?.(record)}
+                  >
+                    {info.primary === 'staff' ? 'Xếp người' : 'Sửa'}
                   </Button>
                 )}
                 {canDelete && (
@@ -90,9 +89,7 @@ const AssignmentsMobileList = ({
               <span className="mnt-m-card-title">
                 <HomeOutlined /> {record.building_name || '—'}
               </span>
-              <Tag color={meta.color} style={{ margin: 0 }}>
-                {statusLabel(rawStatus)}
-              </Tag>
+              <StatusTag tone={info.stepTone} style={{ margin: 0 }}>{info.stepLabel}</StatusTag>
             </div>
             <div className="mnt-m-card-subtitle">
               <ToolOutlined /> {record.system_type_name || '—'}
@@ -103,18 +100,20 @@ const AssignmentsMobileList = ({
             <div className="mnt-m-card-meta">
               {record.zone_name && <span>{record.zone_name}</span>}
               <span>
-                {record.execution_date || record.start_date
-                  ? dayjs(record.execution_date || record.start_date).format('DD/MM/YYYY')
-                  : '—'}
+                {start ? dayjs(start).format('DD/MM/YYYY') : '—'}
                 {' → '}
                 {record.end_date ? dayjs(record.end_date).format('DD/MM/YYYY') : '—'}
               </span>
-              {(record.leader_name || record.personnel_count) && (
-                <span>
-                  <TeamOutlined /> {record.leader_name || '—'}
-                  {record.personnel_count ? ` · ${record.personnel_count} NV` : ''}
+              {info.due && info.due.tone !== 'neutral' && (
+                <span style={{ color: info.due.tone === 'danger' ? 'var(--app-danger)' : 'var(--app-warning)', fontWeight: 600 }}>
+                  {info.due.text}
                 </span>
               )}
+              <span>
+                <TeamOutlined /> {info.leader || 'Chưa có phụ trách'}
+                {info.others.length ? ` · +${info.others.length} người` : ''}
+                {info.noStaff ? <span style={{ color: 'var(--app-warning)' }}> · Chưa có nhân sự</span> : null}
+              </span>
             </div>
           </MaintenanceMobileCard>
         )

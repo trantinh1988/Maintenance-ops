@@ -121,7 +121,7 @@ export default function OperationCard({ onSaved, onStatus, onDirtyChange }) {
 
       <SettingSection
         title="Người duyệt OT"
-        desc="Chỉ người trong danh sách (và còn quyền Duyệt OT ở tab Vai trò) mới duyệt / chỉnh giờ / hủy phiếu OT và nhận tin Telegram xin OT, nhắc duyệt, tóm tắt buổi sáng. Để trống = mọi người có quyền Duyệt OT. Không ai tự duyệt giờ OT của chính mình, kể cả quản trị viên — dòng đó chờ người duyệt khác."
+        desc="Chỉ người trong danh sách (và còn quyền Duyệt OT ở tab Vai trò) mới duyệt / chỉnh giờ / hủy phiếu OT và nhận tin Telegram xin OT, nhắc duyệt, tóm tắt buổi sáng, giờ bắt đầu / kết thúc OT của nhân viên (lúc gửi ảnh Bắt đầu / Xong việc). Để trống = mọi người có quyền Duyệt OT. Không ai tự duyệt giờ OT của chính mình, kể cả quản trị viên — dòng đó chờ người duyệt khác."
         extra={data && !data.can_edit_reviewers ? <StatusTag tone="neutral">Chỉ quản trị viên sửa</StatusTag> : null}
       >
         {!data ? <div className="ot-loading" /> : (

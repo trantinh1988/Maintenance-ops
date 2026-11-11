@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Segmented, Select } from 'antd'
+import { useState } from 'react'
+import { Segmented } from 'antd'
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -9,8 +9,6 @@ import {
   TeamOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
-import dayjs from 'dayjs'
-import api from '../../../utils/api'
 import { StatCards } from '../../../components/ui'
 import BreakdownTable from '../../maintenanceOverview/components/BreakdownTable'
 import { formatDate } from '../../maintenanceOverview/overviewModel'
@@ -20,34 +18,10 @@ import '../../maintenanceOverview/maintenanceOverview.css'
 /**
  * Màn hình đầu trang Lịch sử (chưa chọn công trình): tổng hợp đợt đã làm trong năm.
  * Đúng hạn / trễ / sớm so với khung đợt chuẩn của hợp đồng (bắt đầu HĐ + chu kỳ × số đợt) —
- * GET /maintenance/history/statistics/?operating_year=
+ * Dữ liệu = GET /maintenance/history/statistics/?operating_year= (trang tải, dùng chung với danh sách công trình).
  */
-const HistoryOverview = ({ onSelectBuilding, isMobile }) => {
-  const [year, setYear] = useState(dayjs().year())
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(false)
+const HistoryOverview = ({ year, data, loading, onSelectBuilding, isMobile }) => {
   const [buildingView, setBuildingView] = useState('late')
-  const seqRef = useRef(0)
-
-  const load = useCallback(async () => {
-    const seq = ++seqRef.current
-    setLoading(true)
-    try {
-      const res = await api.get('/maintenance/history/statistics/', {
-        params: { operating_year: year, cache_ttl: 30 },
-        timeout: 60000,
-      })
-      if (seq === seqRef.current) setData(res.data || null)
-    } catch {
-      if (seq === seqRef.current) setData(null)
-    } finally {
-      if (seq === seqRef.current) setLoading(false)
-    }
-  }, [year])
-
-  useEffect(() => {
-    load()
-  }, [load])
 
   const d = data
   const cards = [
@@ -97,13 +71,7 @@ const HistoryOverview = ({ onSelectBuilding, isMobile }) => {
   return (
     <div className="history-ov">
       <div className="history-ov-head">
-        <span className="history-ov-note">Chọn công trình ở trên để xem dòng thời gian từng hệ thống, hoặc bấm một dòng bên dưới.</span>
-        <Select
-          value={year}
-          onChange={setYear}
-          style={{ width: 110 }}
-          options={[0, 1, 2].map((i) => ({ value: dayjs().year() - i, label: `Năm ${dayjs().year() - i}` }))}
-        />
+        <span className="history-ov-note">Chọn công trình ở danh sách bên trái (hoặc bấm một dòng bên dưới) để xem ma trận Hệ thống × Đợt.</span>
       </div>
       <StatCards loading={loading && !d} items={cards} />
       <div className="cov-grid" style={{ marginTop: 12 }}>

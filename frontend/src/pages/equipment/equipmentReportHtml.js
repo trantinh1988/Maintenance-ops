@@ -88,6 +88,38 @@ const buildSummaryExtraHtml = (summary) => {
   `
 }
 
+/** Bảng công trình × hệ thống (tab "Theo công trình") đặt trước phần chi tiết. */
+const buildCoverageHtml = (coverage) => {
+  if (!coverage?.body?.length) return ''
+  const head = ['STT', 'Công trình', 'Khu vực', ...coverage.systems.map((s) => s.name), 'Tổng']
+    .map((h) => `<th>${escapeHtml(h)}</th>`)
+    .join('')
+  const body = coverage.body
+    .map((r, i) => {
+      const cells = r.cells
+        .map((c) =>
+          c.kind === 'missing'
+            ? '<td class="num" style="color:#cf1322;font-weight:600">Thiếu</td>'
+            : `<td class="num">${escapeHtml(c.value === '' ? '' : c.value)}</td>`,
+        )
+        .join('')
+      return `<tr><td class="num">${i + 1}</td><td><strong>${escapeHtml(r.buildingName)}</strong></td><td>${escapeHtml(
+        r.zoneName,
+      )}</td>${cells}<td class="num"><strong>${r.total}</strong></td></tr>`
+    })
+    .join('')
+  const totals = coverage.systemTotals.map((v) => `<td class="num">${v}</td>`).join('')
+  const sum = `<tr style="font-weight:700"><td class="num" colspan="3">Tổng cộng (${coverage.body.length} công trình)</td>${totals}<td class="num">${coverage.total}</td></tr>`
+  return `
+    <div class="section-title">Tổng hợp theo công trình</div>
+    <table class="data-table" style="table-layout:auto">
+      <thead><tr>${head}</tr></thead>
+      <tbody>${body}${sum}</tbody>
+    </table>
+    <div class="footnote">"Thiếu" = hệ thống có HĐ bảo trì nhưng chưa khai báo thiết bị.</div>
+  `
+}
+
 /**
  * @param {'print'|'pdf'} mode
  */
@@ -97,6 +129,7 @@ export const openEquipmentReportPrint = async ({
   filterLabels = {},
   scope = 'filtered',
   mode = 'print',
+  coverage = null,
 } = {}) => {
   const payload = buildEquipmentReportPayload({
     items,
@@ -105,20 +138,22 @@ export const openEquipmentReportPrint = async ({
     scope,
   })
 
-  if (!payload.rows.length) {
+  if (!payload.rows.length && !coverage?.body?.length) {
     return { ok: false, reason: 'empty' }
   }
 
+  const reportTitle = coverage ? 'BÁO CÁO THIẾT BỊ THEO CÔNG TRÌNH' : 'BÁO CÁO DANH SÁCH THIẾT BỊ'
   const headerHtml = await generateHeaderHTML({
     companyName: COMPANY_NAME,
     hotline: COMPANY_HOTLINE,
-    title: 'BÁO CÁO DANH SÁCH THIẾT BỊ',
+    title: reportTitle,
     exportDate: payload.generatedAt.format('DD/MM/YYYY HH:mm'),
   })
 
   const html = buildListReportHtml({
-    title: 'Báo cáo Danh sách Thiết bị',
+    title: coverage ? 'Báo cáo Thiết bị theo công trình' : 'Báo cáo Danh sách Thiết bị',
     headerHtml,
+    introHtml: buildCoverageHtml(coverage),
     metaItems: payload.metaItems,
     kpis: payload.kpis,
     tableHeaders: PRINT_COLUMNS.map((c) => c.label),

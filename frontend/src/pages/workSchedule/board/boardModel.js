@@ -48,8 +48,39 @@ export const jobRecordIds = (job) => (isGroupedJob(job) ? (job.task_ids || []) :
 /** Id phiếu dùng mở Drawer chi tiết (việc gom: phiếu đầu tiên trong ngày). */
 export const jobRecordId = (job) => jobRecordIds(job)[0]
 
+/** Phiếu đã được đồng ý (Duyệt trước / Đã duyệt) — khác phiếu còn chờ duyệt (pending / post) */
+const TICKET_APPROVED = new Set(['pre_approved', 'approved'])
+/** Người đã được ghi nhận giờ (thành dòng Bảng OT → person.ot) */
+const MEMBER_DONE = new Set(['approved', 'auto_approved', 'rejected'])
+/** Nhiều phiếu cùng việc cùng ngày: hiện trạng thái cần chú ý nhất */
+export const SESSION_STATE_RANK = { planned: 1, confirm: 2, review: 3, pending: 4, running: 5 }
+
 /**
- * Gắn trạng thái Phiên OT (hr/overtime-review/schedule/) vào từng người: đang OT / chờ duyệt.
+ * Trạng thái OT của một người trong một phiếu (chỉ khi chưa thành dòng Bảng OT):
+ *   running = đang OT · pending = phiếu chưa được duyệt · review = phiếu đã duyệt nhưng giờ người này
+ *   có cờ cần quản lý xem lại · confirm = chờ người làm xác nhận giờ · planned = phiếu chưa bắt đầu (đã đồng ý).
+ * Phiếu đã duyệt / người đã duyệt → null (giờ đã nằm ở person.ot, không báo "chờ duyệt" nữa).
+ */
+export function sessionMemberState(s, member) {
+  if (!s || !member) return null
+  const approvedTicket = TICKET_APPROVED.has(s.approval)
+  if (s.status === 'open') {
+    return member.ended_at ? null : { state: 'running', since: member.started_at || s.started_at }
+  }
+  if (s.status === 'planned') {
+    return { state: approvedTicket ? 'planned' : 'pending', start: s.planned_start, end: s.planned_end, minutes: 0 }
+  }
+  if (s.status !== 'closed' && s.status !== 'auto_closed') return null
+  if (MEMBER_DONE.has(member.review_status)) return null
+  const base = { start: member.started_at, end: member.ended_at, minutes: member.ot_minutes }
+  if (!approvedTicket) return { ...base, state: 'pending' }
+  if ((member.flags || []).length) return { ...base, state: 'review' }
+  if (member.confirm_status === 'pending') return { ...base, state: 'confirm' }
+  return { ...base, state: 'review' }
+}
+
+/**
+ * Gắn trạng thái Phiên OT (hr/overtime-review/schedule/) vào từng người: đang OT / chờ duyệt / chờ xác nhận / kế hoạch.
  * Phiên đã duyệt đã thành bản ghi OT của Chấm công (person.ot.from_session) nên không cộng lại giờ.
  * Việc có phiếu còn nhận thêm job.ot_sessions = các phiếu của việc ngày đó (gồm phiếu Chưa bắt đầu).
  */
@@ -76,9 +107,9 @@ export function attachSessions(board, sessions) {
         found.forEach((s) => {
           const member = (s.members || []).find((m) => Number(m.user_id) === Number(p.user_id))
           if (!member) return
-          if (s.status === 'open' && !member.ended_at) session = { state: 'running', since: s.started_at }
-          else if (member.review_status === 'pending' && session?.state !== 'running') {
-            session = { state: 'pending', minutes: member.ot_minutes }
+          const next = sessionMemberState(s, member)
+          if (next && (!session || SESSION_STATE_RANK[next.state] > SESSION_STATE_RANK[session.state])) {
+            session = next
           }
         })
         return session ? { ...p, session } : p
@@ -89,17 +120,22 @@ export function attachSessions(board, sessions) {
   return { ...board, days }
 }
 
-/** Trạng thái OT của một người trên một việc: running | pending | approved | null */
+/** Trạng thái OT của một người trên một việc: running | pending | review | confirm | approved | planned | null.
+ * Giờ đã duyệt (person.ot) được ưu tiên hơn phiếu kế hoạch / chờ xác nhận của phiếu khác cùng ngày. */
 export const otState = (person) => {
-  if (person?.session?.state === 'running') return 'running'
-  if (person?.session?.state === 'pending') return 'pending'
+  const st = person?.session?.state
+  if (st === 'running' || st === 'pending' || st === 'review') return st
   if (person?.ot?.hours > 0) return 'approved'
+  if (st === 'confirm' || st === 'planned') return st
   return null
 }
 
 export const OT_STATE_TEXT = {
   running: 'Đang OT',
   pending: 'OT chờ duyệt',
+  review: 'OT cần xem lại',
+  confirm: 'OT chờ xác nhận',
+  planned: 'OT kế hoạch',
   approved: 'OT',
 }
 
@@ -223,6 +259,31 @@ export const exportColumns = (team) => [
 /** Màu trạng thái phiếu: chưa bắt đầu = cam, đang OT = xanh, xong = xanh lá, tự đóng thiếu ảnh = đỏ. */
 export const OT_TICKET_TONE = { planned: 'warning', open: 'info', closed: 'success', auto_closed: 'danger' }
 export const OT_REVIEW_TONE = { pending: 'warning', approved: 'success', auto_approved: 'success', rejected: 'danger' }
+
+/** Phiếu: đã được đồng ý hay còn chờ duyệt (nhãn đầu khối phiếu trong OtTicketsModal) */
+export const OT_APPROVAL_TAG = {
+  pre_approved: { text: 'Đã duyệt trước', tone: 'success' },
+  approved: { text: 'Đã duyệt', tone: 'success' },
+  pending: { text: 'Chờ duyệt', tone: 'warning' },
+  post: { text: 'Duyệt sau', tone: 'warning' },
+  rejected: { text: 'Từ chối', tone: 'danger' },
+}
+
+/** Nhãn từng người trong phiếu — theo trạng thái thật (không hiện «Chờ duyệt» khi phiếu đã duyệt / chưa làm) */
+export function otMemberTag(ticket, member) {
+  if (member.review_status && member.review_status !== 'pending') {
+    return { text: member.review_label, tone: OT_REVIEW_TONE[member.review_status] || 'neutral' }
+  }
+  const st = sessionMemberState(ticket, member)
+  if (!st) return null
+  return {
+    running: { text: 'Đang OT', tone: 'info' },
+    pending: { text: 'Chờ duyệt', tone: 'warning' },
+    review: { text: 'Cần xem lại', tone: 'danger' },
+    confirm: { text: 'Chờ xác nhận giờ', tone: 'neutral' },
+    planned: { text: 'Chưa bắt đầu', tone: 'neutral' },
+  }[st.state] || null
+}
 
 /** Phút → «2 giờ 30» / «45 phút» / «—». */
 export function otMinutesText(minutes) {

@@ -1446,14 +1446,25 @@ def set_task_status(task, status, *, actor, progress_note=None):
     elif previous != StaffTask.STATUS_DONE or task.completed_at is None:
         task.completed_at = timezone.now()
     task.save(update_fields=['status', 'progress_note', 'completed_at', 'updated_at'])
-    reflect_source_status(task)
+    from app.middleware.current_user import get_current_user, set_current_user
+
+    # Signal chuông của phiếu nguồn lấy người thao tác từ current user (Telegram / test không có request).
+    request_user = get_current_user()
+    set_current_user(actor)
+    try:
+        reflect_source_status(task)
+    finally:
+        set_current_user(request_user)
     if status == StaffTask.STATUS_DONE and previous != StaffTask.STATUS_DONE:
+        # Chuông / thông báo đẩy «Hoàn thành» do phiếu nguồn phát (signals_bell, `<loại>_completed`)
+        # khi reflect_source_status lưu trạng thái xong — ở đây chỉ ghi nhật ký, tránh báo hai lần.
         _notify_lead(
             'work_completed',
             actor=actor,
             source_type=task.source_type,
             source_id=task.source_id,
             task=task,
+            bell=False,
         )
     return task
 
@@ -1855,7 +1866,7 @@ def mark_work_day(user, *, source_type, source_id, work_date, done):
     return note, completed
 
 
-def _notify_lead(event_type, *, actor, source_type, source_id, task=None, work_date=None):
+def _notify_lead(event_type, *, actor, source_type, source_id, task=None, work_date=None, bell=True):
     try:
         from app.services.staff_task_notify import notify_lead_action
         notify_lead_action(
@@ -1865,6 +1876,7 @@ def _notify_lead(event_type, *, actor, source_type, source_id, task=None, work_d
             source_id=source_id,
             task=task,
             work_date=work_date,
+            bell=bell,
         )
     except Exception:
         logger.exception('lead action notify failed type=%s', event_type)

@@ -12,9 +12,10 @@ function errorText(err) {
 }
 
 const CATEGORY_HINTS = {
-  mine: 'Khi bạn được giao phụ trách một việc',
-  new: 'Sự cố, sửa chữa, dự án, hạng mục nhỏ mới và giao việc trong các mục bạn được xem',
-  updates: 'Ảnh hiện trường, «Đã làm ngày này», hoàn thành — nhiều tin, dành cho người theo dõi',
+  mine: 'Khi bạn được giao phụ trách một việc (sự cố, sửa chữa, bảo trì, hạng mục nhỏ, dự án)',
+  new: 'Sự cố, sửa chữa, bảo trì, hạng mục nhỏ, dự án mới và giao việc trong các mục bạn được xem',
+  done: 'Khi sự cố, sửa chữa, bảo trì, hạng mục nhỏ, dự án chuyển sang hoàn thành',
+  updates: 'Ảnh hiện trường, «Đã làm ngày này» của người phụ trách — nhiều tin, dành cho người theo dõi',
 }
 
 function SupportNotice({ support }) {
@@ -151,6 +152,11 @@ export default function PushSettingsModal({ open, onClose }) {
           {ready && (
             <div>
               <div style={{ fontWeight: 600, marginBottom: 8 }}>Nhận những gì</div>
+              {state.config.only_mine && (
+                <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 8 }}>
+                  Vai trò của bạn chỉ nhận thông báo việc giao cho chính bạn.
+                </Text>
+              )}
               <Checkbox.Group
                 value={categories}
                 onChange={changeCategories}

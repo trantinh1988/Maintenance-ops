@@ -358,7 +358,7 @@ class OvertimeActionsMixin:
         except StaffTaskError as exc:
             return _bad(exc.message)
         _send_confirmations(session)
-        _telegram_after(session)
+        _telegram_after(session, ended=True)
         return Response(serialize_session(session, viewer=request.user))
 
     @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/cancel')
@@ -402,15 +402,18 @@ def _next_step_payload(user, source_type, source_id, request, now):
     }
 
 
-def _telegram_after(session, *, started=False):
-    """Thao tác trên web → sửa tin bảng điều khiển trên Telegram (đặc tả 8.2); bắt đầu thì báo thành viên 👍 Có mặt."""
+def _telegram_after(session, *, started=False, ended=False):
+    """Thao tác trên web → sửa tin bảng điều khiển trên Telegram (đặc tả 8.2); bắt đầu thì báo thành viên 👍 Có mặt;
+    bắt đầu / kết thúc (kèm ảnh) thì báo giờ cho người duyệt OT."""
     from app.services import telegram_overtime
     try:
         telegram_overtime.sync_panel(session.id)
-        if started and telegram_overtime.enabled():
+        if (started or ended) and telegram_overtime.enabled():
             token = telegram_overtime._bot()
             if token:
-                telegram_overtime.notify_started(token, session)
+                if started:
+                    telegram_overtime.notify_started(token, session)
+                telegram_overtime.notify_reviewers_photo(token, session, ended=ended)
     except Exception:
         logger.warning('telegram ot sync after web action failed', exc_info=True)
 
@@ -761,6 +764,10 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
                 'session_id': session.id,
                 'status': session.status,
                 'status_label': session.get_status_display(),
+                # approval: pre_approved / approved = phiếu đã được đồng ý; pending / post = còn chờ duyệt phiếu
+                'approval': session.approval,
+                'planned_start': _iso(session.planned_start),
+                'planned_end': _iso(session.planned_end),
                 'started_at': _iso(session.started_at),
                 'ended_at': _iso(session.ended_at),
                 'lead_name': _name(session.lead),
@@ -774,6 +781,8 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
                         'night_minutes': m.night_minutes,
                         'review_status': m.review_status,
                         'review_label': m.get_review_status_display(),
+                        'confirm_status': m.confirm_status,
+                        'flags': list(m.flags or []),
                     }
                     for m in session.members.all()
                 ],

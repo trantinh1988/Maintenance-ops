@@ -107,10 +107,12 @@ function compShiftText(pay) {
 export const compOffText = (list) => (list || [])
   .map((item) => `${item.code} ${dayjs(item.day).format('DD/MM')} (${hoursText(item.minutes)}h)`).join(', ')
 
-/** Các ô nghỉ bù của nhân viên kèm ngày OT nguồn: "BS 03/11 ← OT 02/11". */
+/** Các ô nghỉ bù của nhân viên kèm ngày OT nguồn (= ngày liền trước): "BS 03/11 ← OT 02/11". */
 export const compCellsText = (cells) => (cells || [])
   .map((cell) => `${cell.code} ${dayjs(cell.day).format('DD/MM')}`
-    + (cell.sources?.length ? ` ← OT ${[...new Set(cell.sources)].map((d) => dayjs(d).format('DD/MM')).join(', ')}` : ' (chưa đủ giờ OT)'))
+    + (cell.covered
+      ? ` ← OT ${[...new Set(cell.sources)].map((d) => dayjs(d).format('DD/MM')).join(', ')}`
+      : ` (OT ngày ${cell.source_day ? dayjs(cell.source_day).format('DD/MM') : 'trước'} không đủ giờ)`))
   .join('; ')
 
 /** Công bù: 1 → "1"; 0 → "–". */

@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { clearToolDrafts } from './toolDraft'
+import { clearAuthStorage, readAuthState } from './authStorage'
 
 // Sử dụng relative path để gọi API qua Nginx reverse proxy
 // Nginx sẽ route /api/* → backend:8000/api/*
@@ -238,24 +239,14 @@ api.interceptors.request.use(
       }
     }
     
-    // First check if Authorization header is already set (from explicit header)
-    if (!config.headers.Authorization) {
-      // Then check sessionStorage
-      const token = sessionStorage.getItem('auth-storage')
-      if (token) {
-        try {
-          const parsed = JSON.parse(token)
-          if (parsed.state?.token) {
-            config.headers.Authorization = `Bearer ${parsed.state.token}`
-          }
-        } catch (e) {
-          // Ignore parse errors
-        }
-      }
-      // Also check axios defaults
-      if (!config.headers.Authorization && api.defaults.headers.common['Authorization']) {
-        config.headers.Authorization = api.defaults.headers.common['Authorization']
-      }
+    // Token mới nhất trong kho phiên (tab khác có thể vừa làm mới token), rồi tới axios defaults.
+    const stored = config.__authRetried ? null : readAuthState()?.token
+    if (config.__authRetried) {
+      // Lần gửi lại sau khi làm mới token: giữ token mới đã gắn.
+    } else if (stored) {
+      config.headers.Authorization = `Bearer ${stored}`
+    } else if (!config.headers.Authorization && api.defaults.headers.common['Authorization']) {
+      config.headers.Authorization = api.defaults.headers.common['Authorization']
     }
     return config
   },
@@ -264,27 +255,92 @@ api.interceptors.request.use(
   }
 )
 
+// ---- Làm mới token (access 60 phút; refresh token theo «Duy trì đăng nhập») ----
+// authStore đăng ký cầu nối để tránh import vòng (authStore import api).
+const authBridge = {
+  onRefreshed: null, // (data: {access, refresh}) => void
+  onPasswordChangeRequired: null,
+}
+
+export const setAuthBridge = (handlers) => Object.assign(authBridge, handlers)
+
+const AUTH_ENDPOINTS = ['/auth/login/', '/auth/refresh/', '/auth/logout/', '/auth/forgot-password/']
+const isAuthEndpoint = (url = '') => AUTH_ENDPOINTS.some((path) => url.includes(path))
+
+let refreshInFlight = null
+
+/**
+ * Đổi refresh token lấy access mới (một request cho mọi lời gọi đang chờ).
+ * Trả access mới; lỗi `sessionEnded = true` = phải đăng nhập lại; lỗi mạng thì giữ phiên.
+ */
+export const refreshSession = () => {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const refresh = readAuthState()?.refresh_token
+      if (!refresh) {
+        const err = new Error('Không có refresh token')
+        err.sessionEnded = true
+        throw err
+      }
+      try {
+        const response = await axios.post(`${api.defaults.baseURL}/auth/refresh/`, { refresh }, { timeout: 30000 })
+        const data = response.data || {}
+        api.defaults.headers.common['Authorization'] = `Bearer ${data.access}`
+        authBridge.onRefreshed?.(data)
+        return data.access
+      } catch (error) {
+        const status = error?.response?.status
+        if (status === 401 || status === 400) error.sessionEnded = true
+        throw error
+      }
+    })().finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+const endSessionAndGoToLogin = () => {
+  if (window.location.pathname === '/login') return
+  cancelAllPendingRequests()
+  clearToolDrafts()
+  clearAuthStorage()
+  window.location.href = '/login'
+}
+
 // Response interceptor
 api.interceptors.response.use(
   (response) => {
     if (response.config?.__slotAcquired) releaseRequestSlot()
     return response
   },
-  (error) => {
-    if (error.config?.__slotAcquired) releaseRequestSlot()
+  async (error) => {
+    const config = error.config
+    if (config?.__slotAcquired) {
+      releaseRequestSlot()
+      config.__slotAcquired = false
+    }
+    const status = error.response?.status
 
-    // Chỉ redirect về login nếu không phải đang ở trang login và không phải là login request
-    if (error.response?.status === 401) {
-      const isLoginRequest = error.config?.url?.includes('/auth/login/')
-      const isLoginPage = window.location.pathname === '/login'
-      
-      // Nếu không phải login request và không phải đang ở trang login, mới redirect
-      if (!isLoginRequest && !isLoginPage) {
-        cancelAllPendingRequests()
-        clearToolDrafts()
-        sessionStorage.removeItem('auth-storage')
-        window.location.href = '/login'
+    if (status === 403 && error.response?.data?.code === 'password_change_required') {
+      authBridge.onPasswordChangeRequired?.()
+      return Promise.reject(error)
+    }
+
+    if (status === 401 && config && !isAuthEndpoint(config.url)) {
+      if (!config.__authRetried && readAuthState()?.refresh_token) {
+        try {
+          const access = await refreshSession()
+          config.__authRetried = true
+          if (!config.headers) config.headers = {}
+          config.headers.Authorization = `Bearer ${access}`
+          return api(config)
+        } catch (refreshError) {
+          // Mất mạng lúc làm mới: giữ phiên, để người dùng thử lại.
+          if (!refreshError?.sessionEnded) return Promise.reject(error)
+        }
       }
+      endSessionAndGoToLogin()
     }
     return Promise.reject(error)
   }

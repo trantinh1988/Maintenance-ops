@@ -57,7 +57,7 @@ import IncidentFormDrawer from './components/IncidentFormDrawer'
 import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
 import IncidentsMobileList from './components/mobile/IncidentsMobileList'
-import IncidentWorkBoard from './components/IncidentWorkBoard'
+import IncidentSiteBoard from './components/IncidentSiteBoard'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
 import { useIncidentKpi } from './hooks/useIncidentKpi'
 import { describeIncidentDeadline } from './incidentBoardModel'
@@ -163,7 +163,6 @@ const IncidentsPage = () => {
   )
   const [boardItems, setBoardItems] = useState([])
   const [boardRounds, setBoardRounds] = useState([])
-  const [boardPage, setBoardPage] = useState({ current: 1, pageSize: 6 })
   const [boardLoading, setBoardLoading] = useState(false)
   const [boardTick, setBoardTick] = useState(0)
   const incidentsFetchingRef = useRef(false)
@@ -403,7 +402,6 @@ const IncidentsPage = () => {
             setBoardItems(rows)
             setBoardRounds(rows)
             setBoardLoading(false)
-            setBoardPage((prev) => (prev.current === 1 ? prev : { ...prev, current: 1 }))
           },
         })
         if (cancelled) return
@@ -1309,19 +1307,13 @@ const IncidentsPage = () => {
   const boardView = (
     <section className="incidents-view-card">
       <p className="incidents-view-hint">
-        Công trình đang xử lý nằm trên. Mở dòng để xem đủ phiếu — phiếu đã xử lý trước có màu tím.
+        Chọn công trình bên trái để xem ma trận Hệ thống × Tháng — công trình còn sự cố đang mở nằm trên.
       </p>
       <Spin spinning={boardLoading}>
-        <IncidentWorkBoard
+        <IncidentSiteBoard
           items={boardItems}
           rounds={boardRounds}
           loading={boardLoading}
-          page={boardPage.current}
-          pageSize={boardPage.pageSize}
-          onPageChange={(nextPage, nextSize) => {
-            setBoardPage({ current: nextPage, pageSize: nextSize || boardPage.pageSize })
-          }}
-          compact={isMobile}
           canEdit={canEdit}
           canDelete={canDelete}
           onView={handleViewDetail}

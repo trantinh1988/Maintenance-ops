@@ -48,10 +48,7 @@ import { useModulePermission } from '../hooks/useModulePermission'
 import { formatNameWithShift, formatPersonDaysNumber } from './assignments/staffingUtils'
 import useIsMobile from '../hooks/useIsMobile'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
-import HistoryBuildingTimeline, {
-  groupHistoryBySystem,
-  HistorySystemPager,
-} from './MaintenanceHistory/components/HistoryBuildingTimeline'
+import HistorySiteBoard from './MaintenanceHistory/components/HistorySiteBoard'
 import HistoryOverview from './MaintenanceHistory/components/HistoryOverview'
 import './Maintenance/maintenance.css'
 import { flattenBuildingsFromTree, useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
@@ -144,6 +141,10 @@ const MaintenanceHistory = () => {
   const [historyList, setHistoryList] = useState([])
   const [contractSchedules, setContractSchedules] = useState([])
   const [selectedContractKey, setSelectedContractKey] = useState(null)
+  const [statsYear, setStatsYear] = useState(() => dayjs().year())
+  const [yearStats, setYearStats] = useState(null)
+  const [yearStatsLoading, setYearStatsLoading] = useState(false)
+  const [statsTick, setStatsTick] = useState(0)
   const [historyDetail, setHistoryDetail] = useState(null)
   const [statistics, setStatistics] = useState({
     total: 0,
@@ -621,6 +622,7 @@ const MaintenanceHistory = () => {
       message.success('Xóa lịch sử bảo trì thành công')
       fetchHistory()
       fetchStatistics()
+      setStatsTick((n) => n + 1)
     } catch (error) {
       console.error('Delete error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -805,17 +807,6 @@ const MaintenanceHistory = () => {
     return historyList.filter((record) => recordMatchesContract(record, selectedContract))
   }, [historyList, selectedContract, contractPeriods.length])
 
-  const groupedSystems = useMemo(() => groupHistoryBySystem(visibleHistory), [visibleHistory])
-
-  const pagedSystems = useMemo(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    return groupedSystems.slice(start, start + pagination.pageSize)
-  }, [groupedSystems, pagination.current, pagination.pageSize])
-
-  useEffect(() => {
-    setPagination((prev) => (prev.current === 1 ? prev : { ...prev, current: 1 }))
-  }, [selectedContractKey])
-
   const selectedBuildingLabel = useMemo(() => {
     if (!buildingSelected) return { name: '', zone: '' }
     const match = buildingOptions.find((option) => option.value === filters.building_id)
@@ -825,13 +816,43 @@ const MaintenanceHistory = () => {
     }
   }, [buildingSelected, buildingOptions, filters.building_id, historyList])
 
+  // Tổng hợp năm: thẻ Tổng quan + danh sách công trình bên trái (cùng một request)
   useEffect(() => {
-    if (!buildingSelected) return
-    const pageCount = Math.max(1, Math.ceil(groupedSystems.length / pagination.pageSize) || 1)
-    if (pagination.current > pageCount) {
-      setPagination((prev) => ({ ...prev, current: pageCount }))
-    }
-  }, [buildingSelected, groupedSystems.length, pagination.pageSize, pagination.current])
+    let cancelled = false
+    setYearStatsLoading(true)
+    api.get('/maintenance/history/statistics/', {
+      params: { operating_year: statsYear, cache_ttl: statsTick ? 0 : 30 },
+      timeout: 60000,
+    }).then((response) => {
+      if (!cancelled) setYearStats(response.data || null)
+    }).catch(() => {
+      if (!cancelled) setYearStats(null)
+    }).finally(() => {
+      if (!cancelled) setYearStatsLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [statsYear, statsTick])
+
+  const yearOptions = useMemo(
+    () => [0, 1, 2, 3].map((i) => ({ value: dayjs().year() - i, label: `Năm ${dayjs().year() - i}` })),
+    [],
+  )
+
+  /** Công trình có lịch sử trong năm, theo bộ lọc Danh mục / Khu vực (API thống kê không lọc danh mục) */
+  const siteList = useMemo(() => {
+    const rows = yearStats?.by_building || []
+    const scoped = (filters.category_id && filters.category_id !== 'all') || (filters.zone_id && filters.zone_id !== 'all')
+    const ids = scoped ? new Set(buildingSource.map((b) => b.id)) : null
+    return rows
+      .filter((r) => !ids || ids.has(r.building_id))
+      .slice()
+      .sort((a, b) => (b.late > 0) - (a.late > 0) || String(a.building_name || '').localeCompare(String(b.building_name || ''), 'vi'))
+  }, [yearStats, filters.category_id, filters.zone_id, buildingSource])
+
+  const reloadAll = () => {
+    fetchHistory()
+    setStatsTick((n) => n + 1)
+  }
 
   // Export functions
   const handleExportExcel = async () => {
@@ -1011,79 +1032,40 @@ const MaintenanceHistory = () => {
   ].filter(Boolean).length
 
   const renderHistoryTimeline = () => (
-    <div className="history-tl-wrap">
-      <div className="history-tl-picker-row">
-        <div className="history-tl-picker history-tl-picker--building">
-          <span className="history-tl-picker-label">Công trình</span>
-          <Select
-            className="history-tl-building-select"
-            style={{ width: '100%' }}
-            placeholder="Chọn công trình để xem lịch sử"
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            value={buildingSelected ? filters.building_id : undefined}
-            onChange={(value) => handleFilterChange('building_id', value ?? null)}
-            options={buildingOptions}
-          />
-        </div>
-        {buildingSelected && contractPeriods.length > 0 ? (
-          <div className="history-tl-picker">
-            <span className="history-tl-picker-label">Kỳ hợp đồng</span>
-            <Select
-              className="history-tl-contract-select"
-              value={selectedContractKey || undefined}
-              onChange={setSelectedContractKey}
-              options={contractPeriods.map((period) => ({
-                value: period.key,
-                label: period.isCurrent ? `${period.label} (Hiện tại)` : period.label,
-              }))}
-            />
-          </div>
-        ) : null}
-      </div>
-      {!buildingSelected ? (
+    <HistorySiteBoard
+      buildings={siteList}
+      listLoading={yearStatsLoading}
+      year={statsYear}
+      yearOptions={yearOptions}
+      onYearChange={setStatsYear}
+      selectedId={buildingSelected ? filters.building_id : null}
+      selectedFallback={selectedBuildingLabel}
+      onSelect={(id) => handleFilterChange('building_id', id ?? null)}
+      overview={(
         <HistoryOverview
+          year={statsYear}
+          data={yearStats}
+          loading={yearStatsLoading}
           isMobile={isMobile}
           onSelectBuilding={(id) => handleFilterChange('building_id', id)}
         />
-      ) : (loading && historyList.length === 0) || (contractPeriods.length > 0 && !selectedContract) ? (
-        <div style={{ textAlign: 'center', padding: 40 }}>
-          <Spin />
-        </div>
-      ) : groupedSystems.length === 0 ? (
-        <Empty
-          description={
-            historyList.length > 0
-              ? 'Kỳ hợp đồng này chưa có lịch sử bảo trì'
-              : 'Công trình này chưa có lịch sử bảo trì'
-          }
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-        />
-      ) : (
-        <Spin spinning={loading}>
-          <HistoryBuildingTimeline
-            systems={pagedSystems}
-            buildingName={selectedBuildingLabel.name}
-            zoneName={selectedBuildingLabel.zone}
-            taskCount={visibleHistory.length}
-            systemCount={groupedSystems.length}
-            layout={isMobile ? 'vertical' : 'horizontal'}
-            canDelete={canDelete}
-            onView={handleViewDetail}
-            onDelete={handleDelete}
-          />
-          <HistorySystemPager
-            current={pagination.current}
-            pageSize={pagination.pageSize}
-            total={groupedSystems.length}
-            compact={isMobile}
-            onPageChange={(page) => setPagination((prev) => ({ ...prev, current: page }))}
-            onPageSizeChange={(size) => setPagination({ current: 1, pageSize: size })}
-          />
-        </Spin>
       )}
-    </div>
+      detail={{
+        records: (contractPeriods.length > 0 && !selectedContract) ? [] : visibleHistory,
+        loading: loading || (contractPeriods.length > 0 && !selectedContract),
+        buildingName: selectedBuildingLabel.name,
+        zoneName: selectedBuildingLabel.zone,
+        contractPeriods,
+        selectedContractKey,
+        onContractChange: setSelectedContractKey,
+        emptyText: historyList.length > 0
+          ? 'Kỳ hợp đồng này chưa có lịch sử bảo trì'
+          : 'Công trình này chưa có lịch sử bảo trì',
+        canDelete,
+        onView: handleViewDetail,
+        onDelete: handleDelete,
+      }}
+    />
   )
 
   return (
@@ -1100,7 +1082,7 @@ const MaintenanceHistory = () => {
                   count={activeHistoryFilterCount}
                   onClick={() => setFilterVisible(!filterVisible)}
                 />
-                <ReloadButton onClick={() => fetchHistory(true)} />
+                <ReloadButton onClick={reloadAll} />
                 <span className="ui-toolbar-count">
                   {buildingSelected ? visibleHistory.length : totalCount} bản ghi
                 </span>
@@ -1129,7 +1111,7 @@ const MaintenanceHistory = () => {
                           </Button>
                         </Badge>
                         <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                          <Button icon={<ReloadOutlined />} onClick={() => fetchHistory(true)} />
+                          <Button icon={<ReloadOutlined />} onClick={reloadAll} />
                         </div>
                       </div>
                     </div>

@@ -11,6 +11,13 @@ export const LEAVE_TYPE_LABEL = {
   MULTI_DAY: 'cả ngày',
 }
 
+/** Nghỉ bù từ giờ OT trên bảng công (B / BS / BC) — không trừ phép, hiện riêng với nghỉ phép */
+export const COMP_TYPE_LABEL = {
+  COMP: 'Nghỉ bù',
+  COMP_MORNING: 'Nghỉ bù sáng',
+  COMP_AFTERNOON: 'Nghỉ bù chiều',
+}
+
 /** Số hiển thị: số nguyên giữ nguyên, trung bình 1 chữ số thập phân */
 export const fmtNum = (value) => {
   const n = Number(value) || 0

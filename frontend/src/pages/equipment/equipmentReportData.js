@@ -152,6 +152,11 @@ export const buildEquipmentFilterMeta = (labels = {}) => {
       label: 'Phạm vi',
       value: `${labels.selectedCount || 0} thiết bị đã chọn`,
     })
+  } else if (labels.scope === 'buildings') {
+    items.push({
+      label: 'Phạm vi',
+      value: `${labels.buildings?.length || 0} công trình đã chọn`,
+    })
   } else {
     items.push({ label: 'Phạm vi', value: 'Theo bộ lọc hiện tại' })
   }
@@ -194,7 +199,7 @@ export const buildEquipmentReportPayload = ({
   const summary = buildEquipmentSummary(rows)
   const metaLabels = {
     ...filterLabels,
-    scope: scope === 'selected' ? 'selected' : 'filtered',
+    scope: scope === 'selected' || scope === 'buildings' ? scope : 'filtered',
     selectedCount: scope === 'selected' ? rows.length : filterLabels.selectedCount,
     generatedAt: summary.generatedAt,
   }
@@ -204,5 +209,42 @@ export const buildEquipmentReportPayload = ({
     kpis: buildEquipmentKpis(summary),
     metaItems: buildEquipmentFilterMeta(metaLabels),
     generatedAt: summary.generatedAt,
+  }
+}
+
+/**
+ * Bảng tổng hợp công trình × hệ thống cho báo cáo xuất từ tab "Theo công trình".
+ * `rows` = dòng ma trận (equipment-coverage) đã chọn; chỉ giữ hệ thống có ô ở ít nhất một công trình.
+ * Ô: số lượng thiết bị · "Thiếu" (có HĐ bảo trì, chưa khai báo thiết bị) · trống.
+ */
+export const buildCoverageTable = (rows = [], systems = []) => {
+  const sortedRows = [...rows].sort(
+    (a, b) =>
+      collator.compare(a.zone_name || '', b.zone_name || '') ||
+      collator.compare(a.building_name || '', b.building_name || ''),
+  )
+  const usedSystems = systems.filter((s) => sortedRows.some((r) => r.cells?.[s.id]))
+  const body = sortedRows.map((r) => ({
+    buildingId: r.building_id,
+    buildingName: r.building_name || '—',
+    zoneName: r.zone_name || '—',
+    cells: usedSystems.map((s) => {
+      const cell = r.cells?.[s.id]
+      if (!cell) return { value: '', kind: 'empty' }
+      if (cell.qty) return { value: cell.qty, kind: 'qty' }
+      return cell.contract ? { value: 'Thiếu', kind: 'missing' } : { value: '', kind: 'empty' }
+    }),
+    total: r.total_qty || 0,
+    missing: (r.missing || []).join(', '),
+  }))
+  const systemTotals = usedSystems.map((s) =>
+    sortedRows.reduce((sum, r) => sum + (r.cells?.[s.id]?.qty || 0), 0),
+  )
+  return {
+    systems: usedSystems.map((s) => ({ id: s.id, name: s.name })),
+    body,
+    systemTotals,
+    total: body.reduce((sum, r) => sum + r.total, 0),
+    missingBuildings: body.filter((r) => r.missing).length,
   }
 }

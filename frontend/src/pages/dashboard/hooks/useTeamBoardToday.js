@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
 import { setVisibleInterval } from '../../../utils/visibilityPoll'
+import { fetchOvertimeSessions } from '../../workSchedule/overtimeSessions'
+import { attachSessions } from '../../workSchedule/board/boardModel'
 import {
   getWorkScheduleConfig,
   parseWorkScheduleSettingsFromApi,
@@ -45,13 +47,18 @@ export default function useTeamBoardToday({ team, enabled, refreshKey }) {
     if (!silent) setLoading(true)
     const today = dayjs().format('YYYY-MM-DD')
     try {
-      const { data } = await api.get('/work-schedule/board/', {
-        params: { from: today, to: today, team },
-        signal: controller.signal,
-        timeout: 30000,
-      })
+      // Phiếu OT hôm nay (đang OT / chờ duyệt / chưa bắt đầu) — giờ OT của mọi loại việc giờ đi qua phiếu,
+      // Bảng OT (person.ot) chỉ có giờ đã duyệt. Đội ngoài không OT.
+      const [{ data }, sessions] = await Promise.all([
+        api.get('/work-schedule/board/', {
+          params: { from: today, to: today, team },
+          signal: controller.signal,
+          timeout: 30000,
+        }),
+        team === 'tech' ? fetchOvertimeSessions([dayjs(today), dayjs(today)], controller.signal) : Promise.resolve([]),
+      ])
       if (controller.signal.aborted) return
-      setBoards((prev) => ({ ...prev, [team]: data }))
+      setBoards((prev) => ({ ...prev, [team]: attachSessions(data, sessions) }))
       setError(null)
     } catch (err) {
       if (controller.signal.aborted) return

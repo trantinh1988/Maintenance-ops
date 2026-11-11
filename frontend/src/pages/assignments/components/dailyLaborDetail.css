@@ -1,0 +1,100 @@
+/* Lịch ngày công trong chi tiết phân công (DailyLaborDetailPanel) */
+.dld {
+  margin-top: 4px;
+}
+.dld .dld-toggle.ant-btn {
+  padding-left: 0;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+}
+.dld-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.dld-group {
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--app-surface);
+}
+.dld-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.dld-range {
+  font-weight: 600;
+  color: var(--app-text);
+}
+.dld-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+.dld-stats strong {
+  color: var(--app-text);
+  font-weight: 600;
+}
+.dld-missing {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+.dld-people {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dld-person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--app-border);
+}
+.dld-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--app-text);
+}
+.dld-shift {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-layout);
+}
+/* Nửa ca nổi bật hơn để không nhầm với Cả ngày */
+.dld-shift-S,
+.dld-shift-C {
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+/* Desktop: người xếp nhiều cột, mỗi người một ô nhỏ */
+@media (min-width: 768px) {
+  .dld-people {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 6px;
+  }
+  .dld-person {
+    padding: 4px 8px;
+    border-top: 0;
+    border: 1px solid var(--app-border);
+    border-radius: 6px;
+  }
+}

@@ -139,12 +139,13 @@ class SubscriptionApiTests(TestCase):
         res = self.client.get('/api/push/config/')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['public_key'], web_push.public_key_b64())
-        self.assertEqual(res.data['defaults'], ['mine', 'new'])
+        self.assertEqual(res.data['defaults'], ['mine', 'new', 'done'])
+        self.assertFalse(res.data['only_mine'])
 
     def test_subscribe_defaults_and_status(self):
         res = self._subscribe(label='Chrome · Windows')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data['categories'], ['mine', 'new'])
+        self.assertEqual(res.data['categories'], ['mine', 'new', 'done'])
         status = self.client.get('/api/push/subscription/', {'endpoint': FCM})
         self.assertTrue(status.data['subscribed'])
         self.assertFalse(self.client.get('/api/push/subscription/', {'endpoint': FCM + 'x'}).data['subscribed'])
@@ -273,6 +274,138 @@ class DispatchTests(TestCase):
         self.assertFalse(WebPushSubscription.objects.filter(user=self.manager).exists())
 
 
+class RoleScopeAndKindsTests(TestCase):
+    """5 loại việc (gồm Bảo trì), sự kiện Hoàn thành, và vai trò chỉ nhận việc giao cho mình."""
+
+    def setUp(self):
+        from app.models import Role
+
+        patcher = mock.patch.object(web_push, 'RUN_INLINE', True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        web_push._tables_checked.update(ok=True)
+        self.payloads = []
+        real = web_push.encrypt_payload
+
+        def capture(plain, *args, **kwargs):
+            self.payloads.append(json.loads(plain))
+            return real(plain, *args, **kwargs)
+
+        enc = mock.patch.object(web_push, 'encrypt_payload', side_effect=capture)
+        enc.start()
+        self.addCleanup(enc.stop)
+        post = mock.patch.object(web_push, '_post', return_value=web_push.PushResult(True, 201))
+        post.start()
+        self.addCleanup(post.stop)
+        view = {'view': True, 'create': False, 'edit': False, 'delete': False}
+        Role.objects.create(code='tech_lead', name='Kỹ thuật phụ trách', permissions={
+            'incidents': view, 'repairs': view, 'assignments_maintenance': view,
+            'assignments_construction': view, 'projects': view,
+            'tasks': {**view, 'view_all': False},
+            'web_push': {'view': True},
+        })
+        self.actor = _user('rs_actor')
+        self.manager = _user('rs_manager')
+        self.tech = _user('rs_tech', role='tech_lead')
+        for user in (self.manager, self.tech):
+            _, p256dh, auth = _device()
+            endpoint = f'{FCM}/{user.username}'
+            WebPushSubscription.objects.create(
+                user=user, endpoint=endpoint, endpoint_hash=web_push.endpoint_hash(endpoint),
+                p256dh=p256dh, auth=auth, categories=['mine', 'new', 'done', 'updates'],
+            )
+
+    def _event(self, event_type, entity_type, **metadata):
+        self.payloads.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            record_bell_event(event_type, actor=self.actor, entity_type=entity_type, entity_id=3,
+                              entity_label='Toà A · Điện · Đợt 2', metadata=metadata)
+        return sorted(p['title'] for p in self.payloads)
+
+    def test_allowed_categories_by_role(self):
+        self.assertEqual(web_push.allowed_categories(self.tech), ['mine'])
+        self.assertEqual(web_push.allowed_categories(self.manager), ['mine', 'new', 'done', 'updates'])
+        client = APIClient()
+        client.force_authenticate(self.tech)
+        res = client.get('/api/push/config/')
+        self.assertTrue(res.data['only_mine'])
+        self.assertEqual([c['key'] for c in res.data['categories']], ['mine'])
+        self.assertEqual(res.data['defaults'], ['mine'])
+
+    def test_maintenance_new_and_assigned(self):
+        titles = self._event('maintenance_created', 'maintenance',
+                             leader_id=self.tech.id, leader_name='Rs_Tech')
+        # Quản lý: phiếu mới; kỹ thuật phụ trách: được giao.
+        self.assertEqual(titles, ['Bạn được giao bảo trì', 'Bảo trì mới'])
+
+    def test_tech_only_gets_own_assignment(self):
+        self.assertEqual(self._event('incident_created', 'incident'), ['Sự cố mới'])
+        self.assertEqual(
+            self._event('repair_assigned', 'repair', leader_id=self.manager.id, leader_name='M'),
+            ['Bạn được giao sửa chữa'],
+        )
+        self.assertEqual(
+            self._event('repair_assigned', 'repair', leader_id=self.tech.id, leader_name='T'),
+            ['Bạn được giao sửa chữa', 'Giao sửa chữa cho T'],
+        )
+
+    def test_completed_events_for_five_kinds(self):
+        cases = {
+            'incident_completed': ('incident', 'Sự cố đã hoàn thành'),
+            'repair_completed': ('repair', 'Sửa chữa đã hoàn thành'),
+            'maintenance_completed': ('maintenance', 'Bảo trì đã hoàn thành'),
+            'construction_work_completed': ('construction_work', 'Hạng mục nhỏ đã hoàn thành'),
+            'project_completed': ('project', 'Dự án đã hoàn thành'),
+        }
+        for event_type, (entity_type, title) in cases.items():
+            with self.subTest(event_type):
+                # Việc của chính kỹ thuật: kỹ thuật không nhận tin hoàn thành (chỉ tin giao việc).
+                titles = self._event(event_type, entity_type, leader_id=self.tech.id, leader_name='T')
+                self.assertEqual(titles, [title])
+
+    def test_done_category_can_be_turned_off(self):
+        WebPushSubscription.objects.filter(user=self.manager).update(categories=['mine', 'new'])
+        self.assertEqual(self._event('incident_completed', 'incident', leader_id=self.tech.id), [])
+
+
+class CompletionSignalTests(TestCase):
+    """Phiếu chuyển sang trạng thái xong → một sự kiện chuông `<loại>_completed`."""
+
+    def setUp(self):
+        from app.middleware.current_user import set_current_user
+
+        self.actor = _user('cs_actor')
+        self.lead = _user('cs_lead', role=UserRole.TECHNICIAN, employee_code='CS01')
+        set_current_user(self.actor)
+        self.addCleanup(set_current_user, None)
+
+    def test_construction_work_completed_once(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from app.models import BellEvent, ConstructionWork
+
+        now = timezone.now()
+        work = ConstructionWork.objects.create(
+            name='Lắp đặt tủ', building_name='Toà B', leader=self.lead,
+            start_date=now, end_date=now + timedelta(days=1), status='pending',
+        )
+        work.status = 'in_progress'
+        work.save()
+        self.assertFalse(BellEvent.objects.filter(event_type='construction_work_completed').exists())
+        work.status = 'completed'
+        work.save()
+        work.save()
+        ConstructionWork.objects.get(pk=work.pk).save(update_fields=['name'])
+        events = BellEvent.objects.filter(event_type='construction_work_completed')
+        self.assertEqual(events.count(), 1)
+        ev = events.get()
+        self.assertEqual(ev.actor_id, self.actor.id)
+        self.assertEqual(ev.metadata['leader_id'], self.lead.id)
+        self.assertEqual(ev.entity_label, 'Lắp đặt tủ')
+
+
 class QueueTests(TestCase):
     """Nhiều sự kiện cùng lúc: số luồng gửi không vượt WORKERS, không bỏ sót, luồng tự thoát khi rảnh."""
 
@@ -356,8 +489,10 @@ class AccessControlTests(TestCase):
     def test_revoked_role_stops_receiving(self):
         from app.models import Role
 
+        # Có «Xem tất cả» của Bảng công việc → nhận cả phiếu mới (không chỉ việc của mình).
         Role.objects.filter(code='field_team').update(permissions={
             'incidents': {'view': True, 'create': False, 'edit': False, 'delete': False},
+            'tasks': {'view': True, 'view_all': True},
             'web_push': {'view': True},
         })
         self.assertEqual(self._subscribe(self.field, 'f').status_code, 200)
@@ -398,7 +533,9 @@ class AccessControlTests(TestCase):
         data = client.get('/api/system/push/').data
         self.assertTrue(data['enabled'])
         self.assertEqual(data['device_count'], 1)
-        self.assertIn({'code': 'field_team', 'name': 'Đội ngoài', 'allowed': False}, data['roles'])
+        self.assertIn(
+            {'code': 'field_team', 'name': 'Đội ngoài', 'allowed': False, 'only_mine': True}, data['roles'],
+        )
         res = client.put('/api/system/push/', {'enabled': False, 'contact': 'it@example.vn'}, format='json')
         self.assertEqual(res.status_code, 200)
         self.assertFalse(res.data['enabled'])

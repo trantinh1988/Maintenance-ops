@@ -48,15 +48,21 @@ class PushConfigView(APIView):
         available = web_push.get_settings() is not None
         enabled = web_push.push_enabled()
         allowed = web_push.user_can_receive(request.user)
+        # Chỉ hiện nhóm tin vai trò này được nhận (kỹ thuật viên… = chỉ «Việc giao cho tôi»).
+        keys = web_push.allowed_categories(request.user)
+        defaults = [key for key in web_push.default_categories() if key in keys] or keys[:1]
         return Response({
             'available': available,
             'enabled': enabled,
             'allowed': allowed,
             'public_key': web_push.public_key_b64(),
             'categories': [
-                {'key': key, 'label': label} for key, label in WebPushSubscription.CATEGORY_CHOICES
+                {'key': key, 'label': label}
+                for key, label in WebPushSubscription.CATEGORY_CHOICES
+                if key in keys
             ],
-            'defaults': web_push.default_categories(),
+            'only_mine': keys == [WebPushSubscription.CATEGORY_MINE],
+            'defaults': defaults,
             'devices': WebPushSubscription.objects.filter(user=request.user).count() if available else 0,
         })
 

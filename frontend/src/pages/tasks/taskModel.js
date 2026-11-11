@@ -149,7 +149,7 @@ export function dayLabel(day, today = todayKey()) {
  */
 export function scheduleInfo(task, today = todayKey()) {
   if (isClosedTask(task)) {
-    const label = task.status === 'handed_over' ? 'Bàn giao' : 'Xong'
+    const label = task.status === 'handed_over' ? 'Chuyển giao' : 'Xong'
     return { label: `${label} ${relativeStamp(closedStamp(task))}`.trim(), tone: 'neutral' }
   }
   if (isOverdue(task, today)) {
@@ -195,7 +195,7 @@ export const FOCUS_LABELS = {
   progress: 'Đang làm',
   waiting: 'Chờ thực hiện',
   done: 'Hoàn thành',
-  handed: 'Đã bàn giao',
+  handed: 'Đã chuyển giao',
   photos: 'Có ảnh',
   'missing-photos': 'Thiếu ảnh',
 }
@@ -242,7 +242,7 @@ export function closedKpis(list) {
   const photos = list.filter((task) => (task.photo_count || 0) > 0)
   return [
     { key: 'done', label: 'Hoàn thành', value: done.length, tone: 'success', hint: sitesHint(done) },
-    { key: 'handed', label: 'Đã bàn giao', value: handed.length, tone: 'accent', hint: sitesHint(handed) },
+    { key: 'handed', label: 'Đã chuyển giao', value: handed.length, tone: 'accent', hint: sitesHint(handed) },
     { key: 'photos', label: 'Có ảnh', value: photos.length, tone: 'info', hint: 'Ảnh hiện trường' },
     { key: 'missing-photos', label: 'Thiếu ảnh', value: list.length - photos.length, tone: 'warning', hint: 'Cần bổ sung' },
   ]

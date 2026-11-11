@@ -2,8 +2,11 @@
 
 - Cùng sự kiện và luật quyền với chuông (`filter_bell_queryset_for_user`), bỏ sự kiện do chính
   người đó tạo. Mỗi thiết bị chọn nhóm nhận (`WebPushSubscription.categories`):
-  `mine` = việc giao cho tôi, `new` = phiếu mới / giao việc trong module được xem,
-  `updates` = ảnh / đã làm ngày / hoàn thành của người phụ trách.
+  `mine` = việc giao cho tôi, `new` = phiếu mới / giao việc trong module được xem (5 loại: sự cố,
+  sửa chữa, bảo trì, hạng mục nhỏ, dự án), `done` = phiếu chuyển sang hoàn thành (5 loại),
+  `updates` = ảnh / đã làm ngày của người phụ trách.
+- Theo vai trò (`allowed_categories`): vai trò giới hạn (kỹ thuật viên, QL dự án) và vai trò không có
+  «Xem tất cả» của Bảng công việc chỉ nhận `mine` — việc giao cho chính người đó.
 - Mã hóa nội dung theo RFC 8291 (aes128gcm) + xác thực VAPID (RFC 8292) bằng `cryptography`,
   gửi bằng `urllib` (như Telegram / Google Drive) — không thêm thư viện.
 - Khóa VAPID suy ra từ SECRET_KEY (không lưu DB). Đổi SECRET_KEY → khóa đổi → các thiết bị
@@ -55,6 +58,11 @@ PUSH_HOSTS = (
 ASSIGNED_TYPES = frozenset({
     'incident_assigned', 'repair_assigned', 'project_assigned',
     'construction_work_assigned', 'maintenance_assigned', 'maintenance_created',
+})
+
+COMPLETED_TYPES = frozenset({
+    'incident_completed', 'repair_completed', 'project_completed',
+    'construction_work_completed', 'maintenance_completed',
 })
 
 
@@ -261,12 +269,17 @@ EVENT_TYPES = {
     'repair_created': ('repair', 'created'),
     'project_created': ('project', 'created'),
     'construction_work_created': ('construction', 'created'),
-    'maintenance_created': ('maintenance', 'assigned'),
+    'maintenance_created': ('maintenance', 'created'),
     'incident_assigned': ('incident', 'assigned'),
     'repair_assigned': ('repair', 'assigned'),
     'project_assigned': ('project', 'assigned'),
     'construction_work_assigned': ('construction', 'assigned'),
     'maintenance_assigned': ('maintenance', 'assigned'),
+    'incident_completed': ('incident', 'completed'),
+    'repair_completed': ('repair', 'completed'),
+    'project_completed': ('project', 'completed'),
+    'construction_work_completed': ('construction', 'completed'),
+    'maintenance_completed': ('maintenance', 'completed'),
     'work_photo_uploaded': ('work', 'photo'),
     'work_day_done': ('work', 'day_done'),
     'work_completed': ('work', 'completed'),
@@ -319,6 +332,8 @@ def category_of(ev, subject_ids) -> str:
 
     if is_mine(ev, subject_ids):
         return Sub.CATEGORY_MINE
+    if ev.event_type in COMPLETED_TYPES:
+        return Sub.CATEGORY_DONE
     if ev.event_type in WORK_EVENT_TYPES:
         return Sub.CATEGORY_UPDATES
     return Sub.CATEGORY_NEW
@@ -331,12 +346,14 @@ def describe_event(ev, subject_ids) -> dict:
     label = ev.entity_label or ''
     kind_label = KIND_LABELS.get(kind, 'việc')
 
-    if action == 'created':
+    if kind != 'work' and is_mine(ev, subject_ids):
+        title = f'Bạn được giao {kind_label}'
+    elif kind != 'work' and action == 'completed':
+        title = f'{kind_label.capitalize()} đã hoàn thành'
+    elif action == 'created':
         title = f'{kind_label.capitalize()} mới'
     elif action == 'assigned':
-        if is_mine(ev, subject_ids):
-            title = f'Bạn được giao {kind_label}'
-        elif meta.get('leader_name'):
+        if meta.get('leader_name'):
             title = f'Giao {kind_label} cho {meta["leader_name"]}'
         else:
             title = f'Đã giao {kind_label}'
@@ -416,6 +433,22 @@ def user_can_receive(user) -> bool:
     return bool(user and user.is_active) and user_has_module_action(user, PUSH_MODULE, 'view')
 
 
+def allowed_categories(user) -> list:
+    """Nhóm tin vai trò này được nhận.
+
+    Vai trò giới hạn (kỹ thuật viên, QL dự án) và vai trò không có «Xem tất cả» của Bảng công việc
+    (`tasks.view_all`, vd. Đội ngoài, kỹ thuật phụ trách) = chỉ việc giao cho chính mình. Còn lại theo
+    quyền Xem module của chuông; `updates` vẫn cần «Xem tất cả» như chuông.
+    """
+    from app.models import WebPushSubscription as Sub
+    from app.permissions import is_scoped_role
+    from app.services.staff_task_service import user_oversees_tasks
+
+    if is_scoped_role(user) or not user_oversees_tasks(user):
+        return [Sub.CATEGORY_MINE]
+    return [key for key, _ in Sub.CATEGORY_CHOICES]
+
+
 def dispatch_bell_event(event_id: int) -> int:
     """Gửi một sự kiện chuông tới mọi thiết bị được nghe. Trả số thiết bị đã gửi được."""
     if not _tables_ready():
@@ -446,6 +479,8 @@ def dispatch_bell_event(event_id: int) -> int:
             continue
         subject_ids = task_subject_ids(user)
         category = category_of(ev, subject_ids)
+        if category not in allowed_categories(user):
+            continue
         targets = [s for s in subs if category in (s.categories or [])]
         if not targets:
             continue
@@ -591,6 +626,7 @@ def find_subscription(user, endpoint):
 
 def settings_payload() -> dict:
     from app.models import Role, WebPushSubscription
+    from app.permissions import SCOPED_ROLES
     from app.services.role_permissions import get_role_permissions_by_code
 
     row = get_settings()
@@ -615,10 +651,14 @@ def settings_payload() -> dict:
     roles = []
     for role in Role.objects.order_by('name'):
         perms = get_role_permissions_by_code(role.code) or {}
+        tasks_perm = perms.get('tasks') or {}
         roles.append({
             'code': role.code,
             'name': role.name,
             'allowed': bool((perms.get(PUSH_MODULE) or {}).get('view')),
+            # Cùng luật allowed_categories: chỉ nhận việc giao cho chính mình.
+            'only_mine': role.code in SCOPED_ROLES
+            or not (tasks_perm.get('view') and tasks_perm.get('view_all')),
         })
     return {
         'available': True,

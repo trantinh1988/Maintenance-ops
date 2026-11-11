@@ -209,6 +209,22 @@
   color: var(--app-warning);
 }
 
+.wsb-ot--review {
+  border: 1px solid var(--app-danger);
+  color: var(--app-danger);
+}
+
+.wsb-ot--confirm,
+.wsb-ot--planned {
+  background: var(--app-ot-soft);
+  color: var(--app-ot);
+  font-weight: 600;
+}
+
+.wsb-ot--planned {
+  border: 1px dashed var(--app-ot);
+}
+
 .wsb-ot--running {
   background: var(--app-primary-soft);
   color: var(--app-primary-active);

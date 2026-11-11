@@ -421,13 +421,14 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
       key: 'ot', width: 104, align: 'right', render: (_, item) => <b>{hoursText(item.totals.ot, '0')}</b>,
     },
     {
-      title: <span title="Số công nghỉ bù (B / BS / BC trên bảng chấm công) đã đổi từ giờ OT ngày thường — không trừ phép; bên dưới là ngày nghỉ bù">Nghỉ bù</span>,
+      title: <span title="Số công nghỉ bù (B / BS / BC trên bảng chấm công) đã đổi từ giờ OT ngày thường — mỗi ngày nghỉ bù chỉ lấy OT của ngày liền trước, không trừ phép; bên dưới là ngày nghỉ bù">Nghỉ bù</span>,
       key: 'comp', width: 150, align: 'right',
       render: (_, item) => (
         <Tooltip title={compCellsText(item.comp?.cells) || 'Chưa ghi nghỉ bù trên bảng chấm công'}>
           <div>
             <b>{daysText(item.totals.comp_days)}</b>
-            {item.comp?.pool ? <span className="cov-muted"> · còn {hoursText(item.comp.left)}h / quỹ {hoursText(item.comp.pool)}h</span> : null}
+            {item.comp?.pool && item.comp.pool > item.comp.left
+              ? <span className="cov-muted"> · đổi {hoursText(item.comp.pool - item.comp.left)}h / {hoursText(item.comp.pool)}h OT</span> : null}
           </div>
           {(item.comp?.cells || []).map((cell) => (
             <div key={`${cell.day}${cell.code}`} className="cov-muted" style={{ fontSize: 12 }}>

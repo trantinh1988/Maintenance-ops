@@ -209,6 +209,26 @@ class ConstructionWorkRuleTests(_Base):
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('end_date', res.data)
 
+    def test_create_records_creator_read_only(self):
+        res = self.client.post('/api/construction-works/', {
+            'name': 'CW-NEW', 'building_name': 'B',
+            'created_by': self.pm.id,  # không ghi đè được người tạo qua API
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        self.assertEqual(res.data['created_by'], self.admin.id)
+        self.assertEqual(res.data['created_by_name'], 'CM Admin')
+        w = ConstructionWork.objects.get(pk=res.data['id'])
+        self.assertEqual(w.created_by_id, self.admin.id)
+
+        res = self.client.patch(f'/api/construction-works/{w.id}/', {'created_by': self.pm.id}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        w.refresh_from_db()
+        self.assertEqual(w.created_by_id, self.admin.id)
+
+        rows = _rows(self.client.get('/api/construction-works/').data)
+        row = next(r for r in rows if r['id'] == w.id)
+        self.assertEqual(row['created_by_name'], 'CM Admin')
+
     def test_complete_fills_end_date(self):
         w = ConstructionWork.objects.create(
             name='CW-DONE', building_name='B', status='in_progress',

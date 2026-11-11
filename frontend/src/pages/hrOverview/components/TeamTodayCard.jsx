@@ -2,12 +2,29 @@ import { Button, Card, Empty } from 'antd'
 import {
   CalendarOutlined,
   EnvironmentOutlined,
+  FieldTimeOutlined,
   HomeOutlined,
   RightOutlined,
   ToolOutlined,
 } from '@ant-design/icons'
+import StatusTag from '../../../components/ui/StatusTag'
 import { toneColor } from '../../constructionOverview/overviewModel'
-import { LEAVE_TYPE_LABEL } from '../overviewModel'
+import { COMP_TYPE_LABEL, LEAVE_TYPE_LABEL } from '../overviewModel'
+
+/** Trạng thái phiếu OT (backend `OT_STATE_LABEL`, cùng nhãn Lịch công tác) → tông màu. */
+const OT_STATE_TONE = {
+  running: 'info',
+  pending: 'warning',
+  planned: 'accent',
+  done: 'success',
+}
+
+const otTimeText = (p) => {
+  if (p.state === 'running') return p.start ? `từ ${p.start}` : ''
+  if (p.start && p.end) return `${p.start} → ${p.end}`
+  if (p.start) return `từ ${p.start}`
+  return p.state === 'planned' || p.state === 'pending' ? 'Chưa rõ giờ' : ''
+}
 
 const SEGMENTS = [
   { key: 'on_site', label: 'Ngoài công trình', tone: 'info' },
@@ -37,6 +54,9 @@ const TeamTodayCard = ({ kt = {}, dateLabel, monthMode, loading, onOpenSchedule,
   const officeList = kt.at_office_list || []
   const leaveList = kt.on_leave_list || []
   const afterHours = Boolean(kt.after_hours)
+  const otList = kt.ot_list || []
+  const runningCount = kt.ot_running || 0
+  const compCount = leaveList.filter((p) => p.is_comp).length
 
   return (
     <Card
@@ -108,16 +128,20 @@ const TeamTodayCard = ({ kt = {}, dateLabel, monthMode, loading, onOpenSchedule,
           </Column>
           <Column
             icon={<CalendarOutlined />}
-            title="Nghỉ phép"
+            title={compCount > 0 ? 'Nghỉ phép · nghỉ bù' : 'Nghỉ phép'}
             tone="warning"
             count={focus.on_leave ?? 0}
             empty={leaveList.length === 0 ? 'Không có ai nghỉ' : null}
           >
             <ul className="hro-names">
               {leaveList.map((p) => (
-                <li key={p.user_id}>
-                  {p.full_name}
-                  {p.leave_type && p.leave_type !== 'FULL_DAY' && p.leave_type !== 'MULTI_DAY' && (
+                <li key={p.user_id} className="hro-leave-row">
+                  <span>{p.full_name}</span>
+                  {p.is_comp ? (
+                    <StatusTag tone="accent" title="Nghỉ bù từ giờ OT — không trừ phép">
+                      {COMP_TYPE_LABEL[p.leave_type] || 'Nghỉ bù'}
+                    </StatusTag>
+                  ) : p.leave_type && p.leave_type !== 'FULL_DAY' && p.leave_type !== 'MULTI_DAY' && (
                     <span className="cov-muted"> · {LEAVE_TYPE_LABEL[p.leave_type]}</span>
                   )}
                 </li>
@@ -129,6 +153,26 @@ const TeamTodayCard = ({ kt = {}, dateLabel, monthMode, loading, onOpenSchedule,
               </Button>
             )}
           </Column>
+        </div>
+      )}
+
+      {otList.length > 0 && (
+        <div className="hro-ot">
+          <div className="hro-col-head" style={{ '--hro-tone': 'var(--app-ot)' }}>
+            <FieldTimeOutlined />
+            <span>Tăng ca{runningCount > 0 ? ` · ${runningCount} đang OT` : ''}</span>
+            <b>{otList.length}</b>
+          </div>
+          <ul className="hro-ot-list">
+            {otList.map((p) => (
+              <li key={p.user_id}>
+                <span className="hro-ot-name">{p.full_name}</span>
+                <span className="hro-ot-site cov-muted">{p.building}</span>
+                <span className="hro-ot-time cov-muted">{otTimeText(p)}</span>
+                <StatusTag tone={OT_STATE_TONE[p.state] || 'neutral'}>{p.state_label}</StatusTag>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </Card>

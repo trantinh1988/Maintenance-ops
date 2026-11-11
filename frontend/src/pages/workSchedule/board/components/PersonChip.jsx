@@ -7,7 +7,17 @@ const otTip = (person) => {
   if (st === 'running') {
     return `Đang OT${person.session?.since ? ` từ ${dayjs(person.session.since).format('HH:mm')}` : ''} (phiên OT)`
   }
-  if (st === 'pending') return `OT ${fmtHours((person.session?.minutes || 0) / 60)} giờ — chờ duyệt (phiên OT)`
+  const hm = (v) => (v ? dayjs(v).format('HH:mm') : '?')
+  if (st === 'planned') {
+    return `Phiếu OT chưa bắt đầu${person.session?.start ? ` (dự kiến ${hm(person.session.start)}–${hm(person.session.end)})` : ''}`
+  }
+  if (st === 'pending') {
+    return person.session?.minutes
+      ? `OT ${fmtHours(person.session.minutes / 60)} giờ — phiếu chờ duyệt`
+      : 'Phiếu OT chờ duyệt (chưa bắt đầu)'
+  }
+  if (st === 'review') return `OT ${fmtHours((person.session?.minutes || 0) / 60)} giờ — phiếu đã duyệt, giờ của người này cần quản lý xem lại (Duyệt OT)`
+  if (st === 'confirm') return `OT ${fmtHours((person.session?.minutes || 0) / 60)} giờ — phiếu đã duyệt, chờ người làm xác nhận giờ`
   if (st === 'approved') {
     const range = person.ot.start && person.ot.end ? ` ${person.ot.start}–${person.ot.end}` : ''
     return `OT${range}: ${fmtHours(person.ot.hours)} giờ${person.ot.from_session ? ' (phiên OT)' : ''}`

@@ -1,16 +1,19 @@
 import { useMemo, useState } from 'react'
-import { Empty, Input, Segmented, Select, Skeleton, Tooltip } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+import { Button, Checkbox, Empty, Input, Segmented, Select, Skeleton, Tooltip } from 'antd'
+import { FileExcelOutlined, FilePdfOutlined, PrinterOutlined, SearchOutlined } from '@ant-design/icons'
+import { BulkBar } from '../../../components/ui'
 
 /**
  * Ma trận Công trình × Hệ thống (GET /maintenance-overview/equipment-coverage/).
  * Ô số = tổng Số lượng thiết bị; "Thiếu" = hệ thống có HĐ bảo trì nhưng chưa khai báo thiết bị.
  * Bấm ô → mở danh sách thiết bị đã lọc theo công trình + hệ thống.
+ * Chọn một / nhiều công trình → BulkBar Xuất Excel / PDF / In (`onExport(mode, rows, systems)`).
  */
-const EquipmentCoverageMatrix = ({ data, loading, onOpenCell, initialView = 'all' }) => {
+const EquipmentCoverageMatrix = ({ data, loading, onOpenCell, initialView = 'all', onExport, exporting = false }) => {
   const [view, setView] = useState(initialView)
   const [search, setSearch] = useState('')
   const [zone, setZone] = useState(null)
+  const [selected, setSelected] = useState(() => new Set())
 
   const systems = useMemo(
     () =>
@@ -37,10 +40,33 @@ const EquipmentCoverageMatrix = ({ data, loading, onOpenCell, initialView = 'all
     })
   }, [data, view, zone, search])
 
+  // Bỏ công trình không còn trong dữ liệu (sau Làm mới)
+  const selectedRows = useMemo(
+    () => (data?.rows || []).filter((r) => selected.has(r.building_id)),
+    [data, selected]
+  )
+
   if (loading && !data) return <Skeleton active paragraph={{ rows: 8 }} />
 
+  const visibleSelected = rows.filter((r) => selected.has(r.building_id)).length
+  const allVisibleChecked = rows.length > 0 && visibleSelected === rows.length
+  const toggleAllVisible = (checked) =>
+    setSelected((prev) => {
+      const next = new Set(prev)
+      rows.forEach((r) => (checked ? next.add(r.building_id) : next.delete(r.building_id)))
+      return next
+    })
+  const toggleRow = (id, checked) =>
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (checked) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  const runExport = (mode) => onExport?.(mode, selectedRows, systems)
+
   const missingCount = (data?.rows || []).filter((r) => r.missing.length).length
-  const template = `minmax(180px, 1.6fr) repeat(${systems.length}, minmax(64px, 1fr)) 72px`
+  const template = `minmax(${onExport ? 206 : 180}px, 1.6fr) repeat(${systems.length}, minmax(64px, 1fr)) 72px`
 
   return (
     <div className="eq-cov">
@@ -75,13 +101,39 @@ const EquipmentCoverageMatrix = ({ data, loading, onOpenCell, initialView = 'all
         </span>
       </div>
 
+      {onExport && (
+        <BulkBar count={selectedRows.length} onClear={() => setSelected(new Set())}>
+          <Button size="small" icon={<FileExcelOutlined />} loading={exporting} onClick={() => runExport('excel')}>
+            Xuất Excel
+          </Button>
+          <Button size="small" icon={<FilePdfOutlined />} disabled={exporting} onClick={() => runExport('pdf')}>
+            Xuất PDF
+          </Button>
+          <Button size="small" icon={<PrinterOutlined />} disabled={exporting} onClick={() => runExport('print')}>
+            In
+          </Button>
+        </BulkBar>
+      )}
+
       {rows.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có công trình khớp bộ lọc" />
       ) : (
         <div className="eq-cov-scroll">
           <div className="eq-cov-grid" role="table" style={{ minWidth: 200 + systems.length * 72 }}>
             <div className="eq-cov-row is-head" role="row" style={{ gridTemplateColumns: template }}>
-              <span role="columnheader" className="eq-cov-name">Công trình</span>
+              <span role="columnheader" className="eq-cov-name has-check">
+                {onExport && (
+                  <Tooltip title="Chọn tất cả công trình đang hiển thị để xuất">
+                    <Checkbox
+                      checked={allVisibleChecked}
+                      indeterminate={visibleSelected > 0 && !allVisibleChecked}
+                      onChange={(e) => toggleAllVisible(e.target.checked)}
+                      aria-label="Chọn tất cả công trình"
+                    />
+                  </Tooltip>
+                )}
+                <span>Công trình</span>
+              </span>
               {systems.map((s) => (
                 <Tooltip key={s.id} title={`${s.name}: ${s.contracts} HĐ · ${s.qty.toLocaleString('vi-VN')} thiết bị`}>
                   <span role="columnheader" className="eq-cov-num">{s.name}</span>
@@ -91,9 +143,18 @@ const EquipmentCoverageMatrix = ({ data, loading, onOpenCell, initialView = 'all
             </div>
             {rows.map((r) => (
               <div key={r.building_id} className="eq-cov-row" role="row" style={{ gridTemplateColumns: template }}>
-                <span role="cell" className="eq-cov-name">
-                  <strong>{r.building_name}</strong>
-                  <em>{r.zone_name}</em>
+                <span role="cell" className="eq-cov-name has-check">
+                  {onExport && (
+                    <Checkbox
+                      checked={selected.has(r.building_id)}
+                      onChange={(e) => toggleRow(r.building_id, e.target.checked)}
+                      aria-label={`Chọn ${r.building_name}`}
+                    />
+                  )}
+                  <span className="eq-cov-name-text">
+                    <strong>{r.building_name}</strong>
+                    <em>{r.zone_name}</em>
+                  </span>
                 </span>
                 {systems.map((s) => {
                   const cell = r.cells[s.id]

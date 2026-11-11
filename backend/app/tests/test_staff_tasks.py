@@ -1094,9 +1094,13 @@ class StaffTaskFlowTests(TransactionTestCase):
             self.assertFalse(BellEvent.objects.filter(event_type='work_completed').exists())
 
             set_task_status(task, StaffTask.STATUS_DONE, actor=self.owner)
-            self._assert_lead_notice('work_completed', 'Đã xác nhận hoàn thành')
+            # Chuông «Hoàn thành» do phiếu nguồn phát (một sự kiện), popup + log vẫn là work_completed.
+            self.assertFalse(BellEvent.objects.filter(event_type='work_completed').exists())
+            self._assert_lead_notice(
+                'work_completed', 'Đã xác nhận hoàn thành', bell_type='construction_work_completed',
+            )
             set_task_status(task, StaffTask.STATUS_DONE, actor=self.owner)
-            self.assertEqual(BellEvent.objects.filter(event_type='work_completed').count(), 1)
+            self.assertEqual(BellEvent.objects.filter(event_type='construction_work_completed').count(), 1)
 
         today = timezone.localdate()
         past = today - timedelta(days=1)
@@ -1141,8 +1145,8 @@ class StaffTaskFlowTests(TransactionTestCase):
         )
         self.assertEqual(BellEvent.objects.filter(event_type='work_completed').count(), before_complete)
 
-    def _assert_lead_notice(self, event_type, description):
-        bell = BellEvent.objects.filter(event_type=event_type).latest('id')
+    def _assert_lead_notice(self, event_type, description, bell_type=None):
+        bell = BellEvent.objects.filter(event_type=bell_type or event_type).latest('id')
         popup = AdminActivityEvent.objects.filter(event_type=event_type).latest('id')
         log = ActivityLog.objects.filter(description=description).latest('id')
         self.assertEqual(bell.actor_id, self.owner.id)

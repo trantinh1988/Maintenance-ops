@@ -398,6 +398,16 @@ class OvertimeTicketTests(TestCase):
         self.assertIn(ot.FLAG_ON_LEAVE, session.members.get(user=self.worker).flags)
         self.assertNotIn(ot.FLAG_ON_LEAVE, session.members.get(user=self.lead).flags)
 
+    def test_comp_off_day_is_not_on_leave(self):
+        """Nghỉ bù (B) giờ hành chính hôm nay bằng OT hôm trước → tối nay làm OT vẫn tính, không gắn cờ nghỉ."""
+        from app.models import Timesheet
+
+        Timesheet.objects.create(employee=self.worker, year=DAY.year, month=DAY.month, day=DAY.day, status='COMP')
+        session = self._run(self._ticket('A', planned_start=at(19), planned_end=at(21)), at(19), at(21))
+        member = session.members.get(user=self.worker)
+        self.assertNotIn(ot.FLAG_ON_LEAVE, member.flags)
+        self.assertGreater(member.ot_minutes, 0)
+
     def test_reject_while_open_only_flags(self):
         ticket = self._ticket('B1')
         ot.open_session(self.lead, source_type='construction', source_id=self.work.id, member_ids=[],

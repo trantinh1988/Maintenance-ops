@@ -140,3 +140,37 @@ export function toMaintenanceStepItem(item, today = dayjs().startOf('day')) {
 export function describeMaintenanceDue(record, today = dayjs().startOf('day')) {
   return dueOf(record, groupOf(record, today), today)
 }
+
+/* ── Tab Danh sách (bảng desktop + thẻ mobile) — cùng luật bước / hạn với hàng đợi ── */
+
+/** Tông thẻ bước: Lên lịch chưa có người = cam (cần xếp người) · Có người làm = xám (chờ tới ngày)
+ *  · Đang làm = xanh · Hoàn thành = xanh lá */
+const STEP_TONES = ['warning', 'neutral', 'info', 'success']
+
+/**
+ * Dữ liệu hiển thị một dòng danh sách: bước, hạn, nhân sự, thao tác chính.
+ * `primary` = 'complete' (đang làm / quá ngày kết thúc) · 'staff' (chưa có người) · null.
+ */
+export function maintenanceListRow(record, today = dayjs().startOf('day')) {
+  const group = groupOf(record, today)
+  const step = maintenanceStep(record, today)
+  const staff = staffNames(record)
+  const leader = record?.leader_name || null
+  const others = staff.filter((name) => name !== leader)
+  const canComplete = record?.status === 'in_progress' || record?.status === 'active'
+  return {
+    group,
+    overdue: group === 'overdue',
+    step,
+    stepLabel: group === 'overdue' ? 'Quá ngày kết thúc' : MAINTENANCE_STEPS[step],
+    stepTone: group === 'overdue' ? 'danger' : STEP_TONES[step],
+    stepNote: maintenanceStepNote({ status: record?.status, startDate: record?.execution_date, hasStaff: staff.length > 0 }, today),
+    due: group === 'done' ? null : dueOf(record, group, today),
+    leader,
+    staff,
+    others,
+    noStaff: record?.status !== 'completed' && staff.length === 0,
+    primary: !canComplete ? null : (staff.length === 0 ? 'staff' : (step >= 2 ? 'complete' : null)),
+    canComplete,
+  }
+}

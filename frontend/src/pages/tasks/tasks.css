@@ -1058,10 +1058,31 @@
 }
 
 .task-drawer__status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+}
+
+.task-drawer__status.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.task-drawer__status > .ant-btn {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 767px) {
+  .task-drawer__status,
+  .task-drawer__status.is-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .task-drawer__status > .ant-btn {
+    height: 40px;
+  }
 }
 
 /* Dải ngày */

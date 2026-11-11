@@ -22,6 +22,7 @@ export const MODULE_OPTIONS = [
 export const ACTIONS = [
   { value: 'login', label: 'Đăng nhập', tone: 'accent' },
   { value: 'logout', label: 'Đăng xuất', tone: 'neutral' },
+  { value: 'password_reset', label: 'Mật khẩu', tone: 'warning' },
   { value: 'create', label: 'Tạo mới', tone: 'success' },
   { value: 'update', label: 'Cập nhật', tone: 'info' },
   { value: 'delete', label: 'Xóa', tone: 'danger' },

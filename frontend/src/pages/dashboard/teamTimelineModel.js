@@ -4,6 +4,7 @@
  * Không gọi API, không tự đoán việc: chỉ quy đổi ca / giờ phiếu thành vị trí trên trục giờ.
  */
 import { WORK_STATUS_TONE } from '../../constants/statusTones'
+import { sessionMemberState } from '../workSchedule/board/boardModel'
 
 /** Ranh giới ca sáng / chiều — cùng luật lưới phân công (services/shift_day_weight.py) */
 const NOON = 12 * 60
@@ -66,6 +67,57 @@ function otRange(ot, hours) {
   return [start, Math.min(24 * 60, start + Math.round(h * 60))]
 }
 
+/** Giờ ISO (phiếu OT) → phút trong ngày `iso`; khác ngày = kẹp về đầu / cuối ngày */
+function isoToMin(value, iso) {
+  if (!value) return null
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return null
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  if (day < iso) return 0
+  if (day > iso) return 24 * 60
+  return d.getHours() * 60 + d.getMinutes()
+}
+
+export const OT_BAR_TEXT = {
+  approved: 'đã duyệt',
+  running: 'đang OT',
+  pending: 'chờ duyệt',
+  review: 'cần xem lại',
+  confirm: 'chờ xác nhận giờ',
+  planned: 'kế hoạch',
+}
+
+/**
+ * Vạch OT của một người trên một việc hôm nay:
+ *  - giờ đã duyệt (Bảng OT, `p.ot`);
+ *  - phiếu OT chưa thành dòng Bảng OT (`job.ot_sessions`, gắn bởi attachSessions): đang OT (tới giờ hiện tại),
+ *    chờ duyệt / chờ xác nhận (giờ thực tế), chưa bắt đầu (giờ dự kiến; chưa rõ giờ thì nối sau giờ ra 1 giờ).
+ */
+function otBarsFor(job, p, hours, iso, nowMin) {
+  const out = []
+  const rec = otRange(p.ot, hours)
+  if (rec) out.push({ range: rec, hours: p.ot.hours, state: 'approved' })
+  ;(job.ot_sessions || []).forEach((s) => {
+    const member = (s.members || []).find((m) => Number(m.user_id) === Number(p.user_id))
+    const st = sessionMemberState(s, member)
+    if (!st) return
+    let a
+    let b
+    if (st.state === 'running') {
+      a = isoToMin(st.since, iso)
+      b = Math.max((a ?? 0) + 5, nowMin)
+    } else {
+      a = isoToMin(st.start, iso)
+      b = isoToMin(st.end, iso)
+      if (a == null) a = hours.end * 60
+      if (b == null || b <= a) b = Math.min(24 * 60, a + 60)
+    }
+    if (a == null) return
+    out.push({ range: [a, Math.min(24 * 60, b)], hours: Math.round(((st.minutes || 0) / 60) * 10) / 10, state: st.state })
+  })
+  return out
+}
+
 /** Kiểu thanh theo trạng thái phiếu: chờ = viền nét đứt, đang làm = đặc, xong / đóng = mờ */
 export function barStyle(status) {
   const tone = WORK_STATUS_TONE[status]
@@ -81,6 +133,11 @@ export function shortName(full) {
   return `${parts.slice(0, -1).map((p) => `${p[0]}.`).join('')} ${parts[parts.length - 1]}`
 }
 
+const nowMinutesLocal = () => {
+  const d = new Date()
+  return d.getHours() * 60 + d.getMinutes()
+}
+
 const overlaps = (a, b) => a[0] < b[1] && b[0] < a[1]
 
 /**
@@ -88,7 +145,7 @@ const overlaps = (a, b) => a[0] < b[1] && b[0] < a[1]
  *   → { rows, axis: [min, max], idle: [...], leave: [...], peopleCount }
  * row = { key, names: [...], label, bars: [{ key, job, range, style, lead, shift, ot }], otBars, conflict }
  */
-export function buildTimeline(board, hours) {
+export function buildTimeline(board, hours, nowMin = nowMinutesLocal()) {
   const day = board?.days?.[0]
   if (!day) return { rows: [], axis: [AXIS_MIN, AXIS_MAX], idle: [], leave: [], peopleCount: 0 }
   const iso = day.date
@@ -108,8 +165,10 @@ export function buildTimeline(board, hours) {
       .map(({ job, p }) => `${job.key}|${p.shift || '-'}|${p.lead && !p.worker ? 'pt' : 'w'}`)
       .sort()
       .join(';')
-    if (!groups.has(sig)) groups.set(sig, { people: [], items })
+    if (!groups.has(sig)) groups.set(sig, { people: [], items, members: [] })
     groups.get(sig).people.push(person)
+    // OT theo từng người của dòng gộp (items của dòng chỉ là của người đầu tiên)
+    groups.get(sig).members.push({ person, items })
   })
 
   let axisMin = AXIS_MIN
@@ -134,14 +193,13 @@ export function buildTimeline(board, hours) {
     }).sort((a, b) => a.range[0] - b.range[0])
 
     const otBars = []
-    g.people.forEach((person) => {
-      g.items.forEach(({ job, p }) => {
-        if (p.user_id !== person.user_id) return
-        const r = otRange(p.ot, hours)
-        if (!r) return
-        axisMin = Math.min(axisMin, r[0])
-        axisMax = Math.max(axisMax, r[1])
-        otBars.push({ key: `${job.key}:${person.user_id}:ot`, range: r, hours: p.ot.hours, name: person.full_name, job })
+    g.members.forEach(({ person, items }) => {
+      items.forEach(({ job, p }) => {
+        otBarsFor(job, p, hours, iso, nowMin).forEach((ot, i) => {
+          axisMin = Math.min(axisMin, ot.range[0])
+          axisMax = Math.max(axisMax, ot.range[1])
+          otBars.push({ ...ot, key: `${job.key}:${person.user_id}:ot${i}`, name: person.full_name, job })
+        })
       })
     })
 

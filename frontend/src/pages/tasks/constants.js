@@ -26,7 +26,7 @@ export const STATUS_META = {
   assigned: toneMeta('Chờ thực hiện', 'warning'),
   in_progress: toneMeta('Đang làm', 'info'),
   done: toneMeta('Hoàn thành', 'success'),
-  handed_over: toneMeta('Đã bàn giao', 'accent'),
+  handed_over: toneMeta('Đã chuyển giao', 'accent'),
   cancelled: toneMeta('Đã hủy', 'neutral'),
 }
 
@@ -121,15 +121,15 @@ export const LIST_STATUS_OPTIONS = [
   { value: 'assigned', label: 'Chờ thực hiện' },
   { value: 'in_progress', label: 'Đang làm' },
   { value: 'done', label: 'Hoàn thành' },
-  { value: 'handed_over', label: 'Đã bàn giao' },
+  { value: 'handed_over', label: 'Đã chuyển giao' },
   { value: ALL_STATUSES, label: 'Tất cả' },
 ]
 
 /** Lọc loại kết thúc ở chế độ Đã kết thúc. */
 export const CLOSED_KIND_OPTIONS = [
-  { value: CLOSED_STATUSES, label: 'Hoàn thành + bàn giao' },
+  { value: CLOSED_STATUSES, label: 'Hoàn thành + chuyển giao' },
   { value: 'done', label: 'Hoàn thành' },
-  { value: 'handed_over', label: 'Đã bàn giao' },
+  { value: 'handed_over', label: 'Đã chuyển giao' },
 ]
 
 /** Khoảng thời gian kết thúc (số ngày, 0 = tất cả). */

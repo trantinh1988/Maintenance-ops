@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Form, Input, Button, Card, message } from 'antd'
+import { Form, Input, Button, Card, Checkbox, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
 import { getDefaultRoute, isNoUiRole } from '../utils/permissions'
@@ -9,9 +9,22 @@ import { cancelAllPendingRequests } from '../utils/api'
 import useDocumentTitle from '../hooks/useDocumentTitle'
 import { LOGIN_FORM_TITLE, LOGIN_FORM_SUBTITLE } from '../utils/pageTitle'
 import { LOGO_CONFIG } from '../utils/reportLogo'
+import ForgotPasswordModal from '../components/auth/ForgotPasswordModal'
+import { primeCurrentPassword } from '../components/auth/ForcePasswordChangeModal'
+
+// Lần sau mở trang đăng nhập: giữ lựa chọn «Duy trì đăng nhập» của máy này.
+const REMEMBER_PREF_KEY = 'mo_login_remember'
+const readRememberPref = () => {
+  try {
+    return localStorage.getItem(REMEMBER_PREF_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 const Login = () => {
   const [loading, setLoading] = useState(false)
+  const [forgotOpen, setForgotOpen] = useState(false)
   const { login } = useAuthStore()
   const navigate = useNavigate()
   const location = useLocation()
@@ -27,7 +40,13 @@ const Login = () => {
     console.log('[Login] Attempting login with username:', values.username)
     
     try {
-      const result = await login(values.username, values.password)
+      const remember = Boolean(values.remember)
+      try {
+        localStorage.setItem(REMEMBER_PREF_KEY, remember ? '1' : '0')
+      } catch {
+        // trình duyệt chặn lưu trữ: bỏ qua
+      }
+      const result = await login(values.username, values.password, remember)
       console.log('[Login] Login result:', result)
       
       if (result.success) {
@@ -37,7 +56,12 @@ const Login = () => {
           message.error('Tài khoản này chỉ dành cho ứng dụng di động. Vui lòng sử dụng Mobile App.', 5)
           return
         }
-        message.success('Đăng nhập thành công!')
+        if (useAuthStore.getState().mustChangePassword) {
+          // Mật khẩu được cấp: ProtectedRoute mở modal đặt mật khẩu mới.
+          primeCurrentPassword(values.password)
+        } else {
+          message.success('Đăng nhập thành công!')
+        }
         sessionStorage.setItem('mo:welcome-greeting', '1')
         navigate(safeReturnPath(location.state?.from) || getDefaultRoute(loggedInUser))
       } else {
@@ -116,6 +140,7 @@ const Login = () => {
           onFinish={onFinish}
           autoComplete="off"
           size="large"
+          initialValues={{ remember: readRememberPref() }}
         >
           <Form.Item
             name="username"
@@ -137,6 +162,14 @@ const Login = () => {
               style={{ height: 48 }}
             />
           </Form.Item>
+          <div className="login-form-options">
+            <Form.Item name="remember" valuePropName="checked" noStyle>
+              <Checkbox>Duy trì đăng nhập</Checkbox>
+            </Form.Item>
+            <Button type="link" onClick={() => setForgotOpen(true)} style={{ padding: 0, height: 'auto' }}>
+              Quên mật khẩu?
+            </Button>
+          </div>
           <Form.Item>
             <Button
               type="primary"
@@ -149,7 +182,12 @@ const Login = () => {
             </Button>
           </Form.Item>
         </Form>
+        <p className="login-form-remember-hint">
+          Tích «Duy trì đăng nhập» trên máy / điện thoại của riêng bạn: 30 ngày không cần đăng nhập lại.
+          Máy dùng chung thì không tích.
+        </p>
       </Card>
+      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
       </div>
       
       {/* Footer với phiên bản và thông tin triển khai */}

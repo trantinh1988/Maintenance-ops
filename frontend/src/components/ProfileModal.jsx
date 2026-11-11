@@ -4,6 +4,7 @@ import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useAuthStore } from '../store/authStore'
 import api from '../utils/api'
+import { strongPasswordRule } from '../utils/passwordRules'
 import { SYSTEM_ROLE_DEFAULTS } from '../utils/rolePermissions'
 
 const ROLE_MAP = Object.fromEntries(
@@ -58,12 +59,14 @@ const ProfileModal = ({ open, onClose }) => {
   const handleChangePassword = async (values) => {
     setChangingPassword(true)
     try {
-      await api.post('/users/me/change-password/', {
+      const res = await api.post('/users/me/change-password/', {
         current_password: values.current_password,
         new_password: values.new_password,
         confirm_password: values.confirm_password,
       })
-      message.success('Đổi mật khẩu thành công')
+      // Đổi mật khẩu thu hồi mọi phiên cũ (kể cả máy này) — nhận cặp token mới.
+      useAuthStore.getState().applySession(res.data)
+      message.success('Đổi mật khẩu thành công. Các thiết bị khác đã bị đăng xuất.')
       passwordForm.resetFields()
       setActiveTab('info')
     } catch (error) {
@@ -151,7 +154,7 @@ const ProfileModal = ({ open, onClose }) => {
                   label="Mật khẩu mới"
                   rules={[
                     { required: true, message: 'Vui lòng nhập mật khẩu mới' },
-                    { min: 6, message: 'Mật khẩu mới phải có ít nhất 6 ký tự' },
+                    strongPasswordRule,
                   ]}
                 >
                   <Input.Password placeholder="Nhập mật khẩu mới" autoComplete="new-password" />

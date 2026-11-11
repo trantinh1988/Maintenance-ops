@@ -340,7 +340,24 @@ class UserSerializer(serializers.ModelSerializer):
             candidate = f"{base}{counter}"
         return candidate
     
+    def _require_password_change(self, user, password):
+        """Admin đặt mật khẩu cho người khác → người đó phải đổi ở lần đăng nhập đầu (chốt 2026-11-11)."""
+        if not (password and str(password).strip()):
+            return
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if actor is not None and getattr(actor, 'pk', None) == user.pk:
+            return
+        from app.services.password_reset import require_change
+        require_change(user)
+
     def create(self, validated_data):
+        password = validated_data.get('password')
+        user = self._create_user(validated_data)
+        self._require_password_change(user, password)
+        return user
+
+    def _create_user(self, validated_data):
         password = validated_data.pop('password', None)
         username = validated_data.pop('username', None)
         email = validated_data.pop('email', None)
@@ -462,7 +479,8 @@ class UserSerializer(serializers.ModelSerializer):
             if 'email' in str(e).lower() or 'duplicate' in str(e).lower():
                 raise serializers.ValidationError({'email': 'Email này đã được sử dụng'})
             raise
-        
+
+        self._require_password_change(instance, password)
         return instance
 
 
@@ -2480,6 +2498,7 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
     assignments = serializers.SerializerMethodField()
     daily_staffing = serializers.SerializerMethodField()
     file_count = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = ConstructionWork
@@ -2492,7 +2511,7 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
             'overtime_dates', 'overtime_date_notes',
             'converted_to_warranty', 'warranty_project_id',
             'file_count',
-            'created_at', 'updated_at',
+            'created_at', 'updated_at', 'created_by', 'created_by_name',
             'leader_name', 'employee_name', 'leader_id', 'employee_id', 'assignments',
             'daily_staffing',
         ]
@@ -2500,6 +2519,9 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
 
     def get_file_count(self, obj):
         return int(getattr(obj, 'file_count', 0) or 0)
+
+    def get_created_by_name(self, obj):
+        return _construction_creator_name(obj)
 
     def get_leader_name(self, obj):
         return obj.leader.full_name if obj.leader else None
@@ -2586,7 +2608,16 @@ CONSTRUCTION_STATUS_TRANSITIONS = {
 }
 
 
+def _construction_creator_name(obj):
+    """Tên người tạo hạng mục nhỏ (None với hạng mục tạo trước khi có trường này)."""
+    user = getattr(obj, 'created_by', None)
+    if not user:
+        return None
+    return (user.full_name or '').strip() or user.username
+
+
 class ConstructionWorkSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
     leader_name = serializers.SerializerMethodField()
     employee_name = serializers.SerializerMethodField()
     leader_id = serializers.SerializerMethodField()
@@ -2600,6 +2631,9 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
         allow_null=True,
         help_text='Danh sách ID nhân viên (dùng khi tạo/cập nhật)'
     )
+
+    def get_created_by_name(self, obj):
+        return _construction_creator_name(obj)
 
     def get_leader_name(self, obj):
         """Lấy tên người phụ trách, xử lý trường hợp None"""
@@ -2794,7 +2828,7 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
     class Meta:
         model = ConstructionWork
         fields = '__all__'
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
 
 
 class WarrantyProjectSerializer(serializers.ModelSerializer):
@@ -3157,28 +3191,25 @@ class TimesheetSerializer(serializers.ModelSerializer):
         status = attrs.get('status')
         if status in Timesheet.COMP_WEIGHT and year and month and employee is not None:
             from app.services.ot_convert import hours_text
-            from app.services.overtime_board import comp_balance, comp_needs
+            from app.services.overtime_board import comp_available, comp_holidays, comp_needs, comp_source_day
 
             emp_id = getattr(employee, 'id', employee)
             day = attrs.get('day', getattr(self.instance, 'day', None))
-            needs = comp_needs(year, month)
-            need = needs.get(day, {}).get(status)
+            need = comp_needs(year, month).get(day, {}).get(status)
             if not need:
                 raise serializers.ValidationError({
                     'status': 'Ngày này không có giờ hành chính cho ca đã chọn — không ghi nghỉ bù được.',
                 })
-            used = sum(
-                needs.get(cell_day, {}).get(cell_status, 0) for cell_day, cell_status in
-                Timesheet.objects.filter(employee_id=emp_id, year=year, month=month,
-                                         status__in=list(Timesheet.COMP_WEIGHT))
-                .exclude(pk=getattr(self.instance, 'pk', None)).values_list('day', 'status')
-            )
-            pool = comp_balance(year, month).get(emp_id, {}).get('pool', 0)
-            if used + need > pool:
+            # Nghỉ bù ngày X chỉ lấy OT ngày liền trước (2026-11-11) — không dồn quỹ cả tháng
+            have = comp_available(year, month).get(emp_id, {}).get(day, 0)
+            if need > have:
+                cell_day = date(year, month, day)
+                source = comp_source_day(cell_day, comp_holidays(cell_day, cell_day))
+                source_text = f'{source:%d/%m}' if source else 'ngày liền trước'
                 raise serializers.ValidationError({
-                    'status': (f'Không đủ giờ OT để nghỉ bù tháng {month:02d}/{year}: ô này cần {hours_text(need)}h OT ngày '
-                               f'thường (giờ của ca ÷ hệ số), quỹ tháng {hours_text(pool)}h, đã dùng {hours_text(used)}h. '
-                               'Ghi nghỉ phép (X / S / C) thay vì nghỉ bù.'),
+                    'status': (f'Không đủ giờ OT để nghỉ bù ngày {cell_day:%d/%m}: ô này cần {hours_text(need)}h OT ngày '
+                               f'thường (giờ của ca ÷ hệ số), OT đã duyệt ngày {source_text} có {hours_text(have)}h. '
+                               'Nghỉ bù chỉ lấy OT của ngày hôm trước (OT Thứ Bảy / trước ngày lễ không đổi được) — ghi nghỉ phép (X / S / C) thay vì nghỉ bù.'),
                 })
         return attrs
 

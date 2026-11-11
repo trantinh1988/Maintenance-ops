@@ -9,7 +9,6 @@ import {
   Image,
   Input,
   Modal,
-  Segmented,
   Select,
   Tag,
   Upload,
@@ -449,22 +448,22 @@ export default function TaskDetailDrawer({
 
   const submitHandover = async () => {
     if (!recipientId) {
-      message.warning('Chọn người nhận bàn giao')
+      message.warning('Chọn người nhận chuyển giao')
       return
     }
     if (!reason.trim()) {
-      message.warning('Nhập lý do bàn giao')
+      message.warning('Nhập lý do chuyển giao')
       return
     }
     setSaving('handover')
     try {
       await handoverStaffTask(task.id, { to_user_id: recipientId, reason, note: handoverNote })
-      message.success('Đã bàn giao việc')
+      message.success('Đã chuyển giao việc')
       setHandoverOpen(false)
       onChanged()
       onClose()
     } catch (err) {
-      message.error(errorText(err, 'Không bàn giao được'))
+      message.error(errorText(err, 'Không chuyển giao được'))
     } finally {
       setSaving('')
     }
@@ -595,7 +594,7 @@ export default function TaskDetailDrawer({
               {task.assignee_name ? <div><dt>Người phụ trách</dt><dd>{task.assignee_name}</dd></div> : null}
               {task.status === 'handed_over' ? (
                 <div>
-                  <dt>Bàn giao cho</dt>
+                  <dt>Chuyển giao cho</dt>
                   <dd>
                     {task.handed_over_to_name || '—'}
                     {task.handover_reason ? ` — ${task.handover_reason}` : ''}
@@ -619,17 +618,31 @@ export default function TaskDetailDrawer({
           {canChangeStatus ? (
             <section className="task-drawer__section">
               <div className="task-drawer__label">Trạng thái</div>
-              <div className="task-drawer__status">
-                <Segmented
-                  block={isMobile}
-                  value={currentStatus}
-                  disabled={Boolean(saving)}
-                  options={statusActions}
-                  onChange={changeStatus}
-                />
-                {openTask && !projectTask ? (
-                  <Button icon={<SwapOutlined />} disabled={Boolean(saving)} onClick={() => setHandoverOpen(true)}>
-                    Bàn giao
+              {/* Nhóm nút đều nhau: desktop một hàng, mobile lưới 2 × 2 (dự án không có Chuyển giao) */}
+              <div className={`task-drawer__status${projectTask ? ' is-three' : ''}`}>
+                {statusActions.map((item) => {
+                  const active = item.value === currentStatus
+                  return (
+                    <Button
+                      key={item.value}
+                      type={active ? 'primary' : 'default'}
+                      aria-pressed={active}
+                      loading={saving === `status:${item.value}`}
+                      disabled={Boolean(saving) && saving !== `status:${item.value}`}
+                      onClick={() => changeStatus(item.value)}
+                    >
+                      {item.label}
+                    </Button>
+                  )
+                })}
+                {!projectTask ? (
+                  <Button
+                    icon={<SwapOutlined />}
+                    disabled={Boolean(saving) || !openTask}
+                    title={openTask ? 'Chuyển việc cho người khác phụ trách' : 'Việc đã kết thúc — không chuyển giao được'}
+                    onClick={() => setHandoverOpen(true)}
+                  >
+                    Chuyển giao
                   </Button>
                 ) : null}
               </div>
@@ -782,11 +795,11 @@ export default function TaskDetailDrawer({
       </Drawer>
 
       <Modal
-        title="Bàn giao việc chưa xong"
+        title="Chuyển giao việc chưa xong"
         open={handoverOpen}
         onCancel={() => setHandoverOpen(false)}
         onOk={submitHandover}
-        okText="Bàn giao"
+        okText="Chuyển giao"
         cancelText="Hủy"
         confirmLoading={saving === 'handover'}
         destroyOnClose
@@ -816,7 +829,7 @@ export default function TaskDetailDrawer({
                 ].filter(Boolean).join(' '),
               }))}
           />
-          <label>Lý do bàn giao</label>
+          <label>Lý do chuyển giao</label>
           <Input.TextArea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={2000} />
           <label>Phần đã làm</label>
           <Input.TextArea rows={3} value={handoverNote} onChange={(event) => setHandoverNote(event.target.value)} maxLength={2000} />

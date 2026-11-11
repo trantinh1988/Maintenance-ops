@@ -2617,7 +2617,15 @@ class ConstructionWork(models.Model):
         db_index=True,
         help_text='ID của WarrantyProject sau khi chuyển đổi',
     )
-    
+
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_construction_works',
+        help_text='Người tạo hạng mục',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -3225,13 +3233,15 @@ class WebPushSubscription(models.Model):
 
     CATEGORY_MINE = 'mine'
     CATEGORY_NEW = 'new'
+    CATEGORY_DONE = 'done'
     CATEGORY_UPDATES = 'updates'
     CATEGORY_CHOICES = [
         (CATEGORY_MINE, 'Việc giao cho tôi'),
         (CATEGORY_NEW, 'Phiếu mới / giao việc'),
+        (CATEGORY_DONE, 'Hoàn thành công việc'),
         (CATEGORY_UPDATES, 'Cập nhật của người phụ trách'),
     ]
-    DEFAULT_CATEGORIES = [CATEGORY_MINE, CATEGORY_NEW]
+    DEFAULT_CATEGORIES = [CATEGORY_MINE, CATEGORY_NEW, CATEGORY_DONE]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='push_subscriptions')
     endpoint = models.TextField()
@@ -3337,6 +3347,7 @@ class ActivityLog(models.Model):
     ACTION_CHOICES = [
         ('login', 'Đăng nhập'),
         ('logout', 'Đăng xuất'),
+        ('password_reset', 'Mật khẩu'),
         ('create', 'Tạo mới'),
         ('update', 'Cập nhật'),
         ('delete', 'Xóa'),
@@ -3964,7 +3975,7 @@ class OvertimeSession(models.Model):
     SOURCE_CHOICES_OT = [
         (SOURCE_PLANNED, 'Có kế hoạch'),
         (SOURCE_URGENT, 'Xử lý ngay ngoài giờ'),
-        (SOURCE_OVERRUN, 'Làm lố giờ'),
+        (SOURCE_OVERRUN, 'Làm ngoài giờ'),
         (SOURCE_REQUESTED, 'Quản lý yêu cầu'),
     ]
     # Trạng thái duyệt của phiếu (đặc tả 10.1).
@@ -4563,6 +4574,7 @@ class TelegramMessageLog(models.Model):
     KIND_WAREHOUSE = 'warehouse'
     KIND_ACTION = 'action'
     KIND_WATCH = 'watch'
+    KIND_ACCOUNT = 'account'
     KIND_CHOICES = [
         (KIND_SCHEDULED, 'Theo giờ'),
         (KIND_IMMEDIATE, 'Gửi ngay'),
@@ -4573,6 +4585,7 @@ class TelegramMessageLog(models.Model):
         (KIND_WAREHOUSE, 'Mượn / trả vật tư'),
         (KIND_ACTION, 'Bấm nút trên tin'),
         (KIND_WATCH, 'Giám sát'),
+        (KIND_ACCOUNT, 'Tài khoản / mật khẩu'),
     ]
     STATUS_SENT = 'sent'
     STATUS_SKIPPED = 'skipped'
@@ -4785,3 +4798,32 @@ class AssistantQueryLog(models.Model):
 
     def __str__(self):
         return f'{self.user_name}: {self.question[:40]}'
+
+
+class UserPasswordState(models.Model):
+    """
+    Trạng thái mật khẩu của tài khoản đăng nhập (bảng riêng, không thêm cột vào users:
+    worker nền đọc users mỗi phút, cột mới chưa migrate sẽ làm hỏng worker).
+
+    - must_change_password: lần đăng nhập tới phải đổi mật khẩu (mật khẩu tạm qua Telegram,
+      hoặc admin vừa đặt mật khẩu cho người khác).
+    - temp_password: hash mật khẩu tạm của «Quên mật khẩu». Mật khẩu cũ vẫn dùng được
+      cho tới khi mật khẩu tạm được dùng; hết hạn sau temp_expires_at.
+    - temp_chat_id / temp_message_id: tin Telegram chứa mật khẩu, xóa sau khi đổi mật khẩu.
+    """
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, primary_key=True, related_name='password_state',
+    )
+    must_change_password = models.BooleanField(default=False)
+    must_change_reason = models.CharField(max_length=20, blank=True, default='', help_text='temp | admin_set')
+    temp_password = models.CharField(max_length=128, blank=True, default='')
+    temp_expires_at = models.DateTimeField(null=True, blank=True)
+    temp_chat_id = models.BigIntegerField(null=True, blank=True)
+    temp_message_id = models.BigIntegerField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'user_password_states'
+
+    def __str__(self):
+        return f'{self.user_id}: must_change={self.must_change_password}'

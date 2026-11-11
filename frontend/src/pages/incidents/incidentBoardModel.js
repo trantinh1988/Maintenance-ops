@@ -248,3 +248,89 @@ export const describeIncidentDeadline = (record) => {
   if (diffH < 0) return { text: `Quá ${span}`, tone: 'danger', title }
   return { text: `Còn ${span}`, tone: diffH < 4 ? 'warning' : 'neutral', title }
 }
+
+/* ── Bố cục Danh sách + ma trận (IncidentSiteBoard) — chỉ hiển thị, dựa trên groupIncidentBoard ── */
+
+/** Sự cố chưa xong: Ghi nhận / Chờ thực hiện / Đang làm */
+export const OPEN_INCIDENT_KEYS = ['open', 'pending', 'in_progress']
+export const isIncidentOpen = (record) => OPEN_INCIDENT_KEYS.includes(incidentStatusKey(record?.status))
+
+/** Mức nặng của tông (để chọn tông đại diện): Ghi nhận > Chờ > Đang làm > xong */
+const TONE_RANK = { open: 0, pending: 1, in_progress: 2, resolved: 3, past: 4, closed: 5 }
+export const incidentToneOf = (record) => record?.tone || incidentStatusKey(record?.status)
+const worstTone = (items) => items
+  .map(incidentToneOf)
+  .sort((a, b) => (TONE_RANK[a] ?? 9) - (TONE_RANK[b] ?? 9))[0] || 'resolved'
+
+/** Tông hiện tại của một hệ: tông nặng nhất trong các phiếu chưa xong, không thì của phiếu mới nhất */
+export const systemIncidentTone = (system) => {
+  const open = system.items.filter(isIncidentOpen)
+  if (open.length) return worstTone(open)
+  const last = system.items[system.items.length - 1]
+  return last ? incidentToneOf(last) : 'resolved'
+}
+
+const incidentDay = (record) => {
+  const raw = record?.reported_at || record?.execution_start || record?.created_at
+  const d = raw ? dayjs(raw) : null
+  return d && d.isValid() ? d : null
+}
+
+const MAX_MONTH_SPAN = 24
+
+/**
+ * Ma trận Hệ thống × Tháng (theo ngày báo) của một công trình.
+ * Cột = các tháng liền nhau từ tháng sớm nhất tới muộn nhất có sự cố (thấy được tháng không có sự cố);
+ * khoảng > 24 tháng thì chỉ các tháng có sự cố. Thêm "Chưa có ngày" nếu có phiếu thiếu ngày.
+ */
+export const buildIncidentSiteMatrix = (building) => {
+  const months = new Set()
+  let hasNoDate = false
+  building.systems.forEach((system) => system.items.forEach((item) => {
+    const d = incidentDay(item)
+    if (d) months.add(d.format('YYYY-MM'))
+    else hasNoDate = true
+  }))
+  let keys = [...months].sort()
+  if (keys.length > 1) {
+    const first = dayjs(`${keys[0]}-01`)
+    const last = dayjs(`${keys[keys.length - 1]}-01`)
+    const span = last.diff(first, 'month')
+    if (span < MAX_MONTH_SPAN) {
+      keys = Array.from({ length: span + 1 }, (_, i) => first.add(i, 'month').format('YYYY-MM'))
+    }
+  }
+  const multiYear = new Set(keys.map((k) => k.slice(0, 4))).size > 1
+  const nowKey = dayjs().format('YYYY-MM')
+  const columns = keys.map((key) => {
+    const d = dayjs(`${key}-01`)
+    return {
+      key,
+      label: multiYear ? `T${d.month() + 1}/${d.format('YY')}` : `Tháng ${d.month() + 1}`,
+      isCurrent: key === nowKey,
+    }
+  })
+  if (hasNoDate) columns.push({ key: 'none', label: 'Chưa có ngày' })
+  const rows = building.systems.map((system) => {
+    const cells = {}
+    system.items.forEach((item) => {
+      const d = incidentDay(item)
+      const key = d ? d.format('YYYY-MM') : 'none'
+      ;(cells[key] = cells[key] || []).push(item)
+    })
+    return {
+      key: system.key,
+      systemName: system.systemName,
+      openCount: system.items.filter(isIncidentOpen).length,
+      total: system.items.length,
+      cells,
+    }
+  })
+  return { columns, rows }
+}
+
+/** Ngày ngắn trên ô ma trận (ngày báo) */
+export const shortIncidentDate = (record) => {
+  const d = incidentDay(record)
+  return d ? d.format('DD/MM') : '—'
+}

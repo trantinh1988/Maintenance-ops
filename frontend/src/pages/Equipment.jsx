@@ -42,7 +42,7 @@ import { BulkBar, ExportMenu, ReloadButton, RowActions, StatCards, StatusTag, Ta
 import { useModulePermission } from '../hooks/useModulePermission'
 import { useAuthStore } from '../store/authStore'
 import { hasPermission } from '../utils/permissions'
-import { getEquipmentStatusLabel } from './equipment/equipmentReportData'
+import { buildCoverageTable, getEquipmentStatusLabel } from './equipment/equipmentReportData'
 import { openEquipmentReportPrint } from './equipment/equipmentReportHtml'
 import { exportEquipmentExcel } from './equipment/equipmentReportExcel'
 import {
@@ -214,8 +214,8 @@ const Equipment = () => {
   }
 
   // Fetch ALL pages — only used for export and bulk-delete (explicit user action)
-  const fetchAllForExport = async () => {
-    const params = buildFilterParams()
+  const fetchAllForExport = async (overrideParams = null) => {
+    const params = overrideParams || buildFilterParams()
     let allData = []
     let page = 1
     let hasMore = true
@@ -851,6 +851,48 @@ const Equipment = () => {
       }
     } catch (error) {
       message.error(mode === 'pdf' ? 'Lỗi khi xuất PDF' : 'Lỗi khi in báo cáo')
+      console.error(error)
+    } finally {
+      setExportLoading(false)
+    }
+  }
+
+  /** Tab "Theo công trình": xuất các công trình đã chọn (bảng công trình × hệ thống + danh sách thiết bị). */
+  const handleCoverageExport = async (mode, rows, systems) => {
+    if (!rows?.length) return
+    try {
+      setExportLoading(true)
+      const ids = rows.map((r) => r.building_id)
+      const items = []
+      // Chia lô để URL không quá dài khi chọn nhiều công trình
+      for (let i = 0; i < ids.length; i += 50) {
+        items.push(...(await fetchAllForExport({ building_ids: ids.slice(i, i + 50).join(',') })))
+      }
+      const args = {
+        items,
+        resolveZoneCategory: getZoneAndCategoryByBuilding,
+        filterLabels: { buildings: rows.map((r) => r.building_name) },
+        scope: 'buildings',
+        coverage: buildCoverageTable(rows, systems),
+      }
+      const result = mode === 'excel'
+        ? await exportEquipmentExcel(args)
+        : await openEquipmentReportPrint({ ...args, mode })
+      if (!result.ok) {
+        if (result.reason === 'popup_blocked') {
+          message.error('Trình duyệt đang chặn cửa sổ in. Vui lòng cho phép pop-up rồi thử lại.')
+        } else {
+          message.warning('Không có dữ liệu để xuất')
+        }
+        return
+      }
+      if (mode === 'excel') {
+        message.success(`Đã xuất Excel ${rows.length} công trình (${result.count} dòng thiết bị)`)
+      } else if (mode === 'pdf') {
+        message.success('Đã mở hộp thoại in — chọn “Lưu dưới dạng PDF” để xuất file PDF')
+      }
+    } catch (error) {
+      message.error(mode === 'excel' ? 'Lỗi khi xuất file Excel' : 'Lỗi khi xuất PDF')
       console.error(error)
     } finally {
       setExportLoading(false)
@@ -1512,6 +1554,8 @@ const Equipment = () => {
                   loading={coverage.loading}
                   initialView={coverageView}
                   onOpenCell={openCoverageCell}
+                  onExport={handleCoverageExport}
+                  exporting={exportLoading}
                 />
               ),
             },

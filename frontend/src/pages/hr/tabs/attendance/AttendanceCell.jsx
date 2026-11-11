@@ -85,12 +85,12 @@ const AttendanceCell = memo(function AttendanceCell({
           popupMatchSelectWidth={false}
         >
           {STATUS_OPTIONS.filter((o) => {
-            // B / BS / BC chỉ hiện khi còn đủ giờ OT cho đúng ca đó của ngày này (giờ ca ÷ hệ số; ngày không có
-            // giờ hành chính thì không có) — ô đang là nghỉ bù thì trả lại phần của nó trước khi so
+            // B / BS / BC chỉ hiện khi OT ngày liền trước đủ giờ cho đúng ca đó của ngày này (giờ ca ÷ hệ số;
+            // ngày không có giờ hành chính thì không có) — mỗi ngày nghỉ bù có nguồn OT riêng, không trừ ô khác
             if (!cellWeights(o.value).comp) return true
             if (o.value === status) return true
             const need = compNeed?.[o.value]
-            return Boolean(need) && need <= compLeft + (compNeed?.[status] || 0)
+            return Boolean(need) && need <= compLeft
           }).map(o => (
             <Option key={o.value} value={o.value}>
               <span style={{ fontWeight: 700, color: STATUS_CONFIG[o.value].color }}>

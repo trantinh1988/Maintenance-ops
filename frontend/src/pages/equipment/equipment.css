@@ -88,6 +88,23 @@
   background: var(--app-bg-layout);
 }
 
+.eq-cov-name.has-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.eq-cov-name-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.eq-cov-name-text em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .eq-cov-name strong {
   font-weight: 500;
   overflow: hidden;

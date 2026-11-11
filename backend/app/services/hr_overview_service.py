@@ -28,6 +28,8 @@ EXTERNAL_DEPT = 'đội ngoài'
 EXCLUDED_TIMESHEET_DEPTS = frozenset({'đội ngoài', 'giám đốc'})
 
 LEAVE_TIMESHEET_STATUSES = frozenset({'LEAVE', 'MORNING', 'AFTERNOON'})
+# Nghỉ bù từ giờ OT (B / BS / BC) — vắng như nghỉ phép nhưng không trừ phép, hiển thị riêng
+COMP_TIMESHEET_STATUSES = frozenset({'COMP', 'COMP_MORNING', 'COMP_AFTERNOON'})
 PRESENT_TIMESHEET = frozenset({'FULL'})
 
 # Ngưỡng cảnh báo hồ sơ (khớp help_text User.contract_end_date: báo trước 30 ngày)
@@ -39,6 +41,15 @@ ACTIVE_SITE_STATUSES = frozenset({
     'pending', 'active', 'in_progress', 'planning', 'approved',
     'received', 'assigned', 'open',
 })
+# Trạng thái phiếu OT trên Tổng quan (khớp nhãn Lịch công tác)
+OT_STATE_ORDER = {'running': 0, 'pending': 1, 'planned': 2, 'done': 3}
+OT_STATE_LABEL = {
+    'running': 'Đang OT',
+    'pending': 'OT chờ duyệt',
+    'planned': 'OT kế hoạch',
+    'done': 'Đã OT',
+}
+
 # Đã xong trong ngày → không còn tính Ngoài CT (về Văn phòng chiều)
 COMPLETED_SITE_STATUSES = frozenset({
     'completed', 'done', 'returned', 'closed', 'resolved',
@@ -256,16 +267,30 @@ def _get_business_hour_end() -> time:
     return time(17, 0)
 
 
+def _business_hour_end_for(day: date | None) -> time:
+    """Giờ hết hành chính của ngày theo bản Cài đặt OT (T7 có khung riêng); lỗi / không có khung → WorkScheduleSettings."""
+    if day is not None:
+        try:
+            from app.services import ot_calc, ot_policy
+            windows = ot_calc.business_windows(day, ot_policy.policy_for(day))
+            if windows:
+                end = windows[-1][1]
+                return time(end // 60, end % 60)
+        except Exception:
+            logger.debug('[HROverview] business windows failed', exc_info=True)
+    return _get_business_hour_end()
+
+
 def _is_after_business_hours(day: date) -> bool:
     """
-    Chỉ áp dụng cho *hôm nay* sau giờ HC (mặc định 17:00).
+    Chỉ áp dụng cho *hôm nay* sau giờ HC (T2–T6 / T7 theo Cài đặt OT).
     Ngày quá khứ / tương lai xem theo lịch trong ngày (không lọc OT).
     """
     today = timezone.localdate()
     if day != today:
         return False
     now = timezone.localtime()
-    return now.time() >= _get_business_hour_end()
+    return now.time() >= _business_hour_end_for(day)
 
 
 def _is_historical_site_status(status: str | None) -> bool:
@@ -448,7 +473,8 @@ class HROverviewService:
     ) -> dict[date, dict[int, str]]:
         """
         Trả về {day: {user_id: leave_type}}.
-        Nguồn: LeaveRequest APPROVED + Timesheet LEAVE / nửa ngày LEAVE_SYNC.
+        Nguồn: LeaveRequest APPROVED + Timesheet LEAVE / nửa ngày LEAVE_SYNC
+        + ô nghỉ bù B / BS / BC (leave_type COMP / COMP_MORNING / COMP_AFTERNOON).
         """
         from app.models import LeaveRequest, Timesheet
 
@@ -485,7 +511,7 @@ class HROverviewService:
             month_q |= Q(year=y, month=m)
 
         ts_qs = Timesheet.objects.filter(month_q).filter(
-            status__in=list(LEAVE_TIMESHEET_STATUSES),
+            status__in=list(LEAVE_TIMESHEET_STATUSES | COMP_TIMESHEET_STATUSES),
         )
         if ky_thuat_ids is not None:
             ts_qs = ts_qs.filter(employee_id__in=ky_thuat_ids)
@@ -501,11 +527,13 @@ class HROverviewService:
             if uid in result[d]:
                 continue
             status = row['status']
-            if status in ('LEAVE', 'COMP'):
+            if status in COMP_TIMESHEET_STATUSES:
+                result[d][uid] = status
+            elif status == 'LEAVE':
                 result[d][uid] = 'FULL_DAY'
-            elif status in ('MORNING', 'COMP_MORNING'):
+            elif status == 'MORNING':
                 result[d][uid] = 'MORNING'
-            elif status in ('AFTERNOON', 'COMP_AFTERNOON'):
+            elif status == 'AFTERNOON':
                 result[d][uid] = 'AFTERNOON'
 
         return result
@@ -897,6 +925,103 @@ class HROverviewService:
         return result
 
     @classmethod
+    def _ot_sessions_map(
+        cls, day_start: date, day_end: date, roster_ids: set[int],
+    ) -> dict[date, dict[int, list[dict]]]:
+        """
+        Phiếu OT (OvertimeSession) theo ngày công — cùng nguồn trạng thái OT của Lịch công tác
+        (`hr/overtime-review/schedule/`). {day: {user_id: [{building, state, …}]}}.
+        state: running (Đang OT) · pending (phiếu chờ duyệt, chưa bắt đầu) · planned (OT kế hoạch
+        đã đồng ý) · done (đã OT xong). Bỏ phiếu hủy / bị từ chối và người bị từ chối giờ.
+        Phiếu qua đêm còn đang mở từ hôm trước vẫn tính cho ngày đầu khoảng.
+        """
+        from app.models import OvertimeSession, OvertimeSessionMember
+
+        result: dict[date, dict[int, list[dict]]] = defaultdict(lambda: defaultdict(list))
+        if not roster_ids:
+            return result
+        aliases = cls._login_aliases_for_roster(roster_ids)
+        tracked_ids = set(roster_ids) | set(aliases)
+
+        sessions = (
+            OvertimeSession.objects
+            .filter(
+                Q(work_date__gte=day_start, work_date__lte=day_end)
+                | Q(
+                    status=OvertimeSession.STATUS_OPEN,
+                    work_date__gte=day_start - timedelta(days=1),
+                    work_date__lt=day_start,
+                )
+            )
+            .exclude(status=OvertimeSession.STATUS_CANCELLED)
+            .exclude(approval=OvertimeSession.APPROVAL_REJECTED)
+            .filter(members__user_id__in=tracked_ids)
+            .distinct()
+            .select_related('staff_task', 'project_task__project__building')
+            .prefetch_related('members')
+        )
+        pending_approvals = {OvertimeSession.APPROVAL_PENDING, OvertimeSession.APPROVAL_POST}
+
+        def _hm(value):
+            return timezone.localtime(value).strftime('%H:%M') if value else None
+
+        for session in sessions:
+            site = ''
+            if session.staff_task_id and session.staff_task is not None:
+                site = (session.staff_task.site_name or '').strip()
+            if not site and session.project_task_id and session.project_task is not None:
+                project = session.project_task.project
+                building = getattr(project, 'building', None) if project else None
+                site = ((building.name if building else '') or (project.name if project else '') or '').strip()
+            site = site or 'Công trình'
+            day = max(session.work_date, day_start)
+            for member in session.members.all():
+                if member.review_status == OvertimeSessionMember.REVIEW_REJECTED:
+                    continue
+                uid = member.user_id if member.user_id in roster_ids else aliases.get(member.user_id)
+                if uid is None:
+                    continue
+                if session.status == OvertimeSession.STATUS_PLANNED:
+                    state = 'pending' if session.approval in pending_approvals else 'planned'
+                    start, end = session.planned_start, session.planned_end
+                elif session.status == OvertimeSession.STATUS_OPEN and not member.left_at:
+                    state = 'running'
+                    start, end = member.started_at or session.started_at, None
+                else:
+                    state = 'done'
+                    start = member.started_at or session.started_at
+                    end = member.left_at or session.ended_at
+                result[day][uid].append({
+                    'building': site,
+                    'state': state,
+                    'session_id': session.id,
+                    'start': _hm(start),
+                    'end': _hm(end),
+                })
+        return result
+
+    @classmethod
+    def _build_ot_list(cls, roster: dict[int, dict], ot_sessions: dict[int, list[dict]]) -> list[dict]:
+        """Một dòng / người: trạng thái OT nổi bật nhất trong ngày (Đang OT > chờ duyệt > kế hoạch > xong)."""
+        rows = []
+        for uid, entries in (ot_sessions or {}).items():
+            if uid not in roster or not entries:
+                continue
+            best = min(entries, key=lambda e: OT_STATE_ORDER.get(e['state'], 9))
+            buildings = sorted({e['building'] for e in entries}, key=lambda v: v.casefold())
+            rows.append({
+                'user_id': uid,
+                'full_name': roster[uid]['full_name'],
+                'state': best['state'],
+                'state_label': OT_STATE_LABEL.get(best['state'], ''),
+                'building': ', '.join(buildings),
+                'start': best.get('start'),
+                'end': best.get('end'),
+            })
+        rows.sort(key=lambda r: (OT_STATE_ORDER.get(r['state'], 9), r['full_name'].casefold()))
+        return rows
+
+    @classmethod
     def _build_onsite_list(cls, roster: dict[int, dict], by_user_buildings: dict[int, set[str]]) -> list[dict]:
         by_building: dict[str, list[tuple[int, str]]] = defaultdict(list)
         for uid, buildings in by_user_buildings.items():
@@ -939,6 +1064,7 @@ class HROverviewService:
         *,
         day: date | None = None,
         after_hours: bool | None = None,
+        ot_sessions: dict[int, list[dict]] | None = None,
     ) -> dict:
         total_ids = set(roster.keys())
         on_leave_ids = set(leave_day.keys()) & total_ids
@@ -970,8 +1096,21 @@ class HROverviewService:
             for uid, buildings in cls._load_ot_buildings_from_records(day, total_ids).items():
                 ot_by_user.setdefault(uid, set()).update(buildings)
 
+        # Phiếu OT (Đang OT / kế hoạch / chờ duyệt / đã xong) — cùng nguồn Lịch công tác
+        running_ids: set[int] = set()
+        for uid, entries in (ot_sessions or {}).items():
+            if uid not in total_ids or not entries:
+                continue
+            ot_by_user.setdefault(uid, set()).update(e['building'] for e in entries)
+            running = {e['building'] for e in entries if e['state'] == 'running'}
+            if running:
+                running_ids.add(uid)
+                # Đang OT = đang ở công trình, kể cả không có tên trên lưới hôm đó (OT đột xuất, ngày nghỉ)
+                on_site_ids.add(uid)
+                active_by_user.setdefault(uid, set()).update(running)
+
         if after_hours:
-            # Sau 17h: Ngoài CT chỉ còn NV gắn OT
+            # Sau giờ HC: Ngoài CT chỉ còn NV gắn OT
             on_site_ids = set(ot_by_user.keys()) & total_ids
             active_by_user = {uid: buildings for uid, buildings in ot_by_user.items() if uid in on_site_ids}
             at_office_ids: set[int] = set()
@@ -985,17 +1124,21 @@ class HROverviewService:
             'total': len(total_ids),
             'on_site': len(on_site_ids),
             'on_leave': len(on_leave_ids),
+            'on_comp': sum(1 for uid in on_leave_ids if leave_day.get(uid) in COMP_TIMESHEET_STATUSES),
             'at_office': at_office_count,
             'after_hours': after_hours,
-            'business_hour_end': _get_business_hour_end().strftime('%H:%M'),
+            'business_hour_end': _business_hour_end_for(day).strftime('%H:%M'),
+            'ot_running': len(running_ids),
         }
         if include_lists:
+            payload['ot_list'] = cls._build_ot_list(roster, ot_sessions or {})
             payload['on_site_list'] = cls._build_onsite_list(roster, active_by_user)
             payload['on_leave_list'] = [
                 {
                     'user_id': uid,
                     'full_name': roster[uid]['full_name'],
                     'leave_type': leave_day.get(uid) or 'FULL_DAY',
+                    'is_comp': leave_day.get(uid) in COMP_TIMESHEET_STATUSES,
                 }
                 for uid in sorted(on_leave_ids, key=lambda i: roster[i]['full_name'].casefold())
             ]
@@ -1123,6 +1266,7 @@ class HROverviewService:
 
         leave_map = cls._load_leave_by_day(day, day, ky_thuat_ids=ky_ids)
         onsite_map = cls._collect_onsite_map(day, day, ky_ids)
+        ot_map = cls._ot_sessions_map(day, day, ky_ids)
         workforce = cls._workforce_snapshot(employees, month_start, month_end, day)
 
         data = {
@@ -1138,6 +1282,7 @@ class HROverviewService:
                 leave_map.get(day, {}),
                 include_lists=True,
                 day=day,
+                ot_sessions=ot_map.get(day, {}),
             ),
             'averages': None,
             'daily_series': None,
@@ -1158,7 +1303,11 @@ class HROverviewService:
         day = target or timezone.localdate()
         roster = cls._external_roster(employees if employees is not None else cls._load_employees())
         onsite_map = cls._collect_onsite_map(day, day, set(roster.keys()))
-        return cls._build_ky_thuat_day(roster, onsite_map.get(day, {}), {}, include_lists=True, day=day)
+        ot_map = cls._ot_sessions_map(day, day, set(roster.keys()))
+        return cls._build_ky_thuat_day(
+            roster, onsite_map.get(day, {}), {}, include_lists=True, day=day,
+            ot_sessions=ot_map.get(day, {}),
+        )
 
     @classmethod
     def build_month(cls, year: int, month: int) -> dict:
@@ -1170,6 +1319,7 @@ class HROverviewService:
 
         leave_map = cls._load_leave_by_day(month_start, month_end, ky_thuat_ids=ky_ids)
         onsite_map = cls._collect_onsite_map(month_start, month_end, ky_ids)
+        ot_map = cls._ot_sessions_map(month_start, month_end, ky_ids)
         attendance_series = cls._attendance_month_series(year, month, ts_ids)
         holidays = _holiday_names(month_start, month_end)
         today = timezone.localdate()
@@ -1187,6 +1337,7 @@ class HROverviewService:
                 leave_map.get(day, {}),
                 include_lists=False,
                 day=day,
+                ot_sessions=ot_map.get(day, {}),
             )
             att = attendance_series.get(day) or cls._empty_attendance()
             info = _day_info(day, holidays)
@@ -1243,6 +1394,7 @@ class HROverviewService:
             leave_map.get(focus, {}),
             include_lists=True,
             day=focus,
+            ot_sessions=ot_map.get(focus, {}),
         )
         workforce = cls._workforce_snapshot(employees, month_start, month_end, min(focus, today))
 
@@ -1264,10 +1416,13 @@ class HROverviewService:
                 'office_message': focus_kt.get('office_message'),
                 'on_site_empty_text': focus_kt.get('on_site_empty_text'),
                 'business_hour_end': focus_kt.get('business_hour_end'),
+                'ot_list': focus_kt.get('ot_list', []),
+                'ot_running': focus_kt.get('ot_running', 0),
                 'focus_date': focus.isoformat(),
                 'focus': {
                     'on_site': focus_kt['on_site'],
                     'on_leave': focus_kt['on_leave'],
+                    'on_comp': focus_kt['on_comp'],
                     'at_office': focus_kt['at_office'],
                 },
             },
