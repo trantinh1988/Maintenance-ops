@@ -347,8 +347,10 @@ class OvertimeFlowTests(TestCase):
         """Người phụ trách «Xin tăng ca» trước (chưa có ô trên lưới): phiếu B2 Chờ duyệt, người duyệt nhận nút."""
         from rest_framework.test import APIClient
 
+        # Vai trò riêng: vai trò `technician` có sẵn trong DB thắng user.permissions (ma trận vai trò là nguồn sự thật)
+        self.lead.role = f'otf_lead_{uuid4().hex[:6]}'
         self.lead.permissions = {'tasks': {'view': True}}
-        self.lead.save(update_fields=['permissions'])
+        self.lead.save(update_fields=['role', 'permissions'])
         client = APIClient()
         client.force_authenticate(self.lead)
         self.now = _at(10)
