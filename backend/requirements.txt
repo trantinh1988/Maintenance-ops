@@ -1,4 +1,4 @@
-setuptools
+setuptools<81  # simplejwt 5.3.0 cần pkg_resources (setuptools 81+ đã bỏ)
 python-dotenv>=1.0.0
 Django==4.2.13
 djangorestframework==3.14.0
