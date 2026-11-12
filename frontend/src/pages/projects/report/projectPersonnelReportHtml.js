@@ -10,8 +10,8 @@ import {
   PERSONNEL_DAY_TOOLTIPS,
 } from '../personnelEffort'
 import { formatWorkDatesShort } from '../staffing/staffingUtils'
+import { COMPANY_NAME } from '../../../utils/companyInfo'
 
-const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
 
 const escapeHtml = (s) =>
   String(s ?? '')

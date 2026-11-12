@@ -2,14 +2,14 @@ export const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
 
 export const STATUS_CONFIG = {
   // S / C = nghỉ nửa buổi (0,5 công + 0,5 ngày phép) — khớp đơn nghỉ MORNING / AFTERNOON
-  FULL:      { label: 'N', color: '#389e0d', bg: '#f6ffed', border: '#b7eb8f', title: 'Đi làm cả ngày' },
-  MORNING:   { label: 'S', color: '#d46b08', bg: '#fffbe6', border: '#ffe58f', title: 'Nghỉ sáng' },
-  AFTERNOON: { label: 'C', color: '#d46b08', bg: '#fff7e6', border: '#ffd591', title: 'Nghỉ chiều' },
-  LEAVE:     { label: 'X', color: '#cf1322', bg: '#fff1f0', border: '#ffccc7', title: 'Nghỉ phép cả ngày' },
+  FULL:      { label: 'N', color: 'var(--c-tx-389e0d)', bg: 'var(--app-tone-success-bg)', border: 'var(--c-bd-b7eb8f)', title: 'Đi làm cả ngày' },
+  MORNING:   { label: 'S', color: 'var(--c-tx-d46b08)', bg: 'var(--c-bg-fffbe6)', border: 'var(--c-bd-ffe58f)', title: 'Nghỉ sáng' },
+  AFTERNOON: { label: 'C', color: 'var(--c-tx-d46b08)', bg: 'var(--app-tone-warning-bg)', border: 'var(--c-bd-ffd591)', title: 'Nghỉ chiều' },
+  LEAVE:     { label: 'X', color: 'var(--c-tx-cf1322)', bg: 'var(--app-tone-danger-bg)', border: 'var(--c-bd-ffccc7)', title: 'Nghỉ phép cả ngày' },
   // Nghỉ bù đổi từ giờ OT ngày thường (không trừ phép; chỉ hiện khi còn quỹ — GET hr/timesheets/comp-days/)
-  COMP:           { label: 'B',  color: '#531dab', bg: '#f9f0ff', border: '#d3adf7', title: 'Nghỉ bù cả ngày' },
-  COMP_MORNING:   { label: 'BS', color: '#531dab', bg: '#f9f0ff', border: '#d3adf7', title: 'Nghỉ bù buổi sáng' },
-  COMP_AFTERNOON: { label: 'BC', color: '#531dab', bg: '#f9f0ff', border: '#d3adf7', title: 'Nghỉ bù buổi chiều' },
+  COMP:           { label: 'B',  color: 'var(--c-tx-531dab)', bg: 'var(--app-tone-accent-bg)', border: 'var(--c-bd-d3adf7)', title: 'Nghỉ bù cả ngày' },
+  COMP_MORNING:   { label: 'BS', color: 'var(--c-tx-531dab)', bg: 'var(--app-tone-accent-bg)', border: 'var(--c-bd-d3adf7)', title: 'Nghỉ bù buổi sáng' },
+  COMP_AFTERNOON: { label: 'BC', color: 'var(--c-tx-531dab)', bg: 'var(--app-tone-accent-bg)', border: 'var(--c-bd-d3adf7)', title: 'Nghỉ bù buổi chiều' },
 }
 
 /** Công / phép / nghỉ bù của một ô — cùng luật backend (hr/timesheets/summary). */
@@ -31,10 +31,10 @@ export const LEAVE_STATUS_TAG = {
 }
 
 export const LEAVE_TYPE_CONFIG = {
-  MORNING:   { label: 'Nghỉ nửa sáng',  badge: 'S', color: '#faad14', bg: '#fffbe6', border: '#ffe58f' },
-  AFTERNOON: { label: 'Nghỉ nửa chiều', badge: 'C', color: '#fa8c16', bg: '#fff7e6', border: '#ffd591' },
-  FULL_DAY:  { label: 'Nghỉ cả ngày',   badge: 'X', color: '#ff4d4f', bg: '#fff1f0', border: '#ffccc7' },
-  MULTI_DAY: { label: 'Nghỉ nhiều ngày',badge: 'X', color: '#cf1322', bg: '#fff1f0', border: '#ffccc7' },
+  MORNING:   { label: 'Nghỉ nửa sáng',  badge: 'S', color: '#faad14', bg: 'var(--c-bg-fffbe6)', border: 'var(--c-bd-ffe58f)' },
+  AFTERNOON: { label: 'Nghỉ nửa chiều', badge: 'C', color: '#fa8c16', bg: 'var(--app-tone-warning-bg)', border: 'var(--c-bd-ffd591)' },
+  FULL_DAY:  { label: 'Nghỉ cả ngày',   badge: 'X', color: '#ff4d4f', bg: 'var(--app-tone-danger-bg)', border: 'var(--c-bd-ffccc7)' },
+  MULTI_DAY: { label: 'Nghỉ nhiều ngày',badge: 'X', color: 'var(--c-tx-cf1322)', bg: 'var(--app-tone-danger-bg)', border: 'var(--c-bd-ffccc7)' },
 }
 
 export const CELL_BOX = {

@@ -38,7 +38,7 @@ const fmtRem = (v) => {
 }
 
 const pctColor = (pct) => {
-  if (pct >= 70) return '#52c41a'
+  if (pct >= 70) return 'var(--c-tx-52c41a)'
   if (pct >= 40) return '#1677ff'
   return '#fa8c16'
 }

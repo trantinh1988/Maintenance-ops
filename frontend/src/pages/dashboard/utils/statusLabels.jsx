@@ -87,15 +87,15 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
           ? 'warning'
           : 'default'
     const borderColors = {
-      open: '#cf1322',
-      pending: '#d46b08',
-      transferred: '#d46b08',
+      open: 'var(--c-tx-cf1322)',
+      pending: 'var(--c-tx-d46b08)',
+      transferred: 'var(--c-tx-d46b08)',
       in_progress: '#1677ff',
       active: '#1677ff',
-      resolved: '#52c41a',
+      resolved: 'var(--c-tx-52c41a)',
       closed: '#8c8c8c',
-      completed: '#52c41a',
-      done: '#52c41a',
+      completed: 'var(--c-tx-52c41a)',
+      done: 'var(--c-tx-52c41a)',
     }
     return {
       label,
@@ -127,9 +127,9 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
       ? 'processing'
       : 'warning'
   const borderColors = {
-    completed: '#52c41a',
-    done: '#52c41a',
-    resolved: '#389e0d',
+    completed: 'var(--c-tx-52c41a)',
+    done: 'var(--c-tx-52c41a)',
+    resolved: 'var(--c-tx-389e0d)',
     closed: '#8c8c8c',
     in_progress: '#1677ff',
     active: '#1677ff',

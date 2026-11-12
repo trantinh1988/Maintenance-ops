@@ -288,8 +288,12 @@ def save_watchers(rows):
 
 # ---------------------------------------------------------------- gửi tin
 
+STATUS_FIELD = 'Trạng thái'
+
+
 def _format(source_type, source_id, events, row):
     from app.services.telegram_service import KIND_ICON, KIND_LABEL, _abs, _h, _open_link
+    from app.signals_telegram_watch import status_label
 
     kind = SOURCE_KIND[source_type]
     label = next((event.label for event in reversed(events) if event.label), '') or source_label(source_type, source_id)
@@ -312,6 +316,8 @@ def _format(source_type, source_id, events, row):
             entries.append({'text': '🆕 Tạo mới', 'who': who})
         for change in event.changes or []:
             field, old, new = (list(change) + ['', '', ''])[:3]
+            if field == STATUS_FIELD:
+                old, new = status_label(old, source_type) if old else old, status_label(new, source_type) if new else new
             last = entries[-1] if entries else None
             if last and last.get('field') == field and last['who'] == who and old and last['chain'][-1] == old and new:
                 last['chain'].append(new)

@@ -2,6 +2,7 @@ import { Tooltip } from 'antd'
 import {
   CalendarOutlined,
   ClockCircleOutlined,
+  HistoryOutlined,
   EnvironmentOutlined,
   UserDeleteOutlined,
   WarningOutlined,
@@ -9,7 +10,7 @@ import {
 import dayjs from 'dayjs'
 import { TONE } from '../../../theme'
 import ProjectProgress from '../list/ProjectProgress'
-import { formatDaysLeft } from '../projectInsights'
+import { formatDaysLeft, formatRelative } from '../projectInsights'
 import { SCHEDULE_STATUS_OPTIONS, getOptionLabel } from '../constants'
 
 const Metric = ({ icon, label, value, tone = 'neutral', hint, onClick }) => {
@@ -32,11 +33,12 @@ const Metric = ({ icon, label, value, tone = 'neutral', hint, onClick }) => {
 }
 
 /**
- * Dải tóm tắt luôn hiện ở đầu bảng tiến độ dự án (mọi tab):
- * tiến độ thực tế so với kế hoạch, hạn kết thúc, việc trễ / sắp đến hạn / chưa phân công,
- * số người tại công trình hôm nay. Bấm số để mở danh sách tương ứng.
+ * Dải tóm tắt luôn hiện ở đầu trang dự án (mọi tab):
+ * tiến độ thực tế so với kế hoạch, hạn kết thúc, việc quá hạn / sắp đến hạn / chưa có người,
+ * số người tại công trình hôm nay, lần cập nhật gần nhất của người làm.
+ * Số liệu từ API overview (cùng tab Tổng quan). Bấm số để mở danh sách tương ứng.
  */
-const ProjectSummaryStrip = ({ project, stats, insights, onOpenAttention, onOpenStaffing }) => {
+const ProjectSummaryStrip = ({ project, stats, insights, overview, onOpenAttention, onOpenStaffing, onOpenOverview }) => {
   if (!project) return null
   const finished = ['accepted', 'closed', 'cancelled'].includes(project.status)
   const daysLeft = stats?.days_remaining
@@ -74,7 +76,7 @@ const ProjectSummaryStrip = ({ project, stats, insights, onOpenAttention, onOpen
       />
       <Metric
         icon={<WarningOutlined />}
-        label="Công việc trễ"
+        label="Quá hạn"
         value={counts.overdue ?? 0}
         tone={counts.overdue ? 'danger' : 'neutral'}
         onClick={() => onOpenAttention('overdue')}
@@ -89,17 +91,30 @@ const ProjectSummaryStrip = ({ project, stats, insights, onOpenAttention, onOpen
       />
       <Metric
         icon={<UserDeleteOutlined />}
-        label="Chưa phân công"
+        label="Chưa có người"
         value={counts.unassigned ?? 0}
         tone={counts.unassigned ? 'warning' : 'neutral'}
-        hint="Công việc đang mở chưa có người thực hiện và chưa có lịch theo ngày"
+        hint={`Công việc đang mở chưa có ai trên lưới Phân công lẫn danh sách người thực hiện${counts.lateStart ? ` · ${counts.lateStart} việc trễ ngày bắt đầu` : ''}`}
         onClick={() => onOpenAttention('unassigned')}
       />
       <Metric
         icon={<EnvironmentOutlined />}
         label="Tại công trình hôm nay"
         value={`${insights?.onsiteToday ?? 0} người`}
+        hint={overview?.labor?.today_names?.length ? overview.labor.today_names.join(', ') : 'Theo lưới Phân công hôm nay'}
         onClick={onOpenStaffing}
+      />
+      <Metric
+        icon={<HistoryOutlined />}
+        label="Cập nhật gần nhất"
+        value={overview?.updates?.last_at ? formatRelative(overview.updates.last_at) : 'Chưa có'}
+        tone={overview?.updates?.today_count ? 'success' : 'neutral'}
+        hint={
+          overview?.updates?.last_at
+            ? `${overview.updates.last_by || 'Không rõ'} — ảnh, ghi chú, đã làm ngày, sửa công việc${overview.updates.today_count ? ` · hôm nay ${overview.updates.today_count} cập nhật` : ''}`
+            : 'Chưa có ảnh / ghi chú / cập nhật công việc trong 30 ngày'
+        }
+        onClick={onOpenOverview}
       />
     </div>
   )

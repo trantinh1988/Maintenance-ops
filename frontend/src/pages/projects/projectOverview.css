@@ -1,0 +1,111 @@
+/* Tab Tổng quan dự án (pov-*) — màu lấy từ biến --app-* (Sáng / Tối) */
+.pov { display: flex; flex-direction: column; gap: 12px; }
+.pov-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+}
+.pov-toolbar-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.pov-muted { color: var(--app-text-45); font-size: 12px; }
+.pov-hint { color: var(--app-text-45); font-size: 12px; margin-top: 8px; }
+
+.pov-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.pov-grid--top { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.pov-card { height: 100%; }
+.pov-card .ant-card-body { padding: 12px 14px; }
+.pov-card-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+
+/* Sức khỏe dự án */
+.pov-health { border-top: 3px solid var(--app-tone-info); }
+.pov-health-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.pov-eyebrow { font-size: 12px; color: var(--app-text-45); text-transform: uppercase; letter-spacing: .02em; }
+.pov-verdict { font-size: 20px; font-weight: 700; line-height: 1.3; margin-top: 2px; }
+.pov-metric-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 8px; }
+.pov-metric-row.is-compact { margin: 10px 0 0; }
+.pov-metric { display: flex; flex-direction: column; min-width: 0; }
+.pov-metric-label { font-size: 12px; color: var(--app-text-55); }
+.pov-metric-value { font-size: 22px; font-weight: 700; color: var(--app-text-88); font-variant-numeric: tabular-nums; }
+.pov-metric-value.is-muted { color: var(--app-text-65); }
+.pov-metric-sub { font-size: 12px; color: var(--app-text-45); }
+
+.pov-bar {
+  position: relative; height: 10px; border-radius: 5px; background: var(--app-fill-secondary); overflow: visible;
+}
+.pov-bar-fill { height: 100%; border-radius: 5px; }
+.pov-bar-plan {
+  position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px;
+  background: var(--app-text-88); border-radius: 1px; cursor: help;
+}
+.pov-facts {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 16px; margin: 14px 0 0;
+}
+.pov-facts dt { font-size: 12px; color: var(--app-text-45); }
+.pov-facts dd { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-weight: 500; }
+
+/* Công việc */
+.pov-big { font-size: 28px; font-weight: 700; color: var(--app-text-88); line-height: 1.1; }
+.pov-big-sub { font-size: 13px; font-weight: 400; color: var(--app-text-55); margin-left: 8px; }
+.pov-stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 12px 0 10px; gap: 2px; background: var(--app-fill-secondary); }
+.pov-stack-seg { display: block; min-width: 4px; }
+.pov-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px 12px; }
+.pov-legend button {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--app-text-88); cursor: pointer; text-align: left;
+}
+.pov-legend button:hover:not(:disabled) { background: var(--app-fill); }
+.pov-legend button:disabled { cursor: default; color: var(--app-text-45); }
+.pov-legend-label { flex: 1; }
+.pov-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+
+/* Nhân lực */
+.pov-today { display: flex; gap: 10px; align-items: flex-start; }
+.pov-today > .anticon { font-size: 18px; color: var(--app-primary); margin-top: 2px; }
+.pov-today-main { font-weight: 600; }
+
+/* Giai đoạn */
+.pov-phases { display: flex; flex-direction: column; }
+.pov-phase {
+  display: grid; grid-template-columns: minmax(110px, 1.2fr) minmax(120px, 1.4fr) auto 70px 70px;
+  gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--app-border-split);
+}
+.pov-phase:last-child { border-bottom: 0; }
+.pov-phase.is-head { font-size: 12px; color: var(--app-text-45); padding-top: 0; }
+.pov-phase .is-num { text-align: right; font-variant-numeric: tabular-nums; }
+.pov-phase-name { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pov-phase-bar { display: flex; align-items: center; gap: 8px; }
+.pov-phase-bar .pov-bar { flex: 1; height: 8px; }
+.pov-phase-pct { width: 36px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pov-overdue-count { display: block; font-size: 11px; color: var(--app-tone-danger); }
+
+/* Cập nhật */
+.pov-feed { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+.pov-feed li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--app-border-split); }
+.pov-feed li:last-child { border-bottom: 0; }
+.pov-feed-icon {
+  width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--app-tone-info-bg); color: var(--app-tone-info); flex-shrink: 0;
+}
+.pov-feed-icon.is-photo { background: var(--app-tone-accent-bg); color: var(--app-tone-accent); }
+.pov-feed-icon.is-day_done { background: var(--app-tone-success-bg); color: var(--app-tone-success); }
+.pov-feed-icon.is-note { background: var(--app-tone-warning-bg); color: var(--app-tone-warning); }
+.pov-feed-body { flex: 1; min-width: 0; font-size: 13px; }
+.pov-feed-quote {
+  margin-top: 4px; padding: 4px 8px; border-left: 3px solid var(--app-border-strong);
+  background: var(--app-fill-quaternary); white-space: pre-line; color: var(--app-text-65);
+}
+.pov-feed-time { font-size: 12px; color: var(--app-text-45); white-space: nowrap; }
+
+.pov-info { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pov-info th, .pov-info td { border: 1px solid var(--app-border-split); padding: 6px 10px; text-align: left; vertical-align: top; }
+.pov-info th { width: 130px; background: var(--app-fill-quaternary); font-weight: 500; color: var(--app-text-65); }
+
+@media (max-width: 992px) {
+  .pov-grid, .pov-grid--top { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 768px) {
+  .pov-verdict { font-size: 17px; }
+  .pov-metric-value { font-size: 18px; }
+  .pov-phase { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .pov-phase.is-head { display: none; }
+  .pov-phase-bar { grid-column: 1 / -1; grid-row: 2; }
+  .pov-phase > :nth-child(4), .pov-phase > :nth-child(5) { display: none; }
+  .pov-info th { width: 100px; }
+}

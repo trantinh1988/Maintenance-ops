@@ -123,7 +123,7 @@ const ProjectHealthBoard = ({ rows = [], counts = {}, total = 0, loading, onOpen
                 <span className="cov-health-name" role="cell">
                   <strong>{row.code}</strong>
                   <span>{row.name}</span>
-                  {row.manager_name && <em>QL: {row.manager_name}</em>}
+                  {row.manager_name && <em>Phụ trách: {row.manager_name}</em>}
                 </span>
                 <span role="cell">
                   <ProgressVsPlan actual={row.overall_progress} planned={row.planned_progress} tone={meta.tone} />

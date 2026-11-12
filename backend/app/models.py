@@ -4764,6 +4764,88 @@ class GeminiSettings(models.Model):
         return 'Cài đặt Gemini'
 
 
+class CompanyProfile(models.Model):
+    """Thông tin công ty (singleton pk=1): tên, địa chỉ, hotline, logo — Hệ thống → Cài đặt → Liên hệ.
+
+    Dùng cho trang Đăng nhập, favicon và đầu mọi báo cáo xuất (Excel / PDF / In).
+    Logo lưu thẳng trong CSDL (PNG đã thu nhỏ, vài chục KB) để nằm trong bản backup — backup không chứa media/.
+    Đọc qua services/company_profile.get_profile (có kiểm tra bảng).
+    """
+
+    name = models.CharField(max_length=200, blank=True, default='')
+    address = models.CharField(max_length=300, blank=True, default='')
+    hotline = models.CharField(max_length=100, blank=True, default='')
+    # Đầu menu (sidebar): tên ứng dụng, tên viết tắt khi thu gọn, website thay dòng chữ dưới tên
+    app_title = models.CharField(max_length=100, blank=True, default='')
+    app_short = models.CharField(max_length=12, blank=True, default='')
+    website = models.CharField(max_length=200, blank=True, default='')
+    login_logo_size = models.PositiveSmallIntegerField(default=76, help_text='Chiều cao logo trang Đăng nhập (px)')
+    logo = models.BinaryField(null=True, blank=True)
+    logo_version = models.CharField(max_length=32, blank=True, default='', help_text='Mã băm logo — đổi logo = đổi URL')
+    updated_by = models.CharField(max_length=150, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'company_profile'
+
+    def __str__(self):
+        return 'Thông tin công ty'
+
+
+class LoginThemeSettings(models.Model):
+    """Chủ đề trang Đăng nhập theo ngày lễ (singleton pk=1) — services/login_theme.py.
+
+    mode: auto = tự chọn theo ngày · manual = luôn dùng `manual_key` · off = giao diện thường.
+    """
+
+    MODE_CHOICES = [('auto', 'Tự động theo ngày'), ('manual', 'Chọn tay'), ('off', 'Tắt')]
+
+    mode = models.CharField(max_length=10, choices=MODE_CHOICES, default='auto')
+    manual_key = models.CharField(max_length=40, blank=True, default='')
+    updated_by = models.CharField(max_length=150, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'login_theme_settings'
+
+    def __str__(self):
+        return 'Chủ đề trang Đăng nhập'
+
+
+class LoginTheme(models.Model):
+    """Một chủ đề ngày lễ. Chủ đề có sẵn (`builtin`) khai báo trong code, dòng ở đây chỉ giữ phần đã sửa
+    (bật, số ngày trước / sau, lời chào, ảnh); chủ đề admin tự thêm lưu đủ mọi trường.
+    Ảnh nền: WebP đã nén lưu trong CSDL (nằm trong backup, không phụ thuộc media/).
+    """
+
+    CALENDAR_CHOICES = [('solar', 'Dương lịch'), ('lunar', 'Âm lịch')]
+
+    key = models.CharField(max_length=40, unique=True)
+    builtin = models.BooleanField(default=False)
+    name = models.CharField(max_length=100, blank=True, default='')
+    calendar = models.CharField(max_length=5, choices=CALENDAR_CHOICES, default='solar')
+    month = models.PositiveSmallIntegerField(default=1)
+    day = models.PositiveSmallIntegerField(default=1)
+    year = models.PositiveSmallIntegerField(null=True, blank=True, help_text='Chỉ năm này (trống = hằng năm)')
+    span_days = models.PositiveSmallIntegerField(default=1, help_text='Số ngày của dịp lễ')
+    days_before = models.PositiveSmallIntegerField(default=3)
+    days_after = models.PositiveSmallIntegerField(default=0)
+    enabled = models.BooleanField(default=True)
+    greeting = models.CharField(max_length=150, blank=True, default='')
+    decor = models.CharField(max_length=20, blank=True, default='festive')
+    image = models.BinaryField(null=True, blank=True)
+    image_version = models.CharField(max_length=32, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'login_themes'
+        ordering = ['id']
+
+    def __str__(self):
+        return self.name or self.key
+
+
 class AssistantQueryLog(models.Model):
     """Nhật ký Trợ lý tra cứu: câu hỏi, hàm đọc dữ liệu đã gọi, model, thời gian — không lưu câu trả lời.
 

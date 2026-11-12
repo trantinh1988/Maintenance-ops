@@ -235,7 +235,7 @@ def _insights(proj: Optional[dict], cw: Optional[dict], overdue_tasks: int):
         add('project_late_start', 'warning', 'Dự án chưa khởi công dù đã tới ngày',
             'Vẫn ở "Lập kế hoạch" sau ngày bắt đầu — cập nhật trạng thái hoặc dời lịch.',
             proj['late_start'], 'projects', 'late_start')
-        add('project_no_manager', 'warning', 'Dự án chưa có QL dự án',
+        add('project_no_manager', 'warning', 'Dự án chưa có người phụ trách',
             'Gán người quản lý để có người chịu trách nhiệm tiến độ.',
             proj['no_manager'], 'projects', 'no_manager')
         add('project_no_warranty', 'info', 'Đã nghiệm thu nhưng chưa chuyển bảo hành',

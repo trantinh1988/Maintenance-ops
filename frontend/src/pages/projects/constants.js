@@ -112,5 +112,5 @@ export const PROJECT_DUE_LABELS = {
   overdue_tasks: 'Có công việc quá hạn',
   ready_for_acceptance: 'Đủ 100% chưa nghiệm thu',
   no_warranty: 'Chưa chuyển bảo hành',
-  no_manager: 'Chưa có QL dự án',
+  no_manager: 'Chưa có người phụ trách',
 }

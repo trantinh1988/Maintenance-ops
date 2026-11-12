@@ -81,7 +81,7 @@ const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
             }
             style={{ marginBottom: 16 }}
           />
-          <div style={{ background: '#fafafa', padding: '10px 16px', borderRadius: 8, marginBottom: 16 }}>
+          <div style={{ background: 'var(--app-fill-quaternary)', padding: '10px 16px', borderRadius: 8, marginBottom: 16 }}>
             <Space direction="vertical" size={2}>
               <Text type="secondary" style={{ fontSize: 12 }}>Nhân viên</Text>
               <Text strong>{employee.full_name}</Text>

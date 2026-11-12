@@ -28,8 +28,8 @@ import {
   REPORT_NAME_COL_LABEL,
   REPORT_WBS_COL_COUNT,
 } from './projectReportLayout'
+import { COMPANY_NAME } from '../../../utils/companyInfo'
 
-const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
 
 const escapeHtml = (s) =>
   String(s ?? '')
@@ -252,7 +252,7 @@ export const buildReportHtml = (
               <div><span>Ngày bắt đầu:</span> ${projectStartStr}</div>
               <div><span>Ngày báo cáo:</span> ${reportDateStr}</div>
               <div><span>Dòng thời gian:</span> ${fmtShort(min)} — ${fmtShort(max)}${isCustomRange ? ' (tùy chọn)' : ''}</div>
-              <div><span>QL dự án:</span> ${escapeHtml(project.manager_name || project.project_manager_name || '—')}</div>
+              <div><span>Phụ trách dự án:</span> ${escapeHtml(project.manager_name || project.project_manager_name || '—')}</div>
             </div>
             ${kpiStrip}
           </div>

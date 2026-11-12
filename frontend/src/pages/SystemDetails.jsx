@@ -45,6 +45,7 @@ import './maintenanceOverview/maintenanceOverview.css'
 import './Maintenance/maintenance.css'
 import './buildings/buildings.css'
 import './buildings/drilldown/drilldown.css'
+import { COMPANY_NAME, COMPANY_HOTLINE } from '../utils/companyInfo'
 
 const formatContractPeriodFromSchedule = (s) => {
   if (!s) return '—'
@@ -301,8 +302,8 @@ const SystemDetails = () => {
 
     try {
       const printWindow = window.open('', '_blank')
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
+      const companyName = COMPANY_NAME
+      const hotline = COMPANY_HOTLINE
 
       const logoHtml = await loadLogoHTML()
       const headerHtml = await generateHeaderHTML({

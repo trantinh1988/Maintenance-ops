@@ -15,17 +15,17 @@ export const CONSTRUCTION_STATUS_COLORS = {
 }
 
 export const CONSTRUCTION_STATUS_BORDER_COLORS = {
-  pending: '#d9d9d9',
+  pending: 'var(--c-bg-d9d9d9)',
   in_progress: '#1677ff',
-  completed: '#52c41a',
+  completed: 'var(--c-tx-52c41a)',
   cancelled: '#ff4d4f',
 }
 
 export const CONSTRUCTION_STATUS_STATS = [
-  { key: 'pending', label: 'Chờ thực hiện', color: '#8c8c8c', bg: '#fafafa' },
-  { key: 'in_progress', label: 'Đang làm', color: '#1677ff', bg: '#e6f4ff' },
-  { key: 'completed', label: 'Hoàn thành', color: '#52c41a', bg: '#f6ffed' },
-  { key: 'cancelled', label: 'Đã hủy', color: '#ff4d4f', bg: '#fff2f0' },
+  { key: 'pending', label: 'Chờ thực hiện', color: '#8c8c8c', bg: 'var(--app-fill-quaternary)' },
+  { key: 'in_progress', label: 'Đang làm', color: '#1677ff', bg: 'var(--app-tone-info-bg)' },
+  { key: 'completed', label: 'Hoàn thành', color: 'var(--c-tx-52c41a)', bg: 'var(--app-tone-success-bg)' },
+  { key: 'cancelled', label: 'Đã hủy', color: '#ff4d4f', bg: 'var(--c-bg-fff2f0)' },
 ]
 
 /** Ưu tiên hiển thị: Đang làm → Chờ thực hiện → Hoàn thành → Đã hủy */
@@ -216,14 +216,14 @@ export function getConstructionTimelineProgress(
 /** Xanh khi còn trong hạn; cam khi quá ngày kết thúc; đỏ khi đã hủy. */
 export function getConstructionTimelineColor(startDate, endDate, status) {
   if (status === 'cancelled') return '#ff4d4f'
-  if (status === 'completed') return '#52c41a'
+  if (status === 'completed') return 'var(--c-tx-52c41a)'
   if (endDate && dayjs(endDate).isValid()) {
     const end = dayjs(endDate).startOf('day')
     if (dayjs().startOf('day').isAfter(end)) return '#fa8c16'
   }
   if (!startDate || !dayjs(startDate).isValid()) return '#8c8c8c'
   if (dayjs().startOf('day').isBefore(dayjs(startDate).startOf('day'))) return '#8c8c8c'
-  return '#52c41a'
+  return 'var(--c-tx-52c41a)'
 }
 
 export function getConstructionTimelineTooltip(
@@ -328,7 +328,7 @@ export function getConstructionStatusAdvanceMeta(status) {
       okText: 'Hoàn thành',
       tooltip: 'Hoàn thành',
       successMessage: 'Đã xác nhận hoàn thành công việc thi công',
-      color: '#52c41a',
+      color: 'var(--c-tx-52c41a)',
     }
   }
   return null

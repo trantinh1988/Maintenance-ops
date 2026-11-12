@@ -26,7 +26,31 @@ import {
   readStoredWbsAdvancedMetrics,
   writeStoredWbsAdvancedMetrics,
 } from './wbsScheduleMetrics'
+import { WBS_FILTERS, buildMatcher, countByFilter, filterWbsTree } from './wbsFilter'
+import { freshCountByKey } from './taskUpdates'
 import '../projectWorkspace.css'
+
+/** Hàng nút lọc nhanh (kèm số công việc) — dùng chung desktop / mobile */
+const WbsFilterBar = ({ value, counts, onChange }) => (
+  <div className="wbs-filter-bar" role="toolbar" aria-label="Lọc công việc">
+    {WBS_FILTERS.map((f) => {
+      const n = counts?.[f.key] ?? 0
+      if (f.key !== 'all' && f.key !== value && !n) return null
+      return (
+        <button
+          key={f.key}
+          type="button"
+          className={`wbs-filter-chip${value === f.key ? ' is-active' : ''}${f.tone ? ` is-${f.tone}` : ''}`}
+          aria-pressed={value === f.key}
+          onClick={() => onChange?.(f.key)}
+        >
+          {f.label}
+          <span className="wbs-filter-count">{n}</span>
+        </button>
+      )
+    })}
+  </div>
+)
 
 const DATE_FIELDS = new Set(['start_date', 'planned_end_date', 'due_date'])
 
@@ -47,6 +71,12 @@ const ProjectWorkspace = ({
   scheduleDependencies = [],
   access,
   userId,
+  userIds = [],
+  overview = null,
+  freshIds = null,
+  onMarkUpdatesSeen,
+  taskFilter = 'all',
+  onTaskFilterChange,
   onRefresh,
   onOpenPhaseModal,
   onOpenItemModal,
@@ -65,10 +95,18 @@ const ProjectWorkspace = ({
   const rightScrollRef = useRef(null)
   useScrollSync(leftScrollRef, rightScrollRef)
 
-  const treeData = useMemo(() => {
+  const fullTree = useMemo(() => {
     if (treeDataProp?.length) return treeDataProp
     return []
   }, [treeDataProp])
+
+  const filterCtx = useMemo(() => ({ userIds, overview, freshIds }), [userIds, overview, freshIds])
+  const filterCounts = useMemo(() => countByFilter(fullTree, filterCtx), [fullTree, filterCtx])
+  const filterActive = taskFilter && taskFilter !== 'all'
+  const treeData = useMemo(() => {
+    if (!filterActive) return fullTree
+    return filterWbsTree(fullTree, buildMatcher(taskFilter, filterCtx)).tree
+  }, [fullTree, filterActive, taskFilter, filterCtx])
 
   const [isMobile, setIsMobile] = useState(() => {
     if (typeof window === 'undefined') return false
@@ -116,6 +154,49 @@ const ProjectWorkspace = ({
       initialized.current = true
     }
   }, [treeData])
+
+  // Đang lọc: mở hết nhánh còn lại để thấy ngay công việc khớp; bỏ lọc: trả về chế độ xem đã chọn
+  const prevFilterRef = useRef(taskFilter)
+  useEffect(() => {
+    if (filterActive) {
+      setExpandedRowKeys(collectExpandableKeys(treeData))
+    } else if (prevFilterRef.current && prevFilterRef.current !== 'all') {
+      setExpandedRowKeys(
+        ganttViewMode === 'overview' ? collectOverviewExpandKeys(treeData) : collectExpandableKeys(treeData)
+      )
+    }
+    prevFilterRef.current = taskFilter
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskFilter, filterActive, treeData])
+
+  const freshCount = filterCounts.fresh || 0
+  const freshByKey = useMemo(() => freshCountByKey(treeData, freshIds || new Set()), [treeData, freshIds])
+  /** Đánh dấu «mới cập nhật» trên từng dòng: cập nhật gần nhất theo công việc + tập việc mới */
+  const updateMarks = useMemo(
+    () => ({ updates: overview?.task_updates || {}, freshIds: freshIds || new Set(), freshByKey }),
+    [overview?.task_updates, freshIds, freshByKey],
+  )
+
+  const filterBar = (
+    <>
+      <WbsFilterBar value={taskFilter || 'all'} counts={filterCounts} onChange={onTaskFilterChange} />
+      {freshCount > 0 && (
+        <div className="wbs-fresh-note">
+          <span className="wbs-fresh-dot" aria-hidden />
+          <span>
+            {freshCount} công việc có cập nhật mới từ người làm kể từ lần bạn xem trước
+            (ảnh, ghi chú, tiến độ). Rê chuột vào chấm xanh để xem ai cập nhật gì.
+          </span>
+          {taskFilter !== 'fresh' && (
+            <button type="button" onClick={() => onTaskFilterChange?.('fresh')}>Chỉ xem việc mới</button>
+          )}
+          <button type="button" onClick={() => { onMarkUpdatesSeen?.(); if (taskFilter === 'fresh') onTaskFilterChange?.('all') }}>
+            Đánh dấu đã xem
+          </button>
+        </div>
+      )}
+    </>
+  )
 
   const canEditNode = useCallback(
     (node) => {
@@ -293,6 +374,13 @@ const ProjectWorkspace = ({
 
   return (
     <div className="project-workspace">
+      {filterBar}
+      {filterActive && treeData.length === 0 && (
+        <div className="wbs-filter-empty">
+          Không có công việc nào khớp bộ lọc.{' '}
+          <button type="button" onClick={() => onTaskFilterChange?.('all')}>Xem tất cả</button>
+        </div>
+      )}
       {isMobile ? (
         <MobileProjectWorkspace
           project={project}
@@ -310,6 +398,7 @@ const ProjectWorkspace = ({
           onSaveTask={onSaveTask}
           onScheduleModeChange={onScheduleModeChange}
           showAdvancedMetrics={showAdvancedMetrics}
+          updateMarks={updateMarks}
           onShowAdvancedMetricsChange={(next) => {
             setShowAdvancedMetrics(next)
             writeStoredWbsAdvancedMetrics(next)
@@ -379,7 +468,7 @@ const ProjectWorkspace = ({
               <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
                 Thu gọn
               </Button>
-              <Tooltip title="Bật để hiện So với lịch, Đường găng, Δ, CTP, FT, FTD và thêm công việc con.">
+              <Tooltip title="Hiện thêm cột cho người lập kế hoạch: So với lịch, Đường găng, Δ, CTP (chỉ số tiến độ), FT / FTD (ngày được trễ).">
                 <Checkbox
                   checked={showAdvancedMetrics}
                   onChange={(e) => {
@@ -388,7 +477,7 @@ const ProjectWorkspace = ({
                     writeStoredWbsAdvancedMetrics(next)
                   }}
                 >
-                  Chỉ số kỹ thuật
+                  Chỉ số nâng cao
                 </Checkbox>
               </Tooltip>
               {access?.canEditProject && (
@@ -425,6 +514,7 @@ const ProjectWorkspace = ({
                 onSelectRow={handleSelectRow}
                 selectedRowKey={selectedRowKey}
                 showAdvancedMetrics={showAdvancedMetrics}
+                updateMarks={updateMarks}
               />
             }
             right={

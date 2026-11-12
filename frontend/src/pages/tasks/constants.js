@@ -3,11 +3,11 @@ import { toneTagColor } from '../../constants/statusTones'
 
 /** Màu phân loại nguồn việc (không phải màu trạng thái). */
 export const SOURCE_META = {
-  construction: { label: 'Hạng mục nhỏ', color: '#08979c', tint: '#e6fffb' },
-  maintenance: { label: 'Bảo trì', color: '#1677ff', tint: '#e6f4ff' },
-  incident: { label: 'Sự cố', color: '#cf1322', tint: '#fff1f0' },
-  repair: { label: 'Sửa chữa', color: '#d46b08', tint: '#fff7e6' },
-  project: { label: 'Dự án', color: '#722ed1', tint: '#f9f0ff' },
+  construction: { label: 'Hạng mục nhỏ', color: 'var(--c-tx-08979c)', tint: 'var(--c-bg-e6fffb)' },
+  maintenance: { label: 'Bảo trì', color: '#1677ff', tint: 'var(--app-tone-info-bg)' },
+  incident: { label: 'Sự cố', color: 'var(--c-tx-cf1322)', tint: 'var(--app-tone-danger-bg)' },
+  repair: { label: 'Sửa chữa', color: 'var(--c-tx-d46b08)', tint: 'var(--app-tone-warning-bg)' },
+  project: { label: 'Dự án', color: '#722ed1', tint: 'var(--app-tone-accent-bg)' },
 }
 
 export const SOURCE_ORDER = ['incident', 'repair', 'maintenance', 'construction', 'project']

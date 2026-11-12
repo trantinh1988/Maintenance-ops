@@ -17,6 +17,7 @@ import {
   buildIncidentReportPayload,
   resolveIncidentFilterLabels,
 } from './incidentReportData'
+import { COMPANY_NAME, COMPANY_HOTLINE } from '../../utils/companyInfo'
 
 export { resolveIncidentFilterLabels }
 
@@ -105,8 +106,8 @@ export async function printIncidentDetail(incident) {
 
   const logoHtml = await loadLogoHTML()
   const headerHtml = await generateHeaderHTML({
-    companyName: 'Công Ty TNHH TV TM DV Gia Bảo',
-    hotline: '028 6264 8569',
+    companyName: COMPANY_NAME,
+    hotline: COMPANY_HOTLINE,
     title: 'PHIẾU SỰ CỐ',
     subtitle: incident.title || `Mã #${incident.id}`,
     exportDate: dayjs().format('DD/MM/YYYY HH:mm'),

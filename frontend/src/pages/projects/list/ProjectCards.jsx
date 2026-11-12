@@ -1,14 +1,61 @@
-import { Button, Card, Dropdown, Modal, Typography } from 'antd'
+import { Button, Card, Dropdown, Modal, Tooltip, Typography } from 'antd'
 import { MoreOutlined, ProjectOutlined, PushpinFilled } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { RowActions } from '../../../components/ui'
+import { RowActions, StatusTag } from '../../../components/ui'
+import { formatRelative } from '../projectInsights'
 import ProjectProgress from './ProjectProgress'
 import ProjectStatusControl from './ProjectStatusControl'
-import { remainingLabel, statusTone, toneColor } from './projectListModel'
+import { buildingSubtitle, remainingLabel, scheduleLabel, statusTone, toneColor } from './projectListModel'
 
 const { Text } = Typography
 
 const fmt = (d, pattern = 'DD/MM/YYYY') => (d ? dayjs(d).format(pattern) : '—')
+
+/** Chữ tình hình tiến độ (Đúng tiến độ / Chậm 12% …) dưới thanh tiến độ */
+export const ScheduleText = ({ project }) => {
+  const s = scheduleLabel(project)
+  if (!s) return null
+  return (
+    <span className="pl-schedule-text" style={{ color: s.tone === 'neutral' ? undefined : toneColor(s.tone) }}>
+      {s.text}
+    </span>
+  )
+}
+
+/**
+ * «Cần chú ý» của một dự án (API danh sách trả `signals`): việc quá hạn, cập nhật trong 24 giờ,
+ * lần cập nhật gần nhất của người làm. Cùng định nghĩa tab Tổng quan.
+ */
+export const ProjectSignals = ({ project, compact = false }) => {
+  const sig = project.signals
+  if (!sig) return <span className="pl-muted">—</span>
+  const finished = ['accepted', 'closed', 'cancelled'].includes(project.status)
+  const tags = []
+  if (!finished && sig.overdue_tasks > 0) {
+    tags.push(<StatusTag key="o" tone="danger">{sig.overdue_tasks} việc quá hạn</StatusTag>)
+  }
+  if (sig.recent_updates > 0) {
+    tags.push(
+      <Tooltip key="r" title="Ảnh, ghi chú, đã làm ngày, sửa công việc trong 24 giờ qua">
+        <StatusTag tone="info">{sig.recent_updates} cập nhật / 24h</StatusTag>
+      </Tooltip>,
+    )
+  }
+  const last = sig.last_update_at
+  if (!tags.length && !last) return <span className="pl-muted">{finished ? '—' : 'Chưa có cập nhật'}</span>
+  return (
+    <div className={`pl-signals${compact ? ' is-compact' : ''}`}>
+      {tags.length > 0 && <div className="pl-signals-tags">{tags}</div>}
+      {last && (
+        <Tooltip title={`Cập nhật gần nhất: ${dayjs(last).format('DD/MM/YYYY HH:mm')}`}>
+          <span className="pl-muted pl-signals-last">
+            {formatRelative(last)}{sig.last_update_by ? ` · ${sig.last_update_by}` : ''}
+          </span>
+        </Tooltip>
+      )}
+    </div>
+  )
+}
 
 const Remaining = ({ project }) => {
   const r = remainingLabel(project)
@@ -69,13 +116,15 @@ export const ProjectGridCard = ({ project, canEdit, actions, onOpen, onStatusCha
     <button type="button" className="pl-card-title" onClick={() => onOpen(project)}>
       {project.name}
     </button>
-    {project.building_name && <div className="pl-card-sub">{project.building_name}</div>}
+    {buildingSubtitle(project) && <div className="pl-card-sub">{buildingSubtitle(project)}</div>}
     <ProjectProgress project={project} />
+    <ScheduleText project={project} />
     <div className="pl-card-meta">
       <span>{fmt(project.start_date)} → {fmt(project.planned_end_date)}</span>
       <Remaining project={project} />
     </div>
-    {project.project_manager_name && <div className="pl-card-sub">QL: {project.project_manager_name}</div>}
+    {project.project_manager_name && <div className="pl-card-sub">Phụ trách: {project.project_manager_name}</div>}
+    <ProjectSignals project={project} compact />
   </Card>
 )
 
@@ -95,11 +144,15 @@ export const ProjectMobileItem = ({ project, canEdit, actions, dense, onOpen, on
         {project.name}
       </button>
       <ProjectProgress project={project} compact />
+      {!dense && <ScheduleText project={project} />}
       <div className="pl-mobile-item__meta">
         <span>{fmt(project.start_date, 'DD/MM')} → {fmt(project.planned_end_date)}</span>
         <Remaining project={project} />
-        {!dense && project.project_manager_name && <span>QL: {project.project_manager_name}</span>}
+        {!dense && project.project_manager_name && <span>Phụ trách: {project.project_manager_name}</span>}
       </div>
+      {(project.signals?.overdue_tasks > 0 || project.signals?.recent_updates > 0 || !dense) && (
+        <ProjectSignals project={project} compact />
+      )}
     </div>
     <div className="pl-mobile-item__actions">
       <Button

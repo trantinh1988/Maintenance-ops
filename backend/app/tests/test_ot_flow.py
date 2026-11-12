@@ -273,7 +273,7 @@ class OvertimeFlowTests(TestCase):
         self.now = _at(14)
         ticket = ot_requests.request_ticket(
             planner, source_type='construction', source_id=self.work.id, work_date=DAY,
-            member_ids=[self.lead.id], planned_start=_at(18),
+            member_ids=[self.lead.id], planned_start=_at(18), planned_end=_at(20),
         )
         self.assertEqual(ticket.approval, OvertimeSession.APPROVAL_PENDING)
         telegram_overtime.notify_ticket(ticket)
@@ -356,7 +356,8 @@ class OvertimeFlowTests(TestCase):
         data = client.get('/api/staff-tasks/overtime/', base).json()
         self.assertTrue(data['can_ask'])
         self.assertFalse(data['can_request'])
-        body = {**base, 'member_ids': [self.lead.id, self.worker.id], 'planned_start': _at(18).isoformat()}
+        body = {**base, 'member_ids': [self.lead.id, self.worker.id], 'planned_start': _at(18).isoformat(),
+                'planned_end': _at(20).isoformat()}
         self.assertEqual(client.post('/api/staff-tasks/overtime/request/', body, format='json').status_code, 400,
                          'Thiếu lý do')
         response = client.post('/api/staff-tasks/overtime/request/', {**body, 'note': 'Khách hẹn tối'}, format='json')

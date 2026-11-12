@@ -4,11 +4,11 @@ import { getEquipmentStatusLabel } from '../../equipmentReportData'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 
 const STATUS_BORDER = {
-  active: '#52c41a',
+  active: 'var(--c-tx-52c41a)',
   error: '#ff4d4f',
   maintenance: '#faad14',
-  warranty: '#13c2c2',
-  inactive: '#bfbfbf',
+  warranty: 'var(--c-tx-13c2c2)',
+  inactive: 'var(--c-bg-bfbfbf)',
 }
 
 const STATUS_TAG = {
@@ -72,7 +72,7 @@ const EquipmentMobileList = ({
         return (
           <MaintenanceMobileCard
             key={record.id}
-            borderColor={STATUS_BORDER[status] || '#d9d9d9'}
+            borderColor={STATUS_BORDER[status] || 'var(--app-border-strong)'}
             selected={selected}
             onClick={() => onOpenDetail?.(record)}
             actions={

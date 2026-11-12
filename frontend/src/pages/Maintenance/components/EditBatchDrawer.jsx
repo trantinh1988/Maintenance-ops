@@ -261,7 +261,7 @@ export default function EditBatchDrawer() {
         className="mnt-form-drawer"
         title={
           <Space>
-            <CalendarOutlined style={{ color: '#52c41a' }} />
+            <CalendarOutlined style={{ color: 'var(--c-tx-52c41a)' }} />
             <span>{editingBatch ? 'Sửa kế hoạch bảo trì' : 'Lập kế hoạch bảo trì'}</span>
           </Space>
         }

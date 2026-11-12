@@ -57,7 +57,7 @@ const DepartmentTab = ({
         <Badge
           count={count || 0}
           showZero
-          style={{ backgroundColor: count > 0 ? '#52c41a' : '#d9d9d9' }}
+          style={{ backgroundColor: count > 0 ? '#52c41a' : 'var(--c-bg-d9d9d9)' }}
         />
       ),
     },
@@ -140,7 +140,7 @@ const DepartmentTab = ({
           alignItems: 'center',
         }}
       >
-        <div style={{ fontSize: 13, color: '#666' }}>
+        <div style={{ fontSize: 13, color: 'var(--app-gray-666)' }}>
           Quản lý danh sách phòng ban — dùng khi tạo nhân viên
         </div>
         {canCreate && (

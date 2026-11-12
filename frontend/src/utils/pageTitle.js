@@ -1,5 +1,10 @@
+import { getCompanyInfo } from './companyInfo'
+
+/** Mặc định — tên thật lấy từ Cài đặt → Liên hệ (`appTitle()` / `appBrandShort()`). */
 export const APP_TITLE = 'Bảo trì & Dự án - GBC'
 export const APP_BRAND_SHORT = 'GBC'
+export const appTitle = () => getCompanyInfo().appTitle || APP_TITLE
+export const appBrandShort = () => getCompanyInfo().appShort || APP_BRAND_SHORT
 export const HOME_PAGE_HEADING = 'Hôm nay'
 export const LOGIN_FORM_TITLE = 'Hệ thống Quản lý Bảo trì & Dự án'
 export const LOGIN_FORM_SUBTITLE = 'Vui lòng đăng nhập vào hệ thống'
@@ -16,7 +21,7 @@ export function resolvePageHeading(pathname, search = '') {
     const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
     if (params.get('tab') === 'revenue') return 'Doanh thu'
   }
-  return resolvePageTitle(pathname) ?? APP_TITLE
+  return resolvePageTitle(pathname) ?? appTitle()
 }
 
 /**
@@ -24,8 +29,8 @@ export function resolvePageHeading(pathname, search = '') {
  * @returns {string}
  */
 export function formatPageTitle(pageName) {
-  if (!pageName) return APP_TITLE
-  return `${pageName} | ${APP_TITLE}`
+  if (!pageName) return appTitle()
+  return `${pageName} | ${appTitle()}`
 }
 
 /**

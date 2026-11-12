@@ -8,7 +8,7 @@ export const WORK_KINDS = [
   { kind: 'maintenance', label: 'Bảo trì', notify: 'notify_maintenance', immediate: 'maintenance_immediate', buttons: 'Đang làm → Đã làm hôm nay → Hoàn thành · Ghi chú · Ảnh' },
   { kind: 'repair', label: 'Sửa chữa', notify: 'notify_repair', immediate: 'repair_immediate', buttons: 'Đang làm → Đã làm hôm nay → Hoàn thành · Ghi chú · Ảnh' },
   { kind: 'construction', label: 'Hạng mục nhỏ', notify: 'notify_construction', immediate: 'construction_immediate', buttons: 'Đang làm → Đã làm hôm nay → Hoàn thành · Ghi chú · Ảnh' },
-  { kind: 'project', label: 'Dự án', notify: 'notify_project', immediate: 'project_immediate', buttons: 'Tiến độ % · Ghi chú · Ảnh (QL dự án) · Đã làm hôm nay (người làm)' },
+  { kind: 'project', label: 'Dự án', notify: 'notify_project', immediate: 'project_immediate', buttons: 'Tiến độ % · Ghi chú · Ảnh (phụ trách dự án) · Đã làm hôm nay (người làm)' },
 ]
 
 /** Loại tin trong nhật ký (TelegramMessageLog.KIND_CHOICES) */

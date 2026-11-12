@@ -3,22 +3,22 @@ import { formatNameWithShift } from '../../assignments/staffingUtils'
 import { formatDateRange } from '../../../utils/constructionWorkDisplayUtils'
 
 export const STATUS_BORDER = {
-  completed: '#52c41a',
-  done: '#52c41a',
-  returned: '#52c41a',
-  accepted: '#52c41a',
-  resolved: '#389e0d',
+  completed: 'var(--c-tx-52c41a)',
+  done: 'var(--c-tx-52c41a)',
+  returned: 'var(--c-tx-52c41a)',
+  accepted: 'var(--c-tx-52c41a)',
+  resolved: 'var(--c-tx-389e0d)',
   in_progress: '#1677ff',
   active: '#1677ff',
-  received: '#13c2c2',
+  received: 'var(--c-tx-13c2c2)',
   pending: '#faad14',
-  transferred: '#d46b08',
-  open: '#cf1322',
+  transferred: 'var(--c-tx-d46b08)',
+  open: 'var(--c-tx-cf1322)',
   paused: '#fa8c16',
-  cancelled: '#bfbfbf',
-  planning: '#d9d9d9',
+  cancelled: 'var(--c-bg-bfbfbf)',
+  planning: 'var(--c-bg-d9d9d9)',
   pending_acceptance: '#faad14',
-  closed: '#bfbfbf',
+  closed: 'var(--c-bg-bfbfbf)',
 }
 
 /** Extract employee display names — mirrors getReportColumns extractEmployeeNames */

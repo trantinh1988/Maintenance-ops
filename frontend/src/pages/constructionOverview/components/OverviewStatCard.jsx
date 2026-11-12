@@ -6,7 +6,7 @@ const OverviewStatCard = ({ title, value, icon: Icon, color, onClick, loading, c
     hoverable={!!onClick}
     onClick={onClick}
     style={{
-      background: `linear-gradient(135deg, ${color}14 0%, #fff 100%)`,
+      background: `linear-gradient(135deg, color-mix(in srgb, ${color} 8%, transparent) 0%, var(--app-surface) 100%)`,
       borderTop: `2px solid ${color}`,
       borderRadius: 8,
       height: '100%',
@@ -41,7 +41,7 @@ const OverviewStatCard = ({ title, value, icon: Icon, color, onClick, loading, c
             width: 24,
             height: 24,
             borderRadius: 6,
-            background: `${color}18`,
+            background: `color-mix(in srgb, ${color} 9%, transparent)`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

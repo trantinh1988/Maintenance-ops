@@ -408,6 +408,23 @@ class OvertimeTicketTests(TestCase):
         self.assertNotIn(ot.FLAG_ON_LEAVE, member.flags)
         self.assertGreater(member.ot_minutes, 0)
 
+    def test_comp_off_marked_after_start_clears_leave_flag(self):
+        """Ảnh 2026-11-11: phiếu bắt đầu khi ô còn X → cờ «Trùng ngày nghỉ»; đổi ô sang B → cờ tự gỡ."""
+        from app.models import Timesheet
+
+        cell = Timesheet.objects.create(employee=self.worker, year=DAY.year, month=DAY.month, day=DAY.day,
+                                        status='LEAVE')
+        ticket = self._ticket('A', planned_start=at(19), planned_end=at(21))
+        ot.open_session(self.lead, source_type='construction', source_id=self.work.id, member_ids=[],
+                        photo=self._photo(), ticket_id=ticket.id, now=at(19))
+        member = ticket.members.get(user=self.worker)
+        self.assertIn(ot.FLAG_ON_LEAVE, member.flags)
+        with self.captureOnCommitCallbacks(execute=True):
+            cell.status = 'COMP'
+            cell.save()
+        member.refresh_from_db()
+        self.assertNotIn(ot.FLAG_ON_LEAVE, member.flags)
+
     def test_reject_while_open_only_flags(self):
         ticket = self._ticket('B1')
         ot.open_session(self.lead, source_type='construction', source_id=self.work.id, member_ids=[],

@@ -42,7 +42,7 @@ function PreBlock({ children }) {
         wordBreak: 'break-word',
         maxHeight: 160,
         overflowY: 'auto',
-        background: '#fafafa',
+        background: 'var(--app-fill-quaternary)',
         padding: '8px 10px',
         borderRadius: 6,
       }}

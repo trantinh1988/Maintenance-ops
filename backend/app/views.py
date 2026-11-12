@@ -161,7 +161,8 @@ class PersonnelTaskPagination(PageNumberPagination):
     """Phân trang cho Công việc đột xuất / định kỳ."""
     page_size = 50
     page_size_query_param = 'page_size'
-    max_page_size = 100
+    # Tab "Theo công trình" của Điều phối nạp cả năm vận hành (FE xin 300 / trang, gửi song song)
+    max_page_size = 300
 
 
 class LargeResultsPagination(PageNumberPagination):
@@ -4671,6 +4672,9 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 is_pinned=Exists(user_pins),
                 _pinned_at=Subquery(user_pins.values('pinned_at')[:1]),
             )
+            # Thẻ «Đã xong» của danh sách = Đã nghiệm thu + Đã đóng
+            if self.request.query_params.get('status_group') == 'done':
+                queryset = queryset.filter(status__in=('accepted', 'closed'))
             behind = self.request.query_params.get('behind_schedule')
             if behind in ('true', '1'):
                 queryset = queryset.filter(
@@ -4726,7 +4730,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         try:
-            return super().list(request, *args, **kwargs)
+            response = super().list(request, *args, **kwargs)
         except Exception as exc:
             logger.exception('[ProjectViewSet.list] %s', exc)
             return Response(
@@ -4739,6 +4743,18 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 },
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+        # Cột «Cần chú ý»: việc quá hạn + cập nhật gần nhất của người làm (một lượt truy vấn cho cả trang)
+        rows = response.data.get('results') if isinstance(response.data, dict) else response.data
+        if rows:
+            from app.services.project_overview import project_list_signals
+            try:
+                signals = project_list_signals([r['id'] for r in rows])
+            except Exception:
+                logger.exception('[ProjectViewSet.list] signals failed')
+                signals = {}
+            for r in rows:
+                r['signals'] = signals.get(r['id'])
+        return response
 
     @action(detail=True, methods=['get'])
     def dashboard(self, request, pk=None):
@@ -4775,9 +4791,10 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 'phases_completed': phases.filter(status='completed').count(),
                 'items_total': items.count(),
                 'items_completed': items.filter(status='completed').count(),
-                'tasks_total': tasks.count(),
-                'tasks_completed': tasks.filter(status='completed').count(),
-                'tasks_in_progress': tasks.filter(status='in_progress').count(),
+                # Công việc lá (việc cha chỉ là nhóm) — cùng định nghĩa services/project_overview.py
+                'tasks_total': tasks.filter(subtasks__isnull=True).count(),
+                'tasks_completed': tasks.filter(subtasks__isnull=True, status='completed').count(),
+                'tasks_in_progress': tasks.filter(subtasks__isnull=True, status='in_progress').count(),
                 'tasks_overdue': tasks.filter(subtasks__isnull=True).filter(overdue_task_q()).count(),
                 'assignments_count': assignments.count(),
                 # Âm = đã quá hạn kết thúc dự kiến
@@ -4817,7 +4834,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
 
             today = date.today()
             leaf_tasks = apply_project_task_schema_hints(
-                project.tasks.filter(parent_task_id__isnull=True)
+                project.tasks.filter(subtasks__isnull=True)
             )
             critical_count = leaf_tasks.filter(is_critical=True).count()
             delayed_count = leaf_tasks.filter(overdue_task_q(today)).distinct().count()
@@ -4857,6 +4874,22 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         except Exception as exc:
             logger.exception('[ProjectViewSet.dashboard] project=%s', pk)
             return Response(schema_error_detail(exc), status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=True, methods=['get'])
+    def overview(self, request, pk=None):
+        """Tab Tổng quan + dải tóm tắt: sức khỏe tiến độ, tình trạng công việc, cần xử lý,
+        giai đoạn, ngày công, cập nhật gần đây (services/project_overview.py)."""
+        from app.services.project_overview import build_project_overview
+
+        return Response(build_project_overview(self.get_object()))
+
+    @action(detail=True, methods=['get'])
+    def team(self, request, pk=None):
+        """Tab Nhân sự: phụ trách + nhóm + người trên lưới, ngày công đã làm / sắp tới
+        (services/project_team.py)."""
+        from app.services.project_team import build_project_team
+
+        return Response(build_project_team(self.get_object()))
 
     @action(detail=True, methods=['get'], url_path='earned-value')
     def earned_value(self, request, pk=None):
@@ -5831,6 +5864,8 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             'behind_schedule_count': behind_schedule_count,
             'ending_soon_count': ending_soon_count,
             'overdue_projects_count': filter_projects_due(projects_qs, 'overdue', today).count(),
+            # Thẻ «Có việc quá hạn» = đúng số dòng của ?due=overdue_tasks
+            'overdue_tasks_projects_count': filter_projects_due(projects_qs, 'overdue_tasks', today).count(),
             'total_person_days': total_person_days,
             'by_status': by_status,
             'attention': attention,

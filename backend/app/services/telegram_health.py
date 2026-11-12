@@ -18,14 +18,17 @@ LAST_UPDATE_KEY = 'tg:last_update'
 DAYS = 7
 # Câu báo lỗi của Telegram / của app → việc cần làm (so khớp chữ thường).
 HINTS = (
-    ('bot was blocked', 'Nhân viên đã chặn bot: nhờ họ mở bot, bỏ chặn rồi bấm Start.'),
-    ('chat not found', 'Nhân viên chưa bấm Start với bot hiện tại: gửi lại link Liên kết Telegram ở trang Nhân viên.'),
-    ("can't initiate conversation", 'Nhân viên chưa bấm Start với bot hiện tại: gửi lại link Liên kết Telegram.'),
+    ('bot was blocked', 'Nhân viên đã chặn bot: nhờ họ mở bot, bỏ chặn rồi bấm Bắt đầu (Start).'),
+    ('chat not found', 'Nhân viên chưa bấm Bắt đầu (Start) với bot hiện tại: gửi lại link Liên kết Telegram ở trang Nhân viên.'),
+    ("can't initiate conversation", 'Nhân viên chưa bấm Bắt đầu (Start) với bot hiện tại: gửi lại link Liên kết Telegram.'),
     ('user is deactivated', 'Tài khoản Telegram của nhân viên đã bị xóa: liên kết lại bằng tài khoản mới.'),
     ('unauthorized', 'Token bot sai hoặc đã bị thu hồi: kiểm tra token ở tab Kết nối bot.'),
     ('chưa liên kết telegram', 'Nhân viên chưa liên kết Telegram: liên kết ở trang Nhân viên.'),
     ('không còn hoạt động', 'Tài khoản đã ngừng hoặc nghỉ việc: không cần xử lý.'),
     ('timed out', 'Mạng tới Telegram chậm hoặc mất: tin không tự gửi lại, kiểm tra mạng máy chủ.'),
+    ('connection reset', 'Mạng tới Telegram bị ngắt giữa chừng: tin không tự gửi lại, kiểm tra mạng / proxy máy chủ.'),
+    ('connection refused', 'Không kết nối được tới Telegram: kiểm tra mạng / proxy máy chủ (OUTBOUND_PROXY).'),
+    ('name or service not known', 'Máy chủ không phân giải được tên miền Telegram: kiểm tra DNS / mạng.'),
     ('502', 'Telegram tạm lỗi: thử lại sau ít phút.'),
     ('too many requests', 'Gửi quá nhanh, Telegram tạm chặn: chờ vài phút.'),
 )
@@ -128,12 +131,29 @@ def _failures():
 
 
 def _staff_links():
-    staff = [
-        user for user in User.objects.filter(status='active', is_terminated=False)
-        .exclude(department__isnull=True).only('id', 'full_name', 'username', 'department', 'telegram_chat_id')
+    """Mỗi người một dòng = hồ sơ nhân viên (role technician + mã NV), như trang Nhân viên.
+
+    Không đếm tài khoản đăng nhập riêng (một người có cả hai bản ghi từng hiện hai lần).
+    Đã liên kết = hồ sơ hoặc tài khoản đăng nhập trỏ tới hồ sơ (`staff_profile`) có Telegram.
+    """
+    from app.constants import UserRole
+
+    profiles = [
+        user for user in User.objects.filter(status='active', is_terminated=False, role=UserRole.TECHNICIAN)
+        .exclude(department__isnull=True).exclude(employee_code__isnull=True).exclude(employee_code__exact='')
+        .only('id', 'full_name', 'username', 'department', 'telegram_chat_id', 'employee_code')
         if ' '.join((user.department or '').split()).casefold() in TECH_DEPARTMENTS
+        and (user.employee_code or '').strip()
     ]
-    unlinked = sorted((user.full_name or user.username for user in staff if not user.telegram_chat_id), key=str.casefold)
+    via_account = set(
+        User.objects.filter(staff_profile_id__in=[user.id for user in profiles], telegram_chat_id__isnull=False)
+        .values_list('staff_profile_id', flat=True)
+    )
+    staff = profiles
+    unlinked = sorted(
+        (user.full_name or user.username for user in staff if not user.telegram_chat_id and user.id not in via_account),
+        key=str.casefold,
+    )
     return {'total': len(staff), 'linked': len(staff) - len(unlinked), 'unlinked': unlinked[:40],
             'unlinked_count': len(unlinked)}
 

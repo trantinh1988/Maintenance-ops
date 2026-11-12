@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { COMPANY_NAME, COMPANY_HOTLINE } from '../assignments/exportReportUtils'
+import { COMPANY_NAME, companyContactLine } from '../assignments/exportReportUtils'
 import {
   EQUIPMENT_EXPORT_COLUMNS,
   buildEquipmentReportPayload,
@@ -69,7 +69,7 @@ const buildListSheetData = (payload) => {
   const colCount = EXCEL_COLUMNS.length
   const metaLines = [
     [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
-    [metaCell(`Hotline: ${COMPANY_HOTLINE}`)],
+    [metaCell(companyContactLine())],
     [metaCell('BÁO CÁO DANH SÁCH THIẾT BỊ', { bold: true, sz: 12 })],
     ...payload.metaItems.map((item) => [metaCell(`${item.label}: ${item.value}`)]),
     [],
@@ -159,7 +159,7 @@ const buildCoverageSheet = (payload, coverage) => {
   const colCount = headers.length
   const metaLines = [
     [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
-    [metaCell(`Hotline: ${COMPANY_HOTLINE}`)],
+    [metaCell(companyContactLine())],
     [metaCell('TỔNG HỢP THIẾT BỊ THEO CÔNG TRÌNH', { bold: true, sz: 12 })],
     ...payload.metaItems.map((item) => [metaCell(`${item.label}: ${item.value}`)]),
     [metaCell('"Thiếu" = hệ thống có HĐ bảo trì nhưng chưa khai báo thiết bị.', { color: 'FF8C8C8C' })],

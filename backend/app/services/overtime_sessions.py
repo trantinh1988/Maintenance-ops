@@ -241,6 +241,25 @@ def _add_flag(member, flag):
         member.flags = [*(member.flags or []), flag]
 
 
+def refresh_leave_flags(members, day):
+    """Tính lại cờ «Trùng ngày nghỉ» theo bảng công / đơn nghỉ HIỆN TẠI (ô có thể đổi sau lúc bắt đầu, vd. đánh
+    nghỉ bù B). Trả danh sách người đã đổi cờ (chưa save)."""
+    members = list(members)
+    on_leave = _on_leave_ids([m.user_id for m in members], day) if members else set()
+    changed = []
+    for member in members:
+        flags = list(member.flags or [])
+        has = FLAG_ON_LEAVE in flags
+        if member.user_id in on_leave and not has:
+            member.flags = [*flags, FLAG_ON_LEAVE]
+        elif member.user_id not in on_leave and has:
+            member.flags = [flag for flag in flags if flag != FLAG_ON_LEAVE]
+        else:
+            continue
+        changed.append(member)
+    return changed
+
+
 def source_label(session_or_task, project_task=None):
     task = session_or_task
     if isinstance(session_or_task, OvertimeSession):
@@ -977,6 +996,7 @@ def _apply_callout_clusters(user_id):
 
 def _finish_members(session, flags):
     members = list(session.members.select_for_update())
+    refresh_leave_flags(members, session.work_date)
     for member in members:
         for flag in flags:
             _add_flag(member, flag)
@@ -1021,6 +1041,27 @@ def _self_reviewed(session, member):
         if creator is not None and member.user_id in task_subject_ids(creator):
             return True
     return False
+
+
+def refresh_leave_flags_for(user_ids, days):
+    """Ô bảng công / đơn nghỉ vừa đổi → tính lại cờ «Trùng ngày nghỉ» của các phiếu đã bắt đầu ngày đó; gỡ hết cờ
+    thì thử hoàn tất lại (_settle_member). Không chạy với phiếu Chưa bắt đầu (cờ gắn lúc bắt đầu)."""
+    from app.services import ot_lock
+
+    user_ids, days = set(user_ids), set(days)
+    if not user_ids or not days:
+        return 0
+    members = OvertimeSessionMember.objects.select_related('session').filter(
+        user_id__in=user_ids, session__work_date__in=days,
+    ).exclude(session__status__in=[OvertimeSession.STATUS_PLANNED, OvertimeSession.STATUS_CANCELLED])
+    count = 0
+    for day in days:
+        group = [m for m in members if m.session.work_date == day and not ot_lock.is_day_locked(day)]
+        for member in refresh_leave_flags(group, day):
+            member.save(update_fields=['flags', 'updated_at'])
+            _settle_member(member)
+            count += 1
+    return count
 
 
 def _settle_member(member, now=None):

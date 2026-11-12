@@ -49,17 +49,26 @@ def pm_actor(user, project):
     """Tài khoản QL dự án mà chat này đại diện, nếu còn hoạt động và có quyền Sửa dự án."""
     if project is None or not project.project_manager_id:
         return None
-    if project.project_manager_id not in _subjects(user):
+    lead_id = project.project_manager_id
+    if lead_id not in _subjects(user):
         return None
-    actor = User.objects.filter(pk=project.project_manager_id).first()
-    if actor is None or actor.is_terminated or (actor.status or '') != 'active':
-        return None
-    # Cùng luật với API công việc dự án: ma trận quyền projects.edit + phạm vi dự án.
+    # Phụ trách dự án có thể là hồ sơ nhân viên (không đăng nhập) → người thao tác là
+    # chính người đó hoặc tài khoản đăng nhập trỏ tới hồ sơ, miễn có quyền Sửa dự án này.
+    from django.db.models import Q
     from app.permissions import user_has_module_action
     from app.services.project_access import can_edit_project
-    if not user_has_module_action(actor, 'projects', 'edit') or not can_edit_project(actor, project):
-        return None
-    return actor
+    candidates = (
+        User.objects.filter(Q(pk=lead_id) | Q(staff_profile_id=lead_id))
+        .filter(status='active')
+        .order_by('-staff_profile_id', 'id')
+    )
+    for actor in candidates:
+        if actor.is_terminated:
+            continue
+        # Cùng luật với API công việc dự án: ma trận quyền projects.edit + phạm vi dự án.
+        if user_has_module_action(actor, 'projects', 'edit') and can_edit_project(actor, project):
+            return actor
+    return None
 
 
 def _has_subtasks(task):

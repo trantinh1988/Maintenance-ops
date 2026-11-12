@@ -3,11 +3,11 @@ export const DUE_DAYS_THRESHOLD = 20
 export const WARNING_DAYS = 7
 
 export const STATUS_COLORS = {
-  active: '#52c41a',
-  inactive: '#d9d9d9',
+  active: 'var(--c-tx-52c41a)',
+  inactive: 'var(--c-bg-d9d9d9)',
   error: '#ff4d4f',
   maintenance: '#faad14',
-  warranty: '#13c2c2',
+  warranty: 'var(--c-tx-13c2c2)',
 }
 
 export const STATUS_LABELS = {

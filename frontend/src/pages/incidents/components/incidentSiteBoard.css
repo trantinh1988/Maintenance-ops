@@ -71,3 +71,23 @@
   color: var(--app-text-secondary);
   white-space: normal;
 }
+
+/* Mobile: thẻ sự cố đang mở chiếm cả dòng, chữ xuống dòng */
+.msb.is-mobile .isb-open-chip {
+  width: 100%;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+}
+
+.msb.is-mobile .msb-active-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.msb.is-mobile .isb-badges {
+  margin-left: 0;
+}

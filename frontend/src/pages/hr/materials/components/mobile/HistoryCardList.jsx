@@ -170,7 +170,7 @@ function HistoryTaskCard({
           <Button
             size="small"
             icon={
-              <PrinterOutlined style={{ color: isReturn ? '#389e0d' : '#1677ff' }} />
+              <PrinterOutlined style={{ color: isReturn ? 'var(--c-tx-389e0d)' : '#1677ff' }} />
             }
             onClick={() => onOpenSlip(task.slip_code, isReturn ? 'return' : 'borrow')}
             title="In phiếu"

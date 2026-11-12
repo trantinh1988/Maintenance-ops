@@ -306,7 +306,7 @@ export default function PlanBatchesTab() {
     <Row gutter={[8, 8]} className="mnt-m-stats" style={{ marginBottom: 8 }}>
       <Col xs={6} sm={6} md={6}>
         <MaintenanceStatCard
-          color="#52c41a"
+          color="var(--c-tx-52c41a)"
           title="Tổng"
           value={planStatsForCurrentDotFiltered.total}
           onClick={() => {
@@ -657,7 +657,7 @@ export default function PlanBatchesTab() {
                   >
                     <Row gutter={[12, 12]} align="middle">
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Danh mục</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Danh mục</div>
                         <Select
                           placeholder="Chọn danh mục"
                           value={batchFilters.category}
@@ -686,7 +686,7 @@ export default function PlanBatchesTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Khu vực</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Khu vực</div>
                         <Select
                           placeholder={batchFilters.category ? "Chọn khu vực trong danh mục" : "Chọn khu vực"}
                           value={batchFilters.zone}
@@ -708,7 +708,7 @@ export default function PlanBatchesTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Công trình</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Công trình</div>
                         <Select
                           placeholder="Chọn công trình"
                           value={batchFilters.building}
@@ -742,7 +742,7 @@ export default function PlanBatchesTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Hệ thống</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Hệ thống</div>
                         <Select
                           mode="multiple"
                           placeholder="Chọn 1 hoặc nhiều hệ thống"
@@ -769,7 +769,7 @@ export default function PlanBatchesTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Đợt</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Đợt</div>
                         <Select
                           placeholder="Chọn đợt"
                           value={batchFilters.dot}
@@ -791,7 +791,7 @@ export default function PlanBatchesTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Trạng thái</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Trạng thái</div>
                         <Select
                           placeholder="Chọn trạng thái"
                           value={batchFilters.trang_thai}

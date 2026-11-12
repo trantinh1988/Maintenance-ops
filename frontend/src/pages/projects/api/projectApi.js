@@ -142,3 +142,15 @@ export const fetchProjectStaffingPlan = async (
   const res = await api.get(`/projects/${projectId}/staffing-plan/`, { params })
   return getResponseObject(res)
 }
+
+/** Tab Tổng quan + dải tóm tắt (services/project_overview.py) */
+export const fetchProjectOverview = async (projectId) => {
+  const res = await api.get(`/projects/${projectId}/overview/`)
+  return getResponseObject(res)
+}
+
+/** Tab Nhân sự (services/project_team.py) */
+export const fetchProjectTeam = async (projectId) => {
+  const res = await api.get(`/projects/${projectId}/team/`)
+  return getResponseObject(res)
+}

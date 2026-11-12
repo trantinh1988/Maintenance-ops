@@ -3,9 +3,11 @@ Quên mật khẩu qua Telegram + bắt đổi mật khẩu ở lần đăng nh�
 
 Luồng (người dùng chốt 2026-11-11):
 1. Trang đăng nhập → «Quên mật khẩu?» → nhập số điện thoại → `request_reset`.
-   Màn hình luôn trả cùng một câu (không lộ số nào có tài khoản).
-2. Số khớp đúng MỘT tài khoản đăng nhập đang hoạt động (số trên tài khoản, hoặc trên hồ sơ nhân viên
-   mà tài khoản trỏ tới qua `staff_profile`) và có Telegram (tài khoản hoặc hồ sơ) → bot gửi mật khẩu
+   Màn hình báo rõ kết quả (đã gửi tới ai / chưa liên kết Telegram / không tìm thấy) — người dùng chốt
+   2026-11-12, chấp nhận lộ việc số có tài khoản; giới hạn 5 lần / giờ / IP chặn dò hàng loạt.
+2. Số khớp đúng MỘT tài khoản đăng nhập đang hoạt động, vào được web — kể cả technician đã được cấp
+   quyền trên ma trận (`_can_use_web`) — (số trên tài khoản, hoặc trên hồ sơ nhân viên mà tài khoản
+   trỏ tới qua `staff_profile`) và có Telegram (tài khoản hoặc hồ sơ) → bot gửi mật khẩu
    tạm, hiệu lực TEMP_MINUTES. Mật khẩu cũ VẪN dùng được: người khác bấm hộ không khóa được ai.
 3. Đăng nhập bằng mật khẩu tạm (`TempPasswordBackend`) → mật khẩu tạm thành mật khẩu thật,
    bật must_change_password → modal đổi mật khẩu; đổi xong xóa tin Telegram chứa mật khẩu.
@@ -40,11 +42,6 @@ UPPER = 'ABCDEFGHJKMNPQRSTUVWXYZ'       # bỏ I, L, O
 DIGITS = '23456789'                     # bỏ 0, 1
 SYMBOLS = '!@#$%&*?=+'
 GROUPS = (LOWER, UPPER, DIGITS, SYMBOLS)
-
-GENERIC_REPLY = (
-    'Nếu số điện thoại này đã đăng ký tài khoản và liên kết Telegram, '
-    f'bạn sẽ nhận mật khẩu tạm qua bot trong ít phút (hiệu lực {TEMP_MINUTES} phút).'
-)
 
 REASON_TEMP = 'temp'
 REASON_ADMIN_SET = 'admin_set'
@@ -191,17 +188,40 @@ def normalize_phone(raw):
     return digits
 
 
-def _is_login_account(user):
+def _can_use_web(user):
+    """
+    Vào được web: vai trò khác technician, hoặc technician đã được cấp quyền trên ma trận Vai trò
+    (khớp FE utils/permissions.js#isNoUiRole — kỹ thuật phụ trách vẫn đăng nhập web).
+    """
     from app.constants import UserRole
+    if user.role not in UserRole.NO_UI_ROLES:
+        return True
+    try:
+        from app.services.role_permissions import resolve_effective_permissions
+        perms = resolve_effective_permissions(user) or {}
+    except Exception:
+        perms = user.permissions or {}
+    return any(
+        isinstance(actions, dict) and any(v is True for v in actions.values())
+        for actions in perms.values()
+    )
+
+
+def _is_login_account(user):
+    """Tài khoản đăng nhập: đang hoạt động, có mật khẩu, vào được web."""
     return (
         user.is_active
-        and user.role not in UserRole.NO_UI_ROLES
         and user.has_usable_password()
+        and _can_use_web(user)
     )
 
 
 def find_account(phone):
-    """Tài khoản đăng nhập duy nhất khớp số điện thoại; None nếu không có hoặc khớp nhiều tài khoản."""
+    """
+    Tài khoản đăng nhập duy nhất khớp số điện thoại → (user, 'ok'); không có → (None, 'no_account');
+    khớp nhiều tài khoản → (None, 'ambiguous').
+    Số nằm trên hồ sơ nhân viên mà đã có tài khoản trỏ tới (staff_profile) → chỉ tính tài khoản đó.
+    """
     from app.models import User
 
     target = normalize_phone(phone)
@@ -216,11 +236,13 @@ def find_account(phone):
         return None, 'no_match'
     accounts = {}
     for person in matches:
+        linked = User.objects.filter(staff_profile_id=person.pk).first()
+        if linked is not None:
+            if _is_login_account(linked):
+                accounts[linked.pk] = linked
+            continue
         if _is_login_account(person):
             accounts[person.pk] = person
-        linked = User.objects.filter(staff_profile_id=person.pk).first()
-        if linked is not None and _is_login_account(linked):
-            accounts[linked.pk] = linked
     if not accounts:
         return None, 'no_account'
     if len(accounts) > 1:
@@ -255,27 +277,50 @@ def _phone_allowed(phone):
 
 # ---------------------------------------------------------------- gửi
 
+# Kết quả báo cho người dùng (người dùng chốt 2026-11-12: hiện rõ đã gửi / chưa liên kết Telegram).
+RESULT_MESSAGES = {
+    'sent': 'Đã gửi mật khẩu tạm tới Telegram của {name}. Mở Telegram, đăng nhập bằng mật khẩu tạm '
+            f'trong {TEMP_MINUTES} phút rồi đặt mật khẩu mới.',
+    'no_telegram': 'Tài khoản của {name} chưa liên kết Telegram nên không gửi được mật khẩu tạm. '
+                   'Vui lòng liên hệ quản trị viên để liên kết Telegram hoặc cấp lại mật khẩu.',
+    'no_account': 'Không tìm thấy tài khoản đăng nhập dùng số điện thoại này. '
+                  'Vui lòng kiểm tra lại số hoặc liên hệ quản trị viên.',
+    'ambiguous': 'Số điện thoại này đang gắn với nhiều tài khoản. Vui lòng liên hệ quản trị viên.',
+    'rate_limited': 'Bạn vừa yêu cầu cho số này. Vui lòng đợi 2 phút rồi thử lại '
+                    f'(tối đa {PHONE_DAILY_LIMIT} lần / ngày).',
+    'send_failed': 'Bot Telegram không gửi được tin cho {name} (có thể đã chặn bot hoặc chưa bấm Start). '
+                   'Vui lòng liên hệ quản trị viên.',
+    'not_ready': 'Chức năng chưa sẵn sàng. Vui lòng liên hệ quản trị viên.',
+    'invalid_phone': 'Số điện thoại không hợp lệ.',
+}
+
+
+def result_message(code, user=None):
+    name = getattr(user, 'full_name', None) or getattr(user, 'username', None) or 'bạn'
+    return RESULT_MESSAGES.get(code, RESULT_MESSAGES['no_account']).format(name=name)
+
+
 def request_reset(phone, ip_address=''):
     """
-    Xử lý yêu cầu Quên mật khẩu. Luôn trả GENERIC_REPLY cho người gọi (view tự trả),
-    hàm trả mã kết quả nội bộ để log / test.
+    Xử lý yêu cầu Quên mật khẩu, gửi Telegram ngay trong request.
+    Trả (mã kết quả, user hoặc None); view dùng `result_message` để báo cho người dùng.
     """
     target = normalize_phone(phone)
     if not target:
-        return 'invalid_phone'
+        return 'invalid_phone', None
     if not _phone_allowed(target):
         _log_activity(None, f'Quên mật khẩu: số …{target[-3:]} bị giới hạn số lần (IP {ip_address or "?"}).')
-        return 'rate_limited'
+        return 'rate_limited', None
     if not tables_ready():
-        return 'not_ready'
+        return 'not_ready', None
     user, reason = find_account(target)
     if user is None:
         _log_activity(None, f'Quên mật khẩu: số …{target[-3:]} không cấp được ({reason}, IP {ip_address or "?"}).')
-        return reason
+        return ('ambiguous' if reason == 'ambiguous' else 'no_account'), None
     chat_id = telegram_chat_for(user)
     if not chat_id:
         _log_activity(user, f'Quên mật khẩu: tài khoản chưa liên kết Telegram (IP {ip_address or "?"}).')
-        return 'no_telegram'
+        return 'no_telegram', user
 
     password = generate_password()
     expires = timezone.now() + timedelta(minutes=TEMP_MINUTES)
@@ -284,20 +329,13 @@ def request_reset(phone, ip_address=''):
         user_id=user.pk,
         defaults={'temp_password': make_password(password), 'temp_expires_at': expires},
     )
-    _log_activity(user, f'Quên mật khẩu: gửi mật khẩu tạm qua Telegram (IP {ip_address or "?"}).')
-
-    def _run():
-        try:
-            _send_temp_password(user.pk, chat_id, password, expires, ip_address)
-        finally:
-            if not RUN_INLINE:
-                connection.close()
-
-    if RUN_INLINE:
-        _run()
-    else:
-        threading.Thread(target=_run, name='password-reset', daemon=True).start()
-    return 'sent'
+    if not _send_temp_password(user.pk, chat_id, password, expires, ip_address):
+        # Không gửi được: hủy mật khẩu tạm vừa tạo.
+        UserPasswordState.objects.filter(user_id=user.pk).update(temp_password='', temp_expires_at=None)
+        _log_activity(user, f'Quên mật khẩu: bot không gửi được tin (IP {ip_address or "?"}).')
+        return 'send_failed', user
+    _log_activity(user, f'Quên mật khẩu: đã gửi mật khẩu tạm qua Telegram (IP {ip_address or "?"}).')
+    return 'sent', user
 
 
 def _bot():
@@ -312,12 +350,12 @@ def _send_temp_password(user_id, chat_id, password, expires, ip_address):
 
     user = User.objects.filter(pk=user_id).first()
     if user is None:
-        return
+        return False
     ts, row, token = _bot()
     if not token:
         ts._log(user, kind=TelegramMessageLog.KIND_ACCOUNT, status=TelegramMessageLog.STATUS_FAILED,
                 detail='Mật khẩu tạm: chưa cấu hình bot Telegram')
-        return
+        return False
     local_expires = timezone.localtime(expires)
     text = (
         '🔑 <b>Mật khẩu tạm đăng nhập</b>\n'
@@ -335,7 +373,7 @@ def _send_temp_password(user_id, chat_id, password, expires, ip_address):
     except RuntimeError as exc:
         ts._log(user, kind=TelegramMessageLog.KIND_ACCOUNT, status=TelegramMessageLog.STATUS_FAILED,
                 detail=f'Mật khẩu tạm (đã ẩn): {exc}')
-        return
+        return False
     message_id = (body.get('result') or {}).get('message_id')
     from app.models import UserPasswordState
     UserPasswordState.objects.filter(user_id=user_id).update(
@@ -344,7 +382,25 @@ def _send_temp_password(user_id, chat_id, password, expires, ip_address):
     ts._log(user, kind=TelegramMessageLog.KIND_ACCOUNT, status=TelegramMessageLog.STATUS_SENT,
             detail='Mật khẩu tạm (đã ẩn) — Quên mật khẩu')
     if user.role == 'admin':
-        _alert_other_admins(ts, token, user, ip_address)
+        _alert_admins_async(ts, token, user, ip_address)
+    return True
+
+
+def _alert_admins_async(ts, token, user, ip_address):
+    """Báo các admin khác chạy nền: người yêu cầu không phải chờ."""
+    def _run():
+        try:
+            _alert_other_admins(ts, token, user, ip_address)
+        except Exception:
+            logger.warning('Báo admin (mật khẩu tạm) lỗi', exc_info=True)
+        finally:
+            if not RUN_INLINE:
+                connection.close()
+
+    if RUN_INLINE:
+        _run()
+    else:
+        threading.Thread(target=_run, name='password-reset-alert', daemon=True).start()
 
 
 def _alert_other_admins(ts, token, user, ip_address):

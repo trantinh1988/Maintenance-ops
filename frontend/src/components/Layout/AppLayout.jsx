@@ -19,6 +19,11 @@ import {
   AlertOutlined,
   UserOutlined,
   LogoutOutlined,
+  BgColorsOutlined,
+  CheckOutlined,
+  DesktopOutlined,
+  MoonOutlined,
+  SunOutlined,
   CalendarOutlined,
   FileOutlined,
   HistoryOutlined,
@@ -58,8 +63,10 @@ import { buildSidebarMenuItems } from '../../utils/navigationConfig'
 import useAutoLogout from '../../hooks/useAutoLogout'
 import useDocumentTitle from '../../hooks/useDocumentTitle'
 import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
-import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
+import { resolvePageHeading } from '../../utils/pageTitle'
+import { useCompanyInfo, websiteLabel } from '../../utils/companyInfo'
 import ProfileModal from '../ProfileModal'
+import { setThemeMode, useThemeMode } from '../../utils/themeMode'
 import BellNotifications from './BellNotifications'
 import AssistantIcon from '../../features/dataAssistant/AssistantIcon'
 import QuickCreateButton from './QuickCreateButton'
@@ -345,11 +352,36 @@ const AppLayout = () => {
     return Math.min(320, Math.round(window.innerWidth * 0.86))
   }, [isMobile, mobileMenuVisible])
 
+  const { mode: themeMode } = useThemeMode()
+  // Đầu menu: tên ứng dụng, tên viết tắt, website — Cài đặt → Liên hệ
+  const company = useCompanyInfo()
+  const siteLabel = websiteLabel(company)
+  const themeItem = (mode, icon, text) => ({
+    key: `theme:${mode}`,
+    icon,
+    label: (
+      <span className="app-theme-option">
+        {text}
+        {themeMode === mode ? <CheckOutlined className="app-theme-option__check" /> : null}
+      </span>
+    ),
+  })
+
   const userMenuItems = [
     {
       key: 'profile',
       icon: <UserOutlined />,
       label: 'Thông tin cá nhân',
+    },
+    {
+      key: 'theme',
+      icon: <BgColorsOutlined />,
+      label: 'Giao diện',
+      children: [
+        themeItem('light', <SunOutlined />, 'Sáng'),
+        themeItem('dark', <MoonOutlined />, 'Tối'),
+        themeItem('system', <DesktopOutlined />, 'Theo hệ thống'),
+      ],
     },
     {
       type: 'divider',
@@ -363,7 +395,9 @@ const AppLayout = () => {
   ]
 
   const handleMenuClick = ({ key }) => {
-    if (key === 'logout') {
+    if (key.startsWith('theme:')) {
+      setThemeMode(key.slice('theme:'.length))
+    } else if (key === 'logout') {
       sessionStorage.removeItem(WELCOME_GREETING_KEY)
       setShowWelcomeGreeting(false)
       // Đăng xuất tay = thiết bị này thôi nhận thông báo đẩy của người này (tự đăng xuất do
@@ -412,19 +446,21 @@ const AppLayout = () => {
         >
           <div className="app-sider-brand">
             {collapsed ? (
-              <span className="app-sider-brand-short">{APP_BRAND_SHORT}</span>
+              <span className="app-sider-brand-short">{company.appShort}</span>
             ) : (
               <>
-                <span className="app-sider-brand-title">{APP_TITLE}</span>
-                <a
-                  className="app-sider-brand-link"
-                  href="https://giabaosecurity.vn"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  Giabaocompany
-                </a>
+                <span className="app-sider-brand-title">{company.appTitle}</span>
+                {siteLabel ? (
+                  <a
+                    className="app-sider-brand-link"
+                    href={company.website}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {siteLabel}
+                  </a>
+                ) : null}
               </>
             )}
           </div>
@@ -462,8 +498,8 @@ const AppLayout = () => {
           className="app-mobile-nav-drawer"
           title={
             <div style={{ color: '#fff' }}>
-              <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>{APP_TITLE}</div>
-              <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>{APP_BRAND_SHORT}</div>
+              <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>{company.appTitle}</div>
+              <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>{siteLabel || company.appShort}</div>
             </div>
           }
           placement="left"

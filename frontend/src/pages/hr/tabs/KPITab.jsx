@@ -17,7 +17,7 @@ const { Text, Title } = Typography
 
 const ScoreBadge = ({ score }) => {
   if (score == null) return <Text type="secondary">Chưa tính</Text>
-  const color = score >= 80 ? '#52c41a' : score >= 60 ? '#faad14' : '#ff4d4f'
+  const color = score >= 80 ? 'var(--c-tx-52c41a)' : score >= 60 ? '#faad14' : '#ff4d4f'
   const label = score >= 80 ? 'Tốt' : score >= 60 ? 'Khá' : 'Cần cải thiện'
   return (
     <div style={{ textAlign: 'center' }}>
@@ -33,7 +33,7 @@ const ScoreBreakdown = ({ breakdown }) => {
   if (!breakdown || !Object.keys(breakdown).length) return null
   const items = [
     { key: 'volume',     label: 'Khối lượng', max: 40, color: '#1677ff' },
-    { key: 'attendance', label: 'Chuyên cần', max: 30, color: '#52c41a' },
+    { key: 'attendance', label: 'Chuyên cần', max: 30, color: 'var(--c-tx-52c41a)' },
     { key: 'ot',         label: 'Ngoài giờ',  max: 20, color: '#fa8c16' },
     { key: 'diversity',  label: 'Đa dạng',    max: 10, color: '#722ed1' },
   ]
@@ -42,7 +42,7 @@ const ScoreBreakdown = ({ breakdown }) => {
       {items.map(it => (
         <div key={it.key} style={{ marginBottom: 6 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 2 }}>
-            <span style={{ color: '#666' }}>{it.label}</span>
+            <span style={{ color: 'var(--app-gray-666)' }}>{it.label}</span>
             <span style={{ fontWeight: 700, color: it.color }}>
               {(breakdown[it.key] || 0).toFixed(1)}/{it.max}
             </span>
@@ -80,7 +80,7 @@ const KPISummary = ({ kpis }) => {
       <Col xs={12} sm={6}>
         <Card size="small" style={{ textAlign: 'center', borderTop: '3px solid #52c41a' }}>
           <Statistic title="Tổng công việc thực hiện" value={total}
-            valueStyle={{ color: '#52c41a', fontWeight: 800 }} />
+            valueStyle={{ color: 'var(--c-tx-52c41a)', fontWeight: 800 }} />
         </Card>
       </Col>
       <Col xs={12} sm={6}>
@@ -298,9 +298,9 @@ const KPITab = ({ departments }) => {
       )}
 
       <style>{`
-        .kpi-rank-1 td { background: #fffbe6 !important; }
-        .kpi-rank-2 td { background: #fafafa !important; }
-        .kpi-rank-3 td { background: #fff7e6 !important; }
+        .kpi-rank-1 td { background: var(--c-bg-fffbe6) !important; }
+        .kpi-rank-2 td { background: var(--app-fill-quaternary) !important; }
+        .kpi-rank-3 td { background: var(--app-tone-warning-bg) !important; }
       `}</style>
     </div>
   )

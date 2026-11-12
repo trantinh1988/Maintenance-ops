@@ -538,7 +538,7 @@ const ConstructionWorkFormModal = ({
                         justifyContent: 'space-between',
                         marginBottom: 4,
                         padding: '4px 8px',
-                        background: '#fafafa',
+                        background: 'var(--app-fill-quaternary)',
                         borderRadius: 6,
                       }}
                     >

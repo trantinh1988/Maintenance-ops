@@ -4,7 +4,7 @@
  */
 
 export const WBS_COLUMN_TOOLTIPS = {
-  name: 'Cây WBS: Dự án → Giai đoạn → Hạng mục → Công việc. Số thứ tự (I., 1., 1.1, …) tự sinh theo cấu trúc. Công việc con chỉ thêm khi bật «Chỉ số kỹ thuật».',
+  name: 'Cây WBS: Dự án → Giai đoạn → Hạng mục → Công việc. Số thứ tự (I., 1., 1.1, …) tự sinh theo cấu trúc. Công việc con chỉ thêm khi bật «Chỉ số nâng cao».',
 
   staffing:
     'Số nhân sự/ngày theo lịch phân công. Một số = cố định; min–max = thay đổi theo ngày. Bấm để mở tab Phân công.',
@@ -22,7 +22,7 @@ export const WBS_COLUMN_TOOLTIPS = {
     'Đã xong — hoàn thành thực tế.\n• Công việc: nhập 0–100%.\n• Hạng mục / Giai đoạn / Dự án: tổng hợp từ cấp dưới (trọng số thủ công → nỗ lực KH → số ngày → trung bình).\nDấu ↑ / nhãn «Tổng hợp» = không sửa trực tiếp.',
 
   plannedProgress:
-    'Theo lịch — % nên hoàn thành đến hôm nay theo thời gian.\nCông thức công việc: làm tròn(ngày đã qua ÷ tổng số ngày × 100).\n• Chưa tới ngày bắt đầu → 0%\n• Đã tới/qua ngày kết thúc → 100%\nCấp trên: trung bình có trọng số theo số ngày của cấp dưới.\nChỉ hiện khi bật «Chỉ số kỹ thuật» (trong cột «So với lịch»).',
+    'Theo lịch — % nên hoàn thành đến hôm nay theo thời gian.\nCông thức công việc: làm tròn(ngày đã qua ÷ tổng số ngày × 100).\n• Chưa tới ngày bắt đầu → 0%\n• Đã tới/qua ngày kết thúc → 100%\nCấp trên: trung bình có trọng số theo số ngày của cấp dưới.\nChỉ hiện khi bật «Chỉ số nâng cao» (trong cột «So với lịch»).',
 
   scheduleVariance:
     'So với lịch — Đã xong so với tiến độ theo lịch đến hôm nay (chỉ số kỹ thuật).\n• Đúng lịch: lệch trong khoảng ±5 điểm\n• Chậm X điểm: thực tế thấp hơn theo lịch X điểm phần trăm\n• Vượt X điểm: thực tế cao hơn theo lịch X điểm phần trăm\nTooltip ô có «Theo lịch» (đến hôm nay).',

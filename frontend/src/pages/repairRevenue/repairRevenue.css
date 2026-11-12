@@ -175,7 +175,7 @@
 }
 
 .revenue-table .ant-table-summary {
-  background: color-mix(in srgb, var(--app-success) 6%, #fff);
+  background: color-mix(in srgb, var(--app-success) 6%, var(--app-surface));
 }
 
 .revenue-cost-cell {
@@ -210,7 +210,7 @@
 .revenue-mobile-total {
   display: flex;
   justify-content: space-between;
-  background: color-mix(in srgb, var(--app-success) 6%, #fff);
+  background: color-mix(in srgb, var(--app-success) 6%, var(--app-surface));
 }
 
 .revenue-mobile-total strong {

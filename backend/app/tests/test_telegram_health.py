@@ -21,11 +21,25 @@ class TelegramHealthTests(TestCase):
         suffix = uuid4().hex[:6]
         self.linked = User.objects.create_user(
             username=f'th_l_{suffix}', email=f'l{suffix}@t.com', password='x', full_name='Đã nối',
-            role=UserRole.TECHNICIAN, department='Kỹ thuật', telegram_chat_id=5001,
+            role=UserRole.TECHNICIAN, department='Kỹ thuật', telegram_chat_id=5001, employee_code=f'L{suffix}',
         )
         self.unlinked = User.objects.create_user(
             username=f'th_u_{suffix}', email=f'u{suffix}@t.com', password='x', full_name='Chưa nối',
-            role=UserRole.TECHNICIAN, department='Đội ngoài',
+            role=UserRole.TECHNICIAN, department='Đội ngoài', employee_code=f'U{suffix}',
+        )
+        # Hồ sơ chưa liên kết nhưng tài khoản đăng nhập của người đó đã liên kết → tính là đã liên kết, một người.
+        self.profile = User.objects.create_user(
+            username=f'th_p_{suffix}', email=f'p{suffix}@t.com', password='x', full_name='Qua tài khoản',
+            role=UserRole.TECHNICIAN, department='Kỹ thuật', employee_code=f'P{suffix}',
+        )
+        User.objects.create_user(
+            username=f'th_pa_{suffix}', email=f'pa{suffix}@t.com', password='x', full_name='Qua tài khoản',
+            role=UserRole.PROJECT_MANAGER, department='Kỹ thuật', telegram_chat_id=5002, staff_profile=self.profile,
+        )
+        # Tài khoản đăng nhập phòng Kỹ thuật không phải hồ sơ nhân viên → không đếm.
+        User.objects.create_user(
+            username=f'th_acc_{suffix}', email=f'acc{suffix}@t.com', password='x', full_name='Tài khoản riêng',
+            role=UserRole.MANAGER, department='Kỹ thuật',
         )
         TelegramMessageLog.objects.create(user=self.linked, recipient_name='Đã nối', kind='scheduled', status='sent', detail='ok')
         TelegramMessageLog.objects.create(user=self.linked, recipient_name='Đã nối', kind='immediate', status='failed',
@@ -45,6 +59,8 @@ class TelegramHealthTests(TestCase):
         self.assertIn('chặn bot', data['failures'][0]['hint'])
         self.assertIn('Chưa nối', data['staff']['unlinked'])
         self.assertNotIn('Đã nối', data['staff']['unlinked'])
+        self.assertNotIn('Qua tài khoản', data['staff']['unlinked'])
+        self.assertNotIn('Tài khoản riêng', data['staff']['unlinked'])
         self.assertEqual({row['kind'] for row in data['by_kind_24h']}, {'scheduled', 'immediate'})
 
     def test_hints(self):

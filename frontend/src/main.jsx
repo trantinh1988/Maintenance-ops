@@ -6,24 +6,38 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/vi'
 import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
-import { appTheme } from './theme'
+import { buildAppTheme } from './theme'
+import { initThemeMode, useThemeMode } from './utils/themeMode'
 import './index.css'
+import './theme/colorTwins.css'
 import { setAppFavicon } from './utils/reportLogo'
+import { loadCompanyInfo } from './utils/companyInfo'
 import { registerServiceWorker } from './utils/webPush'
 
 // Lịch, tên tháng/thứ, "Hôm nay"… của DatePicker theo tiếng Việt
 dayjs.locale('vi')
 
+initThemeMode()
 setAppFavicon()
+// Tên / logo / hotline công ty (Cài đặt → Liên hệ) — đổi logo thì favicon + báo cáo tự cập nhật
+loadCompanyInfo()
 // Service worker chỉ phục vụ thông báo đẩy (public/sw.js), không cache trang.
 registerServiceWorker()
+
+// Sáng / Tối / Hệ thống theo lựa chọn của người dùng (menu tài khoản)
+function ThemedApp() {
+  const { resolved } = useThemeMode()
+  return (
+    <ConfigProvider locale={viVN} theme={buildAppTheme(resolved)}>
+      <App />
+    </ConfigProvider>
+  )
+}
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <ConfigProvider locale={viVN} theme={appTheme}>
-        <App />
-      </ConfigProvider>
+      <ThemedApp />
     </ErrorBoundary>
   </React.StrictMode>,
 )

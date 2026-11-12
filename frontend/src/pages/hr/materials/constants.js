@@ -140,16 +140,16 @@ export const REPAIR_STATUS_LABELS = {
 
 /** Bảng màu cố định cho loại vật tư — lặp theo index/id để dễ nhận diện. */
 export const CATEGORY_COLOR_PALETTE = [
-  { key: 'teal', tag: 'cyan', ink: '#0f766e', soft: '#ecfeff', border: '#5eead4' },
-  { key: 'blue', tag: 'blue', ink: '#1d4ed8', soft: '#eff6ff', border: '#93c5fd' },
-  { key: 'violet', tag: 'purple', ink: '#6d28d9', soft: '#f5f3ff', border: '#c4b5fd' },
-  { key: 'amber', tag: 'gold', ink: '#b45309', soft: '#fffbeb', border: '#fcd34d' },
-  { key: 'rose', tag: 'magenta', ink: '#be185d', soft: '#fdf2f8', border: '#f9a8d4' },
-  { key: 'orange', tag: 'orange', ink: '#c2410c', soft: '#fff7ed', border: '#fdba74' },
-  { key: 'green', tag: 'green', ink: '#15803d', soft: '#f0fdf4', border: '#86efac' },
-  { key: 'indigo', tag: 'geekblue', ink: '#3730a3', soft: '#eef2ff', border: '#a5b4fc' },
-  { key: 'red', tag: 'red', ink: '#b91c1c', soft: '#fef2f2', border: '#fca5a5' },
-  { key: 'slate', tag: 'default', ink: '#334155', soft: '#f8fafc', border: '#cbd5e1' },
+  { key: 'teal', tag: 'cyan', ink: 'var(--c-tx-0f766e)', soft: 'var(--c-bg-ecfeff)', border: '#5eead4' },
+  { key: 'blue', tag: 'blue', ink: 'var(--c-tx-1d4ed8)', soft: 'var(--c-bg-eff6ff)', border: 'var(--c-bd-93c5fd)' },
+  { key: 'violet', tag: 'purple', ink: '#6d28d9', soft: 'var(--c-bg-f5f3ff)', border: 'var(--c-bd-c4b5fd)' },
+  { key: 'amber', tag: 'gold', ink: 'var(--c-tx-b45309)', soft: 'var(--c-bg-fffbeb)', border: '#fcd34d' },
+  { key: 'rose', tag: 'magenta', ink: 'var(--c-tx-be185d)', soft: 'var(--c-bg-fdf2f8)', border: 'var(--c-bd-f9a8d4)' },
+  { key: 'orange', tag: 'orange', ink: 'var(--c-tx-c2410c)', soft: 'var(--c-bg-fff7ed)', border: 'var(--c-bd-fdba74)' },
+  { key: 'green', tag: 'green', ink: 'var(--c-tx-15803d)', soft: 'var(--c-bg-f0fdf4)', border: 'var(--c-bd-86efac)' },
+  { key: 'indigo', tag: 'geekblue', ink: 'var(--c-tx-3730a3)', soft: 'var(--c-bg-eef2ff)', border: 'var(--c-bd-a5b4fc)' },
+  { key: 'red', tag: 'red', ink: 'var(--c-tx-b91c1c)', soft: 'var(--c-bg-fef2f2)', border: 'var(--c-bd-fca5a5)' },
+  { key: 'slate', tag: 'default', ink: 'var(--c-tx-334155)', soft: 'var(--app-fill-soft)', border: 'var(--c-bd-cbd5e1)' },
 ]
 
 /**

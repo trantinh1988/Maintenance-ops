@@ -27,7 +27,7 @@ export default function MaintenanceStatCard({
       style={{
         '--mnt-stat-accent': color,
         borderTop: `3px solid ${color}`,
-        background: `linear-gradient(135deg, ${color}12 0%, #fff 100%)`,
+        background: `linear-gradient(135deg, color-mix(in srgb, ${color} 7%, transparent) 0%, var(--app-surface) 100%)`,
       }}
       styles={{ body: { padding: '6px 8px' } }}
     >

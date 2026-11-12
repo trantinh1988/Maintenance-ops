@@ -23,7 +23,7 @@ const MaterialsStats = ({ categories, stats, filters, onFilterChange }) => {
           total: c.asset_count ?? inStock + exported,
           inStock,
           exported,
-          color: palette?.ink || '#0f766e',
+          color: palette?.ink || 'var(--c-tx-0f766e)',
         }
       })
 
@@ -37,7 +37,7 @@ const MaterialsStats = ({ categories, stats, filters, onFilterChange }) => {
         total: uncTotal,
         inStock,
         exported,
-        color: '#64748b',
+        color: 'var(--app-text-secondary)',
         uncategorized: true,
       })
     }

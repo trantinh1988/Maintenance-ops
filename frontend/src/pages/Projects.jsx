@@ -64,17 +64,16 @@ import ProjectDetailModal from './projects/ProjectDetailModal'
 import ProjectFormDrawer from './projects/list/ProjectFormDrawer'
 import ProjectProgress from './projects/list/ProjectProgress'
 import ProjectStatusControl from './projects/list/ProjectStatusControl'
-import { ProjectGridCard, ProjectMobileItem } from './projects/list/ProjectCards'
-import { remainingLabel, toneColor } from './projects/list/projectListModel'
+import { ProjectGridCard, ProjectMobileItem, ProjectSignals, ScheduleText } from './projects/list/ProjectCards'
+import { buildingSubtitle, remainingLabel, toneColor } from './projects/list/projectListModel'
 import { useAuthStore } from '../store/authStore'
 import { hasPermission } from '../utils/permissions'
+import { filterLeaderUsers } from '../utils/rolePermissions'
 import { resolveProjectAccess } from './projects/permissions'
 import './projects/projectsList.css'
 
 const { Text } = Typography
 
-const PROJECT_LEADER_ROLES = ['admin', 'manager', 'project_manager']
-const ROLE_LABELS = { admin: 'Quản trị viên', manager: 'Quản lý', project_manager: 'QL dự án' }
 const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `Tháng ${i + 1}` }))
 const VIEW_STORAGE_KEY = 'projects:viewMode'
 
@@ -204,7 +203,8 @@ const Projects = () => {
       } else {
         if (filters.search?.trim()) params.search = filters.search.trim()
         if (filters.behind_schedule) params.behind_schedule = 'true'
-        if (filters.status) params.status = filters.status
+        if (filters.status === 'done') params.status_group = 'done'
+        else if (filters.status) params.status = filters.status
         if (filters.due) params.due = filters.due
         if (filters.year) params.year = filters.year
         if (filters.month) params.month = filters.month
@@ -256,15 +256,24 @@ const Projects = () => {
     () => allBuildings.map((b) => ({ value: b.name })).filter((o) => o.value),
     [allBuildings],
   )
+  /** Phụ trách dự án = hồ sơ nhân viên (như người phụ trách các loại việc khác).
+   *  Tài khoản đăng nhập có liên kết hồ sơ → backend tự quy về hồ sơ (signals.py). */
+  const ownLeadId = user?.staff_profile || user?.id || null
+  const leadUsersById = useMemo(() => new Map(users.map((u) => [Number(u.id), u])), [users])
   const projectManagerOptions = useMemo(() => {
-    const source = lockOwnManager && user?.id
-      ? [{ id: user.id, full_name: user.full_name || user.username, role: user.role }]
-      : users.filter((u) => PROJECT_LEADER_ROLES.includes(u.role) && u.status !== 'inactive')
-    return source.map((u) => ({
-      value: u.id,
-      label: `${u.full_name || u.username}${ROLE_LABELS[u.role] ? ` — ${ROLE_LABELS[u.role]}` : ''}`,
+    if (lockOwnManager && ownLeadId) {
+      return [{ value: Number(ownLeadId), label: user.full_name || user.username }]
+    }
+    const options = filterLeaderUsers(users).map((u) => ({
+      value: Number(u.id),
+      label: `${u.full_name}${u.employee_code ? ` · ${u.employee_code}` : ''}${u.department ? ` — ${u.department}` : ''}`,
     }))
-  }, [users, lockOwnManager, user])
+    const current = editingProject?.project_manager
+    if (current && !options.some((o) => o.value === Number(current))) {
+      options.unshift({ value: Number(current), label: editingProject.project_manager_name || `#${current}` })
+    }
+    return options
+  }, [users, lockOwnManager, ownLeadId, user, editingProject])
 
   // ---------- Chi tiết / tài liệu ----------
   const toDocRows = (docs) => docs.map((doc) => ({ ...doc, doc_type: 'file', _downloadEndpoint: 'project-files' }))
@@ -370,7 +379,7 @@ const Projects = () => {
     resetFormState()
     form.setFieldsValue({
       status: 'planning',
-      ...(lockOwnManager && user?.id ? { project_manager: user.id } : {}),
+      ...(lockOwnManager && ownLeadId ? { project_manager: Number(ownLeadId) } : {}),
     })
     setFormOpen(true)
   }
@@ -402,7 +411,7 @@ const Projects = () => {
         description: project.description,
         work_scope: project.work_scope,
         status: project.status,
-        project_manager: lockOwnManager && user?.id ? user.id : project.project_manager,
+        project_manager: lockOwnManager && ownLeadId ? Number(ownLeadId) : project.project_manager,
         building_name: buildingName,
         address: currentAddress,
         contact_person: project.contact_person || '',
@@ -458,7 +467,8 @@ const Projects = () => {
       name: values.name?.trim(),
       description: values.description || '',
       work_scope: values.work_scope || '',
-      status: values.status || 'planning',
+      // Sửa dự án không gửi trạng thái — đổi trạng thái qua thẻ trạng thái / nút có xác nhận
+      ...(editingProject ? {} : { status: values.status || 'planning' }),
       building: matchedBuilding?.id || null,
       building_name: buildingName,
       address: values.address || '',
@@ -573,45 +583,40 @@ const Projects = () => {
 
   // ---------- KPI ----------
   const handleStatClick = (key) => {
-    if (key === 'all') {
-      updateFilters({ status: null, behind_schedule: false, due: null })
-    } else if (key === 'behind') {
-      updateFilters({ behind_schedule: !filters.behind_schedule, status: null, due: null })
-    } else if (key === 'overdue') {
-      updateFilters({ due: filters.due === 'overdue' ? null : 'overdue', status: null, behind_schedule: false })
-    } else {
-      updateFilters({ status: filters.status === key ? null : key, behind_schedule: false, due: null })
-    }
+    updateFilters({ status: filters.status === key ? null : key, behind_schedule: false, due: null })
   }
 
-  const statActiveKey = filters.behind_schedule
-    ? 'behind'
-    : filters.due === 'overdue'
-      ? 'overdue'
-      : filters.status || (!filters.due ? 'all' : null)
+  const statActiveKey = filters.behind_schedule ? 'behind' : filters.due ? null : filters.status
 
+  /** Thẻ theo vòng đời dự án — bấm để lọc, bấm lại để bỏ lọc */
   const statItems = [
-    { key: 'all', label: 'Tổng dự án', value: kpi?.total_projects, tone: 'info', icon: <ProjectOutlined /> },
+    { key: 'planning', label: 'Lập kế hoạch', value: kpi?.by_status?.planning ?? 0, tone: 'accent', icon: <FundProjectionScreenOutlined /> },
     { key: 'in_progress', label: 'Đang thực hiện', value: kpi?.by_status?.in_progress ?? 0, tone: 'info', icon: <SyncOutlined /> },
     { key: 'pending_acceptance', label: 'Chờ nghiệm thu', value: kpi?.by_status?.pending_acceptance ?? 0, tone: 'warning', icon: <ClockCircleOutlined /> },
-    { key: 'planning', label: 'Lập kế hoạch', value: kpi?.by_status?.planning ?? 0, tone: 'accent', icon: <FundProjectionScreenOutlined /> },
-    { key: 'accepted', label: 'Đã nghiệm thu', value: kpi?.by_status?.accepted ?? 0, tone: 'success', icon: <CheckCircleOutlined /> },
-    { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, tone: 'neutral', icon: <CloseCircleOutlined /> },
     {
-      key: 'behind',
-      label: 'Chậm tiến độ',
-      value: kpi?.behind_schedule_count ?? 0,
-      tone: kpi?.behind_schedule_count ? 'danger' : 'neutral',
-      icon: <WarningOutlined />,
-    },
-    {
-      key: 'overdue',
-      label: 'Quá hạn kết thúc',
-      value: kpi?.overdue_projects_count ?? 0,
-      tone: kpi?.overdue_projects_count ? 'danger' : 'neutral',
-      icon: <ClockCircleOutlined />,
+      key: 'done',
+      label: 'Đã xong',
+      value: (kpi?.by_status?.accepted ?? 0) + (kpi?.by_status?.closed ?? 0),
+      tone: 'success',
+      icon: <CheckCircleOutlined />,
+      hint: `Đã nghiệm thu ${kpi?.by_status?.accepted ?? 0} · Đã đóng ${kpi?.by_status?.closed ?? 0}`,
     },
   ]
+
+  /** «Cần chú ý» — chỉ tô màu khi > 0; số = đúng số dòng khi bấm (cùng bộ lọc ?due= / behind) */
+  const attentionItems = [
+    { key: 'behind', label: 'Chậm tiến độ', value: kpi?.behind_schedule_count ?? 0, tone: 'danger', active: filters.behind_schedule },
+    { key: 'overdue', label: 'Quá hạn kết thúc', value: kpi?.overdue_projects_count ?? 0, tone: 'danger', active: filters.due === 'overdue' },
+    { key: 'overdue_tasks', label: 'Có việc quá hạn', value: kpi?.overdue_tasks_projects_count ?? 0, tone: 'danger', active: filters.due === 'overdue_tasks' },
+    { key: 'ending_soon', label: 'Sắp hết hạn (14 ngày)', value: kpi?.ending_soon_count ?? 0, tone: 'warning', active: filters.due === 'ending_soon' },
+  ]
+  const handleAttentionClick = (key) => {
+    if (key === 'behind') {
+      updateFilters({ behind_schedule: !filters.behind_schedule, status: null, due: null })
+    } else {
+      updateFilters({ due: filters.due === key ? null : key, status: null, behind_schedule: false })
+    }
+  }
 
   // ---------- Bảng ----------
   const columns = [
@@ -638,7 +643,7 @@ const Projects = () => {
           <Button type="link" className="pl-name-link" onClick={() => openProjectDetail(record)}>
             {text}
           </Button>
-          {record.building_name && <span className="pl-name-sub">{record.building_name}</span>}
+          {buildingSubtitle(record) && <span className="pl-name-sub">{buildingSubtitle(record)}</span>}
         </div>
       ),
     },
@@ -656,50 +661,49 @@ const Projects = () => {
       ),
     },
     {
-      title: <Tooltip title="Phần tô = đã xong, vạch đứng = kế hoạch tới hôm nay">Tiến độ</Tooltip>,
+      title: <Tooltip title="Phần tô = đã xong, vạch đứng = kế hoạch tới hôm nay; dòng dưới = so với kế hoạch">Tiến độ</Tooltip>,
       key: 'progress',
-      width: 170,
-      render: (_, record) => <ProjectProgress project={record} />,
+      width: 190,
+      render: (_, record) => (
+        <div className="pl-progress-cell">
+          <ProjectProgress project={record} />
+          <ScheduleText project={record} />
+        </div>
+      ),
     },
     {
       title: 'Thời gian',
       key: 'dates',
       width: 190,
-      render: (_, r) => (
-        <span className="pl-dates">
-          {r.start_date ? dayjs(r.start_date).format('DD/MM/YYYY') : '—'}
-          {' → '}
-          {r.planned_end_date ? dayjs(r.planned_end_date).format('DD/MM/YYYY') : '—'}
-          {r.duration_days > 0 && <span className="pl-muted"> · {r.duration_days} ngày</span>}
-        </span>
-      ),
-    },
-    {
-      title: 'Còn lại',
-      key: 'remaining',
-      width: 110,
-      render: (_, record) => {
-        const r = remainingLabel(record)
+      render: (_, r) => {
+        const rem = remainingLabel(r)
         return (
-          <span style={{ color: r.tone === 'neutral' ? undefined : toneColor(r.tone), fontWeight: r.tone === 'danger' ? 600 : undefined }}>
-            {r.text}
-          </span>
+          <div className="pl-dates">
+            <div>
+              {r.start_date ? dayjs(r.start_date).format('DD/MM') : '—'}
+              {' → '}
+              {r.planned_end_date ? dayjs(r.planned_end_date).format('DD/MM/YYYY') : '—'}
+            </div>
+            <div className="pl-dates-sub">
+              {rem.text !== '—' && (
+                <span style={{ color: rem.tone === 'neutral' ? undefined : toneColor(rem.tone), fontWeight: rem.tone === 'danger' ? 600 : undefined }}>
+                  {rem.text === 'Hôm nay' || rem.text.startsWith('Quá') || rem.text.startsWith('Đủ') ? rem.text : `Còn ${rem.text}`}
+                </span>
+              )}
+              {r.duration_days > 0 && <span className="pl-muted">{rem.text !== '—' ? ' · ' : ''}{r.duration_days} ngày</span>}
+            </div>
+          </div>
         )
       },
     },
     {
-      title: 'Lịch',
-      dataIndex: 'schedule_status',
-      key: 'schedule_status',
-      width: 120,
-      render: (status, record) => {
-        if (['accepted', 'closed', 'cancelled'].includes(record.status)) return <span className="pl-muted">—</span>
-        const s = record.status === 'planning' ? 'upcoming' : status
-        return s ? <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, s)}>{getOptionLabel(SCHEDULE_STATUS_OPTIONS, s)}</Tag> : '—'
-      },
+      title: <Tooltip title="Việc quá hạn, cập nhật trong 24 giờ và lần cập nhật gần nhất của người làm (ảnh, ghi chú, tiến độ)">Cần chú ý</Tooltip>,
+      key: 'signals',
+      width: 200,
+      render: (_, record) => <ProjectSignals project={record} />,
     },
     {
-      title: 'QL dự án',
+      title: 'Phụ trách dự án',
       dataIndex: 'project_manager_name',
       key: 'project_manager_name',
       width: 150,
@@ -803,7 +807,7 @@ const Projects = () => {
           style={{ width: '100%' }}
           value={filters.status ?? undefined}
           onChange={(v) => updateFilters({ status: v ?? null })}
-          options={PROJECT_STATUS_OPTIONS}
+          options={[...PROJECT_STATUS_OPTIONS, { value: 'done', label: 'Đã xong (nghiệm thu + đóng)' }]}
         />
       </Col>
       <Col xs={24} sm={8} md={6}>
@@ -901,6 +905,22 @@ const Projects = () => {
         activeKey={statActiveKey}
         onItemClick={handleStatClick}
       />
+      <div className="pl-attention" role="group" aria-label="Dự án cần chú ý">
+        <span className="pl-attention-title">Cần chú ý</span>
+        {attentionItems.map((a) => (
+          <button
+            key={a.key}
+            type="button"
+            className={`pl-attention-chip${a.value ? ` is-${a.tone}` : ''}${a.active ? ' is-active' : ''}`}
+            aria-pressed={a.active}
+            disabled={!a.value && !a.active}
+            onClick={() => handleAttentionClick(a.key)}
+          >
+            <span>{a.label}</span>
+            <strong>{a.value}</strong>
+          </button>
+        ))}
+      </div>
 
       <Card className="pl-main-card" styles={isMobile ? { body: { padding: 10 } } : undefined}>
         {toolbar}
@@ -914,7 +934,7 @@ const Projects = () => {
             loading={loading}
             columns={columns}
             dataSource={projects}
-            scroll={{ x: 1380 }}
+            scroll={{ x: 1360 }}
             onRow={(record) => ({ onDoubleClick: () => openWorkspace(record) })}
             pagination={{
               current: pagination.current,
@@ -924,7 +944,6 @@ const Projects = () => {
               showTotal: (t) => `Tổng ${t} dự án`,
               onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
             }}
-            rowClassName={(record) => (record.is_pinned ? 'project-row-pinned' : '')}
           />
         ) : (
           renderCards()
@@ -945,6 +964,7 @@ const Projects = () => {
         isMobile={isMobile}
         lockOwnManager={lockOwnManager}
         projectManagerOptions={projectManagerOptions}
+        leadUsersById={leadUsersById}
         buildingSuggestOptions={buildingSuggestOptions}
         existingFiles={existingFiles}
         filesToDelete={filesToDelete}

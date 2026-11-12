@@ -390,22 +390,39 @@ def set_start_hour(user, ticket_id, hour, now=None):
     return ticket
 
 
-def due_plan_reminders(now=None):
-    """Phiếu A sắp tới giờ dự kiến (trong remind_planned_minutes), chưa bắt đầu."""
+LAST_CALL_MINUTES = 10   # nhắc lần 2 cho người phụ trách (2026-11-11: nhiều người quên sau tin nhắc 30 phút)
+REMIND_APPROVALS = (OvertimeSession.APPROVAL_PRE, OvertimeSession.APPROVAL_APPROVED, OvertimeSession.APPROVAL_POST)
+
+
+def due_plan_reminders(now=None, *, last_call=False):
+    """Phiếu Chưa bắt đầu sắp tới giờ dự kiến, chưa bắt đầu.
+    - Lần 1 (`last_call=False`): trước remind_planned_minutes (Cài đặt OT, mặc định 30 phút).
+    - Lần 2 (`last_call=True`): trước LAST_CALL_MINUTES = 10 phút, chỉ người phụ trách.
+    Phiếu A (ô Tăng ca) nhắc như cũ; phiếu yêu cầu / xin tăng ca (B2, B3) chỉ nhắc khi đã được đồng ý và không
+    nhắc lần nào mà phiếu được tạo sau mốc đó (tin tạo phiếu đã có nút Bắt đầu)."""
     from app.services import ot_policy
 
     now = now or timezone.now()
     day = timezone.localtime(now).date()
     tickets = OvertimeSession.objects.filter(
-        ot_source=OvertimeSession.SOURCE_PLANNED, status=OvertimeSession.STATUS_PLANNED,
+        status=OvertimeSession.STATUS_PLANNED,
         work_date__in=(day, day - timedelta(days=1)), planned_start__isnull=False,
         planned_start__gt=now - timedelta(hours=2), planned_start__lte=now + timedelta(hours=3),
-    ).select_related('lead', 'staff_task', 'project_task')
+    ).exclude(ot_source=OvertimeSession.SOURCE_URGENT).select_related('lead', 'staff_task', 'project_task')
     result = []
     for ticket in tickets:
-        lead_minutes = ot_policy.policy_for(ticket.work_date).remind_planned_minutes
-        if ticket.planned_start - timedelta(minutes=lead_minutes) <= now:
-            result.append(ticket)
+        planned = ticket.ot_source == OvertimeSession.SOURCE_PLANNED
+        if not planned and ticket.approval not in REMIND_APPROVALS:
+            continue
+        minutes = LAST_CALL_MINUTES if last_call else ot_policy.policy_for(ticket.work_date).remind_planned_minutes
+        mark = ticket.planned_start - timedelta(minutes=minutes)
+        if mark > now:
+            continue
+        if not planned and ticket.created_at and ticket.created_at >= mark:
+            continue
+        if not last_call and ticket.planned_start - timedelta(minutes=LAST_CALL_MINUTES) <= now                 and minutes > LAST_CALL_MINUTES:
+            continue   # đã vào khung 10 phút → để lần 2 nhắc, không gửi hai tin cùng lúc
+        result.append(ticket)
     return result
 
 

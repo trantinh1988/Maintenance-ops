@@ -1,9 +1,9 @@
 .incidents-page {
-  --incidents-accent: #0958d9;
-  --incidents-surface: #fafafa;
-  --incidents-border: #f0f0f0;
-  --incidents-title: #141414;
-  --incidents-muted: #595959;
+  --incidents-accent: var(--c-tx-0958d9);
+  --incidents-surface: var(--app-fill-quaternary);
+  --incidents-border: var(--app-border-split);
+  --incidents-title: var(--c-tx-141414);
+  --incidents-muted: var(--app-gray-8);
   background: transparent;
   min-height: 100%;
   display: flex;
@@ -58,7 +58,7 @@
 .incidents-filter-label {
   margin-bottom: 6px;
   font-size: 12px;
-  color: #666;
+  color: var(--app-gray-666);
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -74,7 +74,7 @@
 }
 
 .incidents-page-table .ant-table-tbody > tr:hover > td {
-  background: #f5f9ff !important;
+  background: var(--c-bg-f5f9ff) !important;
 }
 
 .incidents-title-cell {
@@ -107,7 +107,7 @@
 .incident-drawer-section-title {
   font-size: 13px;
   font-weight: 650;
-  color: var(--incidents-title, #141414);
+  color: var(--incidents-title, var(--c-tx-141414));
   margin-bottom: 12px;
 }
 
@@ -128,7 +128,7 @@
 
 .incident-detail-reported {
   font-size: 12px;
-  color: var(--incidents-muted, #595959);
+  color: var(--incidents-muted, var(--app-gray-8));
   margin-left: auto;
 }
 
@@ -137,13 +137,13 @@
 }
 
 .incident-detail-collapse {
-  background: #fff;
-  border: 1px solid var(--incidents-border, #f0f0f0);
+  background: var(--app-surface);
+  border: 1px solid var(--incidents-border, var(--app-border-split));
   border-radius: 8px;
 }
 
 .incident-detail-collapse .ant-collapse-item {
-  border-bottom: 1px solid var(--incidents-border, #f0f0f0);
+  border-bottom: 1px solid var(--incidents-border, var(--app-border-split));
 }
 
 .incident-detail-collapse .ant-collapse-item:last-child {
@@ -152,7 +152,7 @@
 
 .incident-detail-collapse .ant-collapse-header {
   font-weight: 600;
-  color: var(--incidents-title, #141414);
+  color: var(--incidents-title, var(--c-tx-141414));
 }
 
 .incident-detail-collapse .ant-collapse-content-box {
@@ -165,12 +165,12 @@
 
 .incident-timeline-meta {
   font-size: 12px;
-  color: #666;
+  color: var(--app-gray-666);
   margin-top: 4px;
 }
 
 .incident-transfer-arrow {
-  color: #d46b08;
+  color: var(--c-tx-d46b08);
   font-weight: 600;
 }
 

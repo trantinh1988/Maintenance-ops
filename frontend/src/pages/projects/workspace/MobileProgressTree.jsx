@@ -1,3 +1,4 @@
+import { describeUpdate } from './taskUpdates'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react'
 import { useDrillDownBack } from './useDrillDownBack'
 import {
@@ -31,9 +32,9 @@ import {
 const fmt = (v) => (v ? dayjs(v).format('DD/MM') : '—')
 
 const pctTone = (pct) => {
-  if (pct >= 100) return '#059669'
+  if (pct >= 100) return 'var(--c-tx-059669)'
   if (pct >= 50) return '#1677ff'
-  if (pct > 0) return '#d97706'
+  if (pct > 0) return 'var(--c-tx-d97706)'
   return '#94a3b8'
 }
 
@@ -135,7 +136,7 @@ const ProgressBadge = ({ percent, size = 44, onClick, disabled }) => {
         percent={pct}
         size={size}
         strokeColor={color}
-        trailColor="#e2e8f0"
+        trailColor="var(--c-bg-e2e8f0)"
         format={() => (
           <span style={{ fontSize: size > 40 ? 12 : 11, fontWeight: 800, color }}>
             {pct}%
@@ -215,8 +216,12 @@ const TaskCard = ({
   onDeleteNode,
   onOpenProgress,
   showAdvancedMetrics = false,
+  updateMarks = null,
 }) => {
   const canEdit = canEditNode?.(task)
+  const fresh = updateMarks?.freshIds?.has(Number(task.entityId))
+    ? updateMarks.updates?.[String(task.entityId)]
+    : null
   const variance = formatScheduleVarianceSimple(task.variancePercent)
   const critical = formatCriticalPathSimple(task)
   const noteTip = getNodeNoteTooltip(task)
@@ -260,7 +265,7 @@ const TaskCard = ({
   }
 
   return (
-    <div className={`mpm-task-card${overdue ? ' is-overdue' : ''}`}>
+    <div className={`mpm-task-card${overdue ? ' is-overdue' : ''}${fresh ? ' is-fresh' : ''}`}>
       <div className="mpm-task-card__main">
         <div className="mpm-task-card__top">
           <div className="mpm-task-card__name">
@@ -286,6 +291,12 @@ const TaskCard = ({
           </span>
           {overdue && <span className="mpm-overdue-text">Quá hạn</span>}
         </div>
+        {fresh && (
+          <div className="mpm-task-card__fresh">
+            <span className="wbs-fresh-dot" aria-hidden />
+            <span>{describeUpdate(fresh)}</span>
+          </div>
+        )}
 
         {showAdvancedMetrics && (
           <div className="mpm-task-card__metrics">
@@ -329,6 +340,7 @@ const MobileProgressTree = forwardRef(({
   onOpenProgress,
   onNavChange,
   showAdvancedMetrics = false,
+  updateMarks = null,
 }, ref) => {
   const groups = useMemo(() => extractGroups(nodes), [nodes])
   const [phaseKey, setPhaseKey] = useState(null)
@@ -399,7 +411,7 @@ const MobileProgressTree = forwardRef(({
   if (!groups.length) {
     return (
       <Empty description="Không có dữ liệu phù hợp" className="mpm-empty">
-        <div style={{ color: '#64748b', fontSize: 12, marginBottom: 8 }}>
+        <div style={{ color: 'var(--app-text-secondary)', fontSize: 12, marginBottom: 8 }}>
           Thử bỏ bộ lọc hoặc thêm giai đoạn mới
         </div>
       </Empty>
@@ -585,6 +597,7 @@ const MobileProgressTree = forwardRef(({
                 onDeleteNode={onDeleteNode}
                 onOpenProgress={onOpenProgress}
                 showAdvancedMetrics={showAdvancedMetrics}
+                updateMarks={updateMarks}
               />
             ))
           )}

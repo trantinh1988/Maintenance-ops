@@ -1,0 +1,73 @@
+/* Hệ thống → Cài đặt → Liên hệ: xem trước logo trên nền sáng (báo cáo) và nền tối (trang Đăng nhập) */
+.company-logo-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.company-logo-preview__box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 120px;
+  padding: 16px 12px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--app-border);
+}
+
+.company-logo-preview__box img {
+  max-width: 100%;
+  max-height: 64px;
+  object-fit: contain;
+}
+
+.company-logo-preview__box span {
+  font-size: 12px;
+}
+
+.company-logo-preview__box--light {
+  background: var(--app-surface);
+  color: var(--app-text-secondary);
+}
+
+.company-logo-preview__box--dark {
+  background: var(--app-navy);
+  border-color: var(--app-navy);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.company-logo-preview__box--dark {
+  min-height: 140px;
+}
+
+.company-logo-size {
+  margin-top: 16px;
+}
+
+/* Xem trước đầu menu (sidebar) — cùng nền navy với sidebar thật */
+.company-brand-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 250px;
+  max-width: 100%;
+  padding: 12px 8px;
+  border-radius: 8px;
+  background: var(--app-navy);
+  text-align: center;
+}
+
+.company-brand-preview__title {
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.company-brand-preview__link {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+}

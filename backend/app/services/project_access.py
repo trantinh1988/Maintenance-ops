@@ -42,14 +42,22 @@ def get_project_from_object(obj: Any) -> Optional[Project]:
 
 
 def filter_projects_queryset_for_user(queryset, user):
-    """Lọc danh sách dự án — project_manager chỉ thấy dự án mình quản lý."""
+    """Lọc danh sách dự án — QL dự án / kỹ thuật viên chỉ thấy dự án mình phụ trách
+    (Phụ trách dự án là tài khoản của họ hoặc hồ sơ nhân viên tài khoản đó trỏ tới)."""
     if not user or not user.is_authenticated:
         return queryset.none()
     if is_elevated_project_role(user):
         return queryset
     if is_project_manager_role(user):
-        return queryset.filter(project_manager_id=user.id)
+        return queryset.filter(project_manager_id__in=led_user_ids(user))
     return filter_led_queryset(queryset, user, 'project_manager_id')
+
+
+def is_project_lead(user, project: Project) -> bool:
+    """Người dùng là Phụ trách dự án (tính cả tài khoản ↔ hồ sơ nhân viên đã liên kết)."""
+    if not user or project is None or not project.project_manager_id:
+        return False
+    return project.project_manager_id in led_user_ids(user)
 
 
 def can_view_project(user, project: Project) -> bool:
@@ -57,10 +65,8 @@ def can_view_project(user, project: Project) -> bool:
         return False
     if is_elevated_project_role(user):
         return True
-    if is_project_manager_role(user):
-        return project.project_manager_id == user.id
-    if is_technician_role(user):
-        return project.project_manager_id in led_user_ids(user)
+    if is_project_manager_role(user) or is_technician_role(user):
+        return is_project_lead(user, project)
     return True
 
 
@@ -73,9 +79,9 @@ def can_edit_project(user, project: Project) -> bool:
         # Đã nghiệm thu / đóng: QL dự án chỉ xem (khớp FE resolveProjectAccess)
         if project.status in PROJECT_LOCKED_FOR_PM:
             return False
-        return project.project_manager_id == user.id
+        return is_project_lead(user, project)
     if is_technician_role(user):
-        return project.project_manager_id in led_user_ids(user)
+        return is_project_lead(user, project)
     return True
 
 

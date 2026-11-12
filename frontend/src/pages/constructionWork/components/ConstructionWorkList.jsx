@@ -199,7 +199,7 @@ const ConstructionWorkList = ({
         render: (text) => (
           <Tooltip title={text || '-'}>
             <span style={CELL_STYLE}>
-              <UserOutlined style={{ color: '#13c2c2', flexShrink: 0 }} />
+              <UserOutlined style={{ color: 'var(--c-tx-13c2c2)', flexShrink: 0 }} />
               <span className="construction-work-cell-ellipsis">{text || '-'}</span>
             </span>
           </Tooltip>

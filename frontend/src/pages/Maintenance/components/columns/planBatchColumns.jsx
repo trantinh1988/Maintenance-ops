@@ -1,84 +1,33 @@
 import { Space, Tag } from 'antd'
-import {
-  AppstoreOutlined,
-  EnvironmentOutlined,
-  HomeOutlined,
-  ToolOutlined,
-  CalendarOutlined,
-} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { findCategoryForBuilding } from '../../utils'
+import { StackCell, formatRange, siteSubline } from './cells'
 
 /** Column defs — tab Đợt bảo trì */
-export function createPlanBatchColumns({
-  isAllDotsBatchView,
-  buildingsTree,
-  planPagination,
-}) {
+export function createPlanBatchColumns({ isAllDotsBatchView, buildingsTree }) {
   const statusMap = {
     planned: { color: 'default', text: 'Chưa làm' },
     in_progress: { color: 'processing', text: 'Đang làm' },
     done: { color: 'success', text: 'Đã xong' },
   }
-  const cols = [
-    {
-      title: 'STT',
-      key: 'stt',
-      width: 60,
-      fixed: 'left',
-      render: (_value, _record, index) => {
-        const start = (planPagination.current - 1) * planPagination.pageSize
-        return start + index + 1
-      },
-    },
-  ]
+  const cols = []
   if (isAllDotsBatchView) {
     cols.push({
       title: 'Đợt',
       dataIndex: 'so_thu_tu_dot',
       key: 'so_thu_tu_dot',
-      width: 90,
+      width: 80,
       sorter: (a, b) => (Number(a?.so_thu_tu_dot) || 0) - (Number(b?.so_thu_tu_dot) || 0),
       render: (dot) => (dot != null && dot !== '' ? `Đợt ${dot}` : '-'),
     })
   }
   cols.push(
     {
-      title: 'Danh mục',
-      dataIndex: 'category_name',
-      key: 'category_name',
-      width: 150,
-      render: (text, record) => {
-        let categoryName = text
-        if (!categoryName && record.building_id && buildingsTree) {
-          const category = findCategoryForBuilding(buildingsTree, record.building_id)
-          categoryName = category?.name || null
-        }
-        return (
-          <Space>
-            <AppstoreOutlined style={{ color: '#722ed1' }} />
-            <span>{categoryName || '-'}</span>
-          </Space>
-        )
-      },
-    },
-    {
-      title: 'Khu vực',
-      dataIndex: 'zone_name',
-      key: 'zone_name',
-      width: 150,
-      render: (text) => (
-        <Space>
-          <EnvironmentOutlined style={{ color: '#1677ff' }} />
-          <span>{text || '-'}</span>
-        </Space>
-      ),
-    },
-    {
+      // Gộp Danh mục + Khu vực vào dòng phụ (trước là 3 cột + STT)
       title: 'Công trình',
       dataIndex: 'building_name',
       key: 'building_name',
-      width: 200,
+      width: 280,
       sorter: (a, b) => {
         const nameA = String(a?.building_name || '').toLowerCase()
         const nameB = String(b?.building_name || '').toLowerCase()
@@ -86,37 +35,42 @@ export function createPlanBatchColumns({
       },
       sortDirections: ['ascend', 'descend'],
       ...(isAllDotsBatchView ? {} : { defaultSortOrder: 'ascend' }),
-      render: (text, record) => (
-        <Space>
-          <HomeOutlined style={{ color: '#1677ff' }} />
-          <span style={{ fontWeight: 500 }}>{text}</span>
-          {record?.is_old_contract && (
-            <Tag
-              title={`HĐ ${dayjs(record.start_date_hd).format('DD/MM/YYYY')} – ${dayjs(record.end_date_hd).format('DD/MM/YYYY')} (đã gia hạn)`}
-            >
-              HĐ cũ
-            </Tag>
-          )}
-        </Space>
-      ),
+      render: (text, record) => {
+        let categoryName = record.category_name
+        if (!categoryName && record.building_id && buildingsTree) {
+          categoryName = findCategoryForBuilding(buildingsTree, record.building_id)?.name || null
+        }
+        return (
+          <StackCell
+            strong
+            main={text}
+            sub={siteSubline(record.zone_name, categoryName)}
+            extra={
+              record?.is_old_contract ? (
+                <Tag
+                  title={`HĐ ${dayjs(record.start_date_hd).format('DD/MM/YYYY')} – ${dayjs(record.end_date_hd).format('DD/MM/YYYY')} (đã gia hạn)`}
+                >
+                  HĐ cũ
+                </Tag>
+              ) : null
+            }
+          />
+        )
+      },
     },
     {
       title: 'Hệ thống',
       dataIndex: 'system_type_name',
       key: 'system_type_name',
-      width: 150,
-      render: (text) => (
-        <Space>
-          <ToolOutlined style={{ color: '#722ed1' }} />
-          <span>{text}</span>
-        </Space>
-      ),
+      width: 160,
+      ellipsis: true,
     },
     {
-      title: 'Ngày bắt đầu',
+      // Gộp Ngày bắt đầu + Ngày kết thúc của đợt
+      title: 'Thời gian đợt',
       dataIndex: 'ngay_bat_dau',
       key: 'ngay_bat_dau',
-      width: 150,
+      width: 220,
       sorter: (a, b) => {
         if (!a.ngay_bat_dau && !b.ngay_bat_dau) return 0
         if (!a.ngay_bat_dau) return 1
@@ -125,36 +79,13 @@ export function createPlanBatchColumns({
       },
       sortDirections: ['ascend', 'descend'],
       ...(isAllDotsBatchView ? { defaultSortOrder: 'ascend' } : {}),
-      render: (date) => {
-        if (!date) return '-'
-        return (
-          <Space>
-            <CalendarOutlined style={{ color: '#1677ff' }} />
-            <span>{dayjs(date).format('DD/MM/YYYY')}</span>
-          </Space>
-        )
-      },
-    },
-    {
-      title: 'Ngày kết thúc',
-      dataIndex: 'ngay_ket_thuc',
-      key: 'ngay_ket_thuc',
-      width: 150,
-      render: (date) => {
-        if (!date) return '-'
-        return (
-          <Space>
-            <CalendarOutlined style={{ color: 'var(--app-text-secondary)' }} />
-            <span>{dayjs(date).format('DD/MM/YYYY')}</span>
-          </Space>
-        )
-      },
+      render: (date, record) => formatRange(date, record.ngay_ket_thuc),
     },
     {
       title: 'Trạng thái',
       dataIndex: 'trang_thai',
       key: 'trang_thai',
-      width: 200,
+      width: 170,
       render: (status, record) => {
         const currentStatus = status || 'planned'
         const statusInfo = statusMap[currentStatus] || { color: 'default', text: currentStatus }

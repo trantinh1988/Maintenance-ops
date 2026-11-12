@@ -1977,14 +1977,13 @@ const MaintenancePage = () => {
   const buildingColumns = useMemo(
     () =>
       createBuildingColumns({
-        buildingsPagination,
         cyclesByMonths,
         handleRenewContract,
         handleEdit,
         canEdit,
         activeContractKeys,
       }),
-    [buildingsPagination.current, buildingsPagination.pageSize, cyclesByMonths, handleRenewContract, handleEdit, canEdit, activeContractKeys]
+    [cyclesByMonths, handleRenewContract, handleEdit, canEdit, activeContractKeys]
   )
 
   const tabExportActions = useMemo(() => ({
@@ -2003,9 +2002,8 @@ const MaintenancePage = () => {
       createPlanBatchColumns({
         isAllDotsBatchView,
         buildingsTree,
-        planPagination,
       }),
-    [isAllDotsBatchView, buildingsTree, planPagination.current, planPagination.pageSize]
+    [isAllDotsBatchView, buildingsTree]
   )
 
   const renderPlanBatchesTable = useCallback((emptyDescription) => {
@@ -2021,7 +2019,7 @@ const MaintenancePage = () => {
           loading={loading}
           sticky={{ offsetHeader: 64 }}
           pagination={false}
-          scroll={{ x: 1200 }}
+          scroll={{ x: 940 }}
         />
         <TablePagination
           total={currentBatches.length}

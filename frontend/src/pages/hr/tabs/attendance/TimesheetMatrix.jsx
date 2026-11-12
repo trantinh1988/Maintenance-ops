@@ -335,14 +335,14 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
         const isHol = holidayDays.has(d)
         const isPostTerm = isPostTerminationDay(row.employee, year, month, d)
         const label = isPostTerm ? '' : (isHol ? 'H' : (ts ? (STATUS_CONFIG[ts.status]?.label || '') : ''))
-        const color = isHol ? '#ffccc7' : (ts && !isPostTerm ? STATUS_CONFIG[ts.status]?.color || '#333' : '#ccc')
-        const rowBg = idx % 2 === 1 ? '#f5f5f5' : '#fff'
-        const bg = isPostTerm ? '#fafafa' : ((isHol || isSun) && !ts ? '#fff8f8' : isSat && !ts ? '#f0f5ff' : rowBg)
+        const color = isHol ? '#ffccc7' : (ts && !isPostTerm ? STATUS_CONFIG[ts.status]?.color || 'var(--c-tx-333333)' : 'var(--c-bg-cccccc)')
+        const rowBg = idx % 2 === 1 ? 'var(--app-fill)' : 'var(--app-surface)'
+        const bg = isPostTerm ? 'var(--app-fill-quaternary)' : ((isHol || isSun) && !ts ? 'var(--c-bg-fff8f8)' : isSat && !ts ? 'var(--c-bg-f0f5ff)' : rowBg)
         return `<td style="text-align:center;color:${color};font-weight:700;background:${bg};padding:1px">${label}</td>`
       }).join('')
 
       const { work, off } = calcTotals(row)
-      const bg = idx % 2 === 1 ? '#f5f5f5' : '#fff'
+      const bg = idx % 2 === 1 ? 'var(--app-fill)' : 'var(--app-surface)'
       return `<tr>
         <td style="text-align:center;background:${bg}">${idx + 1}</td>
         <td style="font-weight:600;background:${bg};max-width:70px;overflow:hidden;white-space:nowrap">${row.employee?.full_name || ''}</td>
@@ -434,14 +434,14 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
           <div style={{
             fontSize: 12,
             fontWeight: 700,
-            color: isToday ? '#d46b08' : undefined,
+            color: isToday ? 'var(--c-tx-d46b08)' : undefined,
           }}>
             {d}
           </div>
           <div style={{
             fontSize: 10,
             color: isToday
-              ? '#d46b08'
+              ? 'var(--c-tx-d46b08)'
               : isHoliday ? '#eb2f96' : isSunday ? '#ff4d4f' : weekday === 6 ? '#1677ff' : '#888',
             fontWeight: isToday ? 600 : undefined,
           }}>
@@ -456,8 +456,8 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
         className: isToday ? 'attendance-today-col' : undefined,
         style: {
           background: isToday
-            ? '#fff7e6'
-            : isHoliday ? '#fff0f6' : isSunday ? '#fff1f0' : weekday === 6 ? '#e6f4ff' : undefined,
+            ? 'var(--app-tone-warning-bg)'
+            : isHoliday ? 'var(--c-bg-fff0f6)' : isSunday ? 'var(--app-tone-danger-bg)' : weekday === 6 ? 'var(--app-tone-info-bg)' : undefined,
           padding: '4px 2px',
         },
       }),
@@ -466,8 +466,8 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
         style: {
           padding: '2px',
           background: isToday
-            ? (isLocked ? '#fff7e6' : '#fffbe6')
-            : isLocked ? '#fff8f8' : undefined,
+            ? (isLocked ? 'var(--app-tone-warning-bg)' : 'var(--c-bg-fffbe6)')
+            : isLocked ? 'var(--c-bg-fff8f8)' : undefined,
         },
       }),
       render: (_, row) => {
@@ -477,8 +477,8 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
             <div
               style={{
                 ...CELL_BOX,
-                background: '#f5f5f5',
-                border: '1px solid #e8e8e8',
+                background: 'var(--app-fill)',
+                border: '1px solid var(--app-border-light)',
                 cursor: 'default',
                 fontSize: 11,
                 color: '#d9d9d9',
@@ -497,8 +497,8 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
             <div
               style={{
                 ...CELL_BOX,
-                background: '#fff1f0',
-                border: '1px solid #e8e8e8',
+                background: 'var(--app-tone-danger-bg)',
+                border: '1px solid var(--app-border-light)',
                 cursor: 'default',
                 fontSize: 11,
                 color: '#ffccc7',
@@ -539,7 +539,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
             style={{
               width: 8, height: 8, borderRadius: '50%',
               background: row.employee?.is_terminated ? '#ff4d4f' :
-                row.employee?.status === 'active' ? '#52c41a' : '#faad14',
+                row.employee?.status === 'active' ? 'var(--c-tx-52c41a)' : '#faad14',
             }}
           />
           <div>
@@ -566,9 +566,9 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
           : ''
         return (
           <div style={{ fontSize: 11, lineHeight: 1.6, textAlign: 'center' }} title={hint}>
-            <div style={{ fontWeight: 700, color: '#52c41a' }}>{fmt(sums.total)}N</div>
+            <div style={{ fontWeight: 700, color: 'var(--c-tx-52c41a)' }}>{fmt(sums.total)}N</div>
             {sums.compUsed > 0 && (
-              <div style={{ fontWeight: 700, color: '#531dab' }}>gồm {fmt(sums.compUsed)}B</div>
+              <div style={{ fontWeight: 700, color: 'var(--c-tx-531dab)' }}>gồm {fmt(sums.compUsed)}B</div>
             )}
             {sums.leave > 0 && (
               <div style={{ fontWeight: 700, color: '#ff4d4f' }}>{fmt(sums.leave)}X</div>
@@ -672,29 +672,29 @@ const TimesheetMatrix = ({ employees, departments, year, month, canEdit = true, 
         .attendance-matrix .ant-table-thead > tr > th {
           padding: 4px 2px !important;
           text-align: center;
-          background: #fafafa !important;
+          background: var(--app-fill-quaternary) !important;
         }
         .attendance-matrix .ant-table-tbody > tr > td { padding: 2px !important; }
         .attendance-matrix .ant-select-selector { padding: 0 4px !important; }
         .attendance-matrix .ant-table-thead > tr > th.attendance-today-col {
-          background: #fff7e6 !important;
+          background: var(--app-tone-warning-bg) !important;
           box-shadow: inset 0 -1px 0 rgba(250, 140, 22, 0.45);
-          color: #d46b08;
+          color: var(--c-tx-d46b08);
         }
         .attendance-matrix .ant-table-tbody > tr > td.attendance-today-col {
-          background: #fffbe6 !important;
+          background: var(--c-bg-fffbe6) !important;
           box-shadow: inset 1px 0 0 rgba(250, 140, 22, 0.35), inset -1px 0 0 rgba(250, 140, 22, 0.35);
         }
         /* Không set overflow trên container — làm sticky header tụt xuống che hàng đầu */
         .attendance-matrix .ant-table-sticky-holder {
           z-index: 5 !important;
-          background: #fafafa !important;
+          background: var(--app-fill-quaternary) !important;
         }
         .attendance-matrix .ant-table-sticky-holder .ant-table-thead > tr > th {
-          background: #fafafa !important;
+          background: var(--app-fill-quaternary) !important;
         }
         .attendance-matrix .ant-table-sticky-holder .ant-table-thead > tr > th.attendance-today-col {
-          background: #fff7e6 !important;
+          background: var(--app-tone-warning-bg) !important;
         }
       `}</style>
     </div>

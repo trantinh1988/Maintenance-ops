@@ -31,7 +31,7 @@ const ConstructionWorkStatsBar = ({
     label,
     color,
     bg,
-    borderColor: `${color}33`,
+    borderColor: `color-mix(in srgb, ${color} 20%, transparent)`,
     value: statusCounts[key] || 0,
   }))
 
@@ -51,7 +51,7 @@ const ConstructionWorkStatsBar = ({
               style={{
                 color: item.color,
                 borderColor: active ? item.color : '#e2e8f0',
-                background: active ? item.bg : '#fff',
+                background: active ? item.bg : 'var(--app-surface)',
               }}
               onClick={() => onStatusClick?.(item.key)}
             >
@@ -67,7 +67,7 @@ const ConstructionWorkStatsBar = ({
             style={{
               color: TONE.danger.color,
               borderColor: activeStatus === 'overdue' ? TONE.danger.color : '#e2e8f0',
-              background: activeStatus === 'overdue' ? TONE.danger.bg : '#fff',
+              background: activeStatus === 'overdue' ? TONE.danger.bg : 'var(--app-surface)',
             }}
             onClick={() => onStatusClick?.('overdue')}
           >

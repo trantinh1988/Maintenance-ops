@@ -53,7 +53,7 @@
 .work-schedule-year-control > span {
   font-size: 13px;
   font-weight: 600;
-  color: rgba(0, 0, 0, 0.55);
+  color: var(--app-text-55);
   white-space: nowrap;
 }
 
@@ -152,7 +152,7 @@
 .ws-view-toolbar-label {
   font-size: 12px;
   font-weight: 600;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--app-text-45);
 }
 
 /* —— KPI strip (giống Tổng quan nhân sự) —— */
@@ -180,7 +180,7 @@
   gap: 8px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--app-border-split);
   border-top-width: 2px;
   min-width: 0;
 }
@@ -194,7 +194,7 @@
 
 .ws-kpi-label {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.55);
+  color: var(--app-text-55);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -262,13 +262,13 @@
   flex-wrap: wrap;
   padding: 6px 8px;
   border-radius: 8px;
-  background: #f0f5ff;
-  border: 1px solid #d6e4ff;
+  background: var(--c-bg-f0f5ff);
+  border: 1px solid var(--c-bd-d6e4ff);
 }
 
 .ws-deploy-day.is-collapsed .ws-deploy-day-head {
-  background: #fafafa;
-  border-color: #f0f0f0;
+  background: var(--app-fill-quaternary);
+  border-color: var(--app-border-split);
 }
 
 .ws-deploy-day-title {
@@ -277,7 +277,7 @@
   gap: 8px;
   font-weight: 700;
   font-size: 14px;
-  color: #1f1f1f;
+  color: var(--c-tx-1f1f1f);
   min-width: 0;
   flex: 1;
 }
@@ -318,7 +318,7 @@
 
 .ws-deploy-day.is-collapsed .ws-deploy-day-count {
   background: rgba(0, 0, 0, 0.06);
-  color: #595959;
+  color: var(--app-gray-8);
 }
 
 .ws-deploy-day-icon {
@@ -338,30 +338,30 @@
 .ws-deploy-day-empty {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px dashed #e8e8e8;
-  background: #fafafa;
-  color: #8c8c8c;
+  border: 1px dashed var(--app-border-light);
+  background: var(--app-fill-quaternary);
+  color: var(--app-gray-7);
   font-size: 12px;
   text-align: center;
 }
 
 .ws-deploy-row {
-  border: 1px solid #e8e8e8;
-  border-left: 4px solid #d9d9d9;
+  border: 1px solid var(--app-border-light);
+  border-left: 4px solid var(--app-border-strong);
   border-radius: 10px;
-  background: #fafafa;
+  background: var(--app-fill-quaternary);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
 
 .ws-deploy-row:hover {
-  border-color: #d6e4ff;
-  background: #f5f9ff;
+  border-color: var(--c-bd-d6e4ff);
+  background: var(--c-bg-f5f9ff);
   box-shadow: 0 2px 8px rgba(22, 119, 255, 0.06);
 }
 
 .ws-deploy-row.is-selected {
-  background: #e6f4ff;
-  border-color: #91caff;
+  background: var(--app-tone-info-bg);
+  border-color: var(--c-bd-91caff);
 }
 
 .ws-deploy-row-main {
@@ -405,8 +405,8 @@
 
 .ws-deploy-col-mid {
   align-items: flex-start;
-  border-left: 1px solid #e8e8e8;
-  border-right: 1px solid #e8e8e8;
+  border-left: 1px solid var(--app-border-light);
+  border-right: 1px solid var(--app-border-light);
 }
 
 .ws-deploy-col-right {
@@ -419,7 +419,7 @@
   width: 100%;
   font-size: 14px;
   font-weight: 700;
-  color: #0958d9;
+  color: var(--c-tx-0958d9);
   line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -430,7 +430,7 @@
 .ws-deploy-mid-sub {
   width: 100%;
   font-size: 12px;
-  color: #8c8c8c;
+  color: var(--app-gray-7);
   line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -451,7 +451,7 @@
 .ws-deploy-time {
   font-size: 12px;
   font-weight: 600;
-  color: #595959;
+  color: var(--app-gray-8);
   line-height: 1.3;
   padding-left: 22px; /* căn với chip (icon + gap) */
   white-space: nowrap;
@@ -466,7 +466,7 @@
 }
 
 .ws-deploy-staff-icon {
-  color: #389e0d;
+  color: var(--c-tx-389e0d);
   flex-shrink: 0;
 }
 
@@ -482,9 +482,9 @@
   max-width: 140px;
   padding: 1px 7px;
   border-radius: 6px;
-  background: #f6ffed;
-  border: 1px solid #b7eb8f;
-  color: #237804;
+  background: var(--app-tone-success-bg);
+  border: 1px solid var(--c-bd-b7eb8f);
+  color: var(--c-tx-237804);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -493,9 +493,9 @@
 }
 
 .ws-deploy-chip.is-more {
-  background: #f5f5f5;
-  border-color: #f0f0f0;
-  color: #595959;
+  background: var(--app-fill);
+  border-color: var(--app-border-split);
+  color: var(--app-gray-8);
 }
 
 .ws-deploy-empty {
@@ -522,8 +522,8 @@
   .ws-deploy-col-mid {
     border-left: none;
     border-right: none;
-    border-top: 1px solid #e8e8e8;
-    border-bottom: 1px solid #e8e8e8;
+    border-top: 1px solid var(--app-border-light);
+    border-bottom: 1px solid var(--app-border-light);
   }
 
   .ws-deploy-col-right {
@@ -557,8 +557,8 @@
   margin-top: 4px;
   padding: 12px 14px;
   border-radius: 12px;
-  background: #f7f9fc;
-  border: 1px solid #e8eef5;
+  background: var(--c-bg-f7f9fc);
+  border: 1px solid var(--c-bd-e8eef5);
 }
 
 .ws-filter-panel {
@@ -578,7 +578,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #8c8c8c;
+  color: var(--app-gray-7);
 }
 
 .ws-filter-grid {
@@ -611,33 +611,33 @@
   gap: 5px;
   font-size: 12px;
   font-weight: 600;
-  color: #595959;
+  color: var(--app-gray-8);
   line-height: 1.2;
 }
 
 .ws-filter-label .anticon {
   font-size: 12px;
-  color: #8c8c8c;
+  color: var(--app-gray-7);
 }
 
 .ws-filter-field.is-building .ws-filter-label,
 .ws-filter-field.is-building .ws-filter-label .anticon {
-  color: #0958d9;
+  color: var(--c-tx-0958d9);
 }
 
 .ws-filter-field.is-building .ant-select-selector {
-  border-color: #91caff !important;
-  background: #f0f5ff !important;
+  border-color: var(--c-bd-91caff) !important;
+  background: var(--c-bg-f0f5ff) !important;
 }
 
 .ws-filter-field.is-employee .ws-filter-label,
 .ws-filter-field.is-employee .ws-filter-label .anticon {
-  color: #237804;
+  color: var(--c-tx-237804);
 }
 
 .ws-filter-field.is-employee .ant-select-selector {
-  border-color: #b7eb8f !important;
-  background: #f6ffed !important;
+  border-color: var(--c-bd-b7eb8f) !important;
+  background: var(--app-tone-success-bg) !important;
 }
 
 .ws-filter-actions {
@@ -647,7 +647,7 @@
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 2px;
-  border-top: 1px dashed #e0e6ed;
+  border-top: 1px dashed var(--c-bd-e0e6ed);
 }
 
 @media (max-width: 1200px) {

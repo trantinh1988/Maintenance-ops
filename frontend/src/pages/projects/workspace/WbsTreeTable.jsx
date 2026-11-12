@@ -10,6 +10,7 @@ import {
   isMetricFieldEditable,
   ROW_HEIGHT,
 } from './buildWbsTree'
+import { describeUpdate } from './taskUpdates'
 import InlineEditCell from './InlineEditCell'
 import { formatDisplayDate } from './ganttUtils'
 import {
@@ -47,7 +48,7 @@ const WBS_GANTT_SYNC_SPACER_HEIGHT = 33
 const WBS_HEADER_HEIGHT = 88
 const WBS_BODY_MIN_HEIGHT = ROW_HEIGHT * 4
 
-/** Cột cố định ngoài cột tên. Chỉ số kỹ thuật: So với lịch + Đường găng + Δ+CTP+FT+FTD. */
+/** Cột cố định ngoài cột tên. Chỉ số nâng cao: So với lịch + Đường găng + Δ+CTP+FT+FTD. */
 const WBS_STATIC_COLUMNS_WIDTH_BASE = 564
 const WBS_STATIC_COLUMNS_WIDTH_ADVANCED = 564 + 110 + 100 + 52 + 52 + 48 + 48
 
@@ -195,6 +196,34 @@ const formatRemainingDays = (record) => {
   return `${record.remainingDays} ngày`
 }
 
+const isTaskLike = (n) => n.nodeType === NODE_TYPES.TASK || n.nodeType === NODE_TYPES.SUBTASK
+const isFreshNode = (record, marks) =>
+  Boolean(marks && isTaskLike(record) && marks.freshIds?.has(Number(record.entityId)))
+
+/**
+ * Chấm «mới cập nhật»: công việc có ảnh / ghi chú / sửa tiến độ của người khác kể từ lần xem trước
+ * (chấm xanh); nhánh cha hiện số việc mới bên dưới khi đang thu gọn. Rê chuột = ai, làm gì, lúc nào.
+ */
+const UpdateMark = ({ record, marks }) => {
+  if (!marks) return null
+  if (isTaskLike(record)) {
+    const u = marks.updates?.[String(record.entityId)]
+    if (!u || !marks.freshIds?.has(Number(record.entityId))) return null
+    return (
+      <Tooltip title={describeUpdate(u)} placement="topLeft">
+        <span className="wbs-fresh-dot" role="img" aria-label="Mới cập nhật" />
+      </Tooltip>
+    )
+  }
+  const n = marks.freshByKey?.get(record.key)
+  if (!n) return null
+  return (
+    <Tooltip title={`${n} công việc bên dưới có cập nhật mới`}>
+      <span className="wbs-fresh-count">{n} mới</span>
+    </Tooltip>
+  )
+}
+
 const WbsTreeTable = ({
   treeData,
   expandedRowKeys,
@@ -209,6 +238,7 @@ const WbsTreeTable = ({
   onSelectRow,
   selectedRowKey = null,
   showAdvancedMetrics = false,
+  updateMarks = null,
 }) => {
   const tableWrapRef = useRef(null)
   const cellRefs = useRef({})
@@ -489,6 +519,7 @@ const WbsTreeTable = ({
                   <span className="wbs-rollup-badge">Tổng hợp</span>
                 </Tooltip>
               )}
+              <UpdateMark record={record} marks={updateMarks} />
               {renderRowActions(record)}
             </div>
           )
@@ -647,7 +678,7 @@ const WbsTreeTable = ({
               )
             }
             const pct = record.progressPercent ?? 0
-            const color = pct >= 100 ? '#52c41a' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : '#d9d9d9'
+            const color = pct >= 100 ? 'var(--c-tx-52c41a)' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : 'var(--c-bg-d9d9d9)'
             return (
               <Tooltip title={formatRollupProgressTooltip(record)}>
                 <span
@@ -670,7 +701,7 @@ const WbsTreeTable = ({
 
           if (isRollupNode || isTaskRollup) {
             const pct = record.progressPercent ?? 0
-            const color = pct >= 100 ? '#52c41a' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : '#d9d9d9'
+            const color = pct >= 100 ? 'var(--c-tx-52c41a)' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : 'var(--c-bg-d9d9d9)'
             return (
               <Tooltip title={formatRollupProgressTooltip(record)}>
                 <span
@@ -740,7 +771,7 @@ const WbsTreeTable = ({
               align: 'center',
               render: (_, record) => {
                 const v = record.variancePercent ?? 0
-                const color = v < 0 ? '#cf1322' : v > 0 ? '#389e0d' : '#8c8c8c'
+                const color = v < 0 ? 'var(--c-tx-cf1322)' : v > 0 ? 'var(--c-tx-389e0d)' : '#8c8c8c'
                 const label = v > 0 ? `+${v}` : `${v}`
                 return (
                   <Tooltip title={formatScheduleCompareTooltip(record)}>
@@ -763,7 +794,7 @@ const WbsTreeTable = ({
                   return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
                 }
                 const n = Number(spi)
-                const color = n < 1 ? '#cf1322' : n > 1 ? '#389e0d' : '#595959'
+                const color = n < 1 ? 'var(--c-tx-cf1322)' : n > 1 ? 'var(--c-tx-389e0d)' : 'var(--app-gray-8)'
                 return (
                   <Tooltip title={formatScheduleCompareTooltip(record)}>
                     <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
@@ -787,7 +818,7 @@ const WbsTreeTable = ({
                 if (v == null) {
                   return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
                 }
-                const color = v <= 0 ? '#cf1322' : '#595959'
+                const color = v <= 0 ? 'var(--c-tx-cf1322)' : 'var(--app-gray-8)'
                 return (
                   <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
                     {v}
@@ -809,7 +840,7 @@ const WbsTreeTable = ({
                 if (v == null) {
                   return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
                 }
-                const color = v <= 0 ? '#cf1322' : '#595959'
+                const color = v <= 0 ? 'var(--c-tx-cf1322)' : 'var(--app-gray-8)'
                 return (
                   <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
                     {v}
@@ -829,7 +860,7 @@ const WbsTreeTable = ({
           const label = formatRemainingDays(record)
           const overdue = label === 'Quá hạn'
           return (
-            <span className="wbs-cell-readonly" style={overdue ? { color: '#cf1322' } : undefined}>
+            <span className="wbs-cell-readonly" style={overdue ? { color: 'var(--c-tx-cf1322)' } : undefined}>
               {label}
             </span>
           )
@@ -865,7 +896,7 @@ const WbsTreeTable = ({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEditNode, onSaveNode, focusedCell, editSignal, isEditing, nameColumnWidth, handleNameColumnResizeStart, wbsNumberMap, onOpenStaffing, showAdvancedMetrics, selectRow]
+    [canEditNode, onSaveNode, focusedCell, editSignal, isEditing, nameColumnWidth, handleNameColumnResizeStart, wbsNumberMap, onOpenStaffing, showAdvancedMetrics, selectRow, updateMarks]
   )
 
   return (
@@ -893,6 +924,7 @@ const WbsTreeTable = ({
           }
           if (record.key === selectedRowKey) classes.push('wbs-row-selected')
           if (getNodeNoteTooltip(record)) classes.push('wbs-row-has-note')
+          if (isFreshNode(record, updateMarks)) classes.push('wbs-row-fresh')
           return classes.join(' ')
         }}
         expandable={{

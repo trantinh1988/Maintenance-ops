@@ -78,6 +78,7 @@ const MobileProjectWorkspace = ({
   onSaveTask,
   onScheduleModeChange,
   showAdvancedMetrics = false,
+  updateMarks = null,
   onShowAdvancedMetricsChange,
 }) => {
   const [searchValue, setSearchValue] = useState('')
@@ -215,7 +216,7 @@ const MobileProjectWorkspace = ({
       },
       {
         key: 'kt',
-        label: showAdvancedMetrics ? 'Ẩn chỉ số kỹ thuật' : 'Hiện chỉ số kỹ thuật',
+        label: showAdvancedMetrics ? 'Ẩn chỉ số nâng cao' : 'Hiện chỉ số nâng cao',
         onClick: () => onShowAdvancedMetricsChange?.(!showAdvancedMetrics),
       },
     ]
@@ -323,6 +324,7 @@ const MobileProjectWorkspace = ({
           onOpenProgress={openProgressEditor}
           onNavChange={handleNavChange}
           showAdvancedMetrics={showAdvancedMetrics}
+          updateMarks={updateMarks}
         />
       </div>
 

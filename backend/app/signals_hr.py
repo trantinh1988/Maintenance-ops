@@ -312,3 +312,38 @@ def sync_timesheet_to_leave(sender, instance, created, **kwargs):
         _set_syncing(False)
 
 
+
+
+# ─── Cờ «Trùng ngày nghỉ» của phiếu OT theo bảng công / đơn nghỉ hiện tại ──────
+
+def _queue_ot_leave_refresh(user_id, days):
+    def run():
+        try:
+            from app.services.overtime_sessions import refresh_leave_flags_for
+            refresh_leave_flags_for([user_id], days)
+        except Exception:
+            logger.exception('[HR Signal] refresh OT leave flags failed for user #%s', user_id)
+    transaction.on_commit(run)
+
+
+@receiver(post_save, sender='app.Timesheet')
+def refresh_ot_leave_flag_on_timesheet(sender, instance, **kwargs):
+    """Đổi ô bảng công (vd. đánh nghỉ bù B sau khi đã bắt đầu OT) → gỡ / gắn lại cờ trên phiếu OT ngày đó."""
+    if kwargs.get('raw') or (kwargs.get('created') and instance.status not in ('LEAVE', 'ABSENT')):
+        return
+    try:
+        day = date(instance.year, instance.month, instance.day)
+    except (TypeError, ValueError):
+        return
+    _queue_ot_leave_refresh(instance.employee_id, [day])
+
+
+@receiver(post_save, sender='app.LeaveRequest')
+def refresh_ot_leave_flag_on_leave(sender, instance, **kwargs):
+    if kwargs.get('raw') or not instance.start_date or not instance.end_date:
+        return
+    span = (instance.end_date - instance.start_date).days
+    if span < 0 or span > 62:
+        return
+    _queue_ot_leave_refresh(instance.employee_id,
+                            [instance.start_date + timedelta(days=i) for i in range(span + 1)])

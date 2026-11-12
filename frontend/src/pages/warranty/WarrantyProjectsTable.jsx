@@ -108,7 +108,7 @@ const WarrantyProjectsTable = ({
                 </Tooltip>
               ) : record.source_construction_work_id ? (
                 <Tooltip title="Nhận từ Hạng mục nhỏ">
-                  <LinkOutlined style={{ color: '#13c2c2', fontSize: 12 }} />
+                  <LinkOutlined style={{ color: 'var(--c-tx-13c2c2)', fontSize: 12 }} />
                 </Tooltip>
               ) : null}
             </Space>

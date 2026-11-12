@@ -179,7 +179,7 @@ export default function PolicyForm({ data, canEdit, editing, onEdit, onCancelEdi
           </Form.Item>
         </SettingRow>
         <SettingRow title="Nhắc trước giờ bắt đầu"
-          help="Bot Telegram nhắc người phụ trách và người có ô Tăng ca, kèm nút 📍 Bắt đầu.">
+          help="Bot Telegram nhắc người phụ trách và người có ô Tăng ca (cả phiếu yêu cầu / xin tăng ca đã duyệt), kèm nút 📍 Bắt đầu. Chưa bắt đầu thì 10 phút trước giờ bắt đầu nhắc lại người phụ trách lần 2.">
           <Amount name="remind_planned_minutes" />
         </SettingRow>
         <SettingRow title="Giờ hỏi chốt ô «Chưa rõ giờ»"

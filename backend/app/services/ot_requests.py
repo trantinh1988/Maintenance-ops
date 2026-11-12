@@ -173,7 +173,9 @@ def stay_ticket(lead, task, *, member_ids, planned_end=None, reason='', now=None
         raise ot.OvertimeError('Việc này đã có phiếu OT hôm nay.')
     window = b2_window(now)
     start = max(now, window[1]) if window else now
-    if planned_end is not None and planned_end <= start:
+    if planned_end is None:
+        raise ot.OvertimeError('Chọn giờ dự kiến xong.')
+    if planned_end <= start:
         raise ot.OvertimeError('Giờ dự kiến xong phải sau giờ kết thúc hành chính.')
     return ot.create_ticket(
         lead, source_type=task.source_type, source_id=task.source_id, lead=lead, member_ids=member_ids,
@@ -205,8 +207,10 @@ def request_ticket(actor, *, source_type, source_id, work_date, member_ids, plan
     lead = lead_for_source(source_type, source_id)
     if lead is None:
         raise ot.OvertimeError('Việc chưa có người phụ trách đang mở.')
-    if planned_start is None:
-        raise ot.OvertimeError('Chọn giờ bắt đầu dự kiến.')
+    if planned_start is None or planned_end is None:
+        raise ot.OvertimeError('Yêu cầu OT phải có giờ bắt đầu và giờ kết thúc dự kiến.')
+    if planned_end <= planned_start:
+        raise ot.OvertimeError('Giờ kết thúc dự kiến phải sau giờ bắt đầu.')
     # Quản lý có quyền duyệt OT → Đã duyệt trước; người chỉ có quyền Sửa Bảng công việc → Chờ duyệt (gửi người duyệt)
     approval = OvertimeSession.APPROVAL_PRE if ot.can_review(actor) else OvertimeSession.APPROVAL_PENDING
     return ot.create_ticket(
@@ -234,8 +238,10 @@ def lead_request_ticket(lead, *, source_type, source_id, work_date, member_ids, 
         raise ot.OvertimeError('Chỉ người phụ trách việc đang mở mới xin tăng ca.')
     if not lead_allowed(lead):
         raise ot.OvertimeError('Bạn chưa thuộc danh sách người phụ trách được ghi OT (Cài đặt OT).')
-    if planned_start is None:
-        raise ot.OvertimeError('Chọn giờ bắt đầu dự kiến.')
+    if planned_start is None or planned_end is None:
+        raise ot.OvertimeError('Yêu cầu OT phải có giờ bắt đầu và giờ kết thúc dự kiến.')
+    if planned_end <= planned_start:
+        raise ot.OvertimeError('Giờ kết thúc dự kiến phải sau giờ bắt đầu.')
     if work_date < timezone.localtime(now).date():
         raise ot.OvertimeError('Không xin tăng ca cho ngày đã qua.')
     if not (reason or '').strip():

@@ -390,15 +390,15 @@ const AdminUsers = () => {
               textAlign: 'center',
               borderTop: '4px solid #ff4d4f',
               borderRadius: 12,
-              background: 'linear-gradient(135deg, #ff4d4f15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+              background: 'linear-gradient(135deg, #ff4d4f15 0%, var(--app-surface) 100%)',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
             }}
             bodyStyle={{ padding: '12px 16px' }}
           >
             <div style={{ fontSize: 24, fontWeight: 'bold', color: '#ff4d4f', marginBottom: 4 }}>
               {stats.total}
             </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Tổng quản trị viên</div>
+            <div style={{ color: 'var(--app-gray-666)', fontSize: 12 }}>Tổng quản trị viên</div>
           </Card>
         </Col>
         <Col xs={12} sm={12}>
@@ -409,15 +409,15 @@ const AdminUsers = () => {
               textAlign: 'center',
               borderTop: '4px solid #52c41a',
               borderRadius: 12,
-              background: 'linear-gradient(135deg, #52c41a15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+              background: 'linear-gradient(135deg, #52c41a15 0%, var(--app-surface) 100%)',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
             }}
             bodyStyle={{ padding: '12px 16px' }}
           >
-            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#52c41a', marginBottom: 4 }}>
+            <div style={{ fontSize: 24, fontWeight: 'bold', color: 'var(--c-tx-52c41a)', marginBottom: 4 }}>
               {stats.active}
             </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Đang hoạt động</div>
+            <div style={{ color: 'var(--app-gray-666)', fontSize: 12 }}>Đang hoạt động</div>
           </Card>
         </Col>
       </Row>
@@ -428,7 +428,7 @@ const AdminUsers = () => {
         style={{
           marginBottom: 24,
           borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
         }}
       >
         <Input
@@ -561,10 +561,10 @@ const AdminUsers = () => {
               
               <div
                 style={{
-                  border: '1px solid #d9d9d9',
+                  border: '1px solid var(--app-border-strong)',
                   borderRadius: 8,
                   padding: '16px',
-                  background: '#fafafa',
+                  background: 'var(--app-fill-quaternary)',
                   maxHeight: '400px',
                   overflowY: 'auto',
                 }}
@@ -592,9 +592,9 @@ const AdminUsers = () => {
                         style={{
                           padding: '16px',
                           marginBottom: index < modulesWithPermissions.length - 1 ? 12 : 0,
-                          background: '#fff',
+                          background: 'var(--app-surface)',
                           borderRadius: 8,
-                          border: '1px solid #e8e8e8',
+                          border: '1px solid var(--app-border-light)',
                         }}
                       >
                         {/* Module Header */}
@@ -604,7 +604,7 @@ const AdminUsers = () => {
                           style={{
                             marginBottom: 12,
                             paddingBottom: 12,
-                            borderBottom: '1px solid #f0f0f0',
+                            borderBottom: '1px solid var(--app-border-split)',
                           }}
                         >
                           <Col flex="auto">
@@ -651,7 +651,7 @@ const AdminUsers = () => {
               padding: '20px', 
               textAlign: 'center', 
               color: '#999',
-              border: '1px dashed #d9d9d9',
+              border: '1px dashed var(--app-border-strong)',
               borderRadius: 8,
             }}>
               Vui lòng chọn vai trò để xem phân quyền

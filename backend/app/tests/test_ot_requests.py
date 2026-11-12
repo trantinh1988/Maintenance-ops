@@ -136,7 +136,7 @@ class OvertimeRequestTests(TestCase):
         """Tiêu chí 8: B2 chờ duyệt — chưa ai duyệt thì sau 30 phút mới được bắt đầu."""
         self._touch_today()
         self.now = _at(16, 45)
-        ticket = ot_requests.stay_ticket(self.lead, self.task, member_ids=[self.lead.id], now=self.now)
+        ticket = ot_requests.stay_ticket(self.lead, self.task, member_ids=[self.lead.id], planned_end=_at(19), now=self.now)
         self.assertTrue(ot.start_block_for_ticket(ticket, _at(17, 0)))
         self.assertEqual(ot.start_block_for_ticket(ticket, _at(17, 16)), '')
         with self.assertRaises(ot.OvertimeError):

@@ -1,357 +1,421 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Card, Tag, Tooltip } from 'antd'
-import { useIsMobile } from '../../hooks/useIsMobile'
+import { Button, Card, Collapse, Empty, Skeleton, Tag, Tooltip } from 'antd'
 import {
-  ApartmentOutlined,
-  CheckCircleOutlined,
+  CameraOutlined,
+  CheckSquareOutlined,
   ClockCircleOutlined,
-  FundProjectionScreenOutlined,
+  EditOutlined,
+  EnvironmentOutlined,
+  FileTextOutlined,
+  PlusSquareOutlined,
   ProjectOutlined,
   TableOutlined,
   TeamOutlined,
   UsergroupAddOutlined,
-  WarningOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { StatCards, StatusTag } from '../../components/ui'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import { StatusTag } from '../../components/ui'
 import { TONE } from '../../theme'
-import {
-  PROJECT_STATUS_OPTIONS,
-  SCHEDULE_MODE_OPTIONS,
-  SCHEDULE_STATUS_OPTIONS,
-  ITEM_STATUS_OPTIONS,
-  getOptionLabel,
-  getOptionColor,
-} from './constants'
-import { formatDisplayDate } from './workspace/ganttUtils'
+import { PROJECT_STATUS_OPTIONS, getOptionLabel, getOptionColor } from './constants'
 import ProjectAnalyticsPanel from './ProjectAnalyticsPanel'
 import ProjectAttentionPanel from './ProjectAttentionPanel'
-import ProjectProgress from './list/ProjectProgress'
+import { TASK_STATE_META, formatDaysLeft, formatPersonDays, formatRelative } from './projectInsights'
+import './projectOverview.css'
 
-const daysRemainingColor = (days) => {
-  if (days == null) return undefined
-  if (days < 0) return TONE.danger.color
-  if (days <= 7) return TONE.warning.color
-  return undefined
+const fmt = (d, p = 'DD/MM/YYYY') => (d ? dayjs(d).format(p) : '—')
+
+/** Thanh tiến độ: phần tô = thực tế, vạch = kế hoạch hôm nay */
+const ProgressCompare = ({ actual = 0, planned = 0, tone = 'info' }) => (
+  <div className="pov-bar" role="img" aria-label={`Thực tế ${actual}%, kế hoạch ${planned}%`}>
+    <div className="pov-bar-fill" style={{ width: `${Math.min(100, actual)}%`, background: TONE[tone].color }} />
+    {planned > 0 && planned < 100 && (
+      <Tooltip title={`Kế hoạch tới hôm nay: ${planned}%`}>
+        <span className="pov-bar-plan" style={{ left: `${planned}%` }} />
+      </Tooltip>
+    )}
+  </div>
+)
+
+/** Khối "Sức khỏe dự án" — một câu kết luận + các mốc thời gian */
+const HealthCard = ({ project, overview }) => {
+  const h = overview.health
+  const v = h.verdict
+  const finished = ['accepted', 'closed', 'cancelled'].includes(project.status)
+  return (
+    <Card size="small" className="pov-card pov-health" style={{ borderTopColor: TONE[v.tone].color }}>
+      <div className="pov-health-head">
+        <div>
+          <div className="pov-eyebrow">Tình hình dự án</div>
+          <div className="pov-verdict" style={{ color: TONE[v.tone].color }}>{v.label}</div>
+        </div>
+        <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project.status)}>
+          {getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}
+        </Tag>
+      </div>
+
+      <div className="pov-metric-row">
+        <div className="pov-metric">
+          <span className="pov-metric-label">Đã hoàn thành</span>
+          <span className="pov-metric-value">{h.actual}%</span>
+        </div>
+        <div className="pov-metric">
+          <span className="pov-metric-label">Kế hoạch tới hôm nay</span>
+          <span className="pov-metric-value is-muted">{h.planned}%</span>
+        </div>
+        <div className="pov-metric">
+          <span className="pov-metric-label">Thời gian đã qua</span>
+          <span className="pov-metric-value is-muted">
+            {h.time_percent != null ? `${h.time_percent}%` : '—'}
+          </span>
+          {h.total_days ? <span className="pov-metric-sub">{h.elapsed_days}/{h.total_days} ngày</span> : null}
+        </div>
+      </div>
+      <ProgressCompare actual={h.actual} planned={h.planned} tone={v.tone === 'neutral' ? 'info' : v.tone} />
+
+      <dl className="pov-facts">
+        <div>
+          <dt>Bắt đầu</dt>
+          <dd>{fmt(h.start_date)}</dd>
+        </div>
+        <div>
+          <dt>Kết thúc dự kiến</dt>
+          <dd>
+            {fmt(h.end_date)}
+            {!finished && h.days_left != null && (
+              <StatusTag tone={h.days_left < 0 ? 'danger' : h.days_left <= 7 ? 'warning' : 'neutral'}>
+                {formatDaysLeft(h.days_left)}
+              </StatusTag>
+            )}
+          </dd>
+        </div>
+        {h.forecast_end && (
+          <div>
+            <dt>
+              <Tooltip title="Theo tốc độ trung bình từ ngày bắt đầu tới hôm nay (điểm % mỗi ngày). Chỉ là ước tính.">
+                Ước tính xong
+              </Tooltip>
+            </dt>
+            <dd>
+              {fmt(h.forecast_end)}
+              {h.forecast_delay_days > 0 && <StatusTag tone="danger">Trễ {h.forecast_delay_days} ngày</StatusTag>}
+              {h.forecast_delay_days <= 0 && <StatusTag tone="success">Kịp hạn</StatusTag>}
+            </dd>
+          </div>
+        )}
+        {!h.forecast_end && h.forecast_note && (
+          <div>
+            <dt>Ước tính xong</dt>
+            <dd className="pov-muted">{h.forecast_note}</dd>
+          </div>
+        )}
+        {h.acceptance_date && (
+          <div>
+            <dt>Nghiệm thu</dt>
+            <dd>{fmt(h.acceptance_date)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Phụ trách dự án</dt>
+          <dd>{overview.lead?.name || <StatusTag tone="warning">Chưa có</StatusTag>}</dd>
+        </div>
+      </dl>
+    </Card>
+  )
 }
 
-const roleLabel = (access) => {
-  if (access?.role === 'admin') return 'Quản trị hệ thống'
-  if (access?.role === 'manager') return 'Quản lý dự án'
-  if (access?.role === 'member') return 'Kỹ thuật công trình'
-  return 'Chưa được phân công'
+/** Tình trạng công việc — thanh xếp chồng, mỗi nhóm bấm được để lọc Bảng tiến độ */
+const TaskStatesCard = ({ overview, onFilterWorkspace }) => {
+  const { total, states, done_percent: donePct } = overview.tasks
+  return (
+    <Card
+      size="small"
+      className="pov-card"
+      title={<span className="pov-card-title"><CheckSquareOutlined /> Công việc</span>}
+      extra={<span className="pov-muted">{total} công việc</span>}
+    >
+      {total === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có công việc trên Bảng tiến độ" />
+      ) : (
+        <>
+          <div className="pov-big">
+            {donePct}%<span className="pov-big-sub">công việc đã xong</span>
+          </div>
+          <div className="pov-stack" role="img" aria-label="Phân bố tình trạng công việc">
+            {states.filter((s) => s.count > 0).map((s) => (
+              <Tooltip key={s.key} title={`${s.label}: ${s.count}`}>
+                <span
+                  className="pov-stack-seg"
+                  style={{ flexGrow: s.count, background: TONE[TASK_STATE_META[s.key].tone].color }}
+                />
+              </Tooltip>
+            ))}
+          </div>
+          <ul className="pov-legend">
+            {states.map((s) => (
+              <li key={s.key}>
+                <button
+                  type="button"
+                  disabled={!s.count || !onFilterWorkspace}
+                  onClick={() => onFilterWorkspace?.(s.key)}
+                >
+                  <span className="pov-dot" style={{ background: TONE[TASK_STATE_META[s.key].tone].color }} />
+                  <span className="pov-legend-label">{s.label}</span>
+                  <strong>{s.count}</strong>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="pov-hint">Đếm công việc lá (việc cha chỉ là nhóm). Bấm để xem trên Bảng tiến độ.</div>
+        </>
+      )}
+    </Card>
+  )
 }
 
-const varianceTone = (v) => (v <= -10 ? 'danger' : v < -5 ? 'warning' : v >= 0 ? 'success' : 'neutral')
+const LaborCard = ({ overview, onGoStaffing, onGoTeam }) => {
+  const l = overview.labor
+  return (
+    <Card
+      size="small"
+      className="pov-card"
+      title={<span className="pov-card-title"><TeamOutlined /> Nhân lực</span>}
+      extra={onGoTeam ? <Button type="link" size="small" onClick={onGoTeam}>Nhân sự</Button> : null}
+    >
+      <div className="pov-today">
+        <EnvironmentOutlined />
+        <div>
+          <div className="pov-today-main">
+            {l.today_count ? `${l.today_count} người tại công trình hôm nay` : 'Hôm nay không có ai trên lưới'}
+          </div>
+          {l.today_names?.length > 0 && <div className="pov-muted">{l.today_names.join(', ')}</div>}
+          {!l.today_count && l.next_work_date && (
+            <div className="pov-muted">Lịch kế tiếp: {fmt(l.next_work_date, 'dddd DD/MM')}</div>
+          )}
+        </div>
+      </div>
+      <div className="pov-metric-row is-compact">
+        <div className="pov-metric">
+          <span className="pov-metric-label">Ngày công đã làm</span>
+          <span className="pov-metric-value">{formatPersonDays(l.done_days)}</span>
+        </div>
+        <div className="pov-metric">
+          <span className="pov-metric-label">Đã xếp sắp tới</span>
+          <span className="pov-metric-value is-muted">{formatPersonDays(l.upcoming_days)}</span>
+        </div>
+        <div className="pov-metric">
+          <span className="pov-metric-label">Tuần này</span>
+          <span className="pov-metric-value is-muted">{formatPersonDays(l.week_days)}</span>
+        </div>
+      </div>
+      <div className="pov-hint">
+        {l.people} người đã có tên trên lưới
+        {l.peak_date ? ` · đông nhất ${formatPersonDays(l.peak_days)} công ngày ${fmt(l.peak_date, 'DD/MM')}` : ''}.
+        {' '}1 ngày công = cả ngày; ca sáng / chiều = 0,5.
+      </div>
+      {onGoStaffing && (
+        <Button size="small" icon={<UsergroupAddOutlined />} onClick={onGoStaffing} style={{ marginTop: 8 }}>
+          Mở lưới phân công
+        </Button>
+      )}
+    </Card>
+  )
+}
 
+const PhasesCard = ({ overview }) => {
+  const rows = overview.phases || []
+  return (
+    <Card size="small" className="pov-card" title={<span className="pov-card-title"><ProjectOutlined /> Tiến độ theo giai đoạn</span>}>
+      {rows.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có giai đoạn" />
+      ) : (
+        <div className="pov-phases" role="table" aria-label="Tiến độ theo giai đoạn">
+          <div className="pov-phase is-head" role="row">
+            <span role="columnheader">Giai đoạn</span>
+            <span role="columnheader">Thực tế · vạch = kế hoạch</span>
+            <span role="columnheader">Tình trạng</span>
+            <span role="columnheader" className="is-num">Việc xong</span>
+            <span role="columnheader">Kết thúc</span>
+          </div>
+          {rows.map((ph) => (
+            <div key={ph.id ?? 'loose'} className="pov-phase" role="row">
+              <span role="cell" className="pov-phase-name">{ph.name}</span>
+              <span role="cell" className="pov-phase-bar">
+                {ph.actual == null ? <span className="pov-muted">—</span> : (
+                  <>
+                    <ProgressCompare actual={ph.actual} planned={ph.planned} tone={ph.verdict.tone === 'neutral' ? 'info' : ph.verdict.tone} />
+                    <span className="pov-phase-pct">{ph.actual}%</span>
+                  </>
+                )}
+              </span>
+              <span role="cell"><StatusTag tone={ph.verdict.tone}>{ph.verdict.label}</StatusTag></span>
+              <span role="cell" className="is-num">
+                {ph.tasks_done}/{ph.tasks_total}
+                {ph.tasks_overdue > 0 && (
+                  <Tooltip title={`${ph.tasks_overdue} công việc quá hạn`}>
+                    <span className="pov-overdue-count">{ph.tasks_overdue} trễ</span>
+                  </Tooltip>
+                )}
+              </span>
+              <span role="cell">{fmt(ph.finish_date, 'DD/MM/YY')}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  )
+}
+
+const ACTIVITY_META = {
+  photo: { icon: <CameraOutlined />, verb: (e) => `gửi ${e.count} ảnh hiện trường` },
+  note: { icon: <FileTextOutlined />, verb: () => 'ghi chú ngày' },
+  day_done: { icon: <CheckSquareOutlined />, verb: () => 'xác nhận đã làm ngày' },
+  task_updated: { icon: <EditOutlined />, verb: () => 'cập nhật công việc' },
+  task_created: { icon: <PlusSquareOutlined />, verb: () => 'thêm công việc' },
+}
+
+/** Cập nhật gần đây từ người làm — để người quản lý theo dõi mà không phải mở từng công việc */
+export const ActivityFeed = ({ events = [], limit = 12 }) => {
+  const [showAll, setShowAll] = useState(false)
+  const list = showAll ? events : events.slice(0, limit)
+  if (!events.length) {
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="30 ngày qua chưa có cập nhật nào" />
+  }
+  return (
+    <>
+      <ul className="pov-feed">
+        {list.map((e, i) => {
+          const meta = ACTIVITY_META[e.kind] || ACTIVITY_META.task_updated
+          return (
+            <li key={`${e.kind}-${e.at}-${i}`}>
+              <span className={`pov-feed-icon is-${e.kind}`}>{meta.icon}</span>
+              <div className="pov-feed-body">
+                <div>
+                  <strong>{e.user_name || 'Hệ thống'}</strong> {meta.verb(e)}
+                  {e.work_date && e.kind !== 'task_updated' && ` ${fmt(e.work_date, 'DD/MM')}`}
+                  {(e.kind === 'task_updated' || e.kind === 'task_created') && e.text && <> «{e.text}»</>}
+                </div>
+                {e.kind === 'note' && e.text && <div className="pov-feed-quote">{e.text}</div>}
+                {e.kind === 'photo' && e.text && <div className="pov-muted">{e.text}</div>}
+                {e.detail && <div className="pov-muted">{e.detail}</div>}
+              </div>
+              <Tooltip title={dayjs(e.at).format('DD/MM/YYYY HH:mm')}>
+                <span className="pov-feed-time">{formatRelative(e.at)}</span>
+              </Tooltip>
+            </li>
+          )
+        })}
+      </ul>
+      {events.length > limit && (
+        <Button type="link" size="small" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? 'Thu gọn' : `Xem thêm ${events.length - limit} cập nhật`}
+        </Button>
+      )}
+    </>
+  )
+}
+
+const InfoTable = ({ project }) => (
+  <table className="pov-info">
+    <tbody>
+      <tr><th>Mã dự án</th><td>{project.code}</td><th>Công trình</th><td>{project.building_name || '—'}</td></tr>
+      <tr><th>Địa chỉ</th><td colSpan={3}>{project.address || '—'}</td></tr>
+      <tr><th>Người liên hệ</th><td>{project.contact_person || '—'}</td><th>Số điện thoại</th><td>{project.contact_phone || '—'}</td></tr>
+      <tr><th>Phạm vi</th><td colSpan={3}>{project.work_scope || '—'}</td></tr>
+      <tr><th>Mô tả</th><td colSpan={3}>{project.description || '—'}</td></tr>
+    </tbody>
+  </table>
+)
+
+/**
+ * Tab Tổng quan — đọc từ trên xuống: kết luận tiến độ → công việc → cần xử lý + nhân lực →
+ * giai đoạn → cập nhật từ hiện trường. Số liệu: GET /projects/:id/overview/ (một nguồn).
+ */
 const ProjectOverviewTab = ({
   project,
-  stats,
-  loading = false,
-  access,
-  workloadByUser = [],
+  overview,
   insights,
+  stats,
   onGoWorkspace,
   onGoStaffing,
+  onGoTeam,
+  onFilterWorkspace,
   onOpenTask,
 }) => {
   const isMobile = useIsMobile()
-  const [showAnalytics, setShowAnalytics] = useState(false)
-  const [showProjectInfo, setShowProjectInfo] = useState(!isMobile)
-  const [attentionGroup, setAttentionGroup] = useState('overdue')
-  const projectId = project?.id
-  const phaseRows = insights?.phaseVariance || []
+  const [attentionGroup, setAttentionGroup] = useState(null)
+  const defaultGroup = useMemo(() => {
+    const order = ['overdue', 'dueSoon', 'lateStart', 'unassigned', 'noDates']
+    return order.find((k) => insights?.counts?.[k]) || 'overdue'
+  }, [insights])
 
-  const completionRate = useMemo(() => {
-    const total = stats?.tasks_total ?? 0
-    const done = stats?.tasks_completed ?? 0
-    return total ? Math.round((done / total) * 100) : 0
-  }, [stats?.tasks_total, stats?.tasks_completed])
-
-  const scheduleStatus = project?.status === 'planning' ? 'upcoming' : stats?.schedule_status || 'on_track'
-  const variance = (stats?.overall_progress ?? 0) - (stats?.planned_progress ?? 0)
-  const peakHeadcountLabel =
-    stats?.peak_headcount != null
-      ? `${stats.peak_headcount}${stats.peak_date ? ` (${dayjs(stats.peak_date).format('DD/MM')})` : ''}`
-      : '—'
-  const usesPersonDayWorkload = workloadByUser.some((x) => x.unit === 'person_days')
+  if (!overview) {
+    return <Skeleton active paragraph={{ rows: 8 }} />
+  }
+  const updates = overview.updates || {}
 
   return (
-    <div className="project-overview-compact">
-      {access?.isObserver && (
-        <Alert
-          type="info"
-          showIcon
-          message={`Chế độ xem — ${roleLabel(access)}`}
-          description="Bạn chỉ xem được dữ liệu; chỉnh sửa bảng tiến độ / Gantt cần quyền quản lý hoặc được giao công việc."
-          style={{ marginBottom: 12 }}
-        />
-      )}
-
-      <div className="project-overview-toolbar">
-        {onGoWorkspace && (
-          <Button size="small" icon={<TableOutlined />} onClick={onGoWorkspace}>
-            Mở bảng tiến độ
-          </Button>
-        )}
-        {onGoStaffing && (
-          <Button size="small" icon={<UsergroupAddOutlined />} onClick={onGoStaffing}>
-            Phân công
-          </Button>
-        )}
+    <div className="pov">
+      <div className="pov-toolbar">
+        <span className="pov-muted">
+          <ClockCircleOutlined /> Cập nhật gần nhất:{' '}
+          {updates.last_at ? `${formatRelative(updates.last_at)} — ${updates.last_by || 'không rõ'}` : 'chưa có'}
+          {updates.today_count > 0 && ` · hôm nay ${updates.today_count} cập nhật`}
+        </span>
+        <span className="pov-toolbar-actions">
+          {onGoWorkspace && <Button size="small" icon={<TableOutlined />} onClick={() => onGoWorkspace()}>Bảng tiến độ</Button>}
+          {onGoStaffing && <Button size="small" icon={<UsergroupAddOutlined />} onClick={onGoStaffing}>Phân công</Button>}
+        </span>
       </div>
 
-      <StatCards
-        loading={loading && !stats}
-        items={[
-          {
-            key: 'actual',
-            label: 'Đã xong',
-            value: stats?.overall_progress ?? 0,
-            suffix: '%',
-            tone: varianceTone(variance) === 'success' ? 'info' : varianceTone(variance),
-            icon: <FundProjectionScreenOutlined />,
-            hint: `Kế hoạch ${stats?.planned_progress ?? 0}% · lệch ${variance > 0 ? '+' : ''}${variance}%`,
-          },
-          {
-            key: 'tasks',
-            label: 'Công việc xong',
-            value: completionRate,
-            suffix: '%',
-            tone: 'success',
-            icon: <CheckCircleOutlined />,
-            hint: `${stats?.tasks_completed ?? 0}/${stats?.tasks_total ?? 0} công việc`,
-          },
-          {
-            key: 'overdue',
-            label: 'Công việc trễ',
-            value: stats?.tasks_overdue ?? 0,
-            tone: stats?.tasks_overdue ? 'danger' : 'neutral',
-            icon: <WarningOutlined />,
-            hint: stats?.critical_count ? `${stats.critical_count} việc trên đường găng` : null,
-          },
-          {
-            key: 'phases',
-            label: 'Giai đoạn xong',
-            value: `${stats?.phases_completed ?? 0}/${stats?.phases_total ?? 0}`,
-            tone: 'neutral',
-            icon: <ApartmentOutlined />,
-            hint: `Hạng mục ${stats?.items_completed ?? 0}/${stats?.items_total ?? 0}`,
-          },
-          {
-            key: 'people',
-            label: 'Ngày công kế hoạch',
-            value: stats?.total_person_days ?? 0,
-            tone: 'neutral',
-            icon: <TeamOutlined />,
-            hint: `Đỉnh ${peakHeadcountLabel} người · ${stats?.assignments_count ?? 0} thành viên`,
-          },
-        ]}
-      />
+      <div className="pov-grid pov-grid--top">
+        <HealthCard project={project} overview={overview} />
+        <TaskStatesCard overview={overview} onFilterWorkspace={onFilterWorkspace} />
+      </div>
 
-      <div className="po-grid">
+      <div className="pov-grid">
         <Card
           size="small"
-          className="po-card"
-          title={
-            <span className="po-card-title">
-              <ClockCircleOutlined /> Cần xử lý
-            </span>
-          }
+          className="pov-card"
+          title={<span className="pov-card-title"><ClockCircleOutlined /> Cần xử lý</span>}
         >
           <ProjectAttentionPanel
             insights={insights}
-            group={attentionGroup}
+            group={attentionGroup || defaultGroup}
             onGroupChange={setAttentionGroup}
             onOpenTask={onOpenTask}
           />
         </Card>
+        <LaborCard overview={overview} onGoStaffing={onGoStaffing} onGoTeam={onGoTeam} />
+      </div>
 
+      <div className="pov-grid">
+        <PhasesCard overview={overview} />
         <Card
           size="small"
-          className="po-card"
-          title={
-            <span className="po-card-title">
-              <ProjectOutlined /> Tiến độ theo giai đoạn
-            </span>
-          }
-          extra={
-            <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, scheduleStatus)}>
-              {getOptionLabel(SCHEDULE_STATUS_OPTIONS, scheduleStatus)}
-            </Tag>
-          }
+          className="pov-card"
+          title={<span className="pov-card-title"><CameraOutlined /> Cập nhật từ hiện trường</span>}
+          extra={<span className="pov-muted">30 ngày</span>}
         >
-          {phaseRows.length === 0 ? (
-            <div className="po-muted">Chưa có giai đoạn</div>
-          ) : (
-            <div className="po-phases" role="table" aria-label="Tiến độ theo giai đoạn">
-              <div className="po-phase-row is-head" role="row">
-                <span role="columnheader">Giai đoạn</span>
-                <span role="columnheader">Đã xong / kế hoạch</span>
-                <span role="columnheader" className="is-num">Lệch</span>
-                <span role="columnheader">Kết thúc</span>
-              </div>
-              {phaseRows.map((ph) => (
-                <div key={ph.id} className="po-phase-row" role="row">
-                  <span role="cell" className="po-phase-name">
-                    {ph.name}
-                    <Tag color={getOptionColor(ITEM_STATUS_OPTIONS, ph.status)} className="po-phase-status">
-                      {getOptionLabel(ITEM_STATUS_OPTIONS, ph.status)}
-                    </Tag>
-                  </span>
-                  <span role="cell">
-                    <ProjectProgress
-                      project={{ status: 'in_progress', overall_progress: ph.actual, planned_progress: ph.planned }}
-                      compact
-                    />
-                  </span>
-                  <span role="cell" className="is-num">
-                    <StatusTag tone={varianceTone(ph.variance)}>
-                      {ph.variance > 0 ? `+${ph.variance}` : ph.variance}%
-                    </StatusTag>
-                  </span>
-                  <span role="cell">
-                    {ph.late ? (
-                      <Tooltip title="Đã qua ngày kết thúc giai đoạn nhưng chưa xong">
-                        <StatusTag tone="danger">{formatDisplayDate(ph.finishDate)}</StatusTag>
-                      </Tooltip>
-                    ) : (
-                      formatDisplayDate(ph.finishDate)
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="po-hint">
-            {stats?.spi != null ? `SPI lịch ${Number(stats.spi).toFixed(2)}` : ''}
-            {stats?.evm_spi != null ? ` · SPI EVM ${Number(stats.evm_spi).toFixed(2)}` : ''}
-            {stats?.cpi != null ? ` · CPI ${Number(stats.cpi).toFixed(2)}` : ''}
-          </div>
+          <ActivityFeed events={overview.activity} limit={isMobile ? 6 : 10} />
         </Card>
       </div>
 
-      {projectId && (!isMobile || showAnalytics) ? (
-        <ProjectAnalyticsPanel projectId={projectId} stats={stats} />
-      ) : null}
-      {projectId && isMobile && !showAnalytics ? (
-        <Button block style={{ marginBottom: 12 }} onClick={() => setShowAnalytics(true)}>
-          Xem phân tích tiến độ
-        </Button>
-      ) : null}
-
-      <div className="project-overview-section-title">Thông tin dự án</div>
-      {isMobile && !showProjectInfo ? (
-        <Button block style={{ marginBottom: 12 }} onClick={() => setShowProjectInfo(true)}>
-          Xem thông tin chi tiết dự án
-        </Button>
-      ) : null}
-      {(!isMobile || showProjectInfo) && (
-      <table className={`project-overview-meta-table${isMobile ? ' project-overview-meta-table--mobile' : ''}`}>
-        <tbody>
-          <tr>
-            <th>Mã dự án</th>
-            <td>{project?.code}</td>
-            {!isMobile && <th>Trạng thái</th>}
-            {!isMobile && (
-            <td>
-              <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project?.status)}>
-                {getOptionLabel(PROJECT_STATUS_OPTIONS, project?.status)}
-              </Tag>
-            </td>
-            )}
-          </tr>
-          {isMobile && (
-            <tr>
-              <th>Trạng thái</th>
-              <td>
-                <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project?.status)}>
-                  {getOptionLabel(PROJECT_STATUS_OPTIONS, project?.status)}
-                </Tag>
-              </td>
-            </tr>
-          )}
-          <tr>
-            <th>Ngày bắt đầu</th>
-            <td>{project?.start_date ? dayjs(project.start_date).format('DD/MM/YYYY') : '—'}</td>
-            <th>Kết thúc dự kiến</th>
-            <td>
-              {project?.planned_end_date ? dayjs(project.planned_end_date).format('DD/MM/YYYY') : '—'}
-            </td>
-          </tr>
-          <tr>
-            <th>Còn lại</th>
-            <td style={{ color: daysRemainingColor(stats?.days_remaining) }}>
-              {stats?.days_remaining == null
-                ? '—'
-                : stats.days_remaining < 0
-                  ? `Quá ${Math.abs(stats.days_remaining)} ngày`
-                  : `${stats.days_remaining} ngày`}
-            </td>
-            <th>Quyền của bạn</th>
-            <td>{roleLabel(access)}</td>
-          </tr>
-          <tr>
-            <th>Quản lý dự án</th>
-            <td>{project?.project_manager_name || '—'}</td>
-            <th>Công trình</th>
-            <td>{project?.building_name || '—'}</td>
-          </tr>
-          <tr>
-            <th>Địa chỉ</th>
-            <td colSpan={3}>{project?.address || '—'}</td>
-          </tr>
-          <tr>
-            <th>Người liên hệ</th>
-            <td>{project?.contact_person || '—'}</td>
-            <th>Số điện thoại</th>
-            <td>{project?.contact_phone || '—'}</td>
-          </tr>
-          <tr>
-            <th>Chế độ lịch</th>
-            <td>{getOptionLabel(SCHEDULE_MODE_OPTIONS, project?.schedule_mode || 'manual')}</td>
-            <th>Phiên bản WBS</th>
-            <td>{project?.version ?? '—'}</td>
-          </tr>
-          <tr>
-            <th>Xuất báo cáo</th>
-            <td colSpan={3}>PDF / Excel — WBS + Gantt (tiêu đề trang)</td>
-          </tr>
-          <tr>
-            <th>Phạm vi</th>
-            <td colSpan={3}>{project?.work_scope || '—'}</td>
-          </tr>
-          <tr>
-            <th>Mô tả</th>
-            <td colSpan={3}>{project?.description || '—'}</td>
-          </tr>
-        </tbody>
-      </table>
-      )}
-
-      {workloadByUser.length > 0 && (
-        <>
-          <div className="project-overview-section-title">
-            {usesPersonDayWorkload
-              ? 'Khối lượng còn lại (ngày công theo lịch phân công)'
-              : 'Khối lượng công việc (chưa hoàn thành)'}
-          </div>
-          <table className="project-overview-meta-table">
-            <tbody>
-              {workloadByUser.map(({ user: u, count, unit }) => (
-                <tr key={u.id}>
-                  <th>{u.full_name || u.username}</th>
-                  <td colSpan={3}>
-                    {unit === 'person_days'
-                      ? `${count} ngày công còn lại (từ hôm nay)`
-                      : `${count} công việc đang mở`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      <Collapse
+        className="pov-collapse"
+        items={[
+          {
+            key: 'info',
+            label: 'Thông tin dự án',
+            children: <InfoTable project={project} />,
+          },
+          {
+            key: 'analytics',
+            label: 'Biểu đồ tiến độ theo thời gian & chỉ số nâng cao',
+            children: <ProjectAnalyticsPanel projectId={project.id} stats={stats} />,
+          },
+        ]}
+      />
     </div>
   )
 }

@@ -120,6 +120,46 @@ class OvertimePlanTests(TestCase):
         self.assertEqual(self._sent_to(WORKER_CHAT), [])
         self.assertEqual(self._sent_to(OTHER_CHAT), [])
 
+    def test_second_reminder_10_minutes_before_for_lead_only(self):
+        """2026-11-11: nhiều người quên sau tin 30 phút → 10 phút trước nhắc lần 2, chỉ người phụ trách, kèm nút."""
+        from app.services import telegram_overtime
+
+        self._save(self._cell(self.lead), self._cell(self.worker))
+        telegram_overtime.run_due_and_notify(_at(18, 30))
+        self.sent.clear()
+        telegram_overtime.run_due_and_notify(_at(18, 49))
+        self.assertEqual(self.sent, [])
+        telegram_overtime.run_due_and_notify(_at(18, 50))
+        telegram_overtime.run_due_and_notify(_at(18, 55))
+        last = [p for p in self._sent_to(LEAD_CHAT) if 'Sắp tới giờ tăng ca' in p['text']]
+        self.assertEqual(len(last), 1)
+        self.assertIn('còn 10 phút', last[0]['text'])
+        self.assertIn(f'ot:o:{self.task.id}:0', self._buttons(last[0]))
+        self.assertEqual(self._sent_to(WORKER_CHAT), [])
+
+    def test_approved_request_is_reminded_too(self):
+        """Phiếu «Yêu cầu tăng ca» (B3) đã duyệt cũng được nhắc 30 phút và 10 phút trước giờ bắt đầu."""
+        from app.services import ot_requests, telegram_overtime
+
+        ot_requests.request_ticket(
+            self.planner, source_type='construction', source_id=self.work.id, work_date=DAY,
+            member_ids=[self.lead.id], planned_start=_at(19), planned_end=_at(21), now=_at(9),
+        )
+        self.sent.clear()
+        telegram_overtime.run_due_and_notify(_at(18, 30))
+        self.assertEqual(len([p for p in self._sent_to(LEAD_CHAT) if 'Tăng ca' in p['text']]), 1)
+        telegram_overtime.run_due_and_notify(_at(18, 50))
+        self.assertEqual(len([p for p in self._sent_to(LEAD_CHAT) if 'Sắp tới giờ tăng ca' in p['text']]), 1)
+
+    def test_request_needs_planned_start_and_end(self):
+        from app.services import ot_requests
+
+        with self.assertRaisesMessage(ot.OvertimeError, 'giờ bắt đầu và giờ kết thúc'):
+            ot_requests.request_ticket(
+                self.planner, source_type='construction', source_id=self.work.id, work_date=DAY,
+                member_ids=[self.lead.id], planned_start=_at(19), planned_end=None, now=_at(9),
+            )
+
     def test_unknown_time_asked_at_business_end(self):
         """Tiêu chí 3: ô «?» → bot hỏi giờ lúc 17:00 kèm nút giờ nhanh; chọn giờ → chốt cho phiếu và ô."""
         from app.services import telegram_overtime

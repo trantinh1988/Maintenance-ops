@@ -54,8 +54,8 @@ export function getWarrantyProgress(startDate, endDate) {
 export function getWarrantyProgressColor(statusKey) {
   if (statusKey === 'expired') return '#ff4d4f'
   if (statusKey === 'expiring_soon') return '#fa8c16'
-  if (statusKey === 'in_warranty') return '#52c41a'
-  return '#d9d9d9'
+  if (statusKey === 'in_warranty') return 'var(--c-tx-52c41a)'
+  return 'var(--c-bg-d9d9d9)'
 }
 
 export function getWarrantyLabel(months) {

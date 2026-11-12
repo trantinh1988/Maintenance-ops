@@ -235,7 +235,7 @@ export function buildHistoryTaskColumns({
               title={isReturn ? 'Xuất phiếu trả' : 'Xuất phiếu mượn'}
               icon={
                 <PrinterOutlined
-                  style={{ color: isReturn ? '#389e0d' : '#1677ff', fontSize: 16 }}
+                  style={{ color: isReturn ? 'var(--c-tx-389e0d)' : '#1677ff', fontSize: 16 }}
                 />
               }
               onClick={() => onOpenSlip(r.slip_code, isReturn ? 'return' : 'borrow')}

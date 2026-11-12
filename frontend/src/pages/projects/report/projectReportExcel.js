@@ -116,7 +116,7 @@ const buildSummarySheet = (ws, encodeCell, data) => {
   )
   writeCell(ws, encodeCell, 2, 0, 'Ngày báo cáo', headerStyle())
   writeCell(ws, encodeCell, 2, 1, reportDate.format('DD/MM/YYYY'), dataStyle())
-  writeCell(ws, encodeCell, 3, 0, 'QL dự án', headerStyle())
+  writeCell(ws, encodeCell, 3, 0, 'Phụ trách dự án', headerStyle())
   writeCell(
     ws,
     encodeCell,

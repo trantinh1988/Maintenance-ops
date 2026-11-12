@@ -10,8 +10,10 @@ import {
   assignmentsFromStaffingDays,
 } from './staffingUtils'
 
-export const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
-export const COMPANY_HOTLINE = '028 6264 8569'
+// Tên / hotline / địa chỉ theo Cài đặt → Liên hệ (live binding — luôn là giá trị hiện tại)
+import { COMPANY_NAME, COMPANY_HOTLINE, companyContactLine } from '../../utils/companyInfo'
+
+export { COMPANY_NAME, COMPANY_HOTLINE, COMPANY_ADDRESS, companyContactLine } from '../../utils/companyInfo'
 
 export const escapeHtml = (value) =>
   String(value ?? '')
@@ -262,7 +264,7 @@ export const buildReportCsv = ({
 }) => {
   const lines = [
     csvEscape(COMPANY_NAME),
-    csvEscape(`Hotline: ${COMPANY_HOTLINE}`),
+    csvEscape(companyContactLine()),
     csvEscape(title),
     csvEscape(`Ngày xuất: ${exportDate}`),
     ...metaLines.map((line) => csvEscape(line)),
@@ -301,7 +303,7 @@ export const buildDetailCsv = ({
 }) => {
   const lines = [
     csvEscape(COMPANY_NAME),
-    csvEscape(`Hotline: ${COMPANY_HOTLINE}`),
+    csvEscape(companyContactLine()),
     csvEscape(title),
     csvEscape(`Ngày xuất: ${exportDate}`),
     '',

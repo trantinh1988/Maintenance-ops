@@ -202,3 +202,33 @@ class WatchFormatTests(TestCase):
 
         mixed = telegram_watch._format('repair', 1, events + [event('updated', [['Trạng thái', 'Hoàn thành', 'Đã trả']], 2, 'An')], row)
         self.assertIn('• ✏️ Trạng thái: Hoàn thành → Đã trả · An', mixed)
+
+    def test_status_values_are_vietnamese(self):
+        """Ảnh 2026-11-12: «Trạng thái: completed → in_progress» (Bảo trì không có choices, Sự cố nhãn tiếng Anh)."""
+        from types import SimpleNamespace
+
+        from app.models import Building, Incident, Organization
+
+        org = Organization.objects.create(name=f'Org {uuid4().hex[:6]}', code=f'O-{uuid4().hex[:6]}')
+        building = Building.objects.create(organization=org, name='Coopmart', code=f'CM-{uuid4().hex[:6]}',
+                                           building_type='building')
+        task = PersonnelTask.objects.create(work_type='maintenance', building=building,
+                                            execution_date=timezone.now(), status='completed')
+        TelegramWatchEvent.objects.all().delete()
+        task.status = 'in_progress'
+        task.save()
+        changes = TelegramWatchEvent.objects.get(source_type='maintenance').changes
+        self.assertEqual(changes, [['Trạng thái', 'Hoàn thành', 'Đang làm']])
+
+        from app.signals_telegram_watch import _fmt
+        self.assertEqual([_fmt(Incident(), 'status', code) for code in ('open', 'pending', 'in_progress', 'resolved')],
+                         ['Ghi nhận', 'Chờ thực hiện', 'Đang làm', 'Hoàn thành'])
+
+        # Sự kiện đã ghi bằng mã thô trước khi sửa → dịch lúc gửi tin
+        row = TelegramSettings(pk=1, app_base_url='https://baotri.example')
+        old = SimpleNamespace(event='updated', changes=[['Trạng thái', 'completed', 'pending'],
+                                                         ['Trạng thái', 'pending', 'in_progress']],
+                              actor_name='Hiếu', label='Coopmart — Camera — Đợt 2', created_at=timezone.now())
+        text = telegram_watch._format('maintenance', task.id, [old], row)
+        self.assertIn('Trạng thái: Hoàn thành → Chờ thực hiện → Đang làm', text)
+        self.assertNotRegex(text, r'completed|pending|in_progress')

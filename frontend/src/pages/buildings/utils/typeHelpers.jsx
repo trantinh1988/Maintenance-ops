@@ -38,7 +38,7 @@ export const getTypeColor = (type) => {
     case 'building':
       return NODE_TYPE_COLOR[type]
     default:
-      return '#666'
+      return 'var(--app-gray-666)'
   }
 }
 

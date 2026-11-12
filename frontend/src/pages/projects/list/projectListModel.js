@@ -51,3 +51,33 @@ export function progressTone(project) {
 }
 
 export const toneColor = (tone) => (TONE[tone] || TONE.neutral).color
+
+/**
+ * Chữ tình hình tiến độ dưới thanh tiến độ — cùng luật tab Tổng quan
+ * (backend project_overview._verdict: lệch quá 5 điểm = Chậm / Vượt).
+ * Trả { text, tone } hoặc null khi dự án đã xong / hủy.
+ */
+export function scheduleLabel(project) {
+  if (FINISHED.includes(project.status)) return null
+  const actual = project.overall_progress ?? 0
+  const planned = project.planned_progress ?? 0
+  if (actual >= 100) return { text: 'Đủ 100% — chờ nghiệm thu', tone: 'success' }
+  if (project.status === 'planning') return { text: 'Chưa triển khai', tone: 'neutral' }
+  const v = actual - planned
+  if (v < -5) return { text: `Chậm ${-v}% so với KH`, tone: v <= -15 ? 'danger' : 'warning' }
+  if (v > 5) return { text: `Vượt ${v}% so với KH`, tone: 'success' }
+  return { text: 'Đúng tiến độ', tone: 'info' }
+}
+
+const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
+
+/** Tên công trình chỉ hiện khi khác tên dự án */
+export const buildingSubtitle = (project) =>
+  project.building_name && norm(project.building_name) !== norm(project.name) ? project.building_name : null
+
+/** Nhãn "Thời gian": dòng ngày + dòng còn lại / tổng số ngày */
+export function dateRangeText(project, fmt) {
+  const s = project.start_date ? fmt(project.start_date) : '—'
+  const e = project.planned_end_date ? fmt(project.planned_end_date) : '—'
+  return `${s} → ${e}`
+}

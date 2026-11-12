@@ -218,8 +218,8 @@ const RoleFormModal = ({ open, editingRole, roles, onSave, onClose }) => {
       key={mod.key}
       style={{
         display: hidden ? 'none' : undefined,
-        background: '#fff',
-        border: '1px solid #f0f0f0',
+        background: 'var(--app-surface)',
+        border: '1px solid var(--app-border-split)',
         borderRadius: 6,
         padding: nested ? '8px 12px' : '10px 14px',
         marginLeft: nested ? 12 : 0,
@@ -294,8 +294,8 @@ const RoleFormModal = ({ open, editingRole, roles, onSave, onClose }) => {
             key={node.key}
             style={{
               display: visible ? undefined : 'none',
-              background: '#fff',
-              border: '1px solid #e6f4ff',
+              background: 'var(--app-surface)',
+              border: '1px solid var(--c-bd-e6f4ff)',
               borderRadius: 8,
               padding: '10px 12px',
               borderLeft: '3px solid #1677ff',
@@ -471,10 +471,10 @@ const RoleFormModal = ({ open, editingRole, roles, onSave, onClose }) => {
           <CheckboxGroup style={{ width: '100%', display: 'block' }}>
             <div
               style={{
-                border: '1px solid #e8e8e8',
+                border: '1px solid var(--app-border-light)',
                 borderRadius: 8,
                 padding: 12,
-                background: '#fafafa',
+                background: 'var(--app-fill-quaternary)',
                 maxHeight: 480,
                 overflowY: 'auto',
                 display: 'flex',

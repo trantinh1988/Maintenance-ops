@@ -236,7 +236,7 @@ const MobileConstructionWorkCard = ({
         )}
         {work.leader_name && (
           <div className="cw-mobile-card-meta-item">
-            <UserOutlined style={{ color: '#13c2c2' }} />
+            <UserOutlined style={{ color: 'var(--c-tx-13c2c2)' }} />
             <span className="cw-mobile-ellipsis">{work.leader_name}</span>
           </div>
         )}
@@ -370,7 +370,7 @@ const ConstructionWorkMobileList = ({
           <Card
             key={i}
             loading
-            style={{ borderRadius: 14, borderLeft: '5px solid #d9d9d9' }}
+            style={{ borderRadius: 14, borderLeft: '5px solid var(--app-border-strong)' }}
           />
         ))}
       </div>

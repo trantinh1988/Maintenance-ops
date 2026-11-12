@@ -23,8 +23,8 @@ const DispatchStatusBar = ({ items = [], activeKey = null, onItemClick }) => {
             tabIndex={clickable ? 0 : undefined}
             className={className}
             style={{
-              background: item.bg || '#fafafa',
-              borderColor: isActive ? item.color || '#1677ff' : item.borderColor || '#d9d9d9',
+              background: item.bg || 'var(--app-fill-quaternary)',
+              borderColor: isActive ? item.color || '#1677ff' : item.borderColor || 'var(--c-bg-d9d9d9)',
               boxShadow: isActive ? `0 0 0 1px ${item.color || '#1677ff'}` : undefined,
             }}
             onClick={clickable ? () => onItemClick(item.key) : undefined}
@@ -40,7 +40,7 @@ const DispatchStatusBar = ({ items = [], activeKey = null, onItemClick }) => {
             }
           >
             <div className="dispatch-status-label">{item.label}</div>
-            <div className="dispatch-status-value" style={{ color: item.color || '#262626' }}>
+            <div className="dispatch-status-value" style={{ color: item.color || 'var(--c-tx-262626)' }}>
               {item.value ?? 0}
             </div>
           </div>

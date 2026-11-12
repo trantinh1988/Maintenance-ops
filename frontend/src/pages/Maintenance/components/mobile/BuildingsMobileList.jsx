@@ -11,10 +11,10 @@ import { getMaintenanceScheduleStatus } from '../../utils'
 import MaintenanceMobileCard from './MaintenanceMobileCard'
 
 const STATUS_BORDER = {
-  active: '#52c41a',
+  active: 'var(--c-tx-52c41a)',
   expired: '#ff4d4f',
   renewed: '#1677ff',
-  inactive: '#bfbfbf',
+  inactive: 'var(--c-bg-bfbfbf)',
 }
 
 const BuildingsMobileList = ({
@@ -46,7 +46,7 @@ const BuildingsMobileList = ({
     <div className="mnt-m-card-list">
       {items.map((record) => {
         const status = getMaintenanceScheduleStatus(record, activeContractKeys)
-        const borderColor = STATUS_BORDER[status.key] || '#d9d9d9'
+        const borderColor = STATUS_BORDER[status.key] || 'var(--app-border-strong)'
         const selected = selectedRowKeys.includes(record.id)
         const cycleMonths = record.cycle_months
         const cycleFromMap =

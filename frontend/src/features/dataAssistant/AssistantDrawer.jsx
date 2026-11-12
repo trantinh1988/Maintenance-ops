@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Drawer, Input, Popconfirm, Spin, Tooltip, Typography } from 'antd'
-import { ArrowRightOutlined, PlusOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, UserOutlined } from '@ant-design/icons'
+import { ArrowUpOutlined, PlusOutlined, StopOutlined, UserOutlined } from '@ant-design/icons'
 import AnswerText from './AnswerText'
 import AssistantIcon from './AssistantIcon'
 import ResultTable from './ResultTable'
@@ -105,9 +105,6 @@ export default function AssistantDrawer({ open, onClose, isMobile, draftSeed }) 
           <span className="assistant-title-icon"><AssistantIcon /></span>
           <div className="assistant-title-text">
             <span className="assistant-title-name">Trợ lý tra cứu</span>
-            <span className="assistant-title-sub">
-              <SafetyCertificateOutlined /> Chỉ xem &amp; thống kê{status?.model ? ` · ${modelLabel(status.model)}` : ''}
-            </span>
           </div>
         </div>
       )}
@@ -151,31 +148,8 @@ export default function AssistantDrawer({ open, onClose, isMobile, draftSeed }) 
               <span className="assistant-intro-icon"><AssistantIcon /></span>
               <div>
                 <div className="assistant-intro-title">Xin chào! Bạn muốn tra cứu gì?</div>
-                <div className="assistant-intro-text">
-                  Hỏi bằng tiếng Việt về lịch công tác, bảo trì, sự cố, sửa chữa, dự án, hạng mục nhỏ.
-                  Trợ lý <b>chỉ xem và thống kê</b> — không thêm / sửa / xóa dữ liệu — và chỉ trả lời phần dữ liệu bạn có quyền xem.
-                </div>
               </div>
             </div>
-            {(status?.suggestions || []).length > 0 && (
-              <>
-                <div className="assistant-section-label">Gợi ý câu hỏi</div>
-                <div className="assistant-suggestions">
-                  {status.suggestions.map((question) => (
-                    <button
-                      key={question}
-                      type="button"
-                      className="assistant-suggestion"
-                      onClick={() => send(question)}
-                      disabled={Boolean(pending) || outOfQuestions}
-                    >
-                      <span>{question}</span>
-                      <ArrowRightOutlined />
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
           </div>
         )}
         {messages.map((message, index) => (
@@ -211,7 +185,7 @@ export default function AssistantDrawer({ open, onClose, isMobile, draftSeed }) 
             type="primary"
             shape="circle"
             size="large"
-            icon={<SendOutlined />}
+            icon={<ArrowUpOutlined />}
             onClick={() => send()}
             loading={Boolean(pending)}
             disabled={!draft.trim() || notReady || outOfQuestions}

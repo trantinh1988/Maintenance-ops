@@ -41,6 +41,10 @@ else
   echo "Backend chưa chạy — bỏ qua sync_migrations. Kiểm tra: compose ps"
 fi
 
+echo "=== Dọn rác Docker sau deploy (build cache > 72 giờ, image lơ lửng) ==="
+docker builder prune -af --filter "until=72h" >/dev/null 2>&1 || true
+docker image prune -f >/dev/null 2>&1 || true
+
 echo ""
 echo "=== Deploy VPS hoàn tất ==="
 compose ps

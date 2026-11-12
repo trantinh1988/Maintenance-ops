@@ -22,7 +22,7 @@ const DepartmentsMobileList = ({
         return (
           <MaintenanceMobileCard
             key={record.id}
-            borderColor={active ? '#52c41a' : '#bfbfbf'}
+            borderColor={active ? '#52c41a' : 'var(--c-bd-bfbfbf)'}
             actions={
               <>
                 {canEdit && (
@@ -63,7 +63,7 @@ const DepartmentsMobileList = ({
                 <Badge
                   count={count}
                   showZero
-                  style={{ backgroundColor: count > 0 ? '#52c41a' : '#d9d9d9' }}
+                  style={{ backgroundColor: count > 0 ? '#52c41a' : 'var(--c-bg-d9d9d9)' }}
                 />
               </span>
             </div>

@@ -302,6 +302,7 @@ const Assignments = () => {
   const [calendarWeek, setCalendarWeek] = useState(() => weekStartOf())
   const boardYearRangeRef = useRef(false)
   const [boardRounds, setBoardRounds] = useState([])
+  const boardCacheRef = useRef(null)
   const [filterVisible, setFilterVisible] = useState(false)
   const [sortState, setSortState] = useState({
     // Không chọn cột sort mặc định (bỏ mũi tên);
@@ -493,7 +494,6 @@ const Assignments = () => {
     const isStale = () => fetchId !== assignmentsFetchIdRef.current
 
     try {
-      setLoading(true)
       const params = buildPersonnelTaskListParams({
         filters,
         activeOperatingYear,
@@ -503,6 +503,17 @@ const Assignments = () => {
         pageSize,
       })
       const loadAll = scope === 'all' || (scope !== 'page' && isMaintenancePage && maintenanceView === 'board')
+      // Tab "Theo công trình": quay lại cùng bộ lọc thì hiện ngay bản đã tải, tải lại ở nền (không che Spin)
+      const { page: _p, page_size: _ps, ...cacheParams } = params
+      const boardCacheKey = loadAll ? JSON.stringify(cacheParams) : null
+      const cached = loadAll && boardCacheRef.current?.key === boardCacheKey ? boardCacheRef.current : null
+      if (cached && scope === 'all') {
+        setAssignments(cached.results)
+        setListTotal(cached.results.length)
+        setBoardRounds(cached.rounds)
+      } else {
+        setLoading(true)
+      }
       const { results, total } = loadAll
         ? await fetchAllPersonnelTasks(params)
         : await fetchPersonnelTasksPage(params)
@@ -512,6 +523,7 @@ const Assignments = () => {
       setAssignments(results)
       setListTotal(total)
       if (loadAll) setBoardRounds(results)
+      if (loadAll) boardCacheRef.current = { key: boardCacheKey, results, rounds: results }
       setLoading(false)
 
       if (loadAll) {
@@ -535,7 +547,10 @@ const Assignments = () => {
               buildingIds,
             )
             if (isStale()) return
-            if (rounds.results.length) setBoardRounds(rounds.results)
+            if (rounds.results.length) {
+              setBoardRounds(rounds.results)
+              boardCacheRef.current = { key: boardCacheKey, results, rounds: rounds.results }
+            }
           } catch {
             if (isStale()) return
           }

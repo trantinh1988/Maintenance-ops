@@ -104,7 +104,7 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--wq-tone);
-  background: color-mix(in srgb, var(--wq-tone) 10%, #fff);
+  background: color-mix(in srgb, var(--wq-tone) 10%, var(--app-surface));
   border-radius: 999px;
   padding: 0 8px;
   line-height: 20px;
@@ -171,7 +171,7 @@
   border: 1px solid var(--app-border);
   border-left: 3px solid;
   border-radius: 8px;
-  background: #fff;
+  background: var(--app-surface);
   padding-bottom: 8px;
 }
 

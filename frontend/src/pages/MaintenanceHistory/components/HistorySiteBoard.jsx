@@ -8,6 +8,7 @@ import {
   FieldTimeOutlined,
   MinusOutlined,
   PlayCircleFilled,
+  RightOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import { TONE } from '../../../theme'
@@ -22,6 +23,7 @@ import {
   shortHistoryDate,
 } from '../historyMatrixModel'
 // Cùng bố cục với "Theo công trình" của Điều phối bảo trì (msb-*): danh sách trái + ma trận phải
+import { MobileDetailBar, MobileSheet, MobileSystemCards, readScroll, restoreScroll } from '../../../components/siteBoard/SiteBoardMobile'
 import '../../assignments/components/maintenanceSiteBoard.css'
 import './historySiteBoard.css'
 
@@ -98,7 +100,7 @@ const HistoryPopover = ({ record, canDelete, onView, onDelete, onDone }) => {
   )
 }
 
-const SiteListItem = ({ building, selected, onSelect }) => (
+const SiteListItem = ({ building, selected, onSelect, mobile }) => (
   <li>
     <button
       type="button"
@@ -123,6 +125,7 @@ const SiteListItem = ({ building, selected, onSelect }) => (
         )}
         {building.last_date && <span className="msb-site-status">{`Gần nhất ${formatHistoryDate(building.last_date)}`}</span>}
       </span>
+      {mobile && <RightOutlined className="msb-site-chevron" />}
     </button>
   </li>
 )
@@ -140,8 +143,10 @@ const SiteDetail = ({
   onView,
   onDelete,
   onBack,
+  isMobile,
 }) => {
   const [openCell, setOpenCell] = useState(null)
+  const [sheetRecord, setSheetRecord] = useState(null)
   const matrix = useMemo(() => buildHistoryMatrix(records), [records])
   const summary = useMemo(() => historySummary(records), [records])
   const stats = [
@@ -150,6 +155,99 @@ const SiteDetail = ({
     ['early', 'Sớm', summary.early],
     ['in_progress', 'Đang làm', summary.in_progress],
   ].filter(([, , n]) => n > 0)
+
+  const contractSelect = contractPeriods.length > 0 && (
+    <Select
+      className="hsb-contract"
+      value={selectedContractKey || undefined}
+      onChange={onContractChange}
+      aria-label="Kỳ hợp đồng"
+      options={contractPeriods.map((period) => ({
+        value: period.key,
+        label: `HĐ ${period.label}${period.isCurrent ? ' (Hiện tại)' : ''}`,
+      }))}
+    />
+  )
+  const statChips = stats.length > 0 && (
+    <div className="hsb-stats">
+      {stats.map(([tone, label, n]) => (
+        <span key={tone} className="hsb-stat" style={toneStyle(tone)}>
+          <ToneIcon tone={tone} />
+          <strong>{n}</strong>
+          {label}
+        </span>
+      ))}
+    </div>
+  )
+
+  if (isMobile) {
+    return (
+      <section className="msb-detail" aria-label={`Lịch sử ${buildingName}`}>
+        <MobileDetailBar
+          title={buildingName}
+          subtitle={[zoneName, `${matrix.rows.length} hệ · ${summary.total} mốc`].filter(Boolean).join(' · ')}
+          onBack={onBack}
+        />
+        {contractSelect}
+        <Spin spinning={loading}>
+          {!records.length ? (
+            loading ? <div className="msb-empty" /> : (
+              <Empty className="msb-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />
+            )
+          ) : (
+            <div className="hsb-body">
+              {statChips}
+              <MobileSystemCards
+                matrix={matrix}
+                showEmpty
+                rowTone={(row) => (row.counts.late ? 'late' : null)}
+                rowMeta={(row) => (row.counts.late ? `${row.total} mốc · ${row.counts.late} trễ` : `${row.total} mốc`)}
+                renderChip={(record, col) => {
+                  const tone = historyTone(record)
+                  return (
+                    <button
+                      type="button"
+                      className={`sbm-chip is-${tone}`}
+                      style={toneStyle(tone)}
+                      onClick={() => setSheetRecord(record)}
+                    >
+                      <span className="sbm-chip-label">{col.label}</span>
+                      <span className="sbm-chip-date">
+                        <ToneIcon tone={tone} />
+                        {shortHistoryDate(record)}
+                        {tone === 'late' && Number(record.thoi_gian_tre) > 0 && (
+                          <span className="hsb-days">{`+${record.thoi_gian_tre}n`}</span>
+                        )}
+                      </span>
+                    </button>
+                  )
+                }}
+              />
+              <div className="msb-legend hsb-legend" aria-hidden="true">
+                {LEGEND.map(([tone, label]) => (
+                  <span key={tone}><i className="msb-dot" style={toneStyle(tone)} />{label}</span>
+                ))}
+              </div>
+              <p className="wqp-muted sbm-note">
+                So ngày làm với khung đợt chuẩn theo hợp đồng; "+5n" = trễ 5 ngày. Chạm một đợt để xem người làm và thao tác.
+              </p>
+            </div>
+          )}
+        </Spin>
+        <MobileSheet open={Boolean(sheetRecord)} onClose={() => setSheetRecord(null)}>
+          {sheetRecord && (
+            <HistoryPopover
+              record={sheetRecord}
+              canDelete={canDelete}
+              onView={onView}
+              onDelete={onDelete}
+              onDone={() => setSheetRecord(null)}
+            />
+          )}
+        </MobileSheet>
+      </section>
+    )
+  }
 
   return (
     <section className="msb-detail" aria-label={`Lịch sử ${buildingName}`}>
@@ -161,18 +259,7 @@ const SiteDetail = ({
           </span>
         </div>
         <Space wrap size={6}>
-          {contractPeriods.length > 0 && (
-            <Select
-              className="hsb-contract"
-              value={selectedContractKey || undefined}
-              onChange={onContractChange}
-              aria-label="Kỳ hợp đồng"
-              options={contractPeriods.map((period) => ({
-                value: period.key,
-                label: `HĐ ${period.label}${period.isCurrent ? ' (Hiện tại)' : ''}`,
-              }))}
-            />
-          )}
+          {contractSelect}
           <Button icon={<AppstoreOutlined />} onClick={onBack}>Tổng quan</Button>
         </Space>
       </div>
@@ -184,17 +271,7 @@ const SiteDetail = ({
           )
         ) : (
           <div className="hsb-body">
-            {stats.length > 0 && (
-              <div className="hsb-stats">
-                {stats.map(([tone, label, n]) => (
-                  <span key={tone} className="hsb-stat" style={toneStyle(tone)}>
-                    <ToneIcon tone={tone} />
-                    <strong>{n}</strong>
-                    {label}
-                  </span>
-                ))}
-              </div>
-            )}
+            {statChips}
             <div className="msb-matrix-scroll">
               <table className="msb-matrix">
                 <thead>
@@ -308,12 +385,56 @@ const HistorySiteBoard = ({
     ))
   }, [list, keyword, scope, selectedId])
 
+  // Mobile: màn danh sách ↔ màn chi tiết (công trình đang chọn hoặc Tổng quan năm)
+  const [mobileOverview, setMobileOverview] = useState(false)
+  const mobileDetail = isMobile && (selectedId != null || mobileOverview)
+  const listScrollRef = useRef(0)
+  const prevDetailRef = useRef(mobileDetail)
+
   useEffect(() => {
-    if (isMobile && selectedId != null) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [isMobile, selectedId])
+    const changed = prevDetailRef.current !== mobileDetail
+    prevDetailRef.current = mobileDetail
+    if (!isMobile || !changed) return
+    if (mobileDetail) detailRef.current?.scrollIntoView({ block: 'start' })
+    else restoreScroll(detailRef.current, listScrollRef.current)
+  }, [isMobile, mobileDetail])
+
+  const rememberScroll = () => {
+    if (isMobile && !mobileDetail) listScrollRef.current = readScroll(detailRef.current)
+  }
+  const openSite = (id) => {
+    rememberScroll()
+    onSelect(id)
+  }
+  const openOverview = () => {
+    if (isMobile) {
+      rememberScroll()
+      setMobileOverview(true)
+    }
+    onSelect(null)
+  }
+  const backToList = () => {
+    setMobileOverview(false)
+    onSelect(null)
+  }
+
+  if (mobileDetail) {
+    return (
+      <div ref={detailRef} className="msb hsb is-mobile">
+        {selectedId != null ? (
+          <SiteDetail key={selectedId} {...detail} isMobile onBack={backToList} />
+        ) : (
+          <>
+            <MobileDetailBar title={`Tổng quan năm ${year}`} onBack={backToList} />
+            {overview}
+          </>
+        )}
+      </div>
+    )
+  }
 
   return (
-    <div className="msb hsb">
+    <div ref={detailRef} className={`msb hsb${isMobile ? ' is-mobile' : ''}`}>
       <aside className="msb-list" aria-label="Danh sách công trình">
         <div className="msb-list-tools">
           <div className="hsb-list-row">
@@ -345,11 +466,12 @@ const HistorySiteBoard = ({
         </div>
         <button
           type="button"
-          className={`msb-site hsb-overview-item${selectedId == null ? ' is-selected' : ''}`}
-          onClick={() => onSelect(null)}
+          className={`msb-site hsb-overview-item${!isMobile && selectedId == null ? ' is-selected' : ''}`}
+          onClick={openOverview}
         >
           <AppstoreOutlined />
           <span className="msb-site-name">{`Tổng quan năm ${year}`}</span>
+          {isMobile && <RightOutlined className="msb-site-chevron" />}
         </button>
         {listLoading && !list.length ? (
           <div className="msb-empty"><Spin /></div>
@@ -359,8 +481,9 @@ const HistorySiteBoard = ({
               <SiteListItem
                 key={building.building_id}
                 building={building}
-                selected={selectedId === building.building_id}
-                onSelect={() => onSelect(building.building_id)}
+                selected={!isMobile && selectedId === building.building_id}
+                onSelect={() => openSite(building.building_id)}
+                mobile={isMobile}
               />
             ))}
           </ul>
@@ -372,9 +495,11 @@ const HistorySiteBoard = ({
         )}
       </aside>
 
-      <div ref={detailRef} className="msb-detail-wrap">
-        {selectedId == null ? overview : <SiteDetail key={selectedId} {...detail} onBack={() => onSelect(null)} />}
-      </div>
+      {!isMobile && (
+        <div className="msb-detail-wrap">
+          {selectedId == null ? overview : <SiteDetail key={selectedId} {...detail} onBack={() => onSelect(null)} />}
+        </div>
+      )}
     </div>
   )
 }

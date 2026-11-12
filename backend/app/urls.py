@@ -76,6 +76,11 @@ from .pdf_convert_views import (
     PdfConvertView,
 )
 from .system_settings_views import GeminiCheckView, SystemSettingsView
+from .company_views import PublicCompanyLogoView, PublicCompanyView, SystemCompanyLogoView, SystemCompanyView
+from .login_theme_views import (
+    PublicLoginThemeImageView, PublicLoginThemeView, SystemLoginThemeCreateView, SystemLoginThemeDetailView,
+    SystemLoginThemeImageView, SystemLoginThemeView,
+)
 from .assistant_views import (
     AssistantAskView,
     AssistantConversationView,
@@ -363,6 +368,16 @@ urlpatterns = [
     path('telegram/webhook/', TelegramWebhookView.as_view(), name='telegram-webhook'),
     path('system/settings/', SystemSettingsView.as_view(), name='system-settings'),
     path('system/settings/gemini-check/', GeminiCheckView.as_view(), name='system-settings-gemini-check'),
+    path('system/company/', SystemCompanyView.as_view(), name='system-company'),
+    path('system/company/logo/', SystemCompanyLogoView.as_view(), name='system-company-logo'),
+    path('public/company/', PublicCompanyView.as_view(), name='public-company'),
+    path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),
+    path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),
+    path('public/login-theme/image/<str:key>/', PublicLoginThemeImageView.as_view(), name='public-login-theme-image'),
+    path('system/login-theme/', SystemLoginThemeView.as_view(), name='system-login-theme'),
+    path('system/login-theme/themes/', SystemLoginThemeCreateView.as_view(), name='system-login-theme-create'),
+    path('system/login-theme/themes/<str:key>/', SystemLoginThemeDetailView.as_view(), name='system-login-theme-detail'),
+    path('system/login-theme/themes/<str:key>/image/', SystemLoginThemeImageView.as_view(), name='system-login-theme-image'),
     path('assistant/status/', AssistantStatusView.as_view(), name='assistant-status'),
     path('assistant/ask/', AssistantAskView.as_view(), name='assistant-ask'),
     path('assistant/jobs/<str:job_id>/', AssistantJobView.as_view(), name='assistant-job'),

@@ -56,6 +56,99 @@ body {
   --app-ot: #531dab;
   --app-ot-soft: #f9f0ff;
   --app-ot-mid: #efdbff;
+
+  /* Thang màu chung — giá trị Sáng đúng bằng mã màu cũ trong các file CSS (đổi sang biến để có chế độ Tối) */
+  --app-elevated: #ffffff;
+  --app-border-strong: #d9d9d9;
+  --app-border-split: #f0f0f0;
+  --app-border-light: #e8e8e8;
+  --app-border-slate: #e2e8f0;
+  --app-fill: #f5f5f5;
+  --app-fill-secondary: #f0f0f0;
+  --app-fill-quaternary: #fafafa;
+  --app-fill-soft: #f8fafc;
+  --app-text-strong: #0f172a;
+  --app-text-slate: #475569;
+  --app-text-88: rgba(0, 0, 0, 0.88);
+  --app-text-65: rgba(0, 0, 0, 0.65);
+  --app-text-55: rgba(0, 0, 0, 0.55);
+  --app-text-45: rgba(0, 0, 0, 0.45);
+  --app-gray-8: #595959;
+  --app-gray-7: #8c8c8c;
+  --app-gray-666: #666;
+
+  /* Tông theo ý nghĩa (theme/index.js TONE đọc các biến này) */
+  --app-tone-neutral: #64748b;
+  --app-tone-neutral-bg: #f1f5f9;
+  --app-tone-info: #1677ff;
+  --app-tone-info-bg: #e6f4ff;
+  --app-tone-success: #389e0d;
+  --app-tone-success-bg: #f6ffed;
+  --app-tone-warning: #d46b08;
+  --app-tone-warning-bg: #fff7e6;
+  --app-tone-danger: #cf1322;
+  --app-tone-danger-bg: #fff1f0;
+  --app-tone-accent: #531dab;
+  --app-tone-accent-bg: #f9f0ff;
+}
+
+/* ==================== CHẾ ĐỘ TỐI (utils/themeMode.js đặt data-theme) ====================
+ * Chỉ áp lên màn hình — bản in luôn dùng màu Sáng. Giá trị khớp BRAND_DARK trong theme/index.js.
+ */
+@media screen {
+  :root[data-theme='dark'] {
+    --app-primary-soft: #15233b;
+    --app-navy: #0b1220;
+    --app-navy-deep: #070c16;
+    --app-navy-item: #16223a;
+    --app-bg-layout: #0f1217;
+    --app-surface: #171b22;
+    --app-elevated: #1f242d;
+    --app-border: #2b313b;
+    --app-text: #e3e6ea;
+    --app-text-secondary: #98a2b3;
+    --app-success: #49aa19;
+    --app-warning: #d89614;
+    --app-danger: #dc4446;
+    --app-danger-soft: #2a1215;
+    --app-danger-soft-hover: #3a1a1d;
+    --app-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --app-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
+    --app-ot: #ab7ae0;
+    --app-ot-soft: #1f1531;
+    --app-ot-mid: #301c4d;
+
+    --app-border-strong: #3a414d;
+    --app-border-split: #252a33;
+    --app-border-light: #2b313b;
+    --app-border-slate: #2b313b;
+    --app-fill: #1f242d;
+    --app-fill-secondary: #232832;
+    --app-fill-quaternary: #1a1e25;
+    --app-fill-soft: #1a1e25;
+    --app-text-strong: #eef0f3;
+    --app-text-slate: #aab4c3;
+    --app-text-88: rgba(255, 255, 255, 0.88);
+    --app-text-65: rgba(255, 255, 255, 0.65);
+    --app-text-55: rgba(255, 255, 255, 0.55);
+    --app-text-45: rgba(255, 255, 255, 0.45);
+    --app-gray-8: #b3b8c2;
+    --app-gray-7: #8f96a3;
+    --app-gray-666: #a6adb8;
+
+    --app-tone-neutral: #98a2b3;
+    --app-tone-neutral-bg: #232832;
+    --app-tone-info: #4096ff;
+    --app-tone-info-bg: #111d2c;
+    --app-tone-success: #6abe39;
+    --app-tone-success-bg: #162312;
+    --app-tone-warning: #e89a3c;
+    --app-tone-warning-bg: #2b1d11;
+    --app-tone-danger: #e8686a;
+    --app-tone-danger-bg: #2a1215;
+    --app-tone-accent: #ab7ae0;
+    --app-tone-accent-bg: #1a1325;
+  }
 }
 
 /* ==================== RESPONSIVE VARIABLES (1366 / 1920 / 2K / 4K) ==================== */
@@ -249,7 +342,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #c5cdd8;
+  background: var(--c-bg-c5cdd8);
   border-radius: 8px;
   border: 2px solid transparent;
   background-clip: padding-box;
@@ -280,7 +373,7 @@ body {
   width: 0;
   height: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.5);
+  background: var(--c-bg-rgba-255-255-255-0-5);
   transform: translate(-50%, -50%);
   transition: width 0.6s, height 0.6s;
 }
@@ -322,9 +415,9 @@ body {
 .skeleton {
   background: linear-gradient(
     90deg,
-    #f0f0f0 25%,
-    #e0e0e0 50%,
-    #f0f0f0 75%
+    var(--app-fill-secondary) 25%,
+    var(--c-bg-e0e0e0) 50%,
+    var(--app-fill-secondary) 75%
   );
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
@@ -603,21 +696,21 @@ body {
 }
 
 .warranty-row-expired > td {
-  background: linear-gradient(90deg, #fff1f0 0%, #fff 100%) !important;
+  background: linear-gradient(90deg, var(--app-tone-danger-bg) 0%, var(--app-surface) 100%) !important;
 }
 
 .warranty-row-expired:hover > td {
-  background: #ffece8 !important;
+  background: var(--c-bg-ffece8) !important;
 }
 
 .warranty-row-expiring > td {
-  background: linear-gradient(90deg, #fff7e6 0%, #fffbe6 50%, #fff 100%) !important;
+  background: linear-gradient(90deg, var(--app-tone-warning-bg) 0%, var(--c-bg-fffbe6) 50%, var(--app-surface) 100%) !important;
   border-left: 4px solid #fa8c16 !important;
   box-shadow: inset 0 0 0 1px rgba(250, 140, 22, 0.15);
 }
 
 .warranty-row-expiring:hover > td {
-  background: #ffe7ba !important;
+  background: var(--c-bg-ffe7ba) !important;
 }
 
 .warranty-name-highlight {
@@ -625,21 +718,21 @@ body {
 }
 
 .warranty-row-expired .warranty-name-highlight {
-  color: #cf1322;
+  color: var(--c-tx-cf1322);
 }
 
 .warranty-row-expiring .warranty-name-highlight {
-  color: #d46b08;
+  color: var(--c-tx-d46b08);
 }
 
 .warranty-status-tag--expiring_soon {
   font-weight: 600;
-  border: 1px solid #ffd591;
+  border: 1px solid var(--c-bd-ffd591);
 }
 
 .warranty-status-tag--expired {
   font-weight: 600;
-  border: 1px solid #ffa39e;
+  border: 1px solid var(--c-bd-ffa39e);
 }
 
 @keyframes warranty-progress-pulse {
@@ -925,9 +1018,9 @@ body {
 }
 
 .equipment-page-tabs .equipment-tab-btn-category {
-  background: #fff;
-  color: rgba(0, 0, 0, 0.88);
-  border-color: #d9d9d9;
+  background: var(--app-surface);
+  color: var(--app-text-88);
+  border-color: var(--app-border-strong);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
@@ -945,9 +1038,9 @@ body {
 }
 
 .equipment-page-tabs .equipment-tab-btn-system {
-  background: #fff;
-  color: rgba(0, 0, 0, 0.88);
-  border-color: #d9d9d9;
+  background: var(--app-surface);
+  color: var(--app-text-88);
+  border-color: var(--app-border-strong);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
@@ -969,9 +1062,9 @@ body {
 .warranty-page-tabs .equipment-tab-btn-filter,
 .page-pill-toolbar .page-pill-btn-filter,
 .page-pill-toolbar .equipment-tab-btn-filter {
-  background: #fff !important;
-  color: rgba(0, 0, 0, 0.88) !important;
-  border-color: #d9d9d9 !important;
+  background: var(--app-surface) !important;
+  color: var(--app-text-88) !important;
+  border-color: var(--app-border-strong) !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
 }
 
@@ -981,7 +1074,7 @@ body {
 .page-pill-toolbar .page-pill-btn-filter:hover,
 .page-pill-toolbar .equipment-tab-btn-filter:hover {
   border-color: #13c2c2 !important;
-  color: #13c2c2 !important;
+  color: var(--c-tx-13c2c2) !important;
   box-shadow: 0 4px 12px rgba(19, 194, 194, 0.18) !important;
 }
 
@@ -991,7 +1084,7 @@ body {
 .page-pill-toolbar .page-pill-btn-filter-active,
 .page-pill-toolbar .equipment-tab-btn-filter-active {
   background: linear-gradient(135deg, rgba(19, 194, 194, 0.14) 0%, rgba(54, 207, 201, 0.1) 100%) !important;
-  color: #13c2c2 !important;
+  color: var(--c-tx-13c2c2) !important;
   border-color: #13c2c2 !important;
   box-shadow: 0 4px 12px rgba(19, 194, 194, 0.22) !important;
 }
@@ -1000,9 +1093,9 @@ body {
 .maintenance-history-page-tabs .page-pill-btn-reload,
 .warranty-page-tabs .page-pill-btn-reload,
 .page-pill-btn.page-pill-btn-reload {
-  background: #fff !important;
-  color: rgba(0, 0, 0, 0.88) !important;
-  border-color: #d9d9d9 !important;
+  background: var(--app-surface) !important;
+  color: var(--app-text-88) !important;
+  border-color: var(--app-border-strong) !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
 }
 
@@ -1016,14 +1109,14 @@ body {
 }
 
 .page-pill-toolbar .page-pill-btn-danger {
-  background: #fff !important;
+  background: var(--app-surface) !important;
   color: #ff4d4f !important;
-  border-color: #ffccc7 !important;
+  border-color: var(--c-bd-ffccc7) !important;
   box-shadow: 0 2px 6px rgba(255, 77, 79, 0.12) !important;
 }
 
 .page-pill-toolbar .page-pill-btn-danger:hover {
-  background: #fff1f0 !important;
+  background: var(--app-tone-danger-bg) !important;
   border-color: #ff4d4f !important;
   box-shadow: 0 4px 12px rgba(255, 77, 79, 0.2) !important;
 }
@@ -1096,9 +1189,9 @@ body {
 
 .page-pill-toolbar .page-pill-btn-export,
 .page-pill-btn.page-pill-btn-export {
-  background: #fff !important;
-  color: rgba(0, 0, 0, 0.88) !important;
-  border-color: #d9d9d9 !important;
+  background: var(--app-surface) !important;
+  color: var(--app-text-88) !important;
+  border-color: var(--app-border-strong) !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
 }
 
@@ -1124,21 +1217,21 @@ body {
 }
 
 .equipment-page-tabs .equipment-tab-btn-filter {
-  background: #fff;
-  color: rgba(0, 0, 0, 0.88);
-  border-color: #d9d9d9;
+  background: var(--app-surface);
+  color: var(--app-text-88);
+  border-color: var(--app-border-strong);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
 .equipment-page-tabs .equipment-tab-btn-filter:hover {
   border-color: #13c2c2;
-  color: #13c2c2;
+  color: var(--c-tx-13c2c2);
   box-shadow: 0 4px 12px rgba(19, 194, 194, 0.18);
 }
 
 .equipment-page-tabs .equipment-tab-btn-filter-active {
   background: linear-gradient(135deg, rgba(19, 194, 194, 0.14) 0%, rgba(54, 207, 201, 0.1) 100%);
-  color: #13c2c2 !important;
+  color: var(--c-tx-13c2c2) !important;
   border-color: #13c2c2;
   box-shadow: 0 4px 12px rgba(19, 194, 194, 0.22);
 }
@@ -1198,20 +1291,20 @@ body {
 .equipment-filter-panel {
   padding: 14px 16px;
   border-radius: 12px;
-  background: #f5f5f5;
-  border: 1px solid #f0f0f0;
+  background: var(--app-fill);
+  border: 1px solid var(--app-border-split);
 }
 
 .equipment-filter-group + .equipment-filter-group {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid #e8e8e8;
+  border-top: 1px solid var(--app-border-light);
 }
 
 .equipment-filter-group__title {
   font-size: 12px;
   font-weight: 600;
-  color: rgba(0, 0, 0, 0.55);
+  color: var(--app-text-55);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   margin-bottom: 8px;
@@ -1220,7 +1313,7 @@ body {
 .equipment-filter-label {
   display: block;
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.65);
+  color: var(--app-text-65);
   margin-bottom: 4px;
 }
 
@@ -1246,13 +1339,13 @@ body {
   gap: 2px;
   min-width: 108px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--stat-color, #1677ff) 35%, #d9d9d9);
+  border: 1px solid color-mix(in srgb, var(--stat-color, #1677ff) 35%, var(--app-border-strong));
   border-top: 3px solid var(--stat-color, #1677ff);
   border-radius: 10px;
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--stat-color, #1677ff) 12%, #fff) 0%,
-    #fff 100%
+    color-mix(in srgb, var(--stat-color, #1677ff) 12%, var(--app-surface)) 0%,
+    var(--app-surface) 100%
   );
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
   cursor: pointer;
@@ -1276,7 +1369,7 @@ body {
 
 .equipment-stats-chip__label {
   font-size: 11px;
-  color: rgba(0, 0, 0, 0.65);
+  color: var(--app-text-65);
   max-width: 140px;
   white-space: nowrap;
   overflow: hidden;
@@ -1287,11 +1380,11 @@ body {
   display: flex;
   gap: 8px;
   font-size: 10px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--app-text-45);
 }
 
 .equipment-stats-chip__meta .is-active {
-  color: #52c41a;
+  color: var(--c-tx-52c41a);
 }
 
 .equipment-stats-chip__meta .is-error {
@@ -1315,7 +1408,7 @@ body {
 }
 
 .maintenance-page-tabs .maintenance-tab-btn-plan {
-  --pill-tab-accent: #52c41a;
+  --pill-tab-accent: var(--c-tx-52c41a);
 }
 
 .maintenance-page-tabs .maintenance-tab-btn-due {
@@ -1335,9 +1428,9 @@ body {
 .maintenance-page-tabs .maintenance-tab-btn-due,
 .maintenance-page-tabs .maintenance-tab-btn-overdue,
 .maintenance-page-tabs .maintenance-tab-btn-cycles {
-  background: #fff;
-  color: rgba(0, 0, 0, 0.88);
-  border-color: #d9d9d9;
+  background: var(--app-surface);
+  color: var(--app-text-88);
+  border-color: var(--app-border-strong);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
@@ -1385,9 +1478,9 @@ body {
 .maintenance-history-page-tabs .maintenance-history-tab-btn-main,
 .warranty-page-tabs .warranty-tab-btn-main {
   --pill-tab-accent: #1677ff;
-  background: #fff;
-  color: rgba(0, 0, 0, 0.88);
-  border-color: #d9d9d9;
+  background: var(--app-surface);
+  color: var(--app-text-88);
+  border-color: var(--app-border-strong);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
@@ -1432,7 +1525,7 @@ body {
 }
 
 .users-page-tabs .users-tab-btn-login-history {
-  --pill-tab-accent: #13c2c2;
+  --pill-tab-accent: var(--c-tx-13c2c2);
 }
 
 .users-page-tabs .users-tab-btn-roles {
@@ -1443,9 +1536,9 @@ body {
 .users-page-tabs .users-tab-btn-login-history,
 .users-page-tabs .users-tab-btn-roles,
 .reports-page-tabs .reports-tab-btn-main {
-  background: #fff;
-  color: rgba(0, 0, 0, 0.88);
-  border-color: #d9d9d9;
+  background: var(--app-surface);
+  color: var(--app-text-88);
+  border-color: var(--app-border-strong);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
@@ -1486,7 +1579,7 @@ body {
 
 .equipment-tabs .equipment-tab-bar-btn:not(.equipment-tab-add-btn) {
   background: transparent !important;
-  color: rgba(0, 0, 0, 0.88) !important;
+  color: var(--app-text-88) !important;
 }
 
 .equipment-tabs .equipment-tab-bar-btn:not(.equipment-tab-add-btn):hover {
@@ -2007,8 +2100,8 @@ body {
 
 .dispatch-modern-actionbar {
   border-radius: 14px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fcff 100%);
-  border: 1px solid #dce9f2;
+  background: linear-gradient(180deg, var(--app-surface) 0%, var(--c-bg-f8fcff) 100%);
+  border: 1px solid var(--c-bd-dce9f2);
   padding: 10px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 8px 20px rgba(8, 73, 102, 0.06);
 }
@@ -2020,28 +2113,28 @@ body {
 .dispatch-modern-year-label {
   font-size: 12px;
   font-weight: 600;
-  color: #3b5568;
+  color: var(--c-tx-3b5568);
   white-space: nowrap;
 }
 
 .dispatch-modern-year-select .ant-select-selector {
   border-radius: 10px !important;
-  border-color: #b7d1df !important;
-  background: #f5fbff !important;
+  border-color: var(--c-bd-b7d1df) !important;
+  background: var(--c-bg-f5fbff) !important;
 }
 
 .dispatch-modern-btn {
   border-radius: 10px !important;
-  border-color: #bfd8e5 !important;
-  background: #ffffff !important;
-  color: #224457 !important;
+  border-color: var(--c-bd-bfd8e5) !important;
+  background: var(--app-surface) !important;
+  color: var(--c-tx-224457) !important;
   box-shadow: 0 2px 8px rgba(19, 74, 102, 0.08) !important;
 }
 
 .dispatch-modern-btn:hover {
   border-color: #7fb1c9 !important;
-  color: #0f4d6b !important;
-  background: #f4fbff !important;
+  color: var(--c-tx-0f4d6b) !important;
+  background: var(--c-bg-f4fbff) !important;
 }
 
 .dispatch-modern-btn.dispatch-modern-btn-primary,
@@ -2057,20 +2150,20 @@ body {
 }
 
 .dispatch-modern-btn.dispatch-modern-btn-active {
-  background: #e9f6ff !important;
+  background: var(--c-bg-e9f6ff) !important;
   border-color: #7bb7d4 !important;
-  color: #0f5877 !important;
+  color: var(--c-tx-0f5877) !important;
 }
 
 .dispatch-modern-btn.dispatch-modern-btn-export {
-  background: #fbfdff !important;
+  background: var(--c-bg-fbfdff) !important;
 }
 
 .dispatch-filter-card {
   margin-top: 8px;
   border-radius: 14px !important;
-  border: 1px solid #dce9f2 !important;
-  background: linear-gradient(180deg, #fcfeff 0%, #f6faff 100%) !important;
+  border: 1px solid var(--c-bd-dce9f2) !important;
+  background: linear-gradient(180deg, var(--c-bg-fcfeff) 0%, var(--c-bg-f6faff) 100%) !important;
 }
 
 .dispatch-filter-field {
@@ -2082,7 +2175,7 @@ body {
 .dispatch-filter-label {
   font-size: 11px;
   font-weight: 700;
-  color: #3c5d73;
+  color: var(--c-tx-3c5d73);
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
@@ -2090,8 +2183,8 @@ body {
 .dispatch-filter-card .ant-select-selector,
 .dispatch-filter-card .ant-picker {
   border-radius: 10px !important;
-  border-color: #c6dbe7 !important;
-  background: #fff !important;
+  border-color: var(--c-bd-c6dbe7) !important;
+  background: var(--app-surface) !important;
 }
 
 .dispatch-filter-card .ant-select-selector:hover,
@@ -2105,8 +2198,8 @@ body {
 
 .dispatch-filter-reset-btn {
   border-radius: 10px !important;
-  border-color: #c5d9e7 !important;
-  background: #fff !important;
+  border-color: var(--c-bd-c5d9e7) !important;
+  background: var(--app-surface) !important;
 }
 
 .dispatch-table-shell {
@@ -2127,7 +2220,7 @@ body {
 
 .dispatch-table-title {
   margin: 0;
-  color: #16374c;
+  color: var(--c-tx-16374c);
   font-size: 18px;
   font-weight: 800;
   letter-spacing: 0.01em;
@@ -2135,7 +2228,7 @@ body {
 
 .dispatch-table-subtitle {
   margin: 4px 0 0;
-  color: #58778c;
+  color: var(--c-tx-58778c);
   font-size: 13px;
 }
 
@@ -2148,9 +2241,9 @@ body {
   align-items: center;
   border-radius: 999px;
   padding: 6px 12px;
-  background: linear-gradient(135deg, #edf8ff 0%, #e7fff7 100%);
-  border: 1px solid #c0dfee;
-  color: #1f556f;
+  background: linear-gradient(135deg, var(--c-bg-edf8ff) 0%, var(--c-bg-e7fff7) 100%);
+  border: 1px solid var(--c-bd-c0dfee);
+  color: var(--c-tx-1f556f);
   font-size: 12px;
   font-weight: 700;
 }
@@ -2165,8 +2258,8 @@ body {
   padding: 8px;
   margin-bottom: 10px;
   border-radius: 12px;
-  border: 1px solid #d6e7f2;
-  background: rgba(252, 254, 255, 0.92);
+  border: 1px solid var(--c-bd-d6e7f2);
+  background: var(--c-bg-rgba-252-254-255-0-92);
   backdrop-filter: blur(4px);
 }
 
@@ -2175,19 +2268,19 @@ body {
   align-items: center;
   gap: 8px;
   border-radius: 999px;
-  border: 1px solid #c8deeb;
-  background: #fff;
+  border: 1px solid var(--c-bd-c8deeb);
+  background: var(--app-surface);
   padding: 4px 10px;
 }
 
 .dispatch-table-summary-label {
-  color: #577286;
+  color: var(--c-tx-577286);
   font-size: 12px;
   font-weight: 600;
 }
 
 .dispatch-table-summary-value {
-  color: #143f57;
+  color: var(--c-tx-143f57);
   font-size: 13px;
   font-weight: 800;
 }
@@ -2205,7 +2298,7 @@ body {
 }
 
 .dispatch-table-empty-title {
-  color: #365b71;
+  color: var(--c-tx-365b71);
   font-size: 14px;
   font-weight: 700;
 }
@@ -2221,38 +2314,38 @@ body {
 }
 
 .dispatch-modern-table .ant-table-container {
-  border: 1px solid #dbe9f2;
+  border: 1px solid var(--c-bd-dbe9f2);
   border-radius: 12px;
 }
 
 .dispatch-modern-table .ant-table-thead > tr > th {
-  background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
-  color: #1e4b63 !important;
+  background: linear-gradient(180deg, var(--c-bg-eef6fb) 0%, var(--c-bg-e6f1f8) 100%) !important;
+  color: var(--c-tx-1e4b63) !important;
   font-weight: 700 !important;
-  border-bottom: 1px solid #c9dde9 !important;
+  border-bottom: 1px solid var(--c-bd-c9dde9) !important;
 }
 
 .dispatch-modern-table .ant-table-tbody > tr > td {
-  border-bottom: 1px solid #e6eff5 !important;
+  border-bottom: 1px solid var(--c-bd-e6eff5) !important;
   transition: background-color 0.2s ease;
 }
 
 .dispatch-modern-table .ant-table-tbody > tr:nth-child(even) > td {
-  background: #fbfdff;
+  background: var(--c-bg-fbfdff);
 }
 
 .dispatch-modern-table .ant-table-tbody > tr:nth-child(odd) > td {
-  background: #ffffff;
+  background: var(--app-surface);
 }
 
 .dispatch-modern-table .ant-table-tbody > tr:hover > td {
-  background: #f0f9ff !important;
+  background: var(--c-bg-f0f9ff) !important;
 }
 
 .dispatch-modern-table .ant-table-cell-fix-right,
 .dispatch-modern-table .ant-table-cell-fix-right-first,
 .dispatch-modern-table .ant-table-cell-fix-right-last {
-  background: #f7fbff !important;
+  background: var(--c-bg-f7fbff) !important;
 }
 
 .dispatch-modern-table .ant-table-cell-fix-right-first::after,
@@ -2285,7 +2378,7 @@ body {
 }
 
 .dispatch-status-card {
-  border: 1px solid #d9d9d9;
+  border: 1px solid var(--app-border-strong);
   border-radius: 12px;
   padding: 14px 16px;
   min-width: 0;
@@ -2313,7 +2406,7 @@ body {
 
 .dispatch-status-label {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.55);
+  color: var(--app-text-55);
   margin-bottom: 4px;
 }
 
@@ -2396,8 +2489,9 @@ body {
 .login-page-logo {
   display: block;
   margin: 0 auto;
-  max-width: 150px;
-  max-height: 76px;
+  /* Cỡ theo Cài đặt → Liên hệ (--login-logo-h, mặc định 76px); rộng tối đa = 2 × cao như trước */
+  max-width: min(calc(var(--login-logo-h, 76px) * 2), calc(100vw - 48px));
+  max-height: var(--login-logo-h, 76px);
   width: auto;
   height: auto;
   object-fit: contain;
@@ -2412,7 +2506,7 @@ body {
   margin: 14px auto 0;
   max-width: 120px;
   border-radius: 2px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  background: linear-gradient(90deg, transparent, var(--c-bg-rgba-255-255-255-0-85), transparent);
   animation: loginTitleLineGlow 3.5s ease-in-out infinite;
 }
 
@@ -2431,7 +2525,8 @@ body {
   font-size: 22px;
   font-weight: 500;
   line-height: 1.4;
-  color: #434343;
+  /* --login-card-*: khung theo chủ đề ngày lễ (theme/index.js buildLoginCardTheme) */
+  color: var(--login-card-title, var(--app-text));
   letter-spacing: 0.2px;
 }
 
@@ -2439,7 +2534,7 @@ body {
   margin: 0;
   font-size: 13px;
   font-weight: 400;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--login-card-subtitle, var(--app-text-45));
   line-height: 1.5;
 }
 
@@ -2452,21 +2547,14 @@ body {
   margin: -8px 0 16px;
 }
 
-.login-form-remember-hint {
-  margin: -8px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--app-text-secondary);
-}
-
 @media (max-width: 480px) {
   .login-page-content {
     transform: translateY(-20px);
   }
 
   .login-page-logo {
-    max-width: 120px;
-    max-height: 60px;
+    max-width: min(calc(var(--login-logo-h, 76px) * 1.6), calc(100vw - 48px));
+    max-height: calc(var(--login-logo-h, 76px) * 0.8);
   }
 
   .login-form-title {
@@ -2672,12 +2760,12 @@ body {
 .project-row-closed td:first-child          { border-left: 2px solid #8c8c8c !important; }
 .project-row-cancelled td:first-child       { border-left: 2px solid #ff4d4f !important; }
 
-.project-row-planning:hover > td            { background-color: #f9f0ff !important; }
-.project-row-in_progress:hover > td         { background-color: #e6f4ff !important; }
-.project-row-pending_acceptance:hover > td  { background-color: #fffbe6 !important; }
-.project-row-accepted:hover > td            { background-color: #f6ffed !important; }
-.project-row-closed:hover > td              { background-color: #f5f5f5 !important; }
-.project-row-cancelled:hover > td           { background-color: #fff1f0 !important; }
+.project-row-planning:hover > td            { background-color: var(--app-tone-accent-bg) !important; }
+.project-row-in_progress:hover > td         { background-color: var(--app-tone-info-bg) !important; }
+.project-row-pending_acceptance:hover > td  { background-color: var(--c-bg-fffbe6) !important; }
+.project-row-accepted:hover > td            { background-color: var(--app-tone-success-bg) !important; }
+.project-row-closed:hover > td              { background-color: var(--app-fill) !important; }
+.project-row-cancelled:hover > td           { background-color: var(--app-tone-danger-bg) !important; }
 /* ==================== CHUẨN HÓA TAB & NÚT (giao diện thống nhất) ==================== */
 /*
  * Các trang cũ dùng "tab viên thuốc" (.equipment-tab-btn, .*-tab-btn-*) và nút .page-pill-btn
@@ -2704,7 +2792,7 @@ body {
 
 :is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
     .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) .ant-tabs-tab:hover :is(.equipment-tab-btn, [class*='-tab-btn-']) {
-  background: #f1f5f9 !important;
+  background: var(--app-tone-neutral-bg) !important;
   color: var(--app-text) !important;
 }
 
@@ -2742,9 +2830,9 @@ body {
 
 .ant-btn.page-pill-btn:not(.page-pill-btn-add):not(.page-pill-btn-warning):not(.ant-btn-dangerous),
 .page-pill-toolbar .ant-btn:is(.page-pill-btn-filter, .page-pill-btn-reload, .page-pill-btn-export, .equipment-tab-btn-filter) {
-  background: #fff !important;
+  background: var(--app-surface) !important;
   color: var(--app-text) !important;
-  border: 1px solid #d9d9d9 !important;
+  border: 1px solid var(--app-border-strong) !important;
   box-shadow: none !important;
 }
 
@@ -2784,9 +2872,9 @@ body {
 }
 
 .page-pill-toolbar .ant-btn.page-pill-btn-danger {
-  background: #fff !important;
+  background: var(--app-surface) !important;
   color: var(--app-danger) !important;
-  border: 1px solid #ffccc7 !important;
+  border: 1px solid var(--c-bd-ffccc7) !important;
   box-shadow: none !important;
 }
 
@@ -2818,3 +2906,17 @@ body {
     display: none !important;
   }
 }
+
+/* Menu tài khoản → Giao diện (Sáng / Tối / Hệ thống) */
+.app-theme-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 120px;
+}
+
+.app-theme-option__check {
+  margin-left: auto;
+  color: var(--app-primary);
+}
+

@@ -10,6 +10,7 @@ import {
   FileExcelOutlined,
   FilePdfOutlined,
   PlayCircleFilled,
+  RightOutlined,
 } from '@ant-design/icons'
 import { TONE } from '../../../theme'
 import useIsMobile from '../../../hooks/useIsMobile'
@@ -29,6 +30,7 @@ import {
   systemIncidentTone,
 } from '../incidentBoardModel'
 // Cùng bố cục với "Theo công trình" của Điều phối bảo trì (msb-*): danh sách trái + ma trận phải
+import { MobileDetailBar, MobileSheet, MobileSystemCards, readScroll, restoreScroll } from '../../../components/siteBoard/SiteBoardMobile'
 import '../../assignments/components/maintenanceSiteBoard.css'
 import './incidentSiteBoard.css'
 
@@ -156,14 +158,14 @@ const IncidentChip = ({ record, open, onOpenChange, popoverProps }) => {
   )
 }
 
-const SiteListItem = ({ building, selected, onSelect }) => {
+const SiteListItem = ({ building, selected, onSelect, mobile }) => {
   const top = building.statusBadges?.[0]
   const hasOpen = building.openCount > 0
   return (
     <li>
       <button
         type="button"
-        className={`msb-site${selected ? ' is-selected' : ''}`}
+        className={`msb-site${selected ? ' is-selected' : ''}${hasOpen ? ' has-active' : ''}`}
         aria-current={selected ? 'true' : undefined}
         onClick={onSelect}
       >
@@ -185,6 +187,7 @@ const SiteListItem = ({ building, selected, onSelect }) => {
             {hasOpen ? `${top.label} · ${top.count}` : 'Không có sự cố đang mở'}
           </span>
         </span>
+        {mobile && <RightOutlined className="msb-site-chevron" />}
       </button>
     </li>
   )
@@ -201,8 +204,11 @@ const SiteDetail = ({
   onDelete,
   exportingKey,
   onExport,
+  isMobile,
+  onBack,
 }) => {
   const [openCell, setOpenCell] = useState(null)
+  const [sheetRecord, setSheetRecord] = useState(null)
   const matrix = useMemo(() => buildIncidentSiteMatrix(building), [building])
   const records = building.systems.flatMap((system) => system.items.map((item) => ({ item, systemName: system.systemName })))
   const allRecords = records.map((r) => r.item)
@@ -231,38 +237,51 @@ const SiteDetail = ({
     )
   }
 
+  const exportButtons = (
+    <>
+      <Tooltip title="Xuất Excel">
+        <Button
+          size={isMobile ? 'middle' : 'small'}
+          icon={<FileExcelOutlined />}
+          aria-label="Xuất Excel"
+          loading={exportingKey === `${building.key}:excel`}
+          disabled={Boolean(exportingKey)}
+          onClick={() => onExport('excel', allRecords, building.buildingName)}
+        />
+      </Tooltip>
+      <Tooltip title="Xuất PDF">
+        <Button
+          size={isMobile ? 'middle' : 'small'}
+          icon={<FilePdfOutlined />}
+          aria-label="Xuất PDF"
+          loading={exportingKey === `${building.key}:pdf`}
+          disabled={Boolean(exportingKey)}
+          onClick={() => onExport('pdf', allRecords, building.buildingName)}
+        />
+      </Tooltip>
+    </>
+  )
+
   return (
     <section className="msb-detail" aria-label={`Chi tiết ${building.buildingName}`}>
-      <div className="msb-detail-head">
-        <div className="msb-detail-title">
-          <strong>{building.buildingName}</strong>
-          <span className="wqp-muted">
-            {`${building.systems.length} hệ thống · ${building.taskCount} sự cố`}
-          </span>
+      {isMobile ? (
+        <MobileDetailBar
+          title={building.buildingName}
+          subtitle={`${building.systems.length} hệ · ${building.taskCount} sự cố`}
+          onBack={onBack}
+          extra={exportButtons}
+        />
+      ) : (
+        <div className="msb-detail-head">
+          <div className="msb-detail-title">
+            <strong>{building.buildingName}</strong>
+            <span className="wqp-muted">
+              {`${building.systems.length} hệ thống · ${building.taskCount} sự cố`}
+            </span>
+          </div>
+          <Space wrap size={6}>{exportButtons}</Space>
         </div>
-        <Space wrap size={6}>
-          <Tooltip title="Xuất Excel">
-            <Button
-              size="small"
-              icon={<FileExcelOutlined />}
-              aria-label="Xuất Excel"
-              loading={exportingKey === `${building.key}:excel`}
-              disabled={Boolean(exportingKey)}
-              onClick={() => onExport('excel', allRecords, building.buildingName)}
-            />
-          </Tooltip>
-          <Tooltip title="Xuất PDF">
-            <Button
-              size="small"
-              icon={<FilePdfOutlined />}
-              aria-label="Xuất PDF"
-              loading={exportingKey === `${building.key}:pdf`}
-              disabled={Boolean(exportingKey)}
-              onClick={() => onExport('pdf', allRecords, building.buildingName)}
-            />
-          </Tooltip>
-        </Space>
-      </div>
+      )}
 
       {openRecords.length ? (
         <div className="msb-active" style={toneStyle(openTone)}>
@@ -316,6 +335,43 @@ const SiteDetail = ({
         <div className="msb-idle wqp-muted">Không có sự cố đang mở</div>
       )}
 
+      {isMobile ? (
+        <>
+          <MobileSystemCards
+            matrix={matrix}
+            rowTone={(row) => (row.openCount ? 'active' : null)}
+            rowMeta={(row) => (row.openCount ? `${row.openCount} mở / ${row.total}` : `${row.total} sự cố`)}
+            renderChip={(record, col) => {
+              const tone = incidentToneOf(record)
+              const deadline = isIncidentOpen(record) ? describeIncidentDeadline(record) : null
+              const late = deadline?.tone === 'danger'
+              return (
+                <button
+                  type="button"
+                  className={`sbm-chip is-${tone}${late ? ' is-late-deadline' : ''}`}
+                  style={toneStyle(tone)}
+                  onClick={() => setSheetRecord(record)}
+                >
+                  <span className="sbm-chip-label">{col.label}</span>
+                  <span className="sbm-chip-date"><ToneIcon tone={tone} />{shortIncidentDate(record)}</span>
+                </button>
+              )
+            }}
+          />
+          <div className="msb-legend" aria-hidden="true">
+            {LEGEND.map(([tone, label]) => (
+              <span key={tone}><i className="msb-dot" style={toneStyle(tone)} />{label}</span>
+            ))}
+          </div>
+          <p className="wqp-muted sbm-note">Chạm một sự cố để xem hạn xử lý, người làm và thao tác; viền đỏ = quá hạn xử lý.</p>
+          <MobileSheet open={Boolean(sheetRecord)} onClose={() => setSheetRecord(null)}>
+            {sheetRecord && (
+              <IncidentPopover record={sheetRecord} {...popoverProps} onDone={() => setSheetRecord(null)} />
+            )}
+          </MobileSheet>
+        </>
+      ) : (
+      <>
       <div className="msb-matrix-scroll">
         <table className="msb-matrix">
           <thead>
@@ -370,6 +426,8 @@ const SiteDetail = ({
       <p className="wqp-muted msb-note">
         Cột = tháng báo sự cố (theo năm vận hành đang lọc). Bấm ô để xem hạn xử lý, người làm và thao tác; viền đỏ = đã quá hạn xử lý.
       </p>
+      </>
+      )}
     </section>
   )
 }
@@ -405,11 +463,26 @@ const IncidentSiteBoard = ({
       !q || fold(`${b.buildingName} ${b.systems.map((s) => s.systemName).join(' ')}`).includes(q)
     ))
   }, [buildings, keyword, scope])
-  const selected = visible.find((b) => b.key === selectedKey) || visible[0] || null
+  // Desktop luôn có một công trình đang mở (mặc định dòng đầu); mobile chỉ mở khi người dùng chạm
+  const selected = isMobile
+    ? (buildings.find((b) => b.key === selectedKey) || null)
+    : (visible.find((b) => b.key === selectedKey) || visible[0] || null)
+  const listScrollRef = useRef(0)
+  const prevKeyRef = useRef(selectedKey)
 
   useEffect(() => {
-    if (isMobile && selectedKey) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const changed = prevKeyRef.current !== selectedKey
+    prevKeyRef.current = selectedKey
+    if (!isMobile || !changed) return
+    // Vào chi tiết: lên đầu bảng; quay lại: trả về đúng chỗ đang cuộn trong danh sách
+    if (selectedKey) detailRef.current?.scrollIntoView({ block: 'start' })
+    else restoreScroll(detailRef.current, listScrollRef.current)
   }, [isMobile, selectedKey])
+
+  const openSite = (key) => {
+    if (isMobile) listScrollRef.current = readScroll(detailRef.current)
+    setSelectedKey(key)
+  }
 
   const exportBuilding = async (type, records, buildingName) => {
     if (exportingKey || !onExportBuilding || !selected) return
@@ -428,8 +501,30 @@ const IncidentSiteBoard = ({
     )
   }
 
+  if (isMobile && selected) {
+    return (
+      <div ref={detailRef} className="msb is-mobile">
+        <SiteDetail
+          key={selected.key}
+          building={selected}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onView={onView}
+          onEdit={onEdit}
+          onResolve={onResolve}
+          onResolveAll={onResolveAll}
+          onDelete={onDelete}
+          exportingKey={exportingKey}
+          onExport={exportBuilding}
+          isMobile
+          onBack={() => setSelectedKey(null)}
+        />
+      </div>
+    )
+  }
+
   return (
-    <div className="msb">
+    <div ref={detailRef} className={`msb${isMobile ? ' is-mobile' : ''}`}>
       <aside className="msb-list" aria-label="Danh sách công trình">
         <div className="msb-list-tools">
           <Input.Search
@@ -456,8 +551,9 @@ const IncidentSiteBoard = ({
               <SiteListItem
                 key={building.key}
                 building={building}
-                selected={selected?.key === building.key}
-                onSelect={() => setSelectedKey(building.key)}
+                selected={!isMobile && selected?.key === building.key}
+                onSelect={() => openSite(building.key)}
+                mobile={isMobile}
               />
             ))}
           </ul>
@@ -471,7 +567,8 @@ const IncidentSiteBoard = ({
         </div>
       </aside>
 
-      <div ref={detailRef} className="msb-detail-wrap">
+      {!isMobile && (
+      <div className="msb-detail-wrap">
         {selected ? (
           <SiteDetail
             key={selected.key}
@@ -490,6 +587,7 @@ const IncidentSiteBoard = ({
           <Empty className="msb-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn một công trình" />
         )}
       </div>
+      )}
     </div>
   )
 }

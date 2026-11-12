@@ -6,11 +6,11 @@
   color: #ffffff !important;
 }
 .status-select.status-in_progress .ant-select-selector {
-  background-color: #ffffff !important;
-  border-color: #d9d9d9 !important;
+  background-color: var(--app-surface) !important;
+  border-color: var(--app-border-strong) !important;
 }
 .status-select.status-in_progress .ant-select-selection-item {
-  color: #000000 !important;
+  color: var(--c-tx-000000) !important;
 }
 
 /* Sticky header + Thời gian 2 dòng (bảo trì / sự cố) */
@@ -21,10 +21,10 @@
 }
 .assignments-table-page .assignments-table .ant-table-sticky-holder {
   z-index: 6 !important;
-  background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
+  background: linear-gradient(180deg, var(--c-bg-eef6fb) 0%, var(--c-bg-e6f1f8) 100%) !important;
 }
 .assignments-table-page .assignments-table .ant-table-sticky-holder .ant-table-thead > tr > th {
-  background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
+  background: linear-gradient(180deg, var(--c-bg-eef6fb) 0%, var(--c-bg-e6f1f8) 100%) !important;
 }
 .assignments-table-page .assignments-table .ant-table-sticky-scroll {
   z-index: 7 !important;
@@ -35,7 +35,7 @@
   line-height: 1.35;
   font-size: 12px;
   white-space: normal;
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--app-text-88);
 }
 .assignments-table-page .assignments-table .ant-table-tbody > tr > td {
   white-space: nowrap;
@@ -211,7 +211,7 @@
   border: 1px solid var(--app-border);
   border-left: 3px solid;
   border-radius: 8px;
-  background: #fff;
+  background: var(--app-surface);
 }
 
 @media (max-width: 767px) {

@@ -10,7 +10,7 @@ import { TONE } from '../../theme'
 export const StatCard = ({ label, value, tone, color, icon, hint, suffix, loading = false, onClick, active = false }) => {
   const t = TONE[tone] || TONE.neutral
   const toneColor = color || t.color
-  const toneBg = color ? `color-mix(in srgb, ${color} 10%, #fff)` : t.bg
+  const toneBg = color ? `color-mix(in srgb, ${color} 10%, var(--app-surface))` : t.bg
   const clickable = typeof onClick === 'function'
   const classes = ['ui-stat-card', clickable && 'is-clickable', active && 'is-active'].filter(Boolean).join(' ')
   return (

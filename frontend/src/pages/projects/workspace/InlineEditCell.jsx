@@ -106,7 +106,7 @@ const InlineEditCell = forwardRef(({
     return (
       <span
         className="wbs-cell-readonly"
-        style={{ color: '#000000' }}
+        style={{ color: 'var(--c-tx-000000)' }}
         title={displayValue ?? value ?? undefined}
       >
         {displayValue ?? value ?? '—'}
@@ -118,7 +118,7 @@ const InlineEditCell = forwardRef(({
     return (
       <span
         className={`wbs-cell-display${isFocused ? ' wbs-cell-focused' : ''}`}
-        style={{ color: '#000000' }}
+        style={{ color: 'var(--c-tx-000000)' }}
         onDoubleClick={beginEdit}
         onClick={(e) => {
           if (quickEdit && isFocused) beginEdit(e)

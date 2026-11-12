@@ -247,7 +247,7 @@ const PeriodicFiltersCard = ({
         marginBottom: 0,
         borderRadius: 12,
         boxShadow: 'none',
-        backgroundColor: '#f5f5f5',
+        backgroundColor: 'var(--app-fill)',
       }}
     >
       {fields}

@@ -51,7 +51,7 @@ const StatusDonutChart = ({
           cy={cy}
           r={radius}
           fill="none"
-          stroke="#f0f0f0"
+          stroke="var(--app-border-split)"
           strokeWidth={thickness}
         />
         {segments.map((seg) => (

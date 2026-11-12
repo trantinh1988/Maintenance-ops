@@ -1,0 +1,122 @@
+/*
+ * Chủ đề trang Đăng nhập theo ngày lễ (LoginThemeLayer).
+ * Nhẹ: SVG tĩnh + tối đa 14 hạt rơi bằng transform (GPU), rơi 3 lượt rồi dừng; tắt khi «giảm chuyển động».
+ * Màu nằm ở theme/index.js (LOGIN_THEME_PALETTE), truyền vào qua style.
+ */
+.login-theme-layer {
+  --fall-h: 110vh;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-theme-layer--preview {
+  --fall-h: 340px;
+}
+
+.login-theme-layer__image {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+.login-theme-layer__image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.login-decor {
+  position: absolute;
+  inset: 0;
+  animation: login-decor-in 0.6s ease-out both;
+}
+
+.login-decor__corner {
+  position: absolute;
+  width: clamp(150px, 28vw, 360px);
+  height: auto;
+}
+
+.login-theme-layer--preview .login-decor__corner {
+  width: 30%;
+}
+
+.login-decor__corner--tl { top: 0; left: 0; }
+.login-decor__corner--tr { top: 0; right: 0; }
+.login-decor__corner--bl { bottom: 0; left: 0; }
+.login-decor__corner--br { bottom: 0; right: 0; }
+.login-decor__corner--faint { opacity: 0.45; }
+
+.login-decor__top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: clamp(36px, 7vw, 64px);
+}
+
+.login-particle {
+  position: absolute;
+  top: -32px;
+  will-change: transform;
+  animation: login-fall var(--d, 12s) linear var(--delay, 0s) 3 both;
+}
+
+.login-twinkle {
+  animation: login-twinkle 2.4s ease-in-out 5 both;
+}
+
+@keyframes login-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(var(--sway, 0), calc(var(--fall-h) / 2), 0) rotate(180deg); }
+  100% { transform: translate3d(0, var(--fall-h), 0) rotate(360deg); }
+}
+
+@keyframes login-twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@keyframes login-decor-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Lời chào dưới logo */
+.login-theme-greeting {
+  max-width: min(520px, calc(100vw - 48px));
+  margin: 0 auto 16px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--login-accent, rgba(255, 255, 255, 0.6));
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--login-accent, #fff);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+  animation: login-decor-in 0.6s ease-out both;
+}
+
+@media (max-width: 767px) {
+  .login-decor__corner {
+    width: clamp(110px, 36vw, 190px);
+    opacity: 0.8;
+  }
+
+  .login-theme-greeting {
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-particle { display: none; }
+  .login-decor,
+  .login-twinkle,
+  .login-theme-greeting { animation: none; }
+}

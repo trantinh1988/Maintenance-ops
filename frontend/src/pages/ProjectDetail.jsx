@@ -49,14 +49,12 @@ import {
 } from './projects/constants'
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import { filterTechDepartmentUsers } from '../utils/rolePermissions'
-import { mergeAssigneeSelectOptions } from '../utils/assigneeSelectOptions'
 import WarrantyMonthsField from './warranty/components/WarrantyMonthsField'
 import { WARRANTY_MONTHS_MAX, WARRANTY_MONTHS_MIN } from './warranty/constants'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapScheduleDependencies, mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
-import { fetchWbsTree, fetchProjectStaffingPlan, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode, syncTaskPersonnelPool } from './projects/api/projectApi'
-import { computeWorkloadByUserFromStaffingPlan } from './projects/staffing/staffingUtils'
+import { fetchWbsTree, fetchProjectOverview, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode, syncTaskPersonnelPool } from './projects/api/projectApi'
 import { showProjectVersionConflict } from './projects/utils/projectConflict'
 import { assertEndDateNotBeforeStart } from './projects/utils/dateRangeValidation'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
@@ -67,7 +65,8 @@ import ProjectStaffingTab from './projects/staffing/ProjectStaffingTab'
 import ProjectDocumentsTab from './projects/ProjectDocumentsTab'
 import ProjectAttentionPanel from './projects/ProjectAttentionPanel'
 import ProjectSummaryStrip from './projects/workspace/ProjectSummaryStrip'
-import { buildProjectInsights } from './projects/projectInsights'
+import { insightsFromOverview } from './projects/projectInsights'
+import { freshSince, freshTaskIds, readSeenAt, writeSeenAt } from './projects/workspace/taskUpdates'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import DateTimeField from '../components/ui/DateTimeField'
 import './projects/projectWorkspace.css'
@@ -76,6 +75,7 @@ import './projects/staffing/projectStaffing.css'
 const { TextArea } = Input
 
 const WORKSPACE_REFRESH_DEBOUNCE_MS = 500
+const PROJECT_TABS = ['overview', 'workspace', 'staffing', 'team', 'documents']
 
 /** Gắn assignments vào tasks — chỉ lấy assignment của dự án hiện tại */
 const enrichTasksWithAssignments = async (taskList, projectId) => {
@@ -115,12 +115,18 @@ const ProjectDetail = () => {
   const [tasks, setTasks] = useState([])
   const [assignments, setAssignments] = useState([])
   const [users, setUsers] = useState([])
-  const [activeTab, setActiveTab] = useState('workspace')
+  const [activeTab, setActiveTab] = useState('overview')
   const [staffingFocusTaskId, setStaffingFocusTaskId] = useState(null)
+  const [overview, setOverview] = useState(null)
+  /** Lọc nhanh Bảng tiến độ (Tất cả / Quá hạn / …) — tab Tổng quan bấm số để mở bảng đã lọc */
+  const [workspaceFilter, setWorkspaceFilter] = useState('all')
+  const [memberNameHint, setMemberNameHint] = useState(null)
+  /** Mốc «đã xem» dự án của người dùng (localStorage) — đánh dấu công việc mới cập nhật */
+  const [seenAt, setSeenAt] = useState(null)
 
   useEffect(() => {
     const tab = searchParams.get('tab')
-    if (tab === 'staffing' || tab === 'workspace') setActiveTab(tab)
+    if (PROJECT_TABS.includes(tab)) setActiveTab(tab)
     const raw = searchParams.get('task')
     if (!raw) return
     const taskId = Number(raw)
@@ -147,7 +153,6 @@ const ProjectDetail = () => {
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [wbsTree, setWbsTree] = useState([])
   const [scheduleDependencies, setScheduleDependencies] = useState([])
-  const [staffingPlan, setStaffingPlan] = useState(null)
   const [reportModalOpen, setReportModalOpen] = useState(false)
   const [teamRefreshToken, setTeamRefreshToken] = useState(0)
   const [schedulePreviewOpen, setSchedulePreviewOpen] = useState(false)
@@ -165,12 +170,16 @@ const ProjectDetail = () => {
   const loadDashboard = useCallback(async () => {
     try {
       setLoading(true)
-      const response = await api.get(`/projects/${id}/dashboard/`)
+      const [response, overviewData] = await Promise.all([
+        api.get(`/projects/${id}/dashboard/`),
+        fetchProjectOverview(id).catch(() => null),
+      ])
       const data = getResponseObject(response)
       if (data) {
-        setProject(data.project)
+        setProject((prev) => ({ ...prev, ...data.project }))
         setStats(data.stats)
       }
+      if (overviewData) setOverview(overviewData)
     } catch (error) {
       message.error('Không tải được thông tin dự án')
       console.error(error)
@@ -189,12 +198,12 @@ const ProjectDetail = () => {
 
     const promise = (async () => {
       try {
-        const [phRes, taskList, dashRes, wbsData, staffingPlanData] = await Promise.all([
+        const [phRes, taskList, dashRes, wbsData, overviewData] = await Promise.all([
           api.get('/project-phases/', { params: { project: id } }),
           getAllPaginatedData('/project-tasks/', { project: id }, { pageSize: 500, maxPages: 20 }),
           api.get(`/projects/${id}/dashboard/`),
           fetchWbsTree(id, { includeCritical: true }),
-          fetchProjectStaffingPlan(id).catch(() => null),
+          fetchProjectOverview(id).catch(() => null),
         ])
 
         const freshPhases = getResponseData(phRes) || []
@@ -220,7 +229,7 @@ const ProjectDetail = () => {
           })
         )
         setScheduleDependencies(mapScheduleDependencies(wbsData))
-        setStaffingPlan(staffingPlanData)
+        if (overviewData) setOverview(overviewData)
         setTeamRefreshToken((t) => t + 1)
       } catch (error) {
         console.error('[refreshWorkspaceData]', error)
@@ -255,28 +264,6 @@ const ProjectDetail = () => {
       refreshWorkspaceData()
     }, WORKSPACE_REFRESH_DEBOUNCE_MS)
   }, [refreshWorkspaceData])
-
-  const loadPhases = useCallback(async () => {
-    try {
-      const response = await api.get('/project-phases/', { params: { project: id } })
-      setPhases(getResponseData(response) || [])
-    } catch (error) {
-      console.error(error)
-    }
-  }, [id])
-
-  const loadTasks = useCallback(async () => {
-    try {
-      const taskList = await getAllPaginatedData(
-        '/project-tasks/',
-        { project: id },
-        { pageSize: 500, maxPages: 20 }
-      )
-      setTasks(await enrichTasksWithAssignments(taskList, id))
-    } catch (error) {
-      console.error(error)
-    }
-  }, [id])
 
   const loadAssignments = useCallback(async () => {
     try {
@@ -326,31 +313,6 @@ const ProjectDetail = () => {
     return map
   }, [phases])
 
-  const workloadByUser = useMemo(() => {
-    const staffingCounts = computeWorkloadByUserFromStaffingPlan(staffingPlan, tasks)
-    const usePersonDays = Object.keys(staffingCounts).length > 0
-    const counts = usePersonDays ? staffingCounts : {}
-
-    if (!usePersonDays) {
-      tasks.forEach((task) => {
-        if (task.status === 'completed') return
-        ;(task.assignments || []).forEach((a) => {
-          const uid = a.user
-          counts[uid] = (counts[uid] || 0) + 1
-        })
-      })
-    }
-
-    return users
-      .map((u) => ({
-        user: u,
-        count: counts[u.id] || 0,
-        unit: usePersonDays ? 'person_days' : 'tasks',
-      }))
-      .filter((x) => x.count > 0)
-      .sort((a, b) => b.count - a.count)
-  }, [staffingPlan, tasks, users])
-
   const taskAssigneeUserOptions = useMemo(() => {
     const toOption = (u) => {
       const codePart = u.employee_code ? ` [${u.employee_code}]` : ''
@@ -367,6 +329,17 @@ const ProjectDetail = () => {
       .map((a) => ({ value: a.user, label: a.user_name || `Người dùng ${a.user}`, searchText: (a.user_name || '').toLowerCase() }))
     return [...users.map(toOption), ...extras]
   }, [users, editingTask])
+
+  /** Ô Nhân sự của form thành viên: NV kỹ thuật đang làm + người đang sửa / đang thêm từ tab Nhân sự */
+  const memberUserOptions = useMemo(() => {
+    const options = users.map((u) => ({ value: Number(u.id), label: u.full_name || u.username }))
+    Object.entries(memberNameHint || {}).forEach(([uid, name]) => {
+      if (!options.some((o) => o.value === Number(uid))) {
+        options.unshift({ value: Number(uid), label: name || `NV #${uid}` })
+      }
+    })
+    return options
+  }, [users, memberNameHint])
 
   /** Pool hiển thị Phân công: gồm NV đã nghỉ vẫn còn trên lịch sử task/team */
   const staffingDisplayUsers = useMemo(() => {
@@ -394,20 +367,41 @@ const ProjectDetail = () => {
   }, [users, assignments, tasks])
 
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])
-
-  /** Việc cần xử lý (quá hạn, đến hạn, chưa phân công…) — dùng cho dải tóm tắt và tab Tổng quan */
-  const insights = useMemo(
-    () => buildProjectInsights({ tasks, staffingPlan, wbsTree }),
-    [tasks, staffingPlan, wbsTree]
+  /** Tài khoản + hồ sơ nhân viên liên kết — lọc "Việc của tôi" trên Bảng tiến độ */
+  const myUserIds = useMemo(
+    () => [user?.id, user?.staff_profile].filter(Boolean).map(Number),
+    [user?.id, user?.staff_profile],
   )
+
+  /** Việc cần xử lý (quá hạn, đến hạn, trễ bắt đầu, chưa có người…) — từ API overview (một nguồn
+   *  cho dải tóm tắt, tab Tổng quan và ngăn Cần xử lý) */
+  const insights = useMemo(() => insightsFromOverview(overview, tasks), [overview, tasks])
   const [attentionGroup, setAttentionGroup] = useState(null)
 
-  // Reset sang workspace nếu vai trò bị hạn chế đang ở tab không được phép (phải ở trước early return)
+  // Lần mở dự án trước làm mốc «mới cập nhật»; rời trang thì ghi mốc mới
   useEffect(() => {
-    if (isProjectManager && ['overview', 'team'].includes(activeTab)) {
-      setActiveTab('workspace')
-    }
-  }, [isProjectManager, activeTab])
+    if (!user?.id || !id) return undefined
+    setSeenAt(readSeenAt(user.id, id))
+    return () => writeSeenAt(user.id, id)
+  }, [user?.id, id])
+
+  const markUpdatesSeen = useCallback(() => {
+    const now = Date.now()
+    writeSeenAt(user?.id, id, now)
+    setSeenAt(now)
+  }, [user?.id, id])
+
+  /** Công việc lá có cập nhật mới của người khác kể từ lần xem trước (việc cha chỉ là nhóm) */
+  const freshIds = useMemo(() => {
+    const parentIds = new Set(tasks.map((t) => t.parent_task).filter(Boolean).map(Number))
+    const ids = freshTaskIds(overview?.task_updates, freshSince(seenAt), myUserIds)
+    return new Set([...ids].filter((tid) => !parentIds.has(tid)))
+  }, [overview?.task_updates, seenAt, myUserIds, tasks])
+
+  const openWorkspaceFiltered = useCallback((filterKey = 'all') => {
+    setWorkspaceFilter(filterKey)
+    setActiveTab('workspace')
+  }, [])
 
   // --- Phase CRUD ---
   const openPhaseModal = (phase = null) => {
@@ -786,6 +780,7 @@ const ProjectDetail = () => {
   // --- Member CRUD ---
   const openMemberModal = (member = null) => {
     setEditingMember(member)
+    setMemberNameHint(member?.user != null ? { [member.user]: member.user_name } : null)
     memberForm.resetFields()
     if (member) {
       memberForm.setFieldsValue({
@@ -879,21 +874,9 @@ const ProjectDetail = () => {
     }
   }
 
-  const updateMemberParticipationDates = async (assignmentId, fields) => {
-    try {
-      await api.patch(`/project-assignments/${assignmentId}/`, fields)
-      message.success('Đã cập nhật ngày tham gia')
-      loadAssignments()
-      setTeamRefreshToken((t) => t + 1)
-    } catch (error) {
-      message.error(error.response?.data?.participation_to?.[0]
-        || error.response?.data?.detail
-        || 'Không thể cập nhật ngày tham gia')
-    }
-  }
-
   const addMemberFromWorkspace = (record) => {
     setEditingMember(null)
+    setMemberNameHint(record.user_name ? { [record.user_id]: record.user_name } : null)
     memberForm.resetFields()
     memberForm.setFieldsValue({
       project: Number(id),
@@ -1007,34 +990,64 @@ const ProjectDetail = () => {
     )
   }
 
+  const workspaceTab = {
+    key: 'workspace',
+    label: freshIds.size ? (
+      <span className="pd-tab-label">
+        Bảng tiến độ
+        <span className="pd-tab-fresh" title={`${freshIds.size} công việc mới cập nhật`}>{freshIds.size}</span>
+      </span>
+    ) : 'Bảng tiến độ',
+    children: (
+      <ProjectWorkspace
+        project={{ ...project, overall_progress: stats?.overall_progress }}
+        phases={phases}
+        treeData={wbsTree}
+        scheduleDependencies={scheduleDependencies}
+        access={access}
+        userId={user?.id}
+        userIds={myUserIds}
+        overview={overview}
+        freshIds={freshIds}
+        onMarkUpdatesSeen={markUpdatesSeen}
+        taskFilter={workspaceFilter}
+        onTaskFilterChange={setWorkspaceFilter}
+        onRefresh={refreshWorkspace}
+        onOpenPhaseModal={openPhaseModal}
+        onOpenItemModal={openItemModal}
+        onOpenTaskModal={openTaskModal}
+        onDeletePhase={deletePhase}
+        onDeleteTask={deleteTask}
+        onDeleteItem={deleteItem}
+        onSavePhase={patchPhase}
+        onSaveItem={patchItem}
+        onSaveTask={patchTask}
+        onScheduleDateChange={handleScheduleDateChange}
+        onScheduleModeChange={handleScheduleModeChange}
+        onOpenStaffing={handleOpenStaffing}
+      />
+    ),
+  }
+
   const tabItems = [
     {
-      key: 'workspace',
-      label: 'Bảng tiến độ',
+      key: 'overview',
+      label: 'Tổng quan',
       children: (
-        <ProjectWorkspace
-          project={{ ...project, overall_progress: stats?.overall_progress }}
-          phases={phases}
-          treeData={wbsTree}
-          scheduleDependencies={scheduleDependencies}
-          access={access}
-          userId={user?.id}
-          onRefresh={refreshWorkspace}
-          onOpenPhaseModal={openPhaseModal}
-          onOpenItemModal={openItemModal}
-          onOpenTaskModal={openTaskModal}
-          onDeletePhase={deletePhase}
-          onDeleteTask={deleteTask}
-          onDeleteItem={deleteItem}
-          onSavePhase={patchPhase}
-          onSaveItem={patchItem}
-          onSaveTask={patchTask}
-          onScheduleDateChange={handleScheduleDateChange}
-          onScheduleModeChange={handleScheduleModeChange}
-          onOpenStaffing={handleOpenStaffing}
+        <ProjectOverviewTab
+          project={project}
+          overview={overview}
+          insights={insights}
+          stats={stats}
+          onGoWorkspace={openWorkspaceFiltered}
+          onFilterWorkspace={openWorkspaceFiltered}
+          onGoStaffing={() => setActiveTab('staffing')}
+          onGoTeam={() => setActiveTab('team')}
+          onOpenTask={openTaskFromAttention}
         />
       ),
     },
+    workspaceTab,
     {
       key: 'staffing',
       label: 'Phân công',
@@ -1055,23 +1068,6 @@ const ProjectDetail = () => {
       ),
     },
     {
-      key: 'overview',
-      label: 'Tổng quan',
-      children: (
-        <ProjectOverviewTab
-          project={project}
-          stats={stats}
-          loading={loading}
-          access={access}
-          workloadByUser={workloadByUser}
-          insights={insights}
-          onGoWorkspace={() => setActiveTab('workspace')}
-          onGoStaffing={() => setActiveTab('staffing')}
-          onOpenTask={openTaskFromAttention}
-        />
-      ),
-    },
-    {
       key: 'team',
       label: 'Nhân sự',
       children: (
@@ -1079,17 +1075,12 @@ const ProjectDetail = () => {
           projectId={id}
           project={project}
           access={access}
-          assignments={assignments}
-          tasks={tasks}
-          users={users}
           refreshToken={teamRefreshToken}
           onOpenMemberModal={() => openMemberModal()}
           onEditMember={editMemberFromContribution}
           onDeleteMember={deleteMember}
           onAddMemberFromWorkspace={addMemberFromWorkspace}
-          onUpdateParticipationDates={updateMemberParticipationDates}
-          staffingPlan={staffingPlan}
-          wbsTree={wbsTree}
+          onGoStaffing={() => setActiveTab('staffing')}
         />
       ),
     },
@@ -1107,10 +1098,7 @@ const ProjectDetail = () => {
         />
       ),
     },
-  ].filter((tab) => {
-    if (!isProjectManager) return true
-    return !['overview', 'team'].includes(tab.key)
-  })
+  ]
 
   return (
     <div className={`project-detail-page${isMobile ? ' is-mobile-compact' : ''}`} style={{ padding: isMobile ? 0 : '0 4px' }}>
@@ -1119,10 +1107,10 @@ const ProjectDetail = () => {
           style={{
             marginBottom: isMobile ? 6 : 12,
             padding: '6px 10px',
-            background: '#fff7e6',
-            border: '1px solid #ffd591',
+            background: 'var(--app-tone-warning-bg)',
+            border: '1px solid var(--c-bd-ffd591)',
             borderRadius: 8,
-            color: '#ad6800',
+            color: 'var(--c-tx-ad6800)',
             fontSize: 12,
           }}
         >
@@ -1130,7 +1118,7 @@ const ProjectDetail = () => {
             ? project.status === 'closed'
               ? 'Dự án đã đóng, bạn không thể chỉnh sửa.'
               : 'Dự án đã nghiệm thu, bạn không thể chỉnh sửa.'
-            : 'Chế độ xem — bạn không phải quản lý dự án này nên không thể chỉnh sửa.'}
+            : 'Chế độ xem — bạn không phải người phụ trách dự án này nên không thể chỉnh sửa.'}
         </div>
       )}
       <div className={`project-detail-header${isMobile ? ' project-detail-header--compact' : ''}`}>
@@ -1307,8 +1295,10 @@ const ProjectDetail = () => {
         project={project}
         stats={stats}
         insights={insights}
+        overview={overview}
         onOpenAttention={setAttentionGroup}
         onOpenStaffing={() => setActiveTab('staffing')}
+        onOpenOverview={() => setActiveTab('overview')}
       />
       <Drawer
         title="Công việc cần xử lý"
@@ -1332,7 +1322,7 @@ const ProjectDetail = () => {
         items={tabItems}
         className={isMobile ? 'project-detail-tabs-mobile' : undefined}
         tabBarGutter={isMobile ? 8 : undefined}
-        style={{ color: '#000000' }}
+        style={{ color: 'var(--c-tx-000000)' }}
       />
 
       {/* Phase drawer */}
@@ -1722,17 +1712,20 @@ const ProjectDetail = () => {
               showSearch
               optionFilterProp="label"
               disabled={!!editingMember}
-              options={mergeAssigneeSelectOptions(
-                users,
-                editingMember?.user != null ? [editingMember.user] : [],
-                editingMember?.user != null
-                  ? { [editingMember.user]: editingMember.user_name }
-                  : {},
-              )}
+              options={memberUserOptions}
             />
           </Form.Item>
-          <Form.Item name="role" label="Vai trò" rules={[{ required: true }]}>
-            <Select options={PROJECT_ROLE_OPTIONS} />
+          <Form.Item
+            name="role"
+            label="Vai trò trong nhóm"
+            rules={[{ required: true }]}
+            extra="Người phụ trách chính của dự án chọn ở form Sửa dự án (ô Phụ trách dự án)."
+          >
+            <Select
+              options={PROJECT_ROLE_OPTIONS.filter(
+                (o) => o.value !== 'manager' || editingMember?.role === 'manager',
+              )}
+            />
           </Form.Item>
           <Form.Item name="status" label="Trạng thái">
             <Select

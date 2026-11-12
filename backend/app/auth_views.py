@@ -233,8 +233,9 @@ class LogoutView(APIView):
 
 class ForgotPasswordView(APIView):
     """
-    POST /api/auth/forgot-password/ {phone}. Luôn trả cùng một câu (không lộ số nào có tài khoản);
-    gửi mật khẩu tạm qua Telegram — services/password_reset.py.
+    POST /api/auth/forgot-password/ {phone} → {code, sent, detail}. Gửi mật khẩu tạm qua Telegram
+    và báo rõ kết quả (đã gửi / chưa liên kết Telegram / không tìm thấy…) — services/password_reset.py.
+    Luôn 200 (trừ số sai định dạng), giao diện đọc `code` / `sent`.
     """
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -242,14 +243,15 @@ class ForgotPasswordView(APIView):
     throttle_scope = 'password_reset'
 
     def post(self, request):
-        from app.services.password_reset import GENERIC_REPLY, normalize_phone, request_reset
+        from app.services.password_reset import normalize_phone, request_reset, result_message
 
         phone = str(request.data.get('phone') or '')
         if not normalize_phone(phone):
             return Response({'detail': 'Số điện thoại không hợp lệ.', 'code': 'invalid_phone'},
                             status=status.HTTP_400_BAD_REQUEST)
         try:
-            request_reset(phone, _client_ip(request))
+            code, user = request_reset(phone, _client_ip(request))
         except Exception:
             logger.exception('Quên mật khẩu lỗi')
-        return Response({'detail': GENERIC_REPLY})
+            code, user = 'send_failed', None
+        return Response({'code': code, 'sent': code == 'sent', 'detail': result_message(code, user)})

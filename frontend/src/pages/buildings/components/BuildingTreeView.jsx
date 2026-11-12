@@ -55,10 +55,10 @@ const TreeNode = ({
           marginBottom: 8,
           marginLeft: level * 32,
           borderLeft: `4px solid ${getTypeColor(building.building_type)}`,
-          background: 'linear-gradient(90deg, rgba(255,255,255,0.95) 0%, #fff 100%)',
+          background: 'linear-gradient(90deg, var(--c-bg-rgba-255-255-255-0-95) 0%, var(--app-surface) 100%)',
           transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
           borderRadius: 12,
-          boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
           animationDelay: `${level * 0.05}s`,
           cursor: building.building_type === 'building' ? 'pointer' : 'default',
         }}
@@ -66,11 +66,11 @@ const TreeNode = ({
         hoverable
         onClick={(e) => onRowClick(building, e)}
         onMouseEnter={(e) => {
-          e.currentTarget.style.boxShadow = `0 8px 24px ${getTypeColor(building.building_type)}40`
+          e.currentTarget.style.boxShadow = `0 8px 24px color-mix(in srgb, ${getTypeColor(building.building_type)} 25%, transparent)`
           e.currentTarget.style.transform = 'translateX(4px)'
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.08)'
+          e.currentTarget.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.08)'
           e.currentTarget.style.transform = 'translateX(0)'
         }}
       >
@@ -97,7 +97,7 @@ const TreeNode = ({
                       transition: 'all 0.3s ease',
                     }}
                     onMouseEnter={(e) => {
-                      e.currentTarget.style.background = `${getTypeColor(building.building_type)}20`
+                      e.currentTarget.style.background = `color-mix(in srgb, ${getTypeColor(building.building_type)} 13%, transparent)`
                       e.currentTarget.style.transform = 'scale(1.2)'
                     }}
                     onMouseLeave={(e) => {
@@ -164,7 +164,7 @@ const TreeNode = ({
 
               {building.address && (
                 <Col flex="none">
-                  <span style={{ color: '#666', fontSize: 13 }}>{building.address}</span>
+                  <span style={{ color: 'var(--app-gray-666)', fontSize: 13 }}>{building.address}</span>
                 </Col>
               )}
 

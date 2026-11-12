@@ -21,8 +21,8 @@ const AttendanceCell = memo(function AttendanceCell({
       <div
         style={{
           ...CELL_BOX,
-          background: '#fff1f0',
-          border: '1px solid #e8e8e8',
+          background: 'var(--app-tone-danger-bg)',
+          border: '1px solid var(--app-border-light)',
           cursor: 'default',
           color: '#ffccc7',
           fontSize: 11,
@@ -63,8 +63,8 @@ const AttendanceCell = memo(function AttendanceCell({
       <div
         style={{
           ...CELL_BOX,
-          background: cfg ? cfg.bg : '#fafafa',
-          border: `1px solid ${cfg ? cfg.border : '#e8e8e8'}`,
+          background: cfg ? cfg.bg : 'var(--app-fill-quaternary)',
+          border: `1px solid ${cfg ? cfg.border : 'var(--app-border-light)'}`,
           color: cfg ? cfg.color : '#ccc',
         }}
       >
@@ -96,7 +96,7 @@ const AttendanceCell = memo(function AttendanceCell({
               <span style={{ fontWeight: 700, color: STATUS_CONFIG[o.value].color }}>
                 {STATUS_CONFIG[o.value].label}
               </span>
-              <span style={{ fontSize: 11, color: '#666', marginLeft: 6 }}>
+              <span style={{ fontSize: 11, color: 'var(--app-gray-666)', marginLeft: 6 }}>
                 {STATUS_CONFIG[o.value].title}
               </span>
             </Option>
@@ -111,8 +111,8 @@ const AttendanceCell = memo(function AttendanceCell({
       <div
         style={{
           ...CELL_BOX,
-          background: cfg ? cfg.bg : '#fafafa',
-          border: `1px solid ${cfg ? cfg.border : '#e8e8e8'}`,
+          background: cfg ? cfg.bg : 'var(--app-fill-quaternary)',
+          border: `1px solid ${cfg ? cfg.border : 'var(--app-border-light)'}`,
           color: cfg ? cfg.color : '#ccc',
         }}
         title={cfg ? cfg.title : 'Chưa chấm'}
@@ -135,8 +135,8 @@ const AttendanceCell = memo(function AttendanceCell({
       }}
       style={{
         ...CELL_BOX,
-        background: cfg ? cfg.bg : '#fafafa',
-        border: `1px solid ${cfg ? cfg.border : '#e8e8e8'}`,
+        background: cfg ? cfg.bg : 'var(--app-fill-quaternary)',
+        border: `1px solid ${cfg ? cfg.border : 'var(--app-border-light)'}`,
         cursor: 'pointer',
         color: cfg ? cfg.color : '#ccc',
       }}

@@ -3,7 +3,7 @@
  * children: nội dung; actions: hàng nút footer (tuỳ chọn).
  */
 const MaintenanceMobileCard = ({
-  borderColor = '#d9d9d9',
+  borderColor = 'var(--app-border-strong)',
   selected = false,
   onClick,
   children,

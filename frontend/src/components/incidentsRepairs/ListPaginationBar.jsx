@@ -27,12 +27,12 @@ const ListPaginationBar = ({
         flexWrap: 'wrap',
       }}
     >
-      <span style={{ color: 'rgba(0,0,0,0.65)' }}>
+      <span style={{ color: 'var(--app-text-65)' }}>
         {totalCount === 0 ? emptyLabel : `${start}-${end} của ${totalCount} ${noun}`}
       </span>
       {showPageSize && (
         <Space>
-          <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
+          <span style={{ color: 'var(--app-text-45)', fontSize: 14 }}>Hiển thị:</span>
           <Select
             value={pageSize}
             onChange={(size) => onPageSizeChange(Number(size))}

@@ -10,8 +10,8 @@ const hasSourceFiles = (record) =>
 const BORDER = {
   expired: '#ff4d4f',
   expiring_soon: '#faad14',
-  in_warranty: '#52c41a',
-  not_started: '#bfbfbf',
+  in_warranty: 'var(--c-tx-52c41a)',
+  not_started: 'var(--c-bg-bfbfbf)',
 }
 
 const WarrantyMobileList = ({
@@ -37,7 +37,7 @@ const WarrantyMobileList = ({
         return (
           <MaintenanceMobileCard
             key={record.id}
-            borderColor={BORDER[status.key] || '#d9d9d9'}
+            borderColor={BORDER[status.key] || 'var(--app-border-strong)'}
             onClick={() => onView?.(record)}
             actions={
               <>

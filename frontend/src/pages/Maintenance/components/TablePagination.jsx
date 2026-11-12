@@ -42,11 +42,11 @@ export default function TablePagination({
         flexWrap: 'wrap',
       }}
     >
-      <span style={{ color: 'rgba(0,0,0,0.65)' }}>
+      <span style={{ color: 'var(--app-text-65)' }}>
         {start}-{end} của {shownTotal} {unitLabel}
       </span>
       <Space>
-        <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
+        <span style={{ color: 'var(--app-text-45)', fontSize: 14 }}>Hiển thị:</span>
         <Select
           value={pageSize}
           onChange={(size) => onChange({ current: 1, pageSize: Number(size) })}

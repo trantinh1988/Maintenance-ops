@@ -306,15 +306,15 @@ const EmployeeUsers = () => {
               textAlign: 'center',
               borderTop: '4px solid #1677ff',
               borderRadius: 12,
-              background: 'linear-gradient(135deg, #1677ff15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+              background: 'linear-gradient(135deg, #1677ff15 0%, var(--app-surface) 100%)',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
             }}
             bodyStyle={{ padding: '12px 16px' }}
           >
             <div style={{ fontSize: 24, fontWeight: 'bold', color: '#1677ff', marginBottom: 4 }}>
               {stats.total}
             </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Tổng nhân viên</div>
+            <div style={{ color: 'var(--app-gray-666)', fontSize: 12 }}>Tổng nhân viên</div>
           </Card>
         </Col>
         <Col xs={12} sm={12}>
@@ -325,15 +325,15 @@ const EmployeeUsers = () => {
               textAlign: 'center',
               borderTop: '4px solid #52c41a',
               borderRadius: 12,
-              background: 'linear-gradient(135deg, #52c41a15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+              background: 'linear-gradient(135deg, #52c41a15 0%, var(--app-surface) 100%)',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
             }}
             bodyStyle={{ padding: '12px 16px' }}
           >
-            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#52c41a', marginBottom: 4 }}>
+            <div style={{ fontSize: 24, fontWeight: 'bold', color: 'var(--c-tx-52c41a)', marginBottom: 4 }}>
               {stats.active}
             </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Đang hoạt động</div>
+            <div style={{ color: 'var(--app-gray-666)', fontSize: 12 }}>Đang hoạt động</div>
           </Card>
         </Col>
       </Row>
@@ -344,7 +344,7 @@ const EmployeeUsers = () => {
         style={{
           marginBottom: 24,
           borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
         }}
       >
         <Input

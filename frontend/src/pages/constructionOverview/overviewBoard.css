@@ -85,7 +85,7 @@
 
 .cov-chip.is-active {
   border-color: var(--chip-tone);
-  background: color-mix(in srgb, var(--chip-tone) 10%, #fff);
+  background: color-mix(in srgb, var(--chip-tone) 10%, var(--app-surface));
 }
 
 .cov-dot {
@@ -253,7 +253,7 @@
 
 .cov-insight:hover,
 .cov-insight:focus-visible {
-  background: color-mix(in srgb, var(--insight-tone) 6%, #fff);
+  background: color-mix(in srgb, var(--insight-tone) 6%, var(--app-surface));
   outline: none;
 }
 

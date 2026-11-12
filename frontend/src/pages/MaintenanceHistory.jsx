@@ -53,6 +53,7 @@ import HistoryOverview from './MaintenanceHistory/components/HistoryOverview'
 import './Maintenance/maintenance.css'
 import { flattenBuildingsFromTree, useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
 import * as MaintenanceUtils from './Maintenance/utils'
+import { COMPANY_NAME, COMPANY_HOTLINE, companyContactLine } from '../utils/companyInfo'
 
 const { RangePicker } = DatePicker
 
@@ -66,7 +67,7 @@ const HistoryWorkdayList = ({ detail, formatDate }) => {
     <div style={{ marginBottom: 24 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, marginBottom: 12 }}>
         <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Ngày công</h3>
-        {place ? <span style={{ color: 'rgba(0,0,0,0.45)' }}>{place}</span> : null}
+        {place ? <span style={{ color: 'var(--app-text-45)' }}>{place}</span> : null}
         {days.length > 0 ? (
           <Tag color="blue">{formatPersonDaysNumber(total)} ngày công</Tag>
         ) : null}
@@ -890,12 +891,12 @@ const MaintenanceHistory = () => {
         formatDate(item.ngay_du_kien) || '',
       ])
 
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
+      const companyName = COMPANY_NAME
+      const hotline = COMPANY_HOTLINE
       
       const csvContent = [
         `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
+        `"${companyContactLine()}"`,
         '"BÁO CÁO LỊCH SỬ BẢO TRÌ"',
         `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
         '',
@@ -938,8 +939,8 @@ const MaintenanceHistory = () => {
       return
     }
     const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
+    const companyName = COMPANY_NAME
+    const hotline = COMPANY_HOTLINE
     
     // Load logo và generate header
     const logoHtml = await loadLogoHTML()
@@ -1510,7 +1511,7 @@ const MaintenanceHistory = () => {
                     whiteSpace: 'pre-wrap', 
                     wordBreak: 'break-word',
                     padding: '12px',
-                    background: '#f5f5f5',
+                    background: 'var(--app-fill)',
                     borderRadius: '4px',
                     lineHeight: '1.6',
                     minHeight: '60px',
@@ -1655,7 +1656,7 @@ const MaintenanceHistory = () => {
                 <Card>
                   <Space direction="vertical" style={{ width: '100%' }} size="middle">
                     {historyDetail.work_logs.map((log, index) => (
-                      <Card key={index} size="small" style={{ background: '#fafafa' }}>
+                      <Card key={index} size="small" style={{ background: 'var(--app-fill-quaternary)' }}>
                         <Space direction="vertical" style={{ width: '100%' }} size="small">
                           <Space>
                             <Avatar size="small" icon={<UserOutlined />} />

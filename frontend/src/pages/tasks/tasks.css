@@ -3,17 +3,17 @@
 
 .task-page {
   --task-danger: var(--app-danger);
-  --task-danger-bg: #fff1f0;
+  --task-danger-bg: var(--app-tone-danger-bg);
   --task-warning: var(--app-warning);
-  --task-warning-bg: #fff7e6;
+  --task-warning-bg: var(--app-tone-warning-bg);
   --task-info: var(--app-primary);
   --task-info-bg: var(--app-primary-soft);
   --task-success: var(--app-success);
-  --task-success-bg: #f6ffed;
-  --task-accent-tone: #531dab;
-  --task-accent-bg: #f9f0ff;
+  --task-success-bg: var(--app-tone-success-bg);
+  --task-accent-tone: var(--c-tx-531dab);
+  --task-accent-bg: var(--app-tone-accent-bg);
   --task-neutral: var(--app-text-secondary);
-  --task-neutral-bg: #f1f5f9;
+  --task-neutral-bg: var(--app-tone-neutral-bg);
   min-width: 0;
 }
 
@@ -152,7 +152,7 @@
 
 .task-type.is-active {
   border-color: var(--task-accent);
-  background: color-mix(in srgb, var(--task-accent) 10%, #fff);
+  background: color-mix(in srgb, var(--task-accent) 10%, var(--app-surface));
   color: var(--task-accent);
   font-weight: 600;
 }
@@ -217,7 +217,7 @@
   min-width: 22px;
   padding: 0 7px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--group-tone) 12%, #fff);
+  background: color-mix(in srgb, var(--group-tone) 12%, var(--app-surface));
   color: var(--group-tone);
   font-size: 12px;
   font-weight: 700;
@@ -271,7 +271,7 @@
 }
 
 .task-card.is-overdue {
-  background: color-mix(in srgb, var(--task-danger-bg) 55%, #fff);
+  background: color-mix(in srgb, var(--task-danger-bg) 55%, var(--app-surface));
 }
 
 .task-card.is-executor {
@@ -704,12 +704,12 @@
 }
 
 .task-lane__cell.is-today {
-  background: color-mix(in srgb, var(--app-primary-soft) 60%, #fff);
+  background: color-mix(in srgb, var(--app-primary-soft) 60%, var(--app-surface));
 }
 
 .task-lane:nth-child(even) .task-lane__site,
 .task-lane:nth-child(even) .task-lane__cell:not(.is-today) {
-  background: #fafbfd;
+  background: var(--c-bg-fafbfd);
 }
 
 /* Viên việc trên lịch: nền theo trạng thái, chấm theo loại việc */
@@ -1175,7 +1175,7 @@
 .task-daystrip__marks .is-photo { background: var(--app-primary); }
 
 .task-daystrip__day.is-selected .task-daystrip__marks i {
-  background: #fff;
+  background: var(--app-surface);
 }
 
 /* Khối ngày đang chọn */
@@ -1296,7 +1296,7 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--c-bg-rgba-255-255-255-0-92);
 }
 
 .task-photo-preview__meta {
@@ -1408,7 +1408,7 @@
 }
 
 .source-task-strip__hint {
-  color: #874d00;
+  color: var(--c-tx-874d00);
 }
 
 /* ---------- Màn hình hẹp ---------- */

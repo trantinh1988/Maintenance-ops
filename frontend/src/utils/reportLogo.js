@@ -1,76 +1,42 @@
-// Utility để thêm logo vào các form report
-// Sử dụng logo từ public folder để có thể truy cập được trong cửa sổ print mới
+/**
+ * Logo + đầu trang cho báo cáo HTML / PDF / In (cửa sổ in mới nên logo phải nhúng base64).
+ * Logo, tên, hotline, địa chỉ lấy từ thông tin công ty (utils/companyInfo.js — Cài đặt → Liên hệ).
+ */
+import {
+  companyLogoUrl, getCompanyInfo, subscribeCompanyInfo,
+} from './companyInfo'
 
-// Helper function để convert image URL sang base64
-const imageToBase64 = (imageUrl) => {
-  return new Promise((resolve, reject) => {
-    // Tạo absolute URL nếu là relative URL
-    let absoluteUrl = imageUrl
-    if (imageUrl.startsWith('/')) {
-      // Nếu là relative path, tạo absolute URL từ current origin
-      absoluteUrl = window.location.origin + imageUrl
-    } else if (!imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
-      // Nếu là relative path không có leading slash
-      absoluteUrl = window.location.origin + '/' + imageUrl
-    }
-    
-    console.log('Fetching logo from:', absoluteUrl)
-    
-    // Sử dụng fetch để load image và convert sang base64
-    fetch(absoluteUrl)
-      .then(response => {
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`)
-        }
-        return response.blob()
-      })
-      .then(blob => {
-        const reader = new FileReader()
-        reader.onloadend = () => {
-          const base64 = reader.result
-          console.log('Logo converted to base64, length:', base64.length)
-          resolve(base64) // reader.result là base64 string
-        }
-        reader.onerror = (e) => {
-          console.error('FileReader error:', e)
-          reject(e)
-        }
-        reader.readAsDataURL(blob)
-      })
-      .catch(error => {
-        console.warn('Fetch failed, trying Image fallback:', error)
-        // Fallback: thử cách cũ với Image object
-        const img = new Image()
-        img.crossOrigin = 'anonymous'
-        img.onload = () => {
-          try {
-            const canvas = document.createElement('canvas')
-            const ctx = canvas.getContext('2d')
-            canvas.width = img.width
-            canvas.height = img.height
-            ctx.drawImage(img, 0, 0)
-            const base64 = canvas.toDataURL('image/png')
-            console.log('Logo converted via canvas, length:', base64.length)
-            resolve(base64)
-          } catch (e) {
-            console.error('Canvas conversion error:', e)
-            reject(e)
-          }
-        }
-        img.onerror = (e) => {
-          console.error('Image load error:', e, 'URL:', absoluteUrl)
-          reject(error)
-        }
-        img.src = absoluteUrl
-      })
-  })
+const toAbsolute = (url) => {
+  if (url.startsWith('http') || url.startsWith('data:')) return url
+  return window.location.origin + (url.startsWith('/') ? url : `/${url}`)
 }
 
-// Logo configuration - sử dụng đường dẫn từ public folder
+const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onloadend = () => resolve(reader.result)
+  reader.onerror = reject
+  reader.readAsDataURL(blob)
+})
+
+const imageToBase64 = async (imageUrl) => {
+  const response = await fetch(toAbsolute(imageUrl))
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return blobToDataUrl(await response.blob())
+}
+
+const escapeHtml = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+
+// `path` là getter: luôn là logo hiện tại (logo riêng của công ty hoặc /img/logo.png)
 const LOGO_CONFIG = {
-  path: '/img/logo.png', // Đường dẫn từ public folder — dùng chung cho report, login, favicon
-  maxWidth: 75,  // 1/2 kích thước ban đầu (150/2 = 75)
-  maxHeight: 40, // 1/2 kích thước ban đầu (80/2 = 40)
+  get path() {
+    return companyLogoUrl()
+  },
+  maxWidth: 75,
+  maxHeight: 40,
 }
 
 /** Gắn logo công ty làm favicon tab trình duyệt. */
@@ -92,82 +58,54 @@ export function setAppFavicon() {
   document.head.appendChild(apple)
 }
 
-// Cache để lưu logo base64 đã load
-let logoBase64Cache = null
-let logoLoadPromise = null
+// Cache base64 theo URL logo — đổi logo thì URL đổi, cache tự bỏ
+let logoCache = { url: '', data: null }
+let logoLoad = null
 
-/**
- * Pre-load logo và cache lại để sử dụng sau
- */
+subscribeCompanyInfo((logoChanged) => {
+  if (!logoChanged) return
+  logoCache = { url: '', data: null }
+  logoLoad = null
+  setAppFavicon()
+})
+
+/** Tải trước logo (base64). Logo riêng lỗi → thử logo mặc định. */
 export const preloadLogo = async () => {
-  if (logoBase64Cache) {
-    return logoBase64Cache
-  }
-  
-  if (logoLoadPromise) {
-    return logoLoadPromise
-  }
-  
-  logoLoadPromise = (async () => {
+  const url = LOGO_CONFIG.path
+  if (logoCache.url === url && logoCache.data) return logoCache.data
+  if (logoLoad?.url === url) return logoLoad.promise
+
+  const promise = (async () => {
     try {
-      if (!LOGO_CONFIG.path) {
-        console.warn('Logo path không được cấu hình')
-        return null
+      let data
+      try {
+        data = await imageToBase64(url)
+      } catch (error) {
+        if (url === '/img/logo.png') throw error
+        data = await imageToBase64('/img/logo.png')
       }
-      
-      const imageUrl = LOGO_CONFIG.path
-      console.log('Pre-loading logo from:', imageUrl)
-      
-      const base64 = await imageToBase64(imageUrl)
-      
-      if (base64) {
-        logoBase64Cache = base64
-        console.log('Logo pre-loaded successfully, base64 length:', base64.length)
-      }
-      
-      return base64
+      logoCache = { url, data }
+      return data
     } catch (error) {
-      console.error('Lỗi khi pre-load logo:', error)
-      logoLoadPromise = null
+      console.warn('Không tải được logo báo cáo:', error)
       return null
+    } finally {
+      if (logoLoad?.promise === promise) logoLoad = null
     }
   })()
-  
-  return logoLoadPromise
+  logoLoad = { url, promise }
+  return promise
 }
 
-/**
- * Load logo và trả về HTML string cho logo
- * @returns {Promise<string>} HTML string của logo hoặc empty string nếu không load được
- */
+/** Thẻ <img> logo (base64) hoặc '' nếu không tải được. */
 export const loadLogoHTML = async () => {
-  try {
-    // Sử dụng cache nếu có, nếu không thì load mới
-    let base64 = logoBase64Cache
-    
-    if (!base64) {
-      base64 = await preloadLogo()
-    }
-    
-    if (!base64) {
-      console.warn('Không thể load logo')
-      return ''
-    }
-    
-    return `<img src="${base64}" alt="Logo" class="logo" style="width: ${LOGO_CONFIG.maxWidth}px; height: ${LOGO_CONFIG.maxHeight}px; object-fit: contain; display: block;" />`
-  } catch (error) {
-    console.error('Lỗi khi load logo HTML:', error)
-    return ''
-  }
+  const base64 = await preloadLogo()
+  if (!base64) return ''
+  return `<img src="${base64}" alt="Logo" class="logo" style="width: ${LOGO_CONFIG.maxWidth}px; height: ${LOGO_CONFIG.maxHeight}px; object-fit: contain; display: block;" />`
 }
 
-/**
- * Trả về CSS cho header với logo ở góc trái trên
- * @param {boolean} hasLogo - Có logo hay không
- * @returns {string} CSS string
- */
-export const getHeaderCSS = (hasLogo = true) => {
-  return `
+/** CSS đầu báo cáo (logo góc trái trên). */
+export const getHeaderCSS = () => `
     .header { margin-bottom: 30px; border-bottom: 2px solid #1677ff; padding-bottom: 20px; }
     .header-top { display: flex; align-items: center; margin-bottom: 15px; }
     .header .logo-container { flex-shrink: 0; margin-right: 20px; }
@@ -179,30 +117,37 @@ export const getHeaderCSS = (hasLogo = true) => {
     .header h1 { color: #1677ff; margin: 0; font-size: 20px; }
     .header p { color: #666; margin: 5px 0; }
   `
-}
 
 /**
- * Tạo HTML cho header với logo
- * @param {Object} options - Options cho header
- * @param {string} options.companyName - Tên công ty
- * @param {string} options.hotline - Hotline
- * @param {string} options.title - Tiêu đề report
- * @param {string} options.subtitle - Phụ đề (optional)
- * @param {string} options.exportDate - Ngày xuất (optional)
- * @returns {Promise<string>} HTML string của header
+ * HTML đầu báo cáo có logo.
+ * @param {Object} options
+ * @param {string} options.companyName - Tên công ty (mặc định = tên trong Cài đặt → Liên hệ)
+ * @param {string} options.hotline - Hotline (mặc định theo Cài đặt)
+ * @param {string} options.address - Địa chỉ (mặc định theo Cài đặt; '' = không in)
+ * @param {string} options.title
+ * @param {string} options.subtitle
+ * @param {string} options.exportDate
  */
-export const generateHeaderHTML = async (options) => {
-  const { companyName, hotline, title, subtitle, exportDate } = options
+export const generateHeaderHTML = async (options = {}) => {
+  const company = getCompanyInfo()
+  const {
+    companyName = company.name,
+    hotline = company.hotline,
+    address = company.address,
+    title,
+    subtitle,
+    exportDate,
+  } = options
   const logoHtml = await loadLogoHTML()
-  const hasLogo = !!logoHtml
-  
+
   return `
     <div class="header">
       <div class="header-top">
         ${logoHtml ? `<div class="logo-container">${logoHtml}</div>` : ''}
         <div class="header-info">
-          ${companyName ? `<div class="company-name">${companyName}</div>` : ''}
-          ${hotline ? `<div class="hotline">Hotline: ${hotline}</div>` : ''}
+          ${companyName ? `<div class="company-name">${escapeHtml(companyName)}</div>` : ''}
+          ${hotline ? `<div class="hotline">Hotline: ${escapeHtml(hotline)}</div>` : ''}
+          ${address ? `<div class="hotline">Địa chỉ: ${escapeHtml(address)}</div>` : ''}
         </div>
       </div>
       <div class="header-content">

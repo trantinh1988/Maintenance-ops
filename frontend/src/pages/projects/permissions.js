@@ -14,6 +14,13 @@ const LOCKED_STATUSES = ['accepted', 'closed']
 const isProjectLocked = (project) =>
   project != null && LOCKED_STATUSES.includes(project.status)
 
+/** Người dùng là Phụ trách dự án (tài khoản hoặc hồ sơ nhân viên đã liên kết) */
+export function isProjectLead(user, project) {
+  const lead = Number(project?.project_manager)
+  if (!user || !lead) return false
+  return [user.id, user.staff_profile].filter(Boolean).map(Number).includes(lead)
+}
+
 export function resolveProjectAccess(user, projectAssignments = [], project = null) {
   if (!user) {
     return { role: 'none', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
@@ -52,8 +59,9 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
     }
   }
 
-  // Chỉ view (hoặc chưa có quyền ma trận): theo phân công trên dự án
-  if (project?.project_manager === user.id) {
+  // Chỉ view (hoặc chưa có quyền ma trận): theo phân công trên dự án.
+  // Phụ trách dự án lưu hồ sơ nhân viên → so cả tài khoản lẫn hồ sơ liên kết (khớp backend is_project_lead)
+  if (isProjectLead(user, project)) {
     if (isProjectLocked(project)) {
       return { role: 'manager', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
     }

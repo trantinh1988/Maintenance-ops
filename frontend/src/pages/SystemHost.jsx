@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Alert,
+  Button,
   Card,
   Col,
   Empty,
@@ -8,60 +10,38 @@ import {
   Row,
   Space,
   Spin,
-  Table,
-  Tooltip,
+  Tabs,
   Typography,
 } from 'antd'
 import {
   AlertOutlined,
+  AppstoreOutlined,
   BarChartOutlined,
   CloudServerOutlined,
   DatabaseOutlined,
   HddOutlined,
   InfoCircleOutlined,
+  RightOutlined,
   ScheduleOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
-import dayjs from 'dayjs'
 import api from '../utils/api'
-import useIsMobile from '../hooks/useIsMobile'
-import { PageToolbar, ReloadButton, StatCards, StatusTag } from '../components/ui'
-import { TONE } from '../theme'
+import { PageToolbar, ReloadButton, StatCards, StatusTag, TabLabel } from '../components/ui'
 import JobsPanel, { formatTime } from './systemHost/JobsPanel'
+import StorageTab from './systemHost/StorageTab'
 import useSystemJobs from './systemHost/useSystemJobs'
+import {
+  formatBytes,
+  formatPercent,
+  formatUptime,
+  shareOf,
+  usageColor,
+  usageTone,
+} from './systemHost/hostFormat'
+import { buildMenuTree, pageLabel, topPages } from './systemHost/storageModel'
 import './systemHost.css'
 
-const formatBytes = (bytes) => {
-  const value = Number(bytes)
-  if (!Number.isFinite(value) || value < 0) return '—'
-  if (value < 1024) return `${Math.round(value)} B`
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let size = value / 1024
-  let index = 0
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024
-    index += 1
-  }
-  const digits = size >= 10 ? 1 : 2
-  return `${size.toFixed(digits)} ${units[index]}`
-}
-
-const formatPercent = (value) => {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return '—'
-  return `${n.toFixed(n >= 10 ? 0 : 1)}%`
-}
-
-/** Mức dùng tài nguyên → tông màu: ≥90% cần xử lý ngay, ≥75% cần chú ý. */
-const usageTone = (percent) => {
-  const n = Number(percent)
-  if (!Number.isFinite(n)) return 'neutral'
-  if (n >= 90) return 'danger'
-  if (n >= 75) return 'warning'
-  return 'info'
-}
-
-const usageColor = (percent) => TONE[usageTone(percent)].color
+const TABS = ['overview', 'storage', 'jobs', 'machine']
 
 /** Thanh mức dùng nhỏ đặt trong thẻ số liệu. */
 const UsageBar = ({ percent }) => (
@@ -74,36 +54,74 @@ const UsageBar = ({ percent }) => (
   />
 )
 
-/** Đúng thứ tự menu sidebar. Dữ liệu nền tảng (Django) gộp vào Hệ thống. */
-const MENU_ORDER = [
-  'Dashboard',
-  'Quản lý công trình',
-  'Quản lý bảo trì',
-  'Công Trình Bảo Hành',
-  'Bảo trì & Sửa chữa',
-  'Quản lý Nhân sự',
-  'Quản lý vật tư',
-  'Tài nguyên',
-  'Hệ thống',
-]
+const CardTitle = ({ icon, children }) => (
+  <Space size={8}>
+    {icon}
+    <span>{children}</span>
+  </Space>
+)
 
-const formatUptime = (seconds) => {
-  const total = Number(seconds)
-  if (!Number.isFinite(total) || total < 0) return '—'
-  const days = Math.floor(total / 86400)
-  const hours = Math.floor((total % 86400) / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  if (days > 0) return `${days} ngày ${hours} giờ`
-  if (hours > 0) return `${hours} giờ ${minutes} phút`
-  return `${minutes} phút`
-}
+const AlertList = ({ alerts }) => alerts.map((item) => (
+  <Alert
+    key={item.key}
+    type="warning"
+    showIcon
+    style={{ marginBottom: 8 }}
+    message={item.message}
+    description={`Từ ${formatTime(item.first_seen_at)}${item.last_sent_at ? ` · đã báo Telegram lúc ${formatTime(item.last_sent_at)}` : ''}`}
+  />
+))
+
+const DisksCard = ({ disks }) => (
+  <Card
+    className="glass"
+    title={<CardTitle icon={<HddOutlined />}>Ổ đĩa</CardTitle>}
+    extra={disks.length ? <Typography.Text type="secondary">{disks.length} ổ</Typography.Text> : null}
+  >
+    {disks.length === 0 ? (
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa đọc được ổ đĩa" />
+    ) : (
+      <div className="host-disks">
+        {disks.map((disk) => (
+          <div className="host-disk" key={disk.mount}>
+            <div className="host-disk-top">
+              <div className="host-disk-name">
+                <span className="host-strong">{disk.mount}</span>
+                {[disk.fstype, disk.device].filter(Boolean).length > 0 ? (
+                  <span className="host-muted">{[disk.fstype, disk.device].filter(Boolean).join(' · ')}</span>
+                ) : null}
+              </div>
+              {disk.contains_app ? <StatusTag tone="info">Ổ ứng dụng</StatusTag> : null}
+            </div>
+            <Progress
+              percent={Math.min(100, Number(disk.usage_percent) || 0)}
+              strokeColor={usageColor(disk.usage_percent)}
+              format={() => formatPercent(disk.usage_percent)}
+            />
+            <div className="host-muted">
+              Đã dùng {formatBytes(disk.used_bytes)} · trống {formatBytes(disk.free_bytes)} · tổng {formatBytes(disk.total_bytes)}
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+  </Card>
+)
 
 const SystemHost = () => {
+  const [params, setParams] = useSearchParams()
+  const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'overview'
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const isMobile = useIsMobile()
   const { jobs, alerts, loading: jobsLoading, error: jobsError, reload: reloadJobs } = useSystemJobs()
+
+  const openTab = useCallback((key) => {
+    const next = new URLSearchParams(params)
+    if (key === 'overview') next.delete('tab')
+    else next.set('tab', key)
+    setParams(next, { replace: true })
+  }, [params, setParams])
 
   const load = useCallback(async (force = false) => {
     setLoading(true)
@@ -116,7 +134,7 @@ const SystemHost = () => {
     } catch (err) {
       const status = err?.response?.status
       setError(status === 403
-        ? 'Chỉ quản trị viên hoặc quản lý mới xem được trang này.'
+        ? 'Bạn chưa có quyền xem trang Cấu hình máy chủ.'
         : 'Không tải được cấu hình máy chủ.')
     } finally {
       setLoading(false)
@@ -131,108 +149,17 @@ const SystemHost = () => {
   const cpu = host.cpu || {}
   const memory = host.memory
   const disks = Array.isArray(host.disks) ? host.disks : []
-  const modules = Array.isArray(data?.modules) ? data.modules : []
+  const modules = useMemo(() => (Array.isArray(data?.modules) ? data.modules : []), [data])
   const grand = Number(data?.totals?.total_bytes) || modules.reduce((sum, row) => sum + (Number(row.total_bytes) || 0), 0)
   const appDisk = disks.find((disk) => disk.contains_app)
     || [...disks].sort((a, b) => (Number(b.total_bytes) || 0) - (Number(a.total_bytes) || 0))[0]
   const diskTotal = Number(appDisk?.total_bytes) || 0
 
-  const rows = useMemo(() => {
-    const buckets = new Map(MENU_ORDER.map((menu) => [menu, {
-      key: menu,
-      menu,
-      records: 0,
-      db_bytes: 0,
-      file_bytes: 0,
-      total_bytes: 0,
-    }]))
-    modules.forEach((row) => {
-      const menu = row.kind === 'platform' || row.group === 'Nền tảng'
-        ? 'Hệ thống'
-        : (row.group || 'Hệ thống')
-      const bucket = buckets.get(menu) || {
-        key: menu,
-        menu,
-        records: 0,
-        db_bytes: 0,
-        file_bytes: 0,
-        total_bytes: 0,
-      }
-      bucket.records += Number(row.records) || 0
-      bucket.db_bytes += Number(row.db_bytes) || 0
-      bucket.file_bytes += Number(row.file_bytes) || 0
-      bucket.total_bytes += Number(row.total_bytes) || 0
-      buckets.set(menu, bucket)
-    })
-    const ordered = [
-      ...MENU_ORDER.map((menu) => buckets.get(menu)).filter(Boolean),
-      ...[...buckets.keys()].filter((menu) => !MENU_ORDER.includes(menu)).map((menu) => buckets.get(menu)),
-    ]
-    return ordered.map((row) => ({
-      ...row,
-      share: diskTotal > 0 ? (row.total_bytes / diskTotal) * 100 : null,
-    }))
-  }, [modules, diskTotal])
-
-  const columns = [
-    {
-      title: 'Menu',
-      dataIndex: 'menu',
-      render: (text) => <span className="host-strong">{text}</span>,
-    },
-    {
-      title: 'Bản ghi',
-      dataIndex: 'records',
-      align: 'right',
-      width: 100,
-      sorter: (a, b) => (a.records || 0) - (b.records || 0),
-      render: (value) => Number(value || 0).toLocaleString('vi-VN'),
-    },
-    {
-      title: 'Database',
-      dataIndex: 'db_bytes',
-      align: 'right',
-      width: 110,
-      sorter: (a, b) => (a.db_bytes || 0) - (b.db_bytes || 0),
-      render: (value) => formatBytes(value),
-    },
-    {
-      title: 'File',
-      dataIndex: 'file_bytes',
-      align: 'right',
-      width: 110,
-      sorter: (a, b) => (a.file_bytes || 0) - (b.file_bytes || 0),
-      render: (value) => formatBytes(value),
-    },
-    {
-      title: 'Tổng',
-      dataIndex: 'total_bytes',
-      align: 'right',
-      width: 110,
-      sorter: (a, b) => (a.total_bytes || 0) - (b.total_bytes || 0),
-      render: (value) => <strong>{formatBytes(value)}</strong>,
-    },
-    {
-      title: '% ổ đĩa',
-      dataIndex: 'share',
-      width: 150,
-      sorter: (a, b) => (a.share || 0) - (b.share || 0),
-      render: (share) => {
-        if (share == null) return '—'
-        const label = share > 0 && share < 0.1 ? '<0.1%' : formatPercent(share)
-        return (
-          <Tooltip title={diskTotal ? `${label} của ổ ${formatBytes(diskTotal)}` : label}>
-            <Progress
-              className="host-share"
-              percent={Math.min(100, share)}
-              strokeWidth={8}
-              format={() => label}
-            />
-          </Tooltip>
-        )
-      },
-    },
-  ]
+  const sections = useMemo(
+    () => buildMenuTree(modules, data?.sections, { grand, diskTotal, hideEmpty: true }),
+    [modules, data?.sections, grand, diskTotal],
+  )
+  const biggest = useMemo(() => topPages(modules, 5), [modules])
 
   const healthyJobs = jobs.filter((row) => row.last_run?.status === 'ok' && !row.stale).length
   const badJobs = jobs.length - healthyJobs
@@ -273,6 +200,14 @@ const SystemHost = () => {
       ) : 'Chưa đọc được',
     },
     {
+      key: 'storage',
+      label: 'Dữ liệu ứng dụng',
+      icon: <DatabaseOutlined />,
+      tone: 'neutral',
+      value: formatBytes(grand),
+      hint: `DB ${formatBytes(data?.totals?.db_bytes)} · File ${formatBytes(data?.totals?.file_bytes)}`,
+    },
+    {
       key: 'jobs',
       label: 'Tác vụ nền',
       icon: <ScheduleOutlined />,
@@ -286,9 +221,10 @@ const SystemHost = () => {
       icon: <AlertOutlined />,
       tone: alerts.length ? 'warning' : 'success',
       value: alerts.length,
-      hint: alerts.length ? 'Chi tiết ở khu Tác vụ nền' : 'Không có sự cố',
+      hint: alerts.length ? 'Bấm để xem' : 'Không có sự cố',
     },
   ]
+  const statTarget = { storage: 'storage', jobs: 'jobs', alerts: 'jobs', cpu: 'machine', ram: 'machine', disk: 'machine' }
 
   const cpuSpec = [
     cpu.physical_cores ? `${cpu.physical_cores} nhân` : null,
@@ -300,23 +236,17 @@ const SystemHost = () => {
     ['Tên máy', host.hostname],
     ['Hệ điều hành', host.os],
     ['CPU', [cpu.model, cpuSpec].filter(Boolean).join(' · ')],
+    ['RAM', memory ? `${formatBytes(memory.used_bytes)} / ${formatBytes(memory.total_bytes)} (còn ${formatBytes(memory.available_bytes)})` : null],
+    ['Swap', host.swap?.total_bytes ? `${formatBytes(host.swap.used_bytes)} / ${formatBytes(host.swap.total_bytes)}` : null],
     ['Python / Django', [host.python, host.django].filter(Boolean).join(' / ')],
     ['Database', [data?.database?.engine, data?.database?.name].filter(Boolean).join(' · ')],
+    ['Thư mục media', data?.media?.root],
     ['Thời gian chạy', host.uptime_seconds != null ? formatUptime(host.uptime_seconds) : null],
-    ['Swap', host.swap?.total_bytes ? `${formatBytes(host.swap.used_bytes)} / ${formatBytes(host.swap.total_bytes)}` : null],
     ['Đọc lúc', data?.collected_at ? formatTime(data.collected_at) : null],
   ].filter(([, value]) => value)
 
   const infoCard = (
-    <Card
-      className="glass"
-      title={(
-        <Space size={8}>
-          <InfoCircleOutlined />
-          <span>Thông tin máy</span>
-        </Space>
-      )}
-    >
+    <Card className="glass" title={<CardTitle icon={<InfoCircleOutlined />}>Thông tin máy</CardTitle>}>
       {facts.length ? (
         <dl className="host-facts">
           {facts.map(([label, value]) => (
@@ -330,82 +260,112 @@ const SystemHost = () => {
     </Card>
   )
 
-  const disksCard = (
+  /** Tổng quan dung lượng: theo mục menu + 5 trang lớn nhất. */
+  const storageOverview = (
     <Card
       className="glass"
-      title={(
-        <Space size={8}>
-          <HddOutlined />
-          <span>Ổ đĩa</span>
-        </Space>
+      title={<CardTitle icon={<DatabaseOutlined />}>Dung lượng theo mục menu</CardTitle>}
+      extra={(
+        <Button type="link" size="small" onClick={() => openTab('storage')}>
+          Chi tiết <RightOutlined />
+        </Button>
       )}
-      extra={disks.length ? <Typography.Text type="secondary">{disks.length} ổ</Typography.Text> : null}
     >
-      {disks.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa đọc được ổ đĩa" />
+      {sections.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có số liệu dung lượng" />
       ) : (
-        <div className="host-disks">
-          {disks.map((disk) => (
-            <div className="host-disk" key={disk.mount}>
-              <div className="host-disk-top">
-                <div className="host-disk-name">
-                  <span className="host-strong">{disk.mount}</span>
-                  {[disk.fstype, disk.device].filter(Boolean).length > 0 ? (
-                    <span className="host-muted">{[disk.fstype, disk.device].filter(Boolean).join(' · ')}</span>
-                  ) : null}
+        <>
+          <div className="host-bars">
+            {sections.map((row) => (
+              <div className="host-bar-row" key={row.rowKey}>
+                <div className="host-bar-head">
+                  <span className="host-strong">{row.name}</span>
+                  <span>
+                    <strong>{formatBytes(row.total_bytes)}</strong>
+                    <span className="host-muted"> · {formatPercent(row.share)}</span>
+                  </span>
                 </div>
-                {disk.contains_app ? <StatusTag tone="info">Ổ ứng dụng</StatusTag> : null}
+                <Progress percent={Math.min(100, row.share || 0)} showInfo={false} size="small" />
               </div>
-              <Progress
-                percent={Math.min(100, Number(disk.usage_percent) || 0)}
-                strokeColor={usageColor(disk.usage_percent)}
-                format={() => formatPercent(disk.usage_percent)}
-              />
-              <div className="host-muted">
-                Đã dùng {formatBytes(disk.used_bytes)} · trống {formatBytes(disk.free_bytes)} · tổng {formatBytes(disk.total_bytes)}
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+          {biggest.length ? (
+            <>
+              <h4 className="host-subtitle">Trang chiếm nhiều nhất</h4>
+              <ol className="host-top">
+                {biggest.map((row) => (
+                  <li key={row.key}>
+                    <span>{pageLabel(row)}</span>
+                    <span className="host-muted">
+                      {formatBytes(row.total_bytes)} · {formatPercent(shareOf(row.total_bytes, grand))}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : null}
+        </>
       )}
     </Card>
   )
 
-  const storageCard = (
-    <Card
-      className="glass"
-      title={(
-        <Space size={8}>
-          <DatabaseOutlined />
-          <span>Dung lượng theo menu</span>
-        </Space>
-      )}
-      extra={<Typography.Text type="secondary">Tổng {formatBytes(grand)}</Typography.Text>}
-      styles={{ body: { padding: isMobile ? 12 : '0 0 8px' } }}
-    >
-      <div className="host-storage-sum">
-        <span>Database <strong>{formatBytes(data?.database?.size_bytes)}</strong></span>
-        <span>File đính kèm <strong>{formatBytes(data?.media?.size_bytes)}</strong></span>
-        <span className="host-muted">
-          % tính trên ổ ứng dụng{diskTotal ? ` (${formatBytes(diskTotal)})` : ''}.
-          {data?.database?.records_estimated ? ' Số bản ghi MySQL là ước lượng của InnoDB.' : ''}
-        </span>
-      </div>
-      {rows.length === 0 && !loading ? (
-        <Empty description="Chưa có số liệu dung lượng" />
-      ) : (
-        <Table
-          className="host-table"
-          rowKey="key"
-          size="middle"
-          columns={columns}
-          dataSource={rows}
-          pagination={false}
-          scroll={{ x: 680 }}
+  const items = [
+    {
+      key: 'overview',
+      label: <TabLabel icon={<AppstoreOutlined />} label="Tổng quan" />,
+      children: (
+        <>
+          <StatCards
+            className="host-stats"
+            items={stats}
+            loading={loading && !data}
+            onItemClick={(key) => statTarget[key] && openTab(statTarget[key])}
+          />
+          <div className="host-section">
+            <AlertList alerts={alerts} />
+          </div>
+          <Row gutter={[16, 16]} align="top" className="host-section">
+            <Col xs={24} xl={14}>{storageOverview}</Col>
+            <Col xs={24} xl={10}>
+              <DisksCard disks={appDisk ? [appDisk] : []} />
+            </Col>
+          </Row>
+        </>
+      ),
+    },
+    {
+      key: 'storage',
+      label: <TabLabel icon={<DatabaseOutlined />} label="Dung lượng" />,
+      children: <StorageTab data={data} loading={loading} diskTotal={diskTotal} />,
+    },
+    {
+      key: 'jobs',
+      label: (
+        <TabLabel
+          icon={<ScheduleOutlined />}
+          label="Tác vụ nền"
+          count={badJobs + alerts.length || null}
+          tone={badJobs ? 'danger' : 'warning'}
         />
-      )}
-    </Card>
-  )
+      ),
+      children: (
+        <>
+          <AlertList alerts={alerts} />
+          <JobsPanel jobs={jobs} loading={jobsLoading} error={jobsError} onReload={reloadJobs} />
+        </>
+      ),
+    },
+    {
+      key: 'machine',
+      label: <TabLabel icon={<CloudServerOutlined />} label="Máy chủ" />,
+      children: (
+        <Row gutter={[16, 16]} align="top">
+          <Col xs={24} xl={12}>{infoCard}</Col>
+          <Col xs={24} xl={12}><DisksCard disks={disks} /></Col>
+        </Row>
+      ),
+    },
+  ]
 
   return (
     <div className="host-page">
@@ -438,37 +398,7 @@ const SystemHost = () => {
       {data?.storage_error ? <Alert type="warning" showIcon message={data.storage_error} style={{ marginBottom: 12 }} /> : null}
 
       <Spin spinning={loading && !data}>
-        <StatCards
-          className="host-stats"
-          items={stats}
-          loading={loading && !data}
-        />
-
-        <div className="host-section">
-          {alerts.map((item) => (
-            <Alert
-              key={item.key}
-              type="warning"
-              showIcon
-              style={{ marginBottom: 8 }}
-              message={item.message}
-              description={`Từ ${formatTime(item.first_seen_at)}${item.last_sent_at ? ` · đã báo Telegram lúc ${formatTime(item.last_sent_at)}` : ''}`}
-            />
-          ))}
-          <JobsPanel jobs={jobs} loading={jobsLoading} error={jobsError} onReload={reloadJobs} />
-        </div>
-
-        <Row gutter={[16, 16]} align="top" className="host-section">
-          <Col xs={24} xl={15} xxl={16}>
-            {storageCard}
-          </Col>
-          <Col xs={24} xl={9} xxl={8}>
-            <div className="host-side">
-              {disksCard}
-              {infoCard}
-            </div>
-          </Col>
-        </Row>
+        <Tabs activeKey={tab} onChange={openTab} items={items} className="tg-tabs" destroyInactiveTabPane />
       </Spin>
     </div>
   )

@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { COMPANY_NAME, COMPANY_HOTLINE } from '../../assignments/exportReportUtils'
+import { COMPANY_NAME, companyContactLine } from '../../assignments/exportReportUtils'
 
 const BORDER = {
   top: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
@@ -80,7 +80,7 @@ const emptyRow = (message, colCount) => [
 const appendSheet = (XLSX, wb, sheetName, title, subtitle, buildBody) => {
   const metaLines = [
     [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
-    [metaCell(`Hotline: ${COMPANY_HOTLINE}`)],
+    [metaCell(companyContactLine())],
     [metaCell(title, { bold: true, sz: 12 })],
     ...(subtitle ? [[metaCell(subtitle)]] : []),
     [metaCell(`Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}`)],

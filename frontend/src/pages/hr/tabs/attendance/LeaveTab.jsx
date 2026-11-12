@@ -212,10 +212,10 @@ const LeaveTab = ({
     const bodyRows = filteredLeaves.map((l, i) => {
       const cfg    = LEAVE_TYPE_CONFIG[l.leave_type] || {}
       const badge  = cfg.badge || ''
-      const color  = cfg.color || '#333'
-      const bg     = cfg.bg    || '#fff'
+      const color  = cfg.color || 'var(--c-tx-333333)'
+      const bg     = cfg.bg    || 'var(--app-surface)'
       const status = LEAVE_STATUS_TAG[l.status] || { color: '#888', label: l.status }
-      const rowBg  = i % 2 === 1 ? '#f5f5f5' : '#fff'
+      const rowBg  = i % 2 === 1 ? 'var(--app-fill)' : 'var(--app-surface)'
       return `<tr>
         <td style="text-align:center;background:${rowBg}">${i + 1}</td>
         <td style="font-weight:600;background:${rowBg}">${l.employee_name || ''}</td>

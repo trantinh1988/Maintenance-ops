@@ -1,6 +1,6 @@
 import dayjs from 'dayjs'
+import { COMPANY_NAME } from '../../../utils/companyInfo'
 
-const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
 
 const escapeHtml = (s) =>
   String(s ?? '')
@@ -114,7 +114,7 @@ export const buildStaffingReportHtml = (data, { logoHtml = '' } = {}) => {
       <div class="report-title">Báo cáo phân công nhân công theo ngày</div>
       <div class="report-meta">
         <div><span>Dự án:</span> ${escapeHtml(project.name)} (${escapeHtml(project.code)})</div>
-        <div><span>QL dự án:</span> ${escapeHtml(project.project_manager_name || '—')}</div>
+        <div><span>Phụ trách dự án:</span> ${escapeHtml(project.project_manager_name || '—')}</div>
         <div><span>Ngày báo cáo:</span> ${generatedAt.format('DD/MM/YYYY HH:mm')}</div>
         <div><span>Phạm vi:</span> ${escapeHtml(buildFilterNote(filters))}</div>
       </div>

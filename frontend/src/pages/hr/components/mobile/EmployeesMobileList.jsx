@@ -48,7 +48,7 @@ const EmployeesMobileList = ({
         const borderColor = record.is_terminated
           ? '#ff4d4f'
           : record.status === 'active'
-            ? '#52c41a'
+            ? 'var(--c-tx-52c41a)'
             : '#faad14'
         const statusTag = record.is_terminated
           ? { color: 'error', label: 'Đã nghỉ việc' }
@@ -83,7 +83,7 @@ const EmployeesMobileList = ({
                     onConfirm={() => onReinstate?.(record)}
                     okText="Khôi phục"
                   >
-                    <Button type="text" size="small" icon={<UndoOutlined />} style={{ color: '#52c41a' }}>
+                    <Button type="text" size="small" icon={<UndoOutlined />} style={{ color: 'var(--c-tx-52c41a)' }}>
                       Khôi phục
                     </Button>
                   </Popconfirm>

@@ -27,12 +27,12 @@ export const INCIDENT_STEP_TITLES = [
 ]
 
 export const INCIDENT_STATUS_HEX = {
-  open: '#cf1322',
-  pending: '#d46b08',
-  in_progress: '#0958d9',
-  resolved: '#389e0d',
-  closed: '#434343',
-  transferred: '#d46b08',
+  open: 'var(--c-tx-cf1322)',
+  pending: 'var(--c-tx-d46b08)',
+  in_progress: 'var(--c-tx-0958d9)',
+  resolved: 'var(--c-tx-389e0d)',
+  closed: 'var(--app-text)',
+  transferred: 'var(--c-tx-d46b08)',
 }
 
 export const PRIORITY_OPTIONS = Object.entries(INCIDENT_PRIORITY_LABELS).map(([value, label]) => ({

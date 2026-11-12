@@ -906,7 +906,7 @@ const Equipment = () => {
   const getStatusIcon = (status) => {
     switch (status) {
       case 'active':
-        return <CheckCircleOutlined style={{ color: '#52c41a' }} />
+        return <CheckCircleOutlined style={{ color: 'var(--c-tx-52c41a)' }} />
       case 'error':
         return <CloseCircleOutlined style={{ color: '#ff4d4f' }} />
       case 'inactive':

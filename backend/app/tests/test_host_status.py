@@ -60,3 +60,55 @@ class StorageReportTests(SimpleTestCase):
             report['totals']['total_bytes'],
             sum(row['total_bytes'] for row in report['modules']),
         )
+
+
+class StorageDetailTests(SimpleTestCase):
+    def test_every_app_model_table_belongs_to_a_menu(self):
+        """Thêm model mới mà quên gán menu → bảng rơi vào "chưa gán menu"."""
+        from django.apps import apps
+
+        from app.services.host_status import MODULE_SPECS, SHARED_TABLES
+
+        mapped = {table for spec in MODULE_SPECS for table in spec['tables']} | set(SHARED_TABLES)
+        missing = []
+        for model in apps.get_app_config('app').get_models(include_auto_created=True):
+            table = model._meta.db_table.lower()
+            if table not in mapped:
+                missing.append(table)
+        self.assertEqual(missing, [], 'Gán các bảng này vào MODULE_SPECS (services/host_status.py)')
+
+    def test_work_photos_split_by_source_and_files_by_path(self):
+        report = build_storage_report(
+            {
+                'work_photos': {'rows': 4, 'data_bytes': 400, 'index_bytes': 0},
+                'staff_tasks': {'rows': 3, 'data_bytes': 30, 'index_bytes': 6, 'free_bytes': 9},
+            },
+            table_weights={'work_photos': [
+                ('incidents', 3), ('repairs', 1), ('assignments_maintenance', 0),
+                ('assignments_construction', 0), ('projects', 0),
+            ]},
+            media_entries=[
+                {'folder': 'work_photos/2026', 'bytes': 500, 'files': 2, 'module': 'repairs'},
+                {'folder': 'work_photos/2026', 'bytes': 80, 'files': 4, 'split': 'work_photos', 'orphan': True},
+                {'folder': 'tmp/mnt_pdf_convert', 'bytes': 70, 'files': 1, 'module': 'resources_tools'},
+                {'folder': 'lạ', 'bytes': 5, 'files': 1},
+            ],
+            table_labels={'staff_tasks': 'Việc nhân viên'},
+        )
+        by_key = {row['key']: row for row in report['modules']}
+        self.assertEqual(by_key['incidents']['db_bytes'], 300)
+        self.assertEqual(by_key['incidents']['records'], 3)
+        self.assertEqual(by_key['repairs']['db_bytes'], 100)
+        self.assertEqual(by_key['repairs']['file_bytes'], 500 + 20)
+        self.assertEqual(by_key['incidents']['file_bytes'], 60)
+        self.assertEqual(by_key['incidents']['files'], 3)
+        orphan = [f for f in by_key['incidents']['folders'] if f['orphan']]
+        self.assertEqual(orphan[0]['shared'], 75.0)
+        tasks = by_key['tasks']
+        self.assertEqual(tasks['tables'][0]['label'], 'Việc nhân viên')
+        self.assertEqual(tasks['free_bytes'], 9)
+        self.assertEqual(tasks['db_bytes'], 36)
+        self.assertEqual(by_key['resources_tools']['file_bytes'], 70)
+        self.assertEqual(by_key['unmapped']['file_bytes'], 5)
+        self.assertEqual(report['totals']['total_bytes'], 400 + 36 + 500 + 80 + 70 + 5)
+        self.assertEqual(report['totals']['free_bytes'], 9)

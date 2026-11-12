@@ -135,7 +135,8 @@ class UserSerializer(serializers.ModelSerializer):
             account = obj.login_account
         except User.DoesNotExist:
             return None
-        return {'id': account.id, 'username': account.username, 'role': account.role, 'status': account.status}
+        return {'id': account.id, 'username': account.username, 'role': account.role, 'status': account.status,
+                'telegram_linked': bool(account.telegram_chat_id)}
 
     def validate(self, attrs):
         from .constants import UserRole

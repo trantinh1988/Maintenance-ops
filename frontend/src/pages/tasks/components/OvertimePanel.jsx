@@ -203,7 +203,7 @@ function RequestModal({ open, asking = false, state, isProject, projectTaskId, o
   }, [open])
   useEffect(() => { setMembers(candidates.map((person) => person.id)) }, [candidates.length, projectTaskId])
 
-  const invalid = !members.length || !start || (isProject && !projectTaskId) || (end && !end.isAfter(start))
+  const invalid = !members.length || !start || !end || (isProject && !projectTaskId) || !end.isAfter(start)
     || (asking && !note.trim())
   return (
     <Modal
@@ -217,7 +217,7 @@ function RequestModal({ open, asking = false, state, isProject, projectTaskId, o
       onOk={() => onSubmit({
         member_ids: members,
         planned_start: start.toISOString(),
-        planned_end: end ? end.toISOString() : null,
+        planned_end: end.toISOString(),
         must_travel: travel,
         note,
         project_task_id: isProject ? projectTaskId : null,
@@ -250,7 +250,7 @@ function RequestModal({ open, asking = false, state, isProject, projectTaskId, o
         ) : null}
         <div className="task-muted">Bắt đầu dự kiến</div>
         <DateTimeField showTime={{ format: "HH:mm" }} format="DD/MM/YYYY HH:mm" allowClear={false} value={start} onChange={setStart} style={{ width: "100%" }} />
-        <div className="task-muted">Dự kiến xong (không bắt buộc)</div>
+        <div className="task-muted">Dự kiến xong (bắt buộc)</div>
         <DateTimeField showTime={{ format: "HH:mm" }} format="DD/MM/YYYY HH:mm" value={end} onChange={setEnd} style={{ width: "100%" }} />
         {!asking ? (
           <Checkbox checked={travel} onChange={(event) => setTravel(event.target.checked)}>
@@ -301,9 +301,9 @@ function StayModal({ open, state, busy, onClose, onSubmit }) {
       onCancel={onClose}
       okText="Gửi"
       cancelText="Hủy"
-      okButtonProps={{ disabled: !members.length || !reasonText }}
+      okButtonProps={{ disabled: !members.length || !reasonText || !end }}
       confirmLoading={busy}
-      onOk={() => onSubmit({ member_ids: members, planned_end: end ? end.toISOString() : null, reason: reasonText })}
+      onOk={() => onSubmit({ member_ids: members, planned_end: end.toISOString(), reason: reasonText })}
       destroyOnClose
     >
       <div className="task-ot__pick">
@@ -314,7 +314,7 @@ function StayModal({ open, state, busy, onClose, onSubmit }) {
           onChange={setMembers}
           options={candidates.map((person) => ({ value: person.id, label: person.name }))}
         />
-        <div className="task-muted">(2) Dự kiến xong lúc</div>
+        <div className="task-muted">(2) Dự kiến xong lúc (bắt buộc)</div>
         <Space size={6} wrap>
           {hours.map((hour) => (
             <Button
@@ -334,7 +334,6 @@ function StayModal({ open, state, busy, onClose, onSubmit }) {
             onChange={(time) => setEnd(time ? dayjs().hour(time.hour()).minute(time.minute()).second(0) : null)}
             placeholder="Khác…"
           />
-          <Button size="small" type={!end ? 'primary' : 'default'} onClick={() => setEnd(null)}>Chưa rõ</Button>
         </Space>
         <div className="task-muted">(3) Lý do</div>
         <Radio.Group value={reason} onChange={(event) => setReason(event.target.value)}>

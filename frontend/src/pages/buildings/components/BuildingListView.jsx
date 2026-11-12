@@ -33,7 +33,7 @@ const BuildingListView = ({
               display: 'flex',
               alignItems: 'center',
               padding: '12px 16px',
-              background: '#fafafa',
+              background: 'var(--app-fill-quaternary)',
               borderRadius: 8,
               borderLeft: `3px solid ${getTypeColor(building.building_type)}`,
               cursor: building.building_type === 'building' ? 'pointer' : 'default',

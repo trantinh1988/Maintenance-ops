@@ -99,7 +99,7 @@ export default function StaffAssignSummaryTable({
           showZero
           overflowCount={9999}
           style={{
-            backgroundColor: count ? '#d48806' : '#d9d9d9',
+            backgroundColor: count ? '#d48806' : 'var(--c-bg-d9d9d9)',
             cursor: count ? 'pointer' : 'default',
           }}
           onClick={() => {
@@ -121,7 +121,7 @@ export default function StaffAssignSummaryTable({
           showZero
           overflowCount={9999}
           style={{
-            backgroundColor: count ? '#237804' : '#d9d9d9',
+            backgroundColor: count ? '#237804' : 'var(--c-bg-d9d9d9)',
             cursor: count ? 'pointer' : 'default',
           }}
           onClick={() => {

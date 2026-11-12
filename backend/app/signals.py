@@ -399,15 +399,35 @@ def _leader_to_staff_profile(sender, instance, **kwargs):
         instance.leader_id = profile_id
 
 
+def _project_lead_to_staff_profile(sender, instance, **kwargs):
+    """Phụ trách dự án (Project.project_manager) cũng là một nhân viên như người phụ trách
+    các loại việc khác: tài khoản đăng nhập có liên kết hồ sơ thì lưu hồ sơ. Quyền / phạm vi
+    so theo `task_subject_ids` nên tài khoản và hồ sơ vẫn là một người."""
+    if kwargs.get('raw'):
+        return
+    lead_id = getattr(instance, 'project_manager_id', None)
+    if not lead_id:
+        return
+    from app.models import User
+
+    profile_id = User.objects.filter(pk=lead_id).values_list('staff_profile_id', flat=True).first()
+    if profile_id:
+        instance.project_manager_id = profile_id
+
+
 def _connect_leader_normalizer():
     from django.db.models.signals import pre_save
-    from app.models import ConstructionWork, Incident, PersonnelTask, Repair, WarrantyProject
+    from app.models import ConstructionWork, Incident, PersonnelTask, Project, Repair, WarrantyProject
 
     for model in (Incident, Repair, PersonnelTask, ConstructionWork, WarrantyProject):
         pre_save.connect(
             _leader_to_staff_profile, sender=model,
             dispatch_uid=f'leader_to_staff_profile_{model.__name__}',
         )
+    pre_save.connect(
+        _project_lead_to_staff_profile, sender=Project,
+        dispatch_uid='leader_to_staff_profile_Project',
+    )
 
 
 _connect_leader_normalizer()

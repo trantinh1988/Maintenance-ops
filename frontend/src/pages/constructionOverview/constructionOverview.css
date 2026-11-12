@@ -1,9 +1,9 @@
 /* Desktop: ưu tiên 1 viewport; khi nội dung dày hơn thì cuộn dọc */
 .construction-overview-page {
   --overview-gap: 6px;
-  --overview-text: #1f1f1f;
-  --overview-text-secondary: #434343;
-  --overview-text-muted: #595959;
+  --overview-text: var(--c-tx-1f1f1f);
+  --overview-text-secondary: var(--app-text);
+  --overview-text-muted: var(--app-gray-8);
   box-sizing: border-box;
   min-height: var(--layout-content-min-height, calc(100vh - 112px));
   display: flex;
@@ -223,8 +223,8 @@
 }
 
 .construction-overview-chart-box {
-  background: #fafafa;
-  border: 1px solid #f0f0f0;
+  background: var(--app-fill-quaternary);
+  border: 1px solid var(--app-border-split);
   border-radius: 10px;
   padding: 10px 14px;
   min-width: 0;
@@ -258,7 +258,7 @@
   border: 1px solid rgba(0, 0, 0, 0.06);
   border-radius: 8px;
   padding: 6px 8px;
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--c-bg-rgba-255-255-255-0-55);
   overflow: hidden;
 }
 
@@ -478,7 +478,7 @@
 
 .status-bar-track {
   height: 12px;
-  background: #f0f0f0;
+  background: var(--app-fill-secondary);
   border-radius: 999px;
   overflow: hidden;
   min-width: 0;

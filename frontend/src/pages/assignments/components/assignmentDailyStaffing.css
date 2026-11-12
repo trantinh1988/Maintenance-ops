@@ -115,13 +115,13 @@
 .assignment-daily-staffing-table .ant-table-thead > tr > th.assignment-col-sunday,
 .assignment-daily-staffing-table .ant-table-summary > tr > td.assignment-col-sunday {
   color: var(--app-warning) !important;
-  background: #fff7e6 !important;
+  background: var(--app-tone-warning-bg) !important;
 }
 
 .assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-sunday,
 .assignment-daily-staffing-table .ant-table-tbody > tr:hover > td.assignment-col-sunday,
 .assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-sunday.ant-table-cell-row-hover {
-  background: #fff7e6 !important;
+  background: var(--app-tone-warning-bg) !important;
 }
 
 .assignment-daily-staffing-table th.assignment-col-sunday .assignment-day__wd,
@@ -159,7 +159,7 @@
 /* Dòng tổng người / ngày công */
 .assignment-daily-staffing-table .ant-table-summary > tr > td {
   padding: 4px 2px !important;
-  background: #f7f9fc;
+  background: var(--c-bg-f7f9fc);
 }
 
 .assignment-staffing-total-label {
@@ -245,14 +245,14 @@
 .assignment-shift-cell {
   width: 28px;
   height: 28px;
-  border: 1px solid #d9d9d9;
+  border: 1px solid var(--app-border-strong);
   border-radius: 4px;
-  background: #fff;
+  background: var(--app-surface);
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
-  color: #8c8c8c;
+  color: var(--app-gray-7);
   padding: 0;
 }
 
@@ -267,27 +267,27 @@
 }
 
 .assignment-shift-cell--am {
-  color: #0958d9;
-  border-color: #91caff;
-  background: #e6f4ff;
+  color: var(--c-tx-0958d9);
+  border-color: var(--c-bd-91caff);
+  background: var(--app-tone-info-bg);
 }
 
 .assignment-shift-cell--pm {
-  color: #d46b08;
-  border-color: #ffd591;
-  background: #fff7e6;
+  color: var(--c-tx-d46b08);
+  border-color: var(--c-bd-ffd591);
+  background: var(--app-tone-warning-bg);
 }
 
 .assignment-shift-cell--full {
-  color: #389e0d;
-  border-color: #b7eb8f;
-  background: #f6ffed;
+  color: var(--c-tx-389e0d);
+  border-color: var(--c-bd-b7eb8f);
+  background: var(--app-tone-success-bg);
 }
 
 .assignment-shift-cell--sunday.assignment-shift-cell--empty {
-  color: #d46b08;
-  border-color: #ffd591;
-  background: #fff7e6;
+  color: var(--c-tx-d46b08);
+  border-color: var(--c-bd-ffd591);
+  background: var(--app-tone-warning-bg);
 }
 
 

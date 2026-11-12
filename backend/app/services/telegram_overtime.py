@@ -228,7 +228,7 @@ def _open_picker(token, user, chat_id, message, *, task=None, ptask=None):
             assignee_id__in=ot.task_subject_ids(user), status__in=StaffTask.OPEN_STATUSES,
         ).first()
         if staff is None:
-            return 'Chỉ QL dự án mới bắt đầu OT cho Công việc.', True
+            return 'Chỉ người phụ trách dự án mới bắt đầu OT cho Công việc.', True
         source_type, source_id, label = StaffTask.SOURCE_PROJECT, ptask.project_id, ot.source_label(staff, ptask)
         project_task_id = ptask.id
     open_session = OvertimeSession.objects.filter(
@@ -556,7 +556,7 @@ def notify_ticket(ticket):
         try:
             _send(token, chat_id, text, {'inline_keyboard': [[button]]} if button else None)
             sent += 1
-            _log(target, f'báo phiếu OT #{ticket.id} ({ticket.ot_source})', session=ticket)
+            _log(target, f'báo phiếu OT #{ticket.id} ({ticket.get_ot_source_display()})', session=ticket)
         except Exception:
             logger.warning('telegram ot ticket notice failed', exc_info=True)
     lead_ids = ot.task_subject_ids(ticket.lead)
@@ -701,7 +701,6 @@ def _stay_markup(state):
         row = [{'text': f'{h}h', 'callback_data': f'ot:h:{h}:0'} for h in hours]
         return {'inline_keyboard': [row, [
             {'text': 'Khác…', 'callback_data': 'ot:h:99:0'},
-            {'text': 'Chưa rõ', 'callback_data': 'ot:h:98:0'},
             cancel,
         ]]}
     if step == 'stay_reason':
@@ -778,11 +777,11 @@ def _stay_action(token, user, chat_id, message, action, obj_id):
     elif action == 'h' and state['mode'] == 'stay_time':
         if obj_id == 99:
             state['mode'] = 'stay_time_text'
-        else:
-            if obj_id != 98:
-                day = timezone.localdate()
-                end = timezone.make_aware(timezone.datetime.combine(day, timezone.datetime.min.time())) + timedelta(hours=obj_id)
-                state['end'], state['end_label'] = end.isoformat(), f'{obj_id}:00'
+        elif 0 < obj_id <= 24:
+            # Giờ dự kiến xong bắt buộc (2026-11-11) — không còn lựa chọn «Chưa rõ»
+            day = timezone.localdate()
+            end = timezone.make_aware(timezone.datetime.combine(day, timezone.datetime.min.time())) + timedelta(hours=obj_id)
+            state['end'], state['end_label'] = end.isoformat(), f'{obj_id}:00'
             state['mode'] = 'stay_reason'
     elif action == 'w' and state['mode'] == 'stay_reason':
         if obj_id == 9:
@@ -908,11 +907,14 @@ def notify_plan_change(ticket_id, kind):
     if kind == 'create' and ticket.approval == OvertimeSession.APPROVAL_PENDING:
         # Ô Tăng ca do người không có quyền duyệt lập → xin duyệt
         sent += _send_review_request(token, ticket, _ticket_text(ticket))
-    _log(ticket.lead, f'báo {kind} kế hoạch OT #{ticket.id}', session=ticket)
+    action = {'create': 'lập', 'change': 'đổi', 'cancel': 'hủy'}.get(kind, 'cập nhật')
+    _log(ticket.lead, f'báo {action} kế hoạch OT #{ticket.id}', session=ticket)
     return sent
 
 
 def _plan_reminders(token, now):
+    """Nhắc phiếu OT sắp tới giờ: lần 1 (remind_planned_minutes) cho người phụ trách + người có ô Tăng ca;
+    lần 2 (10 phút trước, chỉ khi chưa bắt đầu) chỉ người phụ trách."""
     from app.services import ot_plan
 
     sent = 0
@@ -921,6 +923,26 @@ def _plan_reminders(token, now):
             continue
         sent += _send_plan(token, ticket, _plan_text(ticket, _plan_head(ticket)), with_button=True)
         _log(ticket.lead, f'nhắc OT có kế hoạch #{ticket.id}', session=ticket)
+    for ticket in ot_plan.due_plan_reminders(now, last_call=True):
+        if not cache.add(f'tg:ot:plan10:{ticket.id}:{ticket.planned_start.isoformat()}', 1, 2 * 24 * 3600):
+            continue
+        cache.add(f'tg:ot:plan:{ticket.id}:{ticket.planned_start.isoformat()}', 1, 2 * 24 * 3600)
+        target, chat_id = _chat_of(ticket.lead)
+        if not chat_id:
+            continue
+        left = max(0, int((ticket.planned_start - now).total_seconds() // 60))
+        when = f'còn {left} phút' if left else 'đã tới giờ'
+        text = (f'⏰ Sắp tới giờ tăng ca ({when}) — {ot.source_label(ticket)}\n'
+                f'Dự kiến bắt đầu: {_hm(ticket.planned_start)}'
+                + (f' · xong: {_hm(ticket.planned_end)}' if ticket.planned_end else '')
+                + '\nTới giờ nhớ bấm 📍 Bắt đầu – gửi ảnh để tính OT.')
+        button = _start_button(ticket)
+        try:
+            _send(token, chat_id, text, {'inline_keyboard': [[button]]} if button else None)
+            sent += 1
+            _log(target, f'nhắc lần 2 (10 phút) OT #{ticket.id}', session=ticket)
+        except Exception:
+            logger.warning('telegram ot last-call reminder failed', exc_info=True)
     return sent
 
 

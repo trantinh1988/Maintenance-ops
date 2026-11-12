@@ -1,21 +1,12 @@
-import { Space, Tag } from 'antd'
+import { Tag } from 'antd'
 import { RowActions } from '../../../../components/ui'
-import {
-  AppstoreOutlined,
-  EnvironmentOutlined,
-  HomeOutlined,
-  ToolOutlined,
-  CheckCircleOutlined,
-  CalendarOutlined,
-  EditOutlined,
-  RedoOutlined,
-} from '@ant-design/icons'
+import { EditOutlined, RedoOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { getMaintenanceScheduleStatus } from '../../utils'
+import { StackCell, formatRange, siteSubline } from './cells'
 
 /** Column defs — tab Danh sách công trình */
 export function createBuildingColumns({
-  buildingsPagination,
   cyclesByMonths,
   handleRenewContract,
   handleEdit,
@@ -24,126 +15,66 @@ export function createBuildingColumns({
 }) {
   return [
     {
-      title: 'STT',
-      key: 'stt',
-      width: 60,
-      render: (_value, _record, index) => {
-        const start = (buildingsPagination.current - 1) * buildingsPagination.pageSize
-        return start + index + 1
-      },
-    },
-    {
-      title: 'Danh mục',
-      dataIndex: 'category_name',
-      key: 'category_name',
-      width: 150,
-      render: (text) => (
-        <Space>
-          <AppstoreOutlined style={{ color: '#722ed1' }} />
-          <span>{text || '-'}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Khu vực',
-      dataIndex: 'zone_name',
-      key: 'zone_name',
-      width: 150,
-      render: (text) => (
-        <Space>
-          <EnvironmentOutlined style={{ color: '#faad14' }} />
-          <span>{text || '-'}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Tên công trình',
+      // Gộp Danh mục + Khu vực vào dòng phụ (trước là 3 cột + STT)
+      title: 'Công trình',
       dataIndex: 'building_name',
       key: 'building_name',
-      width: 200,
+      width: 260,
       defaultSortOrder: 'ascend',
       sorter: (a, b) => {
         const nameA = (a.building_name || '').toLowerCase()
         const nameB = (b.building_name || '').toLowerCase()
         return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
       },
-      render: (text) => (
-        <Space>
-          <HomeOutlined style={{ color: '#1677ff' }} />
-          <span style={{ fontWeight: 500 }}>{text}</span>
-        </Space>
+      render: (text, record) => (
+        <StackCell strong main={text} sub={siteSubline(record.zone_name, record.category_name)} />
       ),
     },
     {
       title: 'Hệ thống',
       dataIndex: 'system_type_name',
       key: 'system_type_name',
-      width: 150,
-      render: (text) => (
-        <Space>
-          <ToolOutlined style={{ color: '#722ed1' }} />
-          <span>{text}</span>
-        </Space>
-      ),
+      width: 160,
+      ellipsis: true,
     },
     {
       title: 'Chu kỳ',
       dataIndex: 'cycle_months',
       key: 'cycle_months',
-      width: 120,
+      width: 110,
       render: (months) => {
         const cycle = cyclesByMonths.get(Number(months))
         return (
-          <Space direction="vertical" size="small">
-            <Tag color="blue">{months} tháng</Tag>
-            {cycle && (
-              <span style={{ fontSize: 11, color: '#999' }}>
-                {cycle.so_dot_trong_nam} đợt/năm
-              </span>
-            )}
-          </Space>
+          <StackCell
+            main={months ? `${months} tháng` : '-'}
+            sub={cycle ? `${cycle.so_dot_trong_nam} đợt/năm` : null}
+          />
         )
       },
     },
     {
-      title: 'Ngày bắt đầu HĐ',
-      dataIndex: 'last_maintenance_date',
-      key: 'last_maintenance_date',
-      width: 150,
-      render: (date) => {
-        if (!date) {
-          return <span style={{ color: '#999' }}>Chưa có</span>
-        }
-        return (
-          <Space>
-            <CheckCircleOutlined style={{ color: '#52c41a' }} />
-            <span>{dayjs(date).format('DD/MM/YYYY')}</span>
-          </Space>
-        )
-      },
-    },
-    {
-      title: 'Ngày hết hạn HĐ',
+      // Gộp Ngày bắt đầu HĐ + Ngày hết hạn HĐ
+      title: 'Thời hạn HĐ',
       dataIndex: 'next_maintenance_date',
       key: 'next_maintenance_date',
-      width: 150,
-      render: (date) => {
-        if (!date) return '-'
-        const endDate = dayjs(date).startOf('day')
-        const today = dayjs().startOf('day')
-        const daysUntil = endDate.diff(today, 'days')
-        const isUrgent = daysUntil <= 7 && daysUntil >= 0
-
+      width: 220,
+      sorter: (a, b) => {
+        if (!a.next_maintenance_date && !b.next_maintenance_date) return 0
+        if (!a.next_maintenance_date) return 1
+        if (!b.next_maintenance_date) return -1
+        return dayjs(a.next_maintenance_date).unix() - dayjs(b.next_maintenance_date).unix()
+      },
+      render: (date, record) => {
+        let hint = null
+        if (date) {
+          const daysUntil = dayjs(date).startOf('day').diff(dayjs().startOf('day'), 'days')
+          if (daysUntil <= 7 && daysUntil >= 0) hint = `Còn ${daysUntil} ngày`
+        }
         return (
-          <Space direction="vertical" size="small">
-            <Space>
-              <CalendarOutlined style={{ color: 'var(--app-text-secondary)' }} />
-              <span>{endDate.format('DD/MM/YYYY')}</span>
-            </Space>
-            {isUrgent && (
-              <Tag color="warning" size="small">Còn {daysUntil} ngày</Tag>
-            )}
-          </Space>
+          <div className="mnt-cell-stack">
+            <span>{formatRange(record.last_maintenance_date, date)}</span>
+            {hint ? <Tag color="warning" className="mnt-cell-tag">{hint}</Tag> : null}
+          </div>
         )
       },
     },
@@ -151,7 +82,7 @@ export function createBuildingColumns({
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 150,
+      width: 130,
       render: (_, record) => {
         const { label, color } = getMaintenanceScheduleStatus(record, activeContractKeys)
         return <Tag color={color}>{label}</Tag>

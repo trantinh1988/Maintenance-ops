@@ -20,13 +20,13 @@ const indexColor = (v, { higherBetter = true } = {}) => {
   if (v == null || Number.isNaN(Number(v))) return '#8c8c8c'
   const n = Number(v)
   if (higherBetter) {
-    if (n < 1) return '#cf1322'
-    if (n > 1) return '#389e0d'
-    return '#595959'
+    if (n < 1) return 'var(--c-tx-cf1322)'
+    if (n > 1) return 'var(--c-tx-389e0d)'
+    return 'var(--app-gray-8)'
   }
-  if (n < 0) return '#cf1322'
-  if (n > 0) return '#389e0d'
-  return '#595959'
+  if (n < 0) return 'var(--c-tx-cf1322)'
+  if (n > 0) return 'var(--c-tx-389e0d)'
+  return 'var(--app-gray-8)'
 }
 
 /** Biểu đồ đường nhiều chuỗi (không dùng thư viện chart). */
@@ -74,14 +74,14 @@ const SeriesChart = ({
         y1={pad.top}
         x2={pad.left}
         y2={pad.top + innerH}
-        stroke="#d9d9d9"
+        stroke="var(--app-border-strong)"
       />
       <line
         x1={pad.left}
         y1={pad.top + innerH}
         x2={pad.left + innerW}
         y2={pad.top + innerH}
-        stroke="#d9d9d9"
+        stroke="var(--app-border-strong)"
       />
       <text x={4} y={pad.top + 4} className="pm-analytics-axis">{fmt(maxY, 0)}</text>
       <text x={4} y={pad.top + innerH / 2} className="pm-analytics-axis">{fmt(midY, 0)}</text>
@@ -212,7 +212,7 @@ const ProjectAnalyticsPanel = ({ projectId, stats }) => {
     pv: '#8c8c8c',
     ev: '#1677ff',
     ac: '#fa8c16',
-    remaining: '#cf1322',
+    remaining: 'var(--c-tx-cf1322)',
     planned_remaining: '#8c8c8c',
   }
 
@@ -255,7 +255,7 @@ const ProjectAnalyticsPanel = ({ projectId, stats }) => {
               label="Giá trị KH"
               value={fmt(merged.pv, 0)}
               tip="Giá trị theo kế hoạch đến hiện tại (PV)"
-              color="#595959"
+              color="var(--app-gray-8)"
             />
           </Col>
           <Col xs={12} sm={8} md={6} lg={3}>
@@ -314,7 +314,7 @@ const ProjectAnalyticsPanel = ({ projectId, stats }) => {
               label="Đường găng"
               value={stats?.critical_count ?? '—'}
               tip="Số công việc nằm trên đường găng"
-              color="#cf1322"
+              color="var(--c-tx-cf1322)"
             />
           </Col>
           <Col xs={8}>
@@ -322,7 +322,7 @@ const ProjectAnalyticsPanel = ({ projectId, stats }) => {
               label="Trễ hạn"
               value={stats?.delayed_count ?? stats?.tasks_overdue ?? '—'}
               tip="Công việc quá hạn hoặc đã qua ngày kết thúc nhưng chưa hoàn thành"
-              color="#cf1322"
+              color="var(--c-tx-cf1322)"
             />
           </Col>
           <Col xs={8}>

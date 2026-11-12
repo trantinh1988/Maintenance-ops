@@ -22,9 +22,36 @@ WATCHED = {
     'ConstructionWork': ('construction', {'status': STATUS, 'leader_id': LEADER, 'end_date': 'Hạn hoàn thành'}, {'completed'}),
     'PersonnelTask': ('maintenance', {'status': STATUS, 'leader_id': LEADER, 'end_date': 'Ngày kết thúc'}, {'completed', 'done'}),
     'ProjectTask': ('project_task', {'status': STATUS, 'progress_percent': 'Tiến độ', 'due_date': 'Hạn'}, {'completed'}),
-    'Project': ('project', {'status': STATUS, 'project_manager_id': 'QL dự án', 'planned_end_date': 'Kết thúc dự kiến'},
+    'Project': ('project', {'status': STATUS, 'project_manager_id': 'Phụ trách dự án', 'planned_end_date': 'Kết thúc dự kiến'},
                 {'accepted', 'closed'}),
 }
+
+
+# Nhãn trạng thái tiếng Việt (2026-11-12): Sự cố còn nhãn tiếng Anh trong model, Bảo trì (PersonnelTask) không có
+# choices → tin Giám sát từng hiện «completed → in_progress». Khớp nhãn với giao diện (incidentRepairLabels.js …).
+STATUS_VI = {
+    'incident': {'open': 'Ghi nhận', 'pending': 'Chờ thực hiện', 'in_progress': 'Đang làm', 'resolved': 'Hoàn thành',
+                 'closed': 'Đã đóng', 'transferred': 'Chờ thực hiện'},
+    'maintenance': {'pending': 'Chờ thực hiện', 'active': 'Đang làm', 'in_progress': 'Đang làm',
+                    'completed': 'Hoàn thành', 'done': 'Hoàn thành', 'cancelled': 'Đã hủy'},
+}
+# Dự phòng cho mã / nhãn tiếng Anh còn sót (kể cả sự kiện đã ghi trước khi sửa, dịch lúc gửi tin)
+STATUS_FALLBACK = {
+    'open': 'Ghi nhận', 'pending': 'Chờ thực hiện', 'received': 'Chờ thực hiện', 'active': 'Đang làm',
+    'in_progress': 'Đang làm', 'in progress': 'Đang làm', 'resolved': 'Hoàn thành', 'completed': 'Hoàn thành',
+    'done': 'Hoàn thành', 'closed': 'Đã đóng', 'returned': 'Đã trả', 'cancelled': 'Đã hủy', 'canceled': 'Đã hủy',
+    'transferred': 'Chờ thực hiện', 'planning': 'Lập kế hoạch', 'pending_acceptance': 'Chờ nghiệm thu',
+    'accepted': 'Đã nghiệm thu', 'overdue': 'Quá hạn', 'on_hold': 'Tạm dừng',
+}
+
+
+def status_label(value, source_type=''):
+    """Mã trạng thái → nhãn tiếng Việt; chữ đã là tiếng Việt thì giữ nguyên."""
+    if value in (None, ''):
+        return '—'
+    key = str(value).strip()
+    mapped = STATUS_VI.get(source_type, {}).get(key)
+    return mapped or STATUS_FALLBACK.get(key.lower()) or STATUS_FALLBACK.get(key.lower().replace(' ', '_')) or key
 
 
 def _skip(instance):
@@ -42,8 +69,12 @@ def _fmt(instance, field, value):
         user = User.objects.filter(pk=value).only('full_name', 'username').first()
         return (user.full_name or user.username) if user else f'#{value}'
     if field == 'status':
+        spec = WATCHED.get(type(instance).__name__)
+        source_type = spec[0] if spec else ''
+        if source_type in STATUS_VI:
+            return status_label(value, source_type)
         choices = dict(type(instance)._meta.get_field('status').choices or [])
-        return str(choices.get(value, value))
+        return status_label(choices.get(value, value), source_type)
     if field == 'progress_percent':
         return f'{value}%'
     if isinstance(value, datetime):

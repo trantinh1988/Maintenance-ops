@@ -1,0 +1,298 @@
+/* Mobile của bảng "Theo công trình" (sbm-*) — dùng cùng biến màu --app-* và --msb-tone của msb-* */
+
+/* ── Màn danh sách ── */
+.msb.is-mobile {
+  display: block;
+}
+
+.msb.is-mobile .msb-list {
+  position: static;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.msb.is-mobile .msb-list-tools {
+  padding: 0 0 10px;
+  border-bottom: 0;
+}
+
+.msb.is-mobile .msb-sites {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: visible;
+  padding: 0;
+}
+
+.msb.is-mobile .msb-site {
+  min-height: 60px;
+  padding: 12px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.msb.is-mobile .msb-site.has-active {
+  border-left-color: var(--app-primary);
+}
+
+.msb.is-mobile .msb-site-name {
+  font-size: 14px;
+  white-space: normal;
+}
+
+.msb.is-mobile .msb-site-chevron {
+  flex: none;
+  color: var(--app-text-secondary);
+}
+
+.msb.is-mobile .msb-legend {
+  margin-top: 10px;
+  padding: 10px 2px 0;
+}
+
+.msb.is-mobile .msb-site.hsb-overview-item {
+  margin-bottom: 8px;
+  border-left-color: var(--app-primary);
+}
+
+/* ── Màn chi tiết ── */
+.sbm-bar {
+  position: sticky;
+  top: var(--layout-header-height, 64px);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 6px 10px 6px 2px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.sbm-back.ant-btn {
+  flex: none;
+  padding-inline: 6px;
+  color: var(--app-primary);
+}
+
+.sbm-bar-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.sbm-bar-title strong {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sbm-bar-title .wqp-muted {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sbm-bar-extra {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.msb.is-mobile .msb-detail {
+  gap: 12px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.msb.is-mobile .msb-active {
+  flex-direction: column;
+  align-items: stretch;
+  background: var(--msb-tone-bg);
+}
+
+.msb.is-mobile .msb-active .ant-btn {
+  width: 100%;
+  height: 40px;
+}
+
+.msb.is-mobile .msb-idle {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+}
+
+/* Thẻ hệ thống */
+.sbm-systems {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sbm-system {
+  padding: 10px 12px 12px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--app-border);
+  border-radius: 10px;
+}
+
+.sbm-system.is-active {
+  border-left-color: var(--app-primary);
+}
+
+.sbm-system.is-late {
+  border-left-color: var(--app-danger);
+}
+
+.sbm-system-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sbm-system-head strong {
+  min-width: 0;
+  font-size: 14px;
+}
+
+.sbm-system-head .wqp-muted {
+  flex: none;
+  font-size: 12px;
+}
+
+.sbm-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+
+.sbm-chip-slot {
+  display: contents;
+}
+
+/* Nút một mốc: nhãn cột trên, ngày dưới */
+.sbm-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 48px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--app-text);
+  background: var(--msb-tone-bg, var(--app-bg-layout));
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sbm-chip .anticon {
+  color: var(--msb-tone);
+}
+
+.sbm-chip.is-in_progress {
+  font-weight: 600;
+  border-color: var(--msb-tone);
+}
+
+.sbm-chip.is-late-deadline {
+  border-color: var(--app-danger);
+  box-shadow: inset 0 0 0 1px var(--app-danger);
+}
+
+.sbm-chip-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+}
+
+.sbm-chip-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sbm-chip.is-empty {
+  cursor: default;
+  color: var(--app-text-secondary);
+  background: none;
+  border: 1px dashed var(--app-border);
+}
+
+.sbm-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* Bảng trượt từ đáy */
+.sbm-sheet .ant-drawer-content {
+  border-radius: 14px 14px 0 0;
+}
+
+.sbm-sheet .ant-drawer-body {
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.sbm-sheet-grip {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 12px;
+  background: var(--app-border);
+  border-radius: 2px;
+}
+
+.sbm-sheet .msb-pop {
+  max-width: none;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.sbm-sheet .msb-pop-head strong {
+  font-size: 16px;
+}
+
+.sbm-sheet .msb-pop-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sbm-sheet .msb-pop-actions .ant-space-item {
+  display: contents;
+}
+
+.sbm-sheet .msb-pop-actions .ant-btn {
+  width: 100%;
+  height: 40px;
+}
+
+.sbm-sheet .isb-more {
+  max-width: none;
+}
+
+/* scrollIntoView khi mở chi tiết: chừa header dính phía trên */
+.msb.is-mobile {
+  scroll-margin-top: calc(var(--layout-header-height, 64px) + 8px);
+}

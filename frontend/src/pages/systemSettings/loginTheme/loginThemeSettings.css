@@ -1,0 +1,82 @@
+/* Hệ thống → Cài đặt → Đăng nhập: khung xem trước chủ đề (thu nhỏ trang Đăng nhập) */
+.login-theme-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 240px;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--app-border);
+}
+
+.login-theme-preview--plain {
+  background: var(--app-navy);
+}
+
+.login-theme-preview__content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 12px;
+}
+
+.login-theme-preview__logo {
+  max-width: 90px;
+  max-height: 44px;
+  object-fit: contain;
+  margin-bottom: 10px;
+}
+
+.login-theme-preview .login-theme-greeting {
+  margin-bottom: 10px;
+  font-size: 12px;
+  padding: 4px 12px;
+}
+
+.login-theme-preview__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(220px, 60%);
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-md);
+}
+
+.login-theme-preview__bar {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--preview-bar, var(--app-border));
+}
+
+.login-theme-preview__bar--title {
+  width: 60%;
+  margin: 0 auto 4px;
+  background: var(--preview-title, var(--app-border));
+  opacity: 0.85;
+}
+
+.login-theme-preview__bar--button {
+  background: var(--preview-primary, var(--app-primary));
+}
+
+.login-theme-thumb {
+  display: block;
+  width: 56px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--app-border);
+}
+
+.login-theme-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}

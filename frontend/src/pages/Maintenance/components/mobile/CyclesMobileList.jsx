@@ -20,7 +20,7 @@ const CyclesMobileList = ({
         return (
           <MaintenanceMobileCard
             key={record.id}
-            borderColor={active ? '#52c41a' : '#bfbfbf'}
+            borderColor={active ? '#52c41a' : 'var(--c-bd-bfbfbf)'}
             actions={
               <>
                 {canEdit && (

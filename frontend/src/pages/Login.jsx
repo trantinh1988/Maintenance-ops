@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { Form, Input, Button, Card, Checkbox, message } from 'antd'
+import { lazy, Suspense, useState, useEffect } from 'react'
+import { Form, Input, Button, Card, Checkbox, ConfigProvider, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
 import { getDefaultRoute, isNoUiRole } from '../utils/permissions'
@@ -8,9 +8,15 @@ import { safeReturnPath } from '../utils/returnPath'
 import { cancelAllPendingRequests } from '../utils/api'
 import useDocumentTitle from '../hooks/useDocumentTitle'
 import { LOGIN_FORM_TITLE, LOGIN_FORM_SUBTITLE } from '../utils/pageTitle'
-import { LOGO_CONFIG } from '../utils/reportLogo'
+import { DEFAULT_LOGO, companyLogoUrl, useCompanyInfo } from '../utils/companyInfo'
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal'
 import { primeCurrentPassword } from '../components/auth/ForcePasswordChangeModal'
+import useLoginTheme from './login/themes/useLoginTheme'
+import { buildLoginCardTheme } from '../theme'
+
+// Chủ đề ngày lễ (Cài đặt → Đăng nhập): chỉ tải khi có chủ đề đang chạy — ngày thường không tốn thêm gì.
+const LoginThemeLayer = lazy(() => import('./login/themes/LoginThemeLayer'))
+const LoginThemeGreeting = lazy(() => import('./login/themes/LoginThemeLayer').then((m) => ({ default: m.LoginThemeGreeting })))
 
 // Lần sau mở trang đăng nhập: giữ lựa chọn «Duy trì đăng nhập» của máy này.
 const REMEMBER_PREF_KEY = 'mo_login_remember'
@@ -25,6 +31,10 @@ const readRememberPref = () => {
 const Login = () => {
   const [loading, setLoading] = useState(false)
   const [forgotOpen, setForgotOpen] = useState(false)
+  const company = useCompanyInfo()
+  const holiday = useLoginTheme()
+  // Khung đăng nhập theo chủ đề ngày lễ (nền, viền trên, tiêu đề, màu nút); ngày thường theo Sáng / Tối của người dùng
+  const cardTheme = holiday ? buildLoginCardTheme(holiday.decor) : null
   const { login } = useAuthStore()
   const navigate = useNavigate()
   const location = useLocation()
@@ -102,6 +112,7 @@ const Login = () => {
           pointerEvents: 'none',
         }}
       />
+      {holiday ? <Suspense fallback={null}><LoginThemeLayer theme={holiday} /></Suspense> : null}
 
       <div className="login-page-content" style={{
           display: 'flex',
@@ -113,14 +124,19 @@ const Login = () => {
           maxWidth: 'min(900px, calc(100vw - 32px))',
         }}
       >
-        <div className="login-page-logo-wrap">
+        <div className="login-page-logo-wrap" style={{ '--login-logo-h': `${company.loginLogoSize}px` }}>
           <img
             className="login-page-logo"
-            src={LOGO_CONFIG.path}
-            alt="Công ty Gia Bảo"
+            src={companyLogoUrl(company)}
+            alt={company.name}
+            onError={(event) => {
+              if (!event.currentTarget.src.endsWith(DEFAULT_LOGO)) event.currentTarget.src = DEFAULT_LOGO
+            }}
           />
         </div>
+        {holiday ? <Suspense fallback={null}><LoginThemeGreeting theme={holiday} /></Suspense> : null}
 
+      <ConfigProvider theme={cardTheme?.theme}>
       <Card
         className="fade-in login-page-card"
         style={{
@@ -129,6 +145,7 @@ const Login = () => {
           border: 'none',
           position: 'relative',
           zIndex: 1,
+          ...(cardTheme?.style || {}),
         }}
       >
         <div className="login-form-header">
@@ -147,7 +164,7 @@ const Login = () => {
             rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập!' }]}
           >
             <Input
-              prefix={<UserOutlined style={{ color: '#1677ff' }} />}
+              prefix={<UserOutlined style={{ color: cardTheme?.card.primary || '#1677ff' }} />}
               placeholder="Tên đăng nhập"
               style={{ height: 48 }}
             />
@@ -157,7 +174,7 @@ const Login = () => {
             rules={[{ required: true, message: 'Vui lòng nhập mật khẩu!' }]}
           >
             <Input.Password
-              prefix={<LockOutlined style={{ color: '#1677ff' }} />}
+              prefix={<LockOutlined style={{ color: cardTheme?.card.primary || '#1677ff' }} />}
               placeholder="Mật khẩu"
               style={{ height: 48 }}
             />
@@ -182,11 +199,8 @@ const Login = () => {
             </Button>
           </Form.Item>
         </Form>
-        <p className="login-form-remember-hint">
-          Tích «Duy trì đăng nhập» trên máy / điện thoại của riêng bạn: 30 ngày không cần đăng nhập lại.
-          Máy dùng chung thì không tích.
-        </p>
       </Card>
+      </ConfigProvider>
       <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
       </div>
       

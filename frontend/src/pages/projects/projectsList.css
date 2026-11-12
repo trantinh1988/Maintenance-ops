@@ -44,6 +44,8 @@
   padding: 0;
   height: auto;
   text-align: left;
+  justify-content: flex-start;
+  align-self: flex-start;
   white-space: normal;
   font-weight: 500;
 }
@@ -56,16 +58,52 @@
 .pl-dates {
   font-size: 13px;
   white-space: nowrap;
+  line-height: 1.5;
 }
+.pl-dates-sub { font-size: 12px; }
+
+.pl-progress-cell { display: flex; flex-direction: column; gap: 2px; }
+.pl-schedule-text { font-size: 12px; font-weight: 500; color: var(--app-text-55); }
+
+/* Cột «Cần chú ý» */
+.pl-signals { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pl-signals-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.pl-signals-tags .ant-tag { margin: 0; }
+.pl-signals-last { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-signals.is-compact { margin-top: 6px; }
+
+/* Hàng «Cần chú ý» dưới thẻ trạng thái — chỉ tô màu khi > 0 */
+.pl-attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 10px 0 12px;
+}
+.pl-attention-title { font-size: 12px; color: var(--app-text-45); margin-right: 2px; }
+.pl-attention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border: 1px solid var(--app-border-split);
+  border-radius: 14px;
+  background: var(--app-surface);
+  color: var(--app-text-45);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pl-attention-chip strong { font-size: 13px; }
+.pl-attention-chip:disabled { cursor: default; }
+.pl-attention-chip.is-danger { color: var(--app-tone-danger); border-color: var(--app-tone-danger); background: var(--app-tone-danger-bg); }
+.pl-attention-chip.is-warning { color: var(--app-tone-warning); border-color: var(--app-tone-warning); background: var(--app-tone-warning-bg); }
+.pl-attention-chip.is-active { box-shadow: 0 0 0 2px var(--app-primary-soft); border-color: var(--app-primary); }
 
 .pl-status-trigger {
   cursor: pointer;
   display: inline-flex;
 }
 
-.project-row-pinned > td {
-  background: color-mix(in srgb, var(--app-warning) 4%, #fff);
-}
 
 .pl-pager {
   display: flex;
@@ -225,3 +263,5 @@
   background: var(--app-bg-layout);
   border-radius: 6px;
 }
+
+.pl-form-alert { margin: -8px 0 16px; }

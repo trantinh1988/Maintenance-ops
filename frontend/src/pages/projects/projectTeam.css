@@ -1,220 +1,37 @@
-.project-team-tab {
-  color: #000000;
-}
+/* Tab Nhân sự dự án (pt-*) — màu lấy từ biến --app-* */
+.pt { display: flex; flex-direction: column; gap: 10px; }
+.pt-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pt-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--app-text-65); font-size: 13px; }
+.pt-summary strong { color: var(--app-text-88); font-size: 15px; margin-right: 2px; }
+.pt-alert { margin: 0; }
+.pt-muted { color: var(--app-text-45); font-size: 12px; }
 
-.project-team-tab--mobile {
-  padding-bottom: 80px;
-}
+.pt-name-main { display: flex; align-items: center; gap: 6px; font-weight: 500; flex-wrap: wrap; }
+.pt-name-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-text-45); flex-wrap: wrap; }
+.pt-lead-star { color: var(--app-tone-warning); }
+.pt-chip { margin: 0; font-size: 11px; line-height: 18px; }
+.pt-schedule { font-size: 12px; line-height: 1.6; }
+.pt-tasks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pt-table .pt-row-outside > td { background: var(--app-tone-warning-bg); }
+.pt-table .pt-row-muted > td { color: var(--app-text-45); }
 
-.project-team-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-}
+.pt-task-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pt-task-table th, .pt-task-table td { padding: 5px 8px; border-bottom: 1px solid var(--app-border-split); text-align: left; }
+.pt-task-table th { color: var(--app-text-45); font-weight: 500; }
+.pt-task-table .is-num { text-align: right; font-variant-numeric: tabular-nums; }
 
-.project-team-compact-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 36px;
-  padding: 4px 2px;
-  margin-bottom: 4px;
+/* Mobile */
+.pt-cards { display: flex; flex-direction: column; gap: 8px; padding-bottom: 72px; }
+.pt-card {
+  background: var(--app-surface); border: 1px solid var(--app-border-split); border-radius: 10px; padding: 10px 12px;
 }
-
-.project-team-compact-bar__stats {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: #475569;
+.pt-card.is-outside { border-left: 3px solid var(--app-tone-warning); }
+.pt-card-top { display: flex; justify-content: space-between; gap: 8px; }
+.pt-card-role { margin: 4px 0; }
+.pt-card-metrics { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-top: 4px; }
+.pt-expand {
+  margin-top: 6px; padding: 4px 0; border: 0; background: transparent; color: var(--app-primary);
+  display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 13px;
 }
-
-.project-team-compact-bar__pct {
-  color: #1677ff;
-  font-weight: 800;
-}
-
-.project-team-compact-bar__sep {
-  color: #cbd5e1;
-}
-
-.project-team-compact-bar__actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.project-team-compact-note {
-  margin-bottom: 8px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: #fff7e6;
-  border: 1px solid #ffd591;
-  color: #ad6800;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.project-team-mobile-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.project-team-mobile-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 10px 10px 8px;
-  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
-}
-
-.project-team-mobile-card.is-workspace-only {
-  border-color: #ffd591;
-  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
-}
-
-.project-team-mobile-card__top {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.project-team-mobile-card__main {
-  flex: 1;
-  min-width: 0;
-}
-
-.project-team-mobile-card__name {
-  font-size: 13px;
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1.3;
-}
-
-.project-team-mobile-card__meta {
-  margin-top: 4px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: #64748b;
-  font-weight: 600;
-}
-
-.project-team-mobile-card__meta .ant-tag {
-  margin: 0;
-  font-size: 10px;
-  line-height: 16px;
-  padding: 0 6px;
-  border-radius: 999px;
-}
-
-.project-team-mobile-card__metrics {
-  margin-top: 6px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 11px;
-  color: #0f172a;
-  font-weight: 600;
-}
-
-.project-team-mobile-card__dates {
-  color: #64748b;
-}
-
-.project-team-mobile-card__expand {
-  margin-top: 6px;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #1677ff;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.project-team-mobile-card__tasks {
-  margin-top: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.project-team-mobile-task {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-}
-
-.project-team-mobile-task__name {
-  font-size: 12px;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.project-team-mobile-task__meta {
-  margin-top: 2px;
-  font-size: 11px;
-  color: #64748b;
-  font-weight: 600;
-}
-
-.project-team-expand {
-  padding: 4px 0;
-}
-
-.project-team-expand-title {
-  font-weight: 700;
-  font-size: 12px;
-  margin-bottom: 8px;
-  color: #000000;
-}
-
-.project-team-expand-meta {
-  font-weight: 400;
-  color: #666;
-  margin-left: 12px;
-  font-size: 11px;
-}
-
-.project-team-phase-chips {
-  margin-bottom: 8px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.project-team-detail-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11px;
-  color: #000000;
-}
-
-.project-team-detail-table th,
-.project-team-detail-table td {
-  border: 1px solid #000000;
-  padding: 4px 6px;
-  text-align: left;
-}
-
-.project-team-detail-table th {
-  background: #f0f0f0;
-  font-weight: 700;
-}
-
-.project-team-table .ant-table-expanded-row > td {
-  background: #fafafa !important;
-}
+.pt-card-tasks { list-style: none; margin: 6px 0 0; padding: 0; }
+.pt-card-tasks li { padding: 6px 0; border-top: 1px solid var(--app-border-split); font-size: 13px; }

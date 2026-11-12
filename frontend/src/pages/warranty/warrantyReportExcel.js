@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { COMPANY_NAME, COMPANY_HOTLINE } from '../assignments/exportReportUtils'
+import { COMPANY_NAME, companyContactLine } from '../assignments/exportReportUtils'
 import { buildWarrantyReportPayload } from './warrantyReportData'
 
 const BORDER = {
@@ -64,7 +64,7 @@ const buildListSheet = (payload) => {
   const colCount = columns.length
   const metaLines = [
     [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
-    [metaCell(`Hotline: ${COMPANY_HOTLINE}`)],
+    [metaCell(companyContactLine())],
     [metaCell(payload.title, { bold: true, sz: 12 })],
     ...payload.metaItems.map((item) => [metaCell(`${item.label}: ${item.value}`)]),
     [],

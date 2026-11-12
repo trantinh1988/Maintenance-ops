@@ -1,6 +1,6 @@
 /**
  * Chỉ số lịch đơn giản cho Bảng tiến độ (So với lịch / Đường găng).
- * Hiện cùng Δ / CTP / FT / FTD khi bật «Chỉ số kỹ thuật».
+ * Hiện cùng Δ / CTP / FT / FTD khi bật «Chỉ số nâng cao».
  */
 
 import { NODE_TYPES } from './buildWbsTree'
@@ -34,12 +34,12 @@ export const formatScheduleVarianceSimple = (variancePercent, { threshold = SCHE
   }
   const v = Number(variancePercent)
   if (Math.abs(v) <= threshold) {
-    return { key: 'on_track', label: 'Đúng lịch', color: '#595959', variance: v }
+    return { key: 'on_track', label: 'Đúng lịch', color: 'var(--app-gray-8)', variance: v }
   }
   if (v < 0) {
-    return { key: 'behind', label: `Chậm ${Math.abs(v)} điểm`, color: '#cf1322', variance: v }
+    return { key: 'behind', label: `Chậm ${Math.abs(v)} điểm`, color: 'var(--c-tx-cf1322)', variance: v }
   }
-  return { key: 'ahead', label: `Vượt ${v} điểm`, color: '#389e0d', variance: v }
+  return { key: 'ahead', label: `Vượt ${v} điểm`, color: 'var(--c-tx-389e0d)', variance: v }
 }
 
 /** Gợi ý cách tổng hợp % — suy luận từ dữ liệu con (khớp thứ tự backend). */
@@ -92,13 +92,13 @@ export const formatCriticalPathSimple = (node) => {
     return { key: 'empty', label: '—', color: '#bfbfbf' }
   }
   if (node.isCritical || (node.totalFloat != null && Number(node.totalFloat) <= 0)) {
-    return { key: 'critical', label: 'Có', color: '#cf1322' }
+    return { key: 'critical', label: 'Có', color: 'var(--c-tx-cf1322)' }
   }
   if (node.totalFloat != null && Number(node.totalFloat) > 0) {
     return {
       key: 'slack',
       label: `Còn ${Number(node.totalFloat)} ngày`,
-      color: '#595959',
+      color: 'var(--app-gray-8)',
     }
   }
   return { key: 'empty', label: '—', color: '#bfbfbf' }

@@ -243,7 +243,7 @@ export default function CyclesTab() {
       </Col>
       <Col xs={8} sm={8} md={8}>
         <MaintenanceStatCard
-          color="#52c41a"
+          color="var(--c-tx-52c41a)"
           title="Đang dùng"
           value={cycleStats.active}
           prefix={<CheckCircleOutlined />}

@@ -6,7 +6,7 @@ const AdvancedFilterPanel = ({ visible, children }) => {
   return (
     <Card
       size="small"
-      style={{ marginBottom: 16, backgroundColor: '#f5f5f5' }}
+      style={{ marginBottom: 16, backgroundColor: 'var(--app-fill)' }}
       bodyStyle={{ padding: '16px' }}
     >
       {children}

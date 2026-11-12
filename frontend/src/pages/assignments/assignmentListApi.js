@@ -145,9 +145,12 @@ export const fetchPersonnelTasksForBuildings = async (params, buildingIds) => {
 /** Cùng bộ lọc với danh sách, lấy đủ các trang để gom theo công trình. */
 export const fetchAllPersonnelTasks = async (params) => {
   const { page, page_size, ...rest } = params || {}
+  // Cả năm vận hành (~1.200 việc): trang 300 dòng, các trang sau gửi song song — trước đây 12 request
+  // 100 dòng nối tiếp nhau làm tab "Theo công trình" chờ lâu (máy chủ chỉ ~30 ms / trang)
   const data = await getAllPaginatedData('/personnel/tasks/', rest, {
-    pageSize: 100,
+    pageSize: 300,
     maxPages: 100,
+    concurrency: 4,
     skipConcurrencyQueue: true,
   })
   const results = (Array.isArray(data) ? data : []).filter((item) => !item.from_execution_plan)

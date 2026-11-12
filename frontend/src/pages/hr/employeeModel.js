@@ -54,7 +54,9 @@ export const QUICK_FILTERS = {
   },
   no_telegram: {
     label: 'Chưa liên kết Telegram',
-    match: (u) => isActiveEmployee(u) && FIELD_DEPTS.includes(norm(u.department)) && !u.telegram_linked,
+    // Đã liên kết = hồ sơ hoặc tài khoản đăng nhập của người đó có Telegram (khớp tab Giám sát Telegram)
+    match: (u) => isActiveEmployee(u) && FIELD_DEPTS.includes(norm(u.department))
+      && !u.telegram_linked && !u.login_account?.telegram_linked,
   },
   no_department: { label: 'Chưa có phòng ban', match: (u) => isActiveEmployee(u) && !norm(u.department) },
   inactive: { label: 'Tạm ngưng', match: (u) => !u.is_terminated && u.status !== 'active' },

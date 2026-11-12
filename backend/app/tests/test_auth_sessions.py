@@ -9,7 +9,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from app.models import TelegramMessageLog, User, UserPasswordState
+from app.models import Role, TelegramMessageLog, User, UserPasswordState
 from app.services import auth_sessions, password_reset
 
 STRONG = 'Kh0a-Bao-Tri!2026'
@@ -190,7 +190,9 @@ class ForgotPasswordTests(TestCase):
     def test_full_flow(self):
         res = self.forgot('+84912345678')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data['detail'], password_reset.GENERIC_REPLY)
+        self.assertEqual(res.data['code'], 'sent')
+        self.assertTrue(res.data['sent'])
+        self.assertIn(self.user.full_name, res.data['detail'])
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0]['chat_id'], 5551)
         temp = self.temp_password()
@@ -234,11 +236,40 @@ class ForgotPasswordTests(TestCase):
         )
         self.assertEqual(self.login(temp).status_code, 401)
 
-    def test_unknown_phone_gets_same_reply_and_no_message(self):
+    def test_unknown_phone_says_not_found(self):
         res = self.forgot('0988000111')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data['detail'], password_reset.GENERIC_REPLY)
+        self.assertEqual(res.data['code'], 'no_account')
+        self.assertFalse(res.data['sent'])
         self.assertEqual(self.sent, [])
+
+    def test_technician_login_account_with_matrix_gets_password(self):
+        """Kỹ thuật phụ trách: tài khoản role technician (có quyền trên ma trận) trỏ tới hồ sơ có Telegram."""
+        Role.objects.update_or_create(code='technician', defaults={
+            'name': 'Kỹ thuật', 'permissions': {'tasks': {'view': True, 'edit': True}},
+        })
+        profile = make_user(role='technician', phone='0907 082 402', employee_code=f'NV{uuid4().hex[:5]}',
+                            telegram_chat_id=8881, password=None)
+        account = make_user(role='technician', phone='0907082402', staff_profile=profile)
+        res = self.forgot('0907082402')
+        self.assertEqual(res.data['code'], 'sent', res.data)
+        self.assertEqual(self.sent[0]['chat_id'], 8881)
+        self.assertIn(account.username, self.sent[0]['text'])
+
+    def test_technician_without_any_permission_is_not_a_login_account(self):
+        Role.objects.update_or_create(code='technician', defaults={'name': 'Kỹ thuật', 'permissions': {}})
+        make_user(role='technician', phone='0907000111', telegram_chat_id=8882)
+        res = self.forgot('0907000111')
+        self.assertEqual(res.data['code'], 'no_account')
+        self.assertEqual(self.sent, [])
+
+    def test_send_failure_is_reported_and_temp_cleared(self):
+        with mock.patch('app.services.telegram_service.telegram_api',
+                        side_effect=RuntimeError('Forbidden: bot was blocked by the user')):
+            res = self.forgot()
+        self.assertEqual(res.data['code'], 'send_failed')
+        state = UserPasswordState.objects.get(user=self.user)
+        self.assertEqual(state.temp_password, '')
 
     def test_phone_on_staff_profile_resolves_linked_account(self):
         profile = make_user(role='technician', phone='0977111222', employee_code=f'NV{uuid4().hex[:5]}',
@@ -251,17 +282,20 @@ class ForgotPasswordTests(TestCase):
 
     def test_ambiguous_phone_sends_nothing(self):
         make_user(phone='0912345678', telegram_chat_id=5552)
-        self.forgot()
+        self.assertEqual(self.forgot().data['code'], 'ambiguous')
         self.assertEqual(self.sent, [])
 
-    def test_not_linked_to_telegram_sends_nothing(self):
+    def test_not_linked_to_telegram_is_reported(self):
         User.objects.filter(pk=self.user.pk).update(telegram_chat_id=None)
-        self.assertEqual(self.forgot().status_code, 200)
+        res = self.forgot()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['code'], 'no_telegram')
+        self.assertIn('chưa liên kết Telegram', res.data['detail'])
         self.assertEqual(self.sent, [])
 
     def test_cooldown_per_phone(self):
         self.forgot()
-        self.forgot()
+        self.assertEqual(self.forgot().data['code'], 'rate_limited')
         self.assertEqual(len(self.sent), 1)
 
     def test_admin_request_alerts_other_admins(self):

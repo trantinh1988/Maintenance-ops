@@ -41,7 +41,7 @@ const DepartmentFormModal = ({ open, editingDept, onSave, onClose }) => {
     <Drawer
       title={
         <Space>
-          <TeamOutlined style={{ color: '#13c2c2' }} />
+          <TeamOutlined style={{ color: 'var(--c-tx-13c2c2)' }} />
           {editingDept ? `Sửa phòng ban: ${editingDept.name}` : 'Thêm phòng ban mới'}
         </Space>
       }

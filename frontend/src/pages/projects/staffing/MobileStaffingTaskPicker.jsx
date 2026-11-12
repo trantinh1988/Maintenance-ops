@@ -14,7 +14,7 @@ import { useDrillDownBack } from '../workspace/useDrillDownBack'
 const fmt = (v) => (v ? dayjs(v).format('DD/MM') : '—')
 
 const pctColor = (pct) => {
-  if (pct >= 70) return '#52c41a'
+  if (pct >= 70) return 'var(--c-tx-52c41a)'
   if (pct >= 40) return '#1677ff'
   return '#fa8c16'
 }
@@ -128,7 +128,7 @@ const ProgressBadge = ({ percent, size = 40 }) => {
         percent={pct}
         size={size}
         strokeColor={color}
-        trailColor="#e2e8f0"
+        trailColor="var(--c-bg-e2e8f0)"
         format={() => (
           <span style={{ fontSize: size > 40 ? 12 : 11, fontWeight: 800, color }}>
             {pct}%
@@ -212,7 +212,7 @@ const TaskCard = ({ task, selectedTaskId, onSelectTask }) => {
             {fmt(task.startDate)} → {fmt(task.finishDate)}
           </span>
           {assigneeCount > 0 && (
-            <span style={{ color: '#0891b2', fontWeight: 700 }}>
+            <span style={{ color: 'var(--c-tx-0891b2)', fontWeight: 700 }}>
               <TeamOutlined /> {assigneeCount} NS
             </span>
           )}
@@ -331,7 +331,7 @@ const MobileStaffingTaskPicker = ({
   if (!allGroups.length) {
     return (
       <Empty description="Chưa có công việc nào" className="mpm-empty">
-        <div style={{ color: '#64748b', fontSize: 12 }}>
+        <div style={{ color: 'var(--app-text-secondary)', fontSize: 12 }}>
           Thêm công việc trên tab Bảng tiến độ trước
         </div>
       </Empty>

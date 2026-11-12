@@ -4,7 +4,7 @@ import { clearAuthStorage, readAuthState } from './authStorage'
 
 // Sử dụng relative path để gọi API qua Nginx reverse proxy
 // Nginx sẽ route /api/* → backend:8000/api/*
-const getApiBaseURL = () => {
+export const getApiBaseURL = () => {
   // Ưu tiên biến môi trường (cho trường hợp đặc biệt)
   if (import.meta.env.VITE_API_URL) {
     return import.meta.env.VITE_API_URL
@@ -127,8 +127,44 @@ export const getAllPaginatedData = async (url, params = {}, options = {}) => {
   const signal = options.signal
   const skipConcurrencyQueue = options.skipConcurrencyQueue ?? false
   const retryDelayMs = options.retryDelayMs ?? 400
+  // > 1: trang 1 cho biết tổng số, các trang còn lại gửi song song (tối đa `concurrency` request cùng lúc)
+  const concurrency = Math.max(1, options.concurrency ?? 1)
+
+  const getPage = (page) => api.get(url, {
+    params: { ...params, page, page_size: pageSize },
+    signal,
+    skipConcurrencyQueue,
+  })
+
+  const fetchParallel = async () => {
+    const first = (await getPage(1)).data
+    if (Array.isArray(first)) return { all: first, expectedCount: null }
+    const firstItems = Array.isArray(first?.results ?? first?.data) ? (first.results ?? first.data) : []
+    const totalCount = typeof first?.count === 'number' ? first.count : null
+    // Server có thể giới hạn page_size nhỏ hơn yêu cầu → tính số trang theo cỡ trang thật
+    const perPage = firstItems.length
+    if (totalCount == null || !perPage || perPage >= totalCount || !first?.next) {
+      return { all: firstItems, expectedCount: totalCount }
+    }
+    const lastPage = Math.min(Math.ceil(totalCount / perPage), maxPages)
+    const pages = new Array(lastPage + 1)
+    pages[1] = firstItems
+    let nextPage = 2
+    const worker = async () => {
+      while (nextPage <= lastPage) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+        const page = nextPage
+        nextPage += 1
+        const data = (await getPage(page)).data
+        pages[page] = Array.isArray(data?.results ?? data?.data) ? (data.results ?? data.data) : []
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(concurrency, lastPage - 1) }, worker))
+    return { all: pages.slice(1).flat(), expectedCount: lastPage < Math.ceil(totalCount / perPage) ? null : totalCount }
+  }
 
   const fetchAllPages = async () => {
+    if (concurrency > 1) return fetchParallel()
     const all = []
     let page = 1
     let hasMore = true

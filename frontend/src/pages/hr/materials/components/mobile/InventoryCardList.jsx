@@ -219,7 +219,7 @@ function AssetCard({
                   size="small"
                   icon={
                     row.location_locked ? (
-                      <PushpinFilled style={{ color: '#d48806' }} />
+                      <PushpinFilled style={{ color: 'var(--c-tx-d48806)' }} />
                     ) : (
                       <PushpinOutlined />
                     )

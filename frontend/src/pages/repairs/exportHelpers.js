@@ -18,6 +18,7 @@ import {
   buildRepairReportPayload,
   resolveRepairFilterLabels,
 } from './repairReportData'
+import { COMPANY_NAME, COMPANY_HOTLINE } from '../../utils/companyInfo'
 
 export { resolveRepairFilterLabels }
 
@@ -157,8 +158,8 @@ export async function printRepairDetail(selectedRepair) {
   const title = getRepairTitle(selectedRepair)
   const logoHtml = await loadLogoHTML()
   const headerHtml = await generateHeaderHTML({
-    companyName: 'Công Ty TNHH TV TM DV Gia Bảo',
-    hotline: '028 6264 8569',
+    companyName: COMPANY_NAME,
+    hotline: COMPANY_HOTLINE,
     title: 'PHIẾU SỬA CHỮA',
     subtitle: `Mã phiếu #${selectedRepair.id}`,
     exportDate: dayjs().format('DD/MM/YYYY HH:mm'),

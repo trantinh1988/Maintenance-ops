@@ -4,6 +4,7 @@ import { downloadXlsxWorkbook } from './xlsxDownload'
 import {
   COMPANY_NAME,
   COMPANY_HOTLINE,
+  companyContactLine,
   escapeHtml,
   buildListReportHtml,
   openPrintHtml,
@@ -215,7 +216,7 @@ export async function exportStyledListExcel({
 
   const metaLines = [
     [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
-    [metaCell(`Hotline: ${COMPANY_HOTLINE}`)],
+    [metaCell(companyContactLine())],
     [metaCell(title, { bold: true, sz: 12 })],
     ...metaItems.map((item) => [metaCell(`${item.label}: ${item.value}`)]),
     [],
@@ -287,7 +288,7 @@ export async function exportStyledDetailExcel({
 
   const metaLines = [
     [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
-    [metaCell(`Hotline: ${COMPANY_HOTLINE}`)],
+    [metaCell(companyContactLine())],
     [metaCell(title, { bold: true, sz: 12 })],
     [metaCell(`Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}`)],
     [],

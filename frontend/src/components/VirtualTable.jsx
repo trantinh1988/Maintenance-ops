@@ -33,7 +33,7 @@ const RowComponent = memo(({ index, style, data }) => {
         style={{
           width: '100%',
           borderCollapse: 'collapse',
-          borderBottom: '1px solid #f0f0f0',
+          borderBottom: '1px solid var(--app-border-split)',
         }}
       >
         <tbody>
@@ -43,7 +43,7 @@ const RowComponent = memo(({ index, style, data }) => {
                 key={col.key || col.dataIndex}
                 style={{
                   padding: '8px 12px',
-                  borderRight: '1px solid #f0f0f0',
+                  borderRight: '1px solid var(--app-border-split)',
                   width: col.width,
                 }}
               >
@@ -115,7 +115,7 @@ export const VirtualTable = memo(
     return (
       <div
         style={{
-          border: '1px solid #f0f0f0',
+          border: '1px solid var(--app-border-split)',
           borderRadius: '2px',
           overflow: 'hidden',
         }}
@@ -125,7 +125,7 @@ export const VirtualTable = memo(
           style={{
             width: '100%',
             borderCollapse: 'collapse',
-            backgroundColor: '#fafafa',
+            backgroundColor: 'var(--app-fill-quaternary)',
           }}
         >
           <thead>
@@ -135,8 +135,8 @@ export const VirtualTable = memo(
                   key={col.key || col.dataIndex}
                   style={{
                     padding: '12px 16px',
-                    borderRight: '1px solid #f0f0f0',
-                    borderBottom: '1px solid #f0f0f0',
+                    borderRight: '1px solid var(--app-border-split)',
+                    borderBottom: '1px solid var(--app-border-split)',
                     width: col.width,
                     fontWeight: 600,
                     textAlign: col.align || 'left',
@@ -169,7 +169,7 @@ export const VirtualTable = memo(
               left: 0,
               right: 0,
               bottom: 0,
-              background: 'rgba(255, 255, 255, 0.5)',
+              background: 'var(--c-bg-rgba-255-255-255-0-5)',
               display: 'flex',
               justifyContent: 'center',
               alignItems: 'center',

@@ -27,7 +27,6 @@ import {
   PictureOutlined,
   UploadOutlined,
   DeleteOutlined,
-  EyeOutlined,
   ReloadOutlined,
   EditOutlined,
   FilterOutlined,
@@ -51,6 +50,7 @@ import MaintenanceFilterDrawer from './Maintenance/components/mobile/Maintenance
 import ReportsMobileList from './MaintenanceReports/components/mobile/ReportsMobileList'
 import MissingReportsPanel from './MaintenanceReports/components/MissingReportsPanel'
 import useReportsCoverage from './MaintenanceReports/useReportsCoverage'
+import { TONE } from '../theme'
 import './Maintenance/maintenance.css'
 
 const { Text } = Typography
@@ -1096,19 +1096,30 @@ const MaintenanceReports = () => {
 
   const columns = [
     {
-      title: 'STT',
-      key: 'stt',
-      width: 56,
-      align: 'center',
-      render: (_, __, index) => (pagination.current - 1) * pagination.pageSize + index + 1,
+      // Gộp Danh mục + Khu vực vào dòng phụ của Công trình (trước là 3 cột riêng, tên bị cắt)
+      title: 'Công trình',
+      key: 'building_name',
+      width: 240,
+      render: (_, record) => {
+        const sub = [record.zone_name, record.category_name].filter(Boolean).join(' · ')
+        return (
+          <div className="mnt-cell-stack">
+            <Typography.Text strong ellipsis={{ tooltip: record.building_name }}>
+              {record.building_name || '-'}
+            </Typography.Text>
+            {sub ? (
+              <Typography.Text type="secondary" ellipsis={{ tooltip: sub }} className="mnt-cell-sub">
+                {sub}
+              </Typography.Text>
+            ) : null}
+          </div>
+        )
+      },
     },
-    { title: 'Danh mục', dataIndex: 'category_name', key: 'category_name', width: 110, ellipsis: true },
-    { title: 'Khu vực', dataIndex: 'zone_name', key: 'zone_name', width: 110, ellipsis: true },
-    { title: 'Công trình', dataIndex: 'building_name', key: 'building_name', width: 140, ellipsis: true },
     {
       title: 'Hệ thống',
       key: 'system_type_names',
-      width: 160,
+      width: 180,
       render: (_, record) => {
         const names = record.system_type_names && Array.isArray(record.system_type_names) ? record.system_type_names : (record.system_type_name ? [record.system_type_name] : [])
         if (!names.length) return '-'
@@ -1129,43 +1140,66 @@ const MaintenanceReports = () => {
       align: 'center',
       render: (val) => (val != null ? `Đợt ${val}` : '-'),
     },
-    { title: 'Tên file', dataIndex: 'original_name', key: 'original_name', width: 200, ellipsis: true },
     {
-      title: 'Loại',
-      dataIndex: 'file_type',
-      key: 'file_type',
-      width: 76,
-      align: 'center',
-      render: (t) =>
-        t === 'pdf' ? (
-          <Tag icon={<FilePdfOutlined />} color="red">PDF</Tag>
+      // Gộp Tên file + Loại: biểu tượng PDF / ảnh đứng trước tên, bấm tên = mở file
+      title: 'Biên bản',
+      dataIndex: 'original_name',
+      key: 'original_name',
+      render: (name, record) => {
+        const isPdf = record.file_type === 'pdf'
+        const icon = isPdf ? (
+          <FilePdfOutlined style={{ color: TONE.danger.color }} />
         ) : (
-          <Tag icon={<PictureOutlined />} color="blue">Ảnh</Tag>
-        ),
+          <PictureOutlined style={{ color: TONE.info.color }} />
+        )
+        const label = name || (isPdf ? 'Biên bản PDF' : 'Ảnh biên bản')
+        return (
+          <div className="mnt-report-file">
+            {icon}
+            {record.file_url ? (
+              <Typography.Link
+                href={record.file_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                ellipsis
+                title={label}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {label}
+              </Typography.Link>
+            ) : (
+              <Typography.Text ellipsis={{ tooltip: label }}>{label}</Typography.Text>
+            )}
+          </div>
+        )
+      },
     },
     {
       title: 'Ngày tải lên',
       dataIndex: 'uploaded_at',
       key: 'uploaded_at',
-      width: 130,
-      render: (v) => (v ? dayjs(v).format('DD/MM/YYYY HH:mm') : '-'),
+      width: 120,
+      render: (v) =>
+        v ? (
+          <div className="mnt-cell-stack">
+            <span>{dayjs(v).format('DD/MM/YYYY')}</span>
+            <Typography.Text type="secondary" className="mnt-cell-sub">
+              {dayjs(v).format('HH:mm')}
+            </Typography.Text>
+          </div>
+        ) : (
+          '-'
+        ),
     },
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 88,
+      width: 64,
       align: 'right',
       fixed: 'right',
       render: (_, record) => (
         <RowActions
           actions={[
-            {
-              key: 'view',
-              label: 'Xem file',
-              icon: <EyeOutlined />,
-              hidden: !record.file_url,
-              onClick: () => window.open(record.file_url, '_blank', 'noopener,noreferrer'),
-            },
             {
               key: 'edit',
               label: 'Sửa',
@@ -1535,7 +1569,7 @@ const MaintenanceReports = () => {
             selectedRowKeys,
             onChange: (keys) => setSelectedRowKeys(keys),
           }}
-          columns={columns}
+          columns={canEdit ? columns : columns.filter((c) => c.key !== 'actions')}
           dataSource={reports}
           loading={reportsLoading}
           sticky={{ offsetHeader: 64 }}
@@ -1552,7 +1586,7 @@ const MaintenanceReports = () => {
             },
           }}
           locale={{ emptyText: <Empty description="Chưa có biên bản nào" /> }}
-          scroll={{ x: 1200 }}
+          scroll={{ x: 900 }}
         />
 
           </>

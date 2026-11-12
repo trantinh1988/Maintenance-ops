@@ -573,7 +573,7 @@ export default function BuildingsTab() {
                   >
                     <Row gutter={[12, 12]} align="middle">
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Danh mục</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Danh mục</div>
                         <Select
                           placeholder="Chọn danh mục"
                           value={filters.category}
@@ -594,7 +594,7 @@ export default function BuildingsTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Khu vực</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Khu vực</div>
                         <Select
                           placeholder={filters.category ? "Chọn khu vực trong danh mục" : "Chọn khu vực"}
                           value={filters.zone}
@@ -615,7 +615,7 @@ export default function BuildingsTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Công trình</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Công trình</div>
                         <Select
                           mode="multiple"
                           placeholder={filters.zone ? "Chọn công trình (1 hoặc nhiều)" : filters.category ? "Chọn công trình trong danh mục" : "Chọn công trình (1 hoặc nhiều)"}
@@ -655,7 +655,7 @@ export default function BuildingsTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Hệ thống</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Hệ thống</div>
                         <Select
                           mode="multiple"
                           placeholder="Chọn hệ thống (1 hoặc nhiều)"
@@ -677,7 +677,7 @@ export default function BuildingsTab() {
                         </Select>
                       </Col>
                       <Col xs={24} sm={12} md={8} lg={0} flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Chu kỳ</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Chu kỳ</div>
                         <Select
                           placeholder="Chọn chu kỳ"
                           value={filters.cycle_months}
@@ -698,7 +698,7 @@ export default function BuildingsTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Trạng thái</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Trạng thái</div>
                         <Select
                           placeholder="Chọn trạng thái"
                           value={filters.status}
@@ -719,7 +719,7 @@ export default function BuildingsTab() {
                         </Select>
                       </Col>
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Tìm kiếm</div>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Tìm kiếm</div>
                         <Input
                           allowClear
                           placeholder="Tên công trình, hệ thống, danh mục..."
@@ -777,7 +777,7 @@ export default function BuildingsTab() {
                     }}
                     pagination={false}
                     scroll={{ 
-                      x: 1100,
+                      x: 940,
                     }}
                     onRow={(record) => ({
                       onClick: (e) => {

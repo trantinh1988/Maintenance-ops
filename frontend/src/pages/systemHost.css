@@ -190,3 +190,160 @@
     grid-template-columns: 100px 1fr;
   }
 }
+
+/* ---------- Tab Dung lượng ---------- */
+.host-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.host-summary-item {
+  padding: 12px 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: var(--app-surface);
+  min-width: 0;
+}
+
+.host-summary-value {
+  margin: 2px 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--app-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.host-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+
+.host-storage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.host-storage-search {
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+
+.host-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+}
+
+.host-cell-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.host-cell-num {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.host-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+/* Thanh chia Database / File */
+.host-split {
+  display: flex;
+  width: 100%;
+  min-width: 64px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--app-border-split);
+}
+
+.host-split > span {
+  display: block;
+  height: 100%;
+}
+
+.host-row-section > td {
+  background: var(--app-fill-quaternary);
+}
+
+.host-row-page {
+  cursor: pointer;
+}
+
+.host-row-total > td {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 18px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.host-footnote {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.host-facts-inline {
+  margin-bottom: 8px;
+}
+
+/* Tổng quan: thanh theo mục menu + trang lớn nhất */
+.host-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.host-bar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-bar-row .ant-progress {
+  margin: 0;
+}
+
+.host-top {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+}
+
+.host-top li {
+  padding: 4px 0;
+}
+
+.host-top li > span:first-child {
+  margin-right: 8px;
+}
