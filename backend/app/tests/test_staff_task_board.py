@@ -183,3 +183,53 @@ class StaffTaskBoardTests(TestCase):
         self.assertEqual(child.assignee_id, profile.id)
         work.refresh_from_db()
         self.assertEqual(work.leader_id, profile.id)
+
+
+class OtOnlyDatesTests(TestCase):
+    """Ngày «Chỉ OT»: có ô Tăng ca trên lưới mà không có ca → API trả `ot_dates` (2026-11-12)."""
+
+    def setUp(self):
+        from app.models import ConstructionWorkDailyStaffing, OvertimePlanCell
+
+        suffix = uuid4().hex[:8]
+        perms = {'tasks': {'view': True, 'edit': False}}
+        self.owner = User.objects.create_user(
+            username=f'oto_owner_{suffix}', email=f'oto_owner_{suffix}@test.com', password='x',
+            full_name='Phụ trách', role=f'oto_owner_{suffix}', permissions=perms,
+        )
+        self.helper = User.objects.create_user(
+            username=f'oto_helper_{suffix}', email=f'oto_helper_{suffix}@test.com', password='x',
+            full_name='Chỉ tăng ca', role=f'oto_helper_{suffix}', permissions=perms,
+        )
+        today = timezone.localdate()
+        self.work_day = today + timedelta(days=1)
+        self.ot_day = today + timedelta(days=2)
+        self.work = ConstructionWork.objects.create(
+            name=f'OTO {suffix}', building_name='Công trình OT', leader=self.owner,
+            employee_ids=[self.owner.id], start_date=self.work_day, end_date=self.ot_day, status='in_progress',
+        )
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=self.work, user=self.owner, work_date=self.work_day,
+        )
+        OvertimePlanCell.objects.create(
+            source_type='construction', source_id=self.work.id, user=self.helper, work_date=self.ot_day,
+        )
+        sync_source('construction', self.work.id)
+        self.client = APIClient()
+
+    def _row(self, user):
+        self.client.force_authenticate(user)
+        rows = self.client.get('/api/staff-tasks/').data['results']
+        return next((row for row in rows if row['source_id'] == self.work.id), None)
+
+    def test_lead_sees_ot_only_day_separately(self):
+        row = self._row(self.owner)
+        self.assertEqual(row['work_dates'], [self.work_day.isoformat()])
+        self.assertEqual(row['ot_dates'], [self.ot_day.isoformat()])
+
+    def test_ot_only_member_sees_task_without_work_days(self):
+        row = self._row(self.helper)
+        self.assertIsNotNone(row)
+        self.assertEqual(row['viewer_role'], 'executor')
+        self.assertEqual(row['work_dates'], [])
+        self.assertEqual(row['ot_dates'], [self.ot_day.isoformat()])

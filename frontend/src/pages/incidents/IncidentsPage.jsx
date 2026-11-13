@@ -58,6 +58,7 @@ import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
 import IncidentsMobileList from './components/mobile/IncidentsMobileList'
 import IncidentSiteBoard from './components/IncidentSiteBoard'
+import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
 import { useIncidentKpi } from './hooks/useIncidentKpi'
 import { describeIncidentDeadline } from './incidentBoardModel'
@@ -72,7 +73,7 @@ import { useWorkQueue } from '../../components/workQueue/useWorkQueue'
 import PageHeader from '../../components/workQueue/PageHeader'
 import KpiFilterCards from '../../components/workQueue/KpiFilterCards'
 import SummaryList from '../../components/workQueue/SummaryList'
-import SuggestionBar from '../../components/workQueue/SuggestionBar'
+import LeadSuggestionBar from '../../components/workQueue/LeadSuggestionBar'
 import ViewSwitch from '../../components/workQueue/ViewSwitch'
 import StepQueue from '../../components/workQueue/StepQueue'
 import {
@@ -133,6 +134,7 @@ const IncidentsPage = () => {
   const isMobile = useIsMobile()
   const [filterOpen, setFilterOpen] = useState(false)
   const { canCreate, canEdit, canDelete } = useModulePermission('incidents')
+  const { openComplete, completeModal } = useCompleteWork()
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [incidents, setIncidents] = useState([])
@@ -653,8 +655,14 @@ const IncidentsPage = () => {
     form.resetFields()
   }
 
+  // Thanh gợi ý giao việc: người phụ trách điền sẵn khi mở form từ gợi ý; đổi suggestKey = tải lại gợi ý
+  const [presetLeaderId, setPresetLeaderId] = useState(null)
+  const [suggestKey, setSuggestKey] = useState(0)
+
   const closeForm = () => {
     setFormOpen(false)
+    setPresetLeaderId(null)
+    setSuggestKey((k) => k + 1)
     resetFormState()
   }
 
@@ -776,10 +784,14 @@ const IncidentsPage = () => {
       message.warning('Chỉ xác nhận được sự cố đang xử lý')
       return
     }
+    if (list.length === 1) {
+      handleQuickResolve(list[0])
+      return
+    }
+    // Nhiều sự cố: mỗi phiếu theo luật mặc định (giờ sớm hơn giữa bây giờ và giờ kết thúc kế hoạch)
     const results = await Promise.allSettled(list.map((incident) => api.post(`/incidents/${incident.id}/complete/`, {
       status: 'resolved',
       solution: incident.solution || 'Đã xử lý',
-      set_execution_end_now: true,
     })))
     const failed = results.filter((item) => item.status === 'rejected')
     const done = results.length - failed.length
@@ -810,8 +822,11 @@ const IncidentsPage = () => {
     }
   }
 
-  /** Xác nhận nhanh Đã xử lý (bước 3) — ghi thời gian kết thúc = lúc nhấn */
-  const handleQuickResolve = async (incident) => {
+  /**
+   * Xác nhận Đã xử lý (bước 3) qua hộp «Xác nhận hoàn thành» (components/workCompletion): giờ hoàn thành thực tế
+   * tách khỏi lúc bấm — không nhập giờ = giờ sớm hơn giữa bây giờ và giờ kết thúc kế hoạch.
+   */
+  const handleQuickResolve = async (incident, afterDone) => {
     const incidentId = incident?.id
     if (!incidentId) {
       message.error('Không tìm thấy sự cố')
@@ -821,21 +836,23 @@ const IncidentsPage = () => {
       message.warning('Chỉ xác nhận được sự cố đang xử lý')
       return
     }
-    try {
-      await api.post(`/incidents/${incidentId}/complete/`, {
+    openComplete({
+      kind: 'incident',
+      id: incidentId,
+      title: [incident.title, incident.building_name].filter(Boolean).join(' · '),
+      submit: (completedAt) => api.post(`/incidents/${incidentId}/complete/`, {
         status: 'resolved',
         solution: incident.solution || 'Đã xử lý',
-        set_execution_end_now: true,
-      })
-      message.success('Đã xác nhận xử lý xong')
-      try { reportsCacheManager.clear() } catch (_) {}
-      bypassCacheOnceRef.current = true
-      await refreshIncidentsList(pagination.current)
-      refreshKpi()
-    } catch (error) {
-      console.error('Quick resolve error:', error)
-      message.error(getApiErrorMessage(error, 'Lỗi khi xác nhận đã xử lý'))
-    }
+        ...(completedAt ? { execution_end: completedAt } : {}),
+      }),
+      onDone: async () => {
+        try { reportsCacheManager.clear() } catch (_) {}
+        bypassCacheOnceRef.current = true
+        await refreshIncidentsList(pagination.current)
+        refreshKpi()
+        afterDone?.()
+      },
+    })
   }
 
   // Bước 1 (Ghi nhận): tạo mới hoặc cập nhật thông tin cơ bản của sự cố
@@ -1125,9 +1142,6 @@ const IncidentsPage = () => {
               icon: <CheckOutlined />,
               tone: 'success',
               hidden: !(canEdit && record.status === 'in_progress'),
-              confirm: 'Xác nhận hoàn thành?',
-              description: 'Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận.',
-              okText: 'Xác nhận',
               onClick: () => handleQuickResolve(record),
             },
             { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },
@@ -1258,10 +1272,10 @@ const IncidentsPage = () => {
     ? describeIncidentDeadline(detailRow ? { ...selectedIncident, deadline: detailRow.deadline } : selectedIncident)
     : null
 
-  const resolveFromDetail = async (incident) => {
-    await handleQuickResolve(incident)
-    if (incident?.id) handleViewDetail({ id: incident.id })
-  }
+  const resolveFromDetail = (incident) => handleQuickResolve(
+    incident,
+    () => { if (incident?.id) handleViewDetail({ id: incident.id }) },
+  )
 
   const detailPanel = (
     <IncidentDetailDrawer
@@ -1439,6 +1453,7 @@ const IncidentsPage = () => {
 
   return (
     <div className="incidents-page fade-in">
+      {completeModal}
       <PageHeader headline={headline} actions={isMobile ? null : desktopActions}>
         {isMobile && mobileToolbar}
       </PageHeader>
@@ -1522,8 +1537,17 @@ const IncidentsPage = () => {
         />
       )}
 
-      {/* Gợi ý phân công — giai đoạn sau */}
-      <SuggestionBar visible={false} />
+      {/* Gợi ý giao việc: sự cố chưa có người + người nên giao (services/lead_suggest) */}
+      <LeadSuggestionBar
+        kind="incident"
+        enabled={canEdit}
+        refreshKey={suggestKey}
+        onOpen={(id) => handleViewDetail({ id })}
+        onAssign={(id, leaderId) => {
+          setPresetLeaderId(leaderId)
+          handleEdit({ id })
+        }}
+      />
 
       <ViewSwitch
         value={incidentView}
@@ -1567,6 +1591,7 @@ const IncidentsPage = () => {
         saveAssign={saveIncidentAssign}
         saveComplete={saveIncidentComplete}
         onSaved={handleIncidentSaved}
+        presetLeaderId={presetLeaderId}
       />
 
       {!inlineDetail && detailPanel}

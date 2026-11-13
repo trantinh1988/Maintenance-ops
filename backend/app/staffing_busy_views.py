@@ -32,3 +32,34 @@ class StaffingBusyView(APIView):
                 user_ids, date_from, date_to, exclude_kind=exclude_kind, exclude_id=exclude_id,
             ),
         })
+
+
+class LeadSuggestionView(APIView):
+    """Gợi ý người phụ trách — GET /api/lead-suggestions/?kind=incident|repair[&id=] (services/lead_suggest).
+
+    Chỉ người được Sửa phiếu nguồn (sự cố: incidents hoặc assignments_incidents; sửa chữa: repairs) và không
+    thuộc vai trò giới hạn — họ là người giao việc. Không có quyền → `ticket: null` (thanh gợi ý ẩn), không 403.
+    """
+    permission_classes = [IsAuthenticated]
+    EDIT_MODULES = {'incident': ('incidents', 'assignments_incidents'), 'repair': ('repairs',)}
+
+    def get(self, request):
+        from .permissions import is_scoped_role, user_has_module_action
+        from .services.lead_suggest import suggest
+
+        kind = request.query_params.get('kind') or ''
+        if kind not in self.EDIT_MODULES:
+            return Response({'detail': 'kind phải là incident hoặc repair'}, status=400)
+        ticket_id = None
+        if request.query_params.get('id'):
+            try:
+                ticket_id = int(request.query_params['id'])
+            except ValueError:
+                return Response({'detail': 'id không hợp lệ'}, status=400)
+        user = request.user
+        allowed = not is_scoped_role(user) and any(
+            user_has_module_action(user, module, 'edit') for module in self.EDIT_MODULES[kind]
+        )
+        if not allowed:
+            return Response({'ticket': None, 'unassigned': 0, 'candidates': []})
+        return Response(suggest(kind, ticket_id))

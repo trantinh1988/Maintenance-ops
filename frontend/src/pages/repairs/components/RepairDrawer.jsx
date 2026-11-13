@@ -37,6 +37,7 @@ import {
 import NameSuggestField from './NameSuggestField'
 import RepairImagesSection from './RepairImagesSection'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
+import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import { useRepairImages } from '../hooks/useRepairImages'
 import {
   NEXT_STATUS,
@@ -108,6 +109,8 @@ export default function RepairDrawer({
   users = [],
   leaderUsers = [],
   canEdit = true,
+  /** Người phụ trách điền sẵn khi mở từ thanh «Gợi ý giao việc» (chỉ khi phiếu chưa có người) */
+  presetLeaderId = null,
   onClose,
   onSaved,
   saveIntake,
@@ -222,6 +225,9 @@ export default function RepairDrawer({
     }
     setCurrentRepair(repair)
     fillFormFromRepair(repair)
+    if (presetLeaderId && !lockOwnLeader && !(repair.leader || repair.leader_id)) {
+      form.setFieldsValue({ leader_id: presetLeaderId })
+    }
     if (repair.id) images.loadServerImages(repair)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, repair])
@@ -566,6 +572,9 @@ export default function RepairDrawer({
         {!isCreate && currentRepair?.id ? (
           <SourceTaskStrip sourceType="repair" sourceId={currentRepair.id} />
         ) : null}
+        {!isCreate && ['completed', 'returned'].includes(currentRepair?.status) ? (
+          <CompletionInfo kind="repair" id={currentRepair.id} />
+        ) : null}
         {!isCreate && !isCancelled && (
           <Steps
             size="small"
@@ -791,6 +800,7 @@ export default function RepairDrawer({
                 onChange={setDailyStaffingChecked}
                 canEdit={!readOnly}
                 otSource={currentRepair?.id ? { sourceType: 'repair', sourceId: currentRepair.id } : null}
+                busyCheck={readOnly ? null : { exclude: currentRepair?.id ? { kind: 'repair', id: currentRepair.id } : null }}
               />
 
               <Form.Item name="technical_report" label="Báo cáo kỹ thuật" style={{ marginTop: 16 }}>

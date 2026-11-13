@@ -1,7 +1,7 @@
 """API Task nhân viên: timeline, trạng thái, bàn giao, nhật ký ảnh."""
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.core.cache import cache
 from django.db.models import Q
@@ -79,7 +79,7 @@ def _error(exc):
     return Response({'detail': exc.message}, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, note_dates=None, last_note=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name='', viewer_role='lead'):
+def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, note_dates=None, last_note=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name='', viewer_role='lead', ot_dates=None):
     assignee = task.assignee
     recipient = task.handed_over_to
     return {
@@ -104,6 +104,8 @@ def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=Non
         'start_at': task.start_at.isoformat() if task.start_at else None,
         'due_at': task.due_at.isoformat() if task.due_at else None,
         'work_dates': work_dates or [],
+        # Ngày có ô Tăng ca (OT kế hoạch); ngày không nằm trong work_dates = «Chỉ OT»
+        'ot_dates': ot_dates or [],
         'progress_note': task.progress_note,
         'handed_over_to_id': task.handed_over_to_id,
         'handed_over_to_name': getattr(recipient, 'full_name', '') or '',
@@ -165,7 +167,32 @@ def _serialize_note(note):
     }
 
 
-def _attach_photo_meta(tasks, executor_dates=None):
+def _ot_plan_dates(pairs):
+    """{(loại, id phiếu): {ngày ISO: {user_id}}} — ô Tăng ca trên lưới (OvertimePlanCell) quanh hôm nay.
+
+    Bảng công việc hiện cả ngày chỉ có ô Tăng ca (không có ca trên lưới) với nhãn «Chỉ OT» (2026-11-12).
+    """
+    from .models import OvertimePlanCell
+
+    if not pairs:
+        return {}
+    today = timezone.localdate()
+    q = Q()
+    for source_type, source_id in pairs:
+        q |= Q(source_type=source_type, source_id=source_id)
+    out = {}
+    for source_type, source_id, work_date, user_id in OvertimePlanCell.objects.filter(
+        q, work_date__gte=today - timedelta(days=OT_DATES_PAST), work_date__lte=today + timedelta(days=OT_DATES_AHEAD),
+    ).values_list('source_type', 'source_id', 'work_date', 'user_id'):
+        out.setdefault((source_type, source_id), {}).setdefault(work_date.isoformat(), set()).add(user_id)
+    return out
+
+
+OT_DATES_PAST = 14
+OT_DATES_AHEAD = 45
+
+
+def _attach_photo_meta(tasks, executor_dates=None, viewer_ids=None):
     if not tasks:
         return []
     pairs = {(task.source_type, task.source_id) for task in tasks}
@@ -213,17 +240,23 @@ def _attach_photo_meta(tasks, executor_dates=None):
         Project.objects.filter(pk__in=project_ids).values_list('id', 'status')
     ) if project_ids else {}
     systems = system_names_for_tasks(tasks)
+    ot_plan = _ot_plan_dates(pairs)
+    viewer_ids = set(viewer_ids or ())
     payload = []
     for task in tasks:
         key = (task.source_type, task.source_id)
         ids = grouped.get(key) or []
         viewer_role = getattr(task, 'viewer_role', None) or 'lead'
         dates = scheduled.get(key, [])
+        ot_days = ot_plan.get(key, {})
         if viewer_role == 'executor':
             allowed = set((executor_dates or {}).get(key, []))
             dates = [day for day in dates if day in allowed]
-            if not dates:
+            ot_dates = sorted(day for day, users in ot_days.items() if users & viewer_ids)
+            if not dates and not ot_dates:
                 continue
+        else:
+            ot_dates = sorted(ot_days)
         payload.append(_serialize_task(
             task,
             photo_count=len(ids),
@@ -238,6 +271,7 @@ def _attach_photo_meta(tasks, executor_dates=None):
             note_dates=note_dates.get(key, []),
             last_note=last_notes.get(key),
             viewer_role=viewer_role,
+            ot_dates=ot_dates,
         ))
     _attach_ot_badges(payload, pairs)
     return payload
@@ -370,7 +404,7 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
                 if getattr(task, 'viewer_role', None) == 'executor':
                     continue
                 task.viewer_role = 'lead' if task.assignee_id in subjects else 'executor'
-        return Response({'results': _attach_photo_meta(tasks, executor_dates)})
+        return Response({'results': _attach_photo_meta(tasks, executor_dates, viewer_ids=task_subject_ids(request.user))})
 
     def retrieve(self, request, pk=None):
         task = self.get_object()
@@ -459,6 +493,7 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
                     status_value,
                     actor=request.user,
                     progress_note=request.data.get('progress_note'),
+                    completed_at=request.data.get('completed_at') or None,
                 )
         except StaffTaskError as exc:
             return _error(exc)

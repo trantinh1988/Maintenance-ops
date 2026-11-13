@@ -155,3 +155,40 @@ class DriveDownloadView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         return Response({'downloaded': downloaded, 'backup': BackupSerializer(backup).data})
+
+
+class MediaBackupView(APIView):
+    """Sao lưu ảnh / file (media) lên Drive: GET số liệu · PUT {is_active} (Sửa)."""
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
+
+    def get(self, request):
+        from .services import gdrive_media
+
+        return Response(gdrive_media.summary())
+
+    def put(self, request):
+        from .services import gdrive_media
+
+        data = request.data if isinstance(request.data, dict) else {}
+        if 'is_active' not in data:
+            return _bad_request('Thiếu is_active')
+        if data.get('is_active'):
+            row = gdrive_backup.get_settings()
+            if not (row.is_active and gdrive_backup.is_configured(row)):
+                return _bad_request('Bật và kết nối Google Drive cho bản backup trước')
+        try:
+            gdrive_media.set_active(bool(data.get('is_active')))
+        except gdrive_media.MediaBackupUnavailable as exc:
+            return _bad_request(exc)
+        return Response(gdrive_media.summary())
+
+
+class MediaBackupSyncView(APIView):
+    permission_classes = [HasModulePermission]
+    module_key = 'system_backup'
+
+    def post(self, request):
+        if not job_runs.start_manual_run('media_sync'):
+            return Response({'detail': 'Đang sao lưu ảnh / file, đợi lần này xong'}, status=status.HTTP_409_CONFLICT)
+        return Response({'detail': 'Đã bắt đầu sao lưu ảnh / file lên Google Drive'}, status=status.HTTP_202_ACCEPTED)

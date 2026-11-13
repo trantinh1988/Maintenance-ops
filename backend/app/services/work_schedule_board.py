@@ -421,7 +421,7 @@ def build_board(
                 except ValueError:
                     continue
                 if iso in in_range:
-                    leaves[(uid, iso)] = LEAVE_STATUS[status]
+                    leaves[(uid, iso)] = status
 
     # ── Lọc theo đội / người ──
     selected = {to_canon.get(uid, uid) for uid in (user_ids or [])}
@@ -520,9 +520,15 @@ def build_board(
         cells = {}
         for iso in days_iso:
             cell = person_days.get(uid, {}).get(iso)
-            leave = leaves.get((uid, iso))
-            if cell or leave:
-                cells[iso] = {**(cell or {'shift': None, 'jobs': 0, 'lead_only': False, 'ot_hours': 0.0}), 'leave': leave}
+            leave_type = leaves.get((uid, iso))
+            if cell or leave_type:
+                # leave = full / half (như cũ); leave_type = mã ô bảng công gốc (LEAVE, MORNING, AFTERNOON,
+                # COMP, COMP_MORNING, COMP_AFTERNOON) — phân biệt nghỉ phép / nghỉ bù và buổi (2026-11-13)
+                cells[iso] = {
+                    **(cell or {'shift': None, 'jobs': 0, 'lead_only': False, 'ot_hours': 0.0}),
+                    'leave': LEAVE_STATUS.get(leave_type) if leave_type else None,
+                    'leave_type': leave_type,
+                }
         worked = [c for c in cells.values() if c.get('jobs') and not c.get('lead_only')]
         people_out.append({
             **info,

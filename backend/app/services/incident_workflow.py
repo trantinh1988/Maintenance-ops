@@ -7,7 +7,7 @@ Daily staffing stays on the linked PersonnelTask (reuse existing grid/API).
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Iterable, List, Optional, Sequence
 
 from django.db import transaction
@@ -417,15 +417,20 @@ def complete_incident_work(
         'updated_at',
     ]
 
+    # «Hoàn thành lúc» (services/work_completion.py, 2026-11-13): giờ người dùng nhập được giữ (≤ bây giờ,
+    # ≥ giờ bắt đầu); không nhập (kể cả set_execution_end_now cũ = «xác nhận nhanh») → signal đặt giờ sớm hơn
+    # giữa bây giờ và giờ kết thúc kế hoạch — xác nhận trễ không kéo dài lưới.
     end_dt = None
-    if execution_end is not None:
+    if execution_end not in (None, ''):
         end_dt = parse_execution_datetime(execution_end, default_now=False)
-    elif set_execution_end_now:
-        end_dt = now
-    # Chỉ chặn giờ do người dùng nhập — "xác nhận nhanh" (now) có thể sớm hơn lịch dự kiến
-    if execution_end is not None and end_dt is not None and incident.execution_start and end_dt < incident.execution_start:
-        raise ValidationError({'execution_end': 'Thời gian kết thúc phải sau thời gian bắt đầu'})
+    if end_dt is not None and incident.execution_end and end_dt == incident.execution_end:
+        # Form «Kết quả» gửi lại giờ kết thúc kế hoạch không đổi = không nhập giờ → luật mặc định
+        end_dt = None
     if end_dt is not None:
+        if incident.execution_start and end_dt < incident.execution_start:
+            raise ValidationError({'execution_end': 'Thời gian kết thúc phải sau thời gian bắt đầu'})
+        if end_dt > now + timedelta(minutes=5):
+            raise ValidationError({'execution_end': 'Giờ hoàn thành không được sau thời điểm hiện tại'})
         incident.execution_end = end_dt
         update_fields.append('execution_end')
 
@@ -434,6 +439,8 @@ def complete_incident_work(
         update_fields.append('customer_confirmation_pdf')
 
     incident.save(update_fields=update_fields)
+    # Giờ hoàn thành thực tế do signal work_completion đặt lên instance
+    end_dt = incident.execution_end or end_dt
 
     IncidentAssignment.objects.filter(
         incident=incident,

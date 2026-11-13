@@ -1,6 +1,5 @@
-import { Button, Tooltip } from 'antd'
 import {
-  AppstoreOutlined, ClockCircleOutlined, FieldTimeOutlined, HomeOutlined, ToolOutlined, WarningOutlined,
+  AppstoreOutlined, ClockCircleOutlined, HomeOutlined, ToolOutlined, WarningOutlined,
 } from '@ant-design/icons'
 import StatusTag from '../../../../components/ui/StatusTag'
 import { STATUS_LABELS } from '../../constants'
@@ -15,7 +14,7 @@ const SOURCE_ICON = {
 }
 
 /** Một việc trong một ngày: loại, công trình, giờ, trạng thái, người làm. Bấm = xem chi tiết. */
-export default function JobRow({ job, showOt, onOpen, onOt }) {
+export default function JobRow({ job, showOt, onOpen }) {
   const subtitle = [job.site_name, job.system_type_name].filter(Boolean).join(' · ')
   const leadsOutside = (job.leads || []).filter((name) => !job.people.some((p) => p.lead && p.full_name === name))
   return (
@@ -45,20 +44,6 @@ export default function JobRow({ job, showOt, onOpen, onOt }) {
       </div>
       <div className="wsb-job__side">
         <StatusTag status={job.status}>{STATUS_LABELS[job.status] || job.status_label}</StatusTag>
-        {onOt ? (
-          <Tooltip title={job.ot_managed ? 'Xem phiếu OT của việc này trong ngày' : 'Ghi giờ OT cho việc này trong ngày'}>
-            <Button
-              size="small"
-              type="text"
-              icon={<FieldTimeOutlined />}
-              aria-label={job.ot_managed ? 'Phiếu OT' : 'Ghi giờ OT'}
-              onClick={(e) => {
-                e.stopPropagation()
-                onOt(job)
-              }}
-            />
-          </Tooltip>
-        ) : null}
       </div>
     </div>
   )

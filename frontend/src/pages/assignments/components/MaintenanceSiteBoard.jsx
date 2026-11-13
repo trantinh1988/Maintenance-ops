@@ -76,15 +76,7 @@ const TaskPopover = ({ record, canEdit, canDelete, onView, onEdit, onComplete, o
         <Button size="small" icon={<EyeOutlined />} onClick={run(onView)}>Xem</Button>
         {canEdit && <Button size="small" icon={<EditOutlined />} onClick={run(onEdit)}>Sửa</Button>}
         {canEdit && isTaskActive(record.status) && (
-          <Popconfirm
-            title="Xác nhận hoàn thành"
-            description="Đánh dấu công việc bảo trì này là hoàn thành?"
-            okText="Hoàn thành"
-            cancelText="Hủy"
-            onConfirm={run(onComplete)}
-          >
-            <Button size="small" type="primary" icon={<CheckOutlined />}>Hoàn thành</Button>
-          </Popconfirm>
+          <Button size="small" type="primary" icon={<CheckOutlined />} onClick={run(onComplete)}>Hoàn thành</Button>
         )}
         {canDelete && (
           <Popconfirm

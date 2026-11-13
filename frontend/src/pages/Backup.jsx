@@ -44,6 +44,7 @@ import { isAdminRole } from '../utils/permissions'
 import useIsMobile from '../hooks/useIsMobile'
 import BackupMobileList from './backup/components/mobile/BackupMobileList'
 import DriveBackupCard from './backup/components/DriveBackupCard'
+import MediaBackupCard from './backup/components/MediaBackupCard'
 import DriveFilesDrawer from './backup/components/DriveFilesDrawer'
 import './Maintenance/maintenance.css'
 import './backup/backup.css'
@@ -920,6 +921,7 @@ const Backup = () => {
               onSynced={fetchBackups}
               onSettingsChange={setDriveSettings}
             />
+            <MediaBackupCard canEdit={canEdit} driveReady={driveReady} />
           </div>
         </Col>
       </Row>

@@ -264,6 +264,12 @@ def _serialize_day_rows(rows: Iterable[ConstructionWorkDailyStaffing]) -> List[d
 
 
 def _parse_day_assignments(entry: dict, *, default_shift: str = 'full') -> List[tuple]:
+    """(user_id, shift) của một ngày — tài khoản đăng nhập quy về hồ sơ nhân viên, bỏ trùng (services/people)."""
+    from app.services.people import person_assignments
+    return person_assignments(_parse_day_assignments_raw(entry, default_shift=default_shift))
+
+
+def _parse_day_assignments_raw(entry: dict, *, default_shift: str = 'full') -> List[tuple]:
     result: List[tuple] = []
     seen = set()
     raw_assignments = entry.get('assignments')

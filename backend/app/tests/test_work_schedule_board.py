@@ -119,10 +119,17 @@ class WorkScheduleBoardTests(TestCase):
         people = {p['user_id']: p for p in data['people']}
         self.assertIn(self.idle.id, people)  # Không có việc vẫn hiện để thấy ai còn trống
         self.assertEqual(people[self.idle.id]['cells'][D2.isoformat()]['leave'], 'full')
+        self.assertEqual(people[self.idle.id]['cells'][D2.isoformat()]['leave_type'], 'LEAVE')
         self.assertEqual(people[self.tech.id]['work_days'], 1)
         self.assertEqual(people[self.tech2.id]['work_days'], 0.5)
         self.assertNotIn(self.ext.id, people)
         self.assertEqual(data['summary']['idle_people'], 1 + 0)  # tech, tech2, lead có lịch; idle thì không
+
+    def test_comp_half_day_keeps_raw_type(self):
+        """Lịch theo kỹ thuật viên phân biệt nghỉ phép / nghỉ bù và buổi qua `leave_type` (2026-11-13)."""
+        Timesheet.objects.create(employee=self.idle, year=D2.year, month=D2.month, day=D2.day, status='COMP_MORNING')
+        cell = {p['user_id']: p for p in self.board()['people']}[self.idle.id]['cells'][D2.isoformat()]
+        self.assertEqual((cell['leave'], cell['leave_type']), ('half', 'COMP_MORNING'))
 
     def test_linked_login_account_is_same_person_in_roster(self):
         # Tài khoản đăng nhập (cùng phòng Kỹ thuật) liên kết hồ sơ đang có lịch → không thành người "trống" thứ hai

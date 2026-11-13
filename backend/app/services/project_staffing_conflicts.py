@@ -36,8 +36,13 @@ def shifts_overlap(a: str, b: str) -> bool:
     return a == 'full' or b == 'full' or a == b
 
 
-def _other_jobs(user_ids, dates, exclude_project_id=None, exclude_construction_id=None):
-    """{(user_id, date): [job, …]} các việc khác cùng ngày của những người này."""
+def _other_jobs(user_ids, dates, exclude_project_id=None, exclude_construction_id=None,
+                exclude_personnel_task_id=None, exclude_incident_id=None, exclude_repair_id=None):
+    """{(user_id, date): [job, …]} các việc khác cùng ngày của những người này.
+
+    exclude_*: bỏ chính phiếu đang sửa — việc Điều phối (PersonnelTask), sự cố (mọi PersonnelTask
+    của sự cố đó), phiếu sửa chữa, hạng mục nhỏ, dự án.
+    """
     from app.models import (
         ConstructionWorkDailyStaffing,
         PersonnelTaskDailyStaffing,
@@ -50,10 +55,16 @@ def _other_jobs(user_ids, dates, exclude_project_id=None, exclude_construction_i
         return out
     base = {'user_id__in': user_ids, 'work_date__in': dates}
 
-    for r in (
+    personnel_rows = (
         PersonnelTaskDailyStaffing.objects.filter(**base)
         .exclude(personnel_task__status__in=CLOSED_MAINTENANCE)
-        .values('user_id', 'work_date', 'shift', 'personnel_task_id',
+    )
+    if exclude_personnel_task_id:
+        personnel_rows = personnel_rows.exclude(personnel_task_id=exclude_personnel_task_id)
+    if exclude_incident_id:
+        personnel_rows = personnel_rows.exclude(personnel_task__incident_id=exclude_incident_id)
+    for r in (
+        personnel_rows.values('user_id', 'work_date', 'shift', 'personnel_task_id',
                 'personnel_task__work_type', 'personnel_task__building__name')
     ):
         kind = 'incident' if r['personnel_task__work_type'] == 'incident' else 'maintenance'
@@ -67,6 +78,7 @@ def _other_jobs(user_ids, dates, exclude_project_id=None, exclude_construction_i
     for r in (
         RepairDailyStaffing.objects.filter(**base)
         .exclude(repair__status__in=CLOSED_REPAIR)
+        .exclude(repair_id=exclude_repair_id)
         .values('user_id', 'work_date', 'shift', 'repair_id', 'repair__building_name')
     ):
         out[(r['user_id'], r['work_date'])].append({
@@ -208,7 +220,8 @@ def busy_for_users(user_ids, date_from: date, date_to: date, *, exclude_kind: Op
     """
     Việc khác của các nhân viên trong khoảng ngày — cho form đang soạn (chưa lưu).
     Trả {"user_id|YYYY-MM-DD": [job, …]}; job có `shift` để FE so ca đang chọn.
-    exclude_kind/exclude_id: bỏ chính phiếu đang sửa ('construction' | 'project').
+    exclude_kind/exclude_id: bỏ chính phiếu đang sửa — 'maintenance' (id việc Điều phối),
+    'incident' (id sự cố), 'repair', 'construction', 'project'.
     """
     from datetime import timedelta
 
@@ -226,6 +239,9 @@ def busy_for_users(user_ids, date_from: date, date_to: date, *, exclude_kind: Op
         dates,
         exclude_project_id=exclude_id if exclude_kind == 'project' else None,
         exclude_construction_id=exclude_id if exclude_kind == 'construction' else None,
+        exclude_personnel_task_id=exclude_id if exclude_kind == 'maintenance' else None,
+        exclude_incident_id=exclude_id if exclude_kind == 'incident' else None,
+        exclude_repair_id=exclude_id if exclude_kind == 'repair' else None,
     )
     return {
         f'{uid}|{d.isoformat()}': [{**job, 'kind_label': KIND_LABELS[job['kind']]} for job in items]

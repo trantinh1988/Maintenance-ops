@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Button, Checkbox, DatePicker, Input, Segmented, Select, Tabs, Tooltip, message } from 'antd'
+import { Alert, Button, Checkbox, DatePicker, Input, Segmented, Select, Tabs, message } from 'antd'
 import {
   BarChartOutlined,
   CalendarOutlined,
   ClockCircleOutlined,
   FieldTimeOutlined,
   ScheduleOutlined,
-  SettingOutlined,
   TeamOutlined,
   UnorderedListOutlined,
   WarningOutlined,
@@ -15,10 +14,7 @@ import {
 import dayjs from 'dayjs'
 import api, { getResponseData } from '../utils/api'
 import { filterTechDepartmentUsers } from '../utils/rolePermissions'
-import { useAuthStore } from '../store/authStore'
 import useIsMobile from '../hooks/useIsMobile'
-import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
-import { canManageOvertime } from '../utils/sundayOvertimeUtils'
 import { ExportMenu, FilterButton, PageToolbar, ReloadButton, StatCards, TabLabel } from '../components/ui'
 import StaffAssignmentStatsPage from './workSchedule/staffAssignmentStats/StaffAssignmentStatsPage'
 import ScheduleTaskDetailDrawer from './workSchedule/components/ScheduleTaskDetailDrawer'
@@ -40,9 +36,6 @@ import {
 import { exportBoard } from './workSchedule/board/boardExport'
 import DayView from './workSchedule/board/components/DayView'
 import PersonView from './workSchedule/board/components/PersonView'
-import OtNoteModal from './workSchedule/board/components/OtNoteModal'
-import OtTicketsModal from './workSchedule/board/components/OtTicketsModal'
-import WorkHoursSettingsModal from './workSchedule/board/components/WorkHoursSettingsModal'
 import './Maintenance/maintenance.css'
 import './workSchedule/workSchedule.css'
 import './assignments/components/assignmentDailyStaffing.css'
@@ -85,9 +78,6 @@ const Reports = () => {
   const location = useLocation()
   const navigate = useNavigate()
   const isMobile = useIsMobile()
-  const user = useAuthStore((s) => s.user)
-  const canEditOvertime = canManageOvertime(user)
-  const { config: scheduleConfig, saveSettings: saveScheduleSettings } = useWorkScheduleSettings()
   const sp = useMemo(() => new URLSearchParams(location.search), [location.search])
 
   const [tab, setTab] = useState(() => (sp.get('view') === 'stats' ? 'stats' : 'schedule'))
@@ -106,8 +96,6 @@ const Reports = () => {
   const [filterVisible, setFilterVisible] = useState(false)
   const [peopleOptions, setPeopleOptions] = useState([])
   const [detail, setDetail] = useState({ open: false, loading: false, record: null })
-  const [otTarget, setOtTarget] = useState(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [statsUserOptions, setStatsUserOptions] = useState([])
 
   // Tab Thống kê KPI lọc người theo phòng ban (Kỹ thuật / Đội ngoài) → cần department
@@ -338,11 +326,6 @@ const Reports = () => {
               count={filterCount}
               onClick={() => setFilterVisible((v) => !v)}
             />
-            {canEditOvertime && hasOt ? (
-              <Tooltip title="Giờ hành chính & OT tự tính">
-                <Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)} aria-label="Giờ hành chính" />
-              </Tooltip>
-            ) : null}
             <ReloadButton onClick={reload} loading={loading} />
             <ExportMenu
               iconOnly={isMobile}
@@ -400,15 +383,14 @@ const Reports = () => {
             showOt={hasOt}
             showEmptyDays={rangeDays <= 31 && !q.trim() && !otOnly}
             onOpenJob={onOpenJob}
-            onOtJob={canEditOvertime && hasOt ? (job, day) => setOtTarget({ job, day }) : null}
           />
         </div>
       )}
 
       {hasOt ? (
         <div className="wsb-legend">
-          <ClockCircleOutlined /> N / S / C = ca trên lưới phân công · PT = người phụ trách ·
-          OT lấy từ bảng OT Chấm công (gồm Phiên OT đã duyệt); &quot;Đang OT&quot; / &quot;chờ duyệt&quot; = Phiên OT chưa xong.
+          <ClockCircleOutlined /> = giờ của phiếu · N / S / C = ca trên lưới phân công · PT = người phụ trách ·
+          OT chỉ để xem (Bảng OT, phiếu đang làm / chờ duyệt) — duyệt ở Duyệt OT, sửa giờ ở Bảng OT, cài đặt ở Cài đặt OT.
           Sửa người làm: mở chi tiết việc → Mở phiếu → lưới phân công.
         </div>
       ) : (
@@ -443,27 +425,6 @@ const Reports = () => {
         record={detail.record}
         loading={detail.loading}
         onClose={() => setDetail({ open: false, loading: false, record: null })}
-      />
-      {/* Việc do phiếu OT quản lý (job.ot_managed) → chỉ xem phiếu; ngày trước / việc ngoài phạm vi → ghi giờ kiểu cũ */}
-      <OtTicketsModal
-        target={otTarget?.job?.ot_managed ? otTarget : null}
-        managedFrom={board?.ot_managed_from}
-        onClose={() => setOtTarget(null)}
-      />
-      <OtNoteModal
-        target={otTarget?.job?.ot_managed ? null : otTarget}
-        scheduleConfig={scheduleConfig}
-        onClose={() => setOtTarget(null)}
-        onSaved={() => {
-          setOtTarget(null)
-          reload()
-        }}
-      />
-      <WorkHoursSettingsModal
-        open={settingsOpen}
-        config={scheduleConfig}
-        onClose={() => setSettingsOpen(false)}
-        onSave={saveScheduleSettings}
       />
     </div>
   )

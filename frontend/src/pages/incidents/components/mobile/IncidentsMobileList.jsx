@@ -46,23 +46,15 @@ const IncidentsMobileList = ({
             actions={
               <>
                 {canEdit && status === 'in_progress' && (
-                  <Popconfirm
-                    title="Xác nhận hoàn thành?"
-                    description="Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận."
-                    onConfirm={() => onQuickResolve?.(record)}
-                    okText="Xác nhận"
-                    cancelText="Hủy"
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CheckOutlined />}
+                    style={{ color: TONE.success.color }}
+                    onClick={(e) => { e.stopPropagation(); onQuickResolve?.(record) }}
                   >
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<CheckOutlined />}
-                      style={{ color: TONE.success.color }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      Hoàn thành
-                    </Button>
-                  </Popconfirm>
+                    Hoàn thành
+                  </Button>
                 )}
                 {canEdit && (
                   <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit?.(record)}>

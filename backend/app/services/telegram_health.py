@@ -136,15 +136,9 @@ def _staff_links():
     Không đếm tài khoản đăng nhập riêng (một người có cả hai bản ghi từng hiện hai lần).
     Đã liên kết = hồ sơ hoặc tài khoản đăng nhập trỏ tới hồ sơ (`staff_profile`) có Telegram.
     """
-    from app.constants import UserRole
+    from app.services.people import staff_profiles
 
-    profiles = [
-        user for user in User.objects.filter(status='active', is_terminated=False, role=UserRole.TECHNICIAN)
-        .exclude(department__isnull=True).exclude(employee_code__isnull=True).exclude(employee_code__exact='')
-        .only('id', 'full_name', 'username', 'department', 'telegram_chat_id', 'employee_code')
-        if ' '.join((user.department or '').split()).casefold() in TECH_DEPARTMENTS
-        and (user.employee_code or '').strip()
-    ]
+    profiles = staff_profiles(departments=TECH_DEPARTMENTS)
     via_account = set(
         User.objects.filter(staff_profile_id__in=[user.id for user in profiles], telegram_chat_id__isnull=False)
         .values_list('staff_profile_id', flat=True)

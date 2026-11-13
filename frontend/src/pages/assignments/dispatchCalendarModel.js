@@ -17,6 +17,42 @@ export const BLOCK_TONES = {
 
 const SHIFT_TEXT = { am: 'Sáng', pm: 'Chiều', full: '' }
 
+/**
+ * Ô bảng công nghỉ (`cells[iso].leave_type` của work-schedule/board) → nhãn trên lịch.
+ * Nghỉ phép (LEAVE / S / C) và nghỉ bù từ OT (B / BS / BC) vẽ khác màu (2026-11-13).
+ */
+export const LEAVE_INFO = {
+  LEAVE: { kind: 'leave', part: 'full', label: 'Nghỉ phép' },
+  MORNING: { kind: 'leave', part: 'am', label: 'Phép sáng' },
+  AFTERNOON: { kind: 'leave', part: 'pm', label: 'Phép chiều' },
+  COMP: { kind: 'comp', part: 'full', label: 'Nghỉ bù' },
+  COMP_MORNING: { kind: 'comp', part: 'am', label: 'Bù sáng' },
+  COMP_AFTERNOON: { kind: 'comp', part: 'pm', label: 'Bù chiều' },
+}
+
+export const LEAVE_LEGEND = { leave: 'Nghỉ phép', comp: 'Nghỉ bù (từ OT)' }
+
+/** Ca làm có chồng phần nghỉ không: nghỉ cả ngày chồng mọi ca; nửa buổi chỉ chồng ca cùng buổi / cả ngày */
+export function leaveClashes(leavePart, shift) {
+  if (!leavePart) return false
+  if (leavePart === 'full') return true
+  return !shift || shift === 'full' || shift === leavePart
+}
+
+/** { user_id: { iso: LEAVE_INFO } } từ `board.people[].cells` */
+export function leavesByUser(board) {
+  const out = new Map()
+  ;(board?.people || []).forEach((p) => {
+    Object.entries(p.cells || {}).forEach(([iso, cell]) => {
+      const info = LEAVE_INFO[cell?.leave_type]
+      if (!info) return
+      if (!out.has(p.user_id)) out.set(p.user_id, {})
+      out.get(p.user_id)[iso] = info
+    })
+  })
+  return out
+}
+
 /** Thứ Hai của tuần chứa `value` */
 export function weekStartOf(value = dayjs()) {
   const d = dayjs(value).startOf('day')
@@ -73,8 +109,8 @@ function siteKeyOf(job) {
 }
 
 /**
- * Dòng theo người — chỉ người có lịch bảo trì trong tuần (không hiện người trống, không hiện nghỉ:
- * bảng công có nhiều loại nghỉ — phép, nghỉ bù OT… — lịch này không phân biệt nên không vẽ).
+ * Dòng theo người — chỉ người có lịch bảo trì trong tuần (không hiện người trống). Ngày nghỉ của người đó
+ * (bảng công: phép / nghỉ bù, cả ngày / nửa buổi) nằm ở `row.leaves`; khối việc chồng ngày nghỉ có `clash`.
  * Người cùng công trình nằm liền nhau: mỗi người thuộc nhóm công trình của khối sớm nhất của mình,
  * nhóm xếp theo ngày bắt đầu sớm nhất rồi tên công trình; trong nhóm theo ngày bắt đầu rồi tên.
  */
@@ -89,6 +125,7 @@ export function buildTechRows(board, days) {
   }
   // Ngày cuối của mỗi việc trong khoảng đang xem (mọi người)
   const lastDayOfJob = new Map()
+  const leaves = leavesByUser(board)
 
   ;(board?.days || []).forEach((day) => {
     if (!index.has(day.date)) return
@@ -96,10 +133,11 @@ export function buildTechRows(board, days) {
       if ((lastDayOfJob.get(job.key) || '') < day.date) lastDayOfJob.set(job.key, day.date)
       ;(job.people || []).forEach((p) => {
         const row = person(p)
-        if (!row.jobs.has(job.key)) row.jobs.set(job.key, { job, days: [], lead: false, shifts: new Set() })
+        if (!row.jobs.has(job.key)) row.jobs.set(job.key, { job, days: [], lead: false, shifts: new Set(), dayShift: {} })
         const entry = row.jobs.get(job.key)
         entry.job = job
         entry.days.push(day.date)
+        entry.dayShift[day.date] = p.shift || null
         if (p.lead) entry.lead = true
         if (p.shift) entry.shifts.add(p.shift)
       })
@@ -108,7 +146,8 @@ export function buildTechRows(board, days) {
 
   const rows = Array.from(people.values()).map((row) => {
     const blocks = []
-    row.jobs.forEach(({ job, days: isoList, lead, shifts }) => {
+    const userLeaves = leaves.get(row.userId) || {}
+    row.jobs.forEach(({ job, days: isoList, lead, shifts, dayShift }) => {
       const cols = [...new Set(isoList)].map((iso) => index.get(iso)).sort((a, b) => a - b)
       // Ngày liền nhau = một khối
       let runStart = cols[0]
@@ -119,6 +158,16 @@ export function buildTechRows(board, days) {
         const lastIso = days[col].iso
         const tone = toneOf(job, lastIso, firstIso, days, lastDayOfJob.get(job.key) || lastIso)
         const shiftText = shifts.size === 1 ? SHIFT_TEXT[[...shifts][0]] : ''
+        // Ngày nghỉ (bảng công) trùng ca làm trên lưới — chỉ tính người có tên trên lưới, không tính chỉ phụ trách
+        const clashDays = []
+        for (let c = runStart; c <= col; c += 1) {
+          const iso = days[c].iso
+          const leave = userLeaves[iso]
+          if (leave && iso in dayShift && dayShift[iso] !== undefined && leaveClashes(leave.part, dayShift[iso])
+              && !(lead && !shifts.size)) {
+            clashDays.push(`${leave.label} ${days[c].date}`)
+          }
+        }
         blocks.push({
           key: `${job.key}:${runStart}`,
           col: runStart + 1,
@@ -131,8 +180,10 @@ export function buildTechRows(board, days) {
             lead && !shifts.size ? 'Phụ trách' : (lead ? 'PT' : null),
             shiftText || null,
             tone === 'late' ? BLOCK_TONES.late.label : null,
+            clashDays.length ? `Trùng ${clashDays.join(', ')}` : null,
           ].filter(Boolean).join(' · '),
           tone,
+          clash: clashDays.length > 0,
           taskId: (job.task_ids || [])[0] || null,
         })
         runStart = next
@@ -141,7 +192,8 @@ export function buildTechRows(board, days) {
     blocks.sort((a, b) => a.col - b.col || b.span - a.span || a.title.localeCompare(b.title, 'vi'))
     const workDays = new Set(blocks.flatMap((b) => Array.from({ length: b.span }, (_, k) => b.col + k)))
     const first = blocks[0]
-    return { ...row, blocks, busyDays: workDays.size, siteKey: first?.siteKey || '', siteTitle: first?.title || '', firstCol: first?.col || 0 }
+    const leaveCells = days.map((d) => userLeaves[d.iso] || null)
+    return { ...row, blocks, leaves: leaveCells, busyDays: workDays.size, siteKey: first?.siteKey || '', siteTitle: first?.title || '', firstCol: first?.col || 0 }
   }).filter((row) => row.blocks.length)
 
   // Nhóm theo công trình chính của từng người

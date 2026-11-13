@@ -8,6 +8,7 @@ import {
   isExecutorView,
   isOpenTask,
   isOverdue,
+  otOnlyOn,
   progressOf,
   scheduleInfo,
   scheduledOn,
@@ -39,6 +40,7 @@ export default function TaskCard({
   const schedule = scheduleInfo(task, today)
   const executors = executorsOn(task, day)
   const onDay = scheduledOn(task, day)
+  const otOnly = otOnlyOn(task, day)
   const done = dayDone(task, day)
   const progress = progressOf(task)
   const open = isOpenTask(task)
@@ -77,6 +79,11 @@ export default function TaskCard({
         <span className="task-card__source"><i />{source.label}</span>
         <span className="task-card__tags">
           {executor ? <Tag color="orange">Bạn thực hiện</Tag> : null}
+          {otOnly ? (
+            <Tooltip title="Ngày này chỉ có ô Tăng ca trên lưới, không có ca làm trong giờ">
+              <Tag color="purple">Chỉ OT</Tag>
+            </Tooltip>
+          ) : null}
           <Tag color={state.color}>{state.label}</Tag>
         </span>
       </div>

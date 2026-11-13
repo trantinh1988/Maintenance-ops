@@ -108,6 +108,7 @@ import useIsMobile from '../hooks/useIsMobile'
 import { useAuthStore } from '../store/authStore'
 import { canViewModule, isTechnicianRole } from '../utils/permissions'
 import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMobileList'
+import useCompleteWork from '../components/workCompletion/useCompleteWork'
 import MaintenanceSiteBoard from './assignments/components/MaintenanceSiteBoard'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import NeedDispatchPanel from './assignments/components/NeedDispatchPanel'
@@ -182,6 +183,7 @@ const Assignments = () => {
   const isMaintenancePage = location.pathname === '/assignments/add'
   const permissionModule = 'assignments_maintenance'
   const { canCreate, canEdit, canDelete } = useModulePermission(permissionModule)
+  const { openComplete, completeModal } = useCompleteWork()
   const isMobile = useIsMobile()
   const currentUser = useAuthStore((state) => state.user)
   const lockOwnLeader = isTechnicianRole(currentUser)
@@ -866,10 +868,8 @@ const Assignments = () => {
         record?.incident_id
         || (typeof record?.incident === 'object' ? record?.incident?.id : record?.incident)
       if (newStatus === 'completed' && incidentId) {
+        // Không gửi giờ bấm: máy chủ đặt «Hoàn thành lúc» = giờ sớm hơn giữa bây giờ và giờ kết thúc kế hoạch
         payload.incident_id = incidentId
-        if (!payload.end_date) {
-          payload.end_date = dayjs().format('YYYY-MM-DDTHH:mm:ss')
-        }
       }
       await api.patch(`/personnel/tasks/${id}/`, payload)
       message.success('Cập nhật trạng thái thành công')
@@ -880,20 +880,39 @@ const Assignments = () => {
     }
   }
 
+  const recordIncidentId = (record) => record?.incident_id
+    || (typeof record?.incident === 'object' ? record?.incident?.id : record?.incident)
+
+  /**
+   * Hoàn thành: một việc → hộp «Xác nhận hoàn thành» (giờ thực tế tách khỏi lúc bấm, chọn người làm phần kéo dài —
+   * components/workCompletion); nhiều việc → mỗi việc theo luật mặc định (giờ sớm hơn giữa bây giờ và kế hoạch).
+   */
   const handleComplete = async (recordOrList) => {
     const list = (Array.isArray(recordOrList) ? recordOrList : [recordOrList]).filter(
       (record) => record?.id && (record.status === 'in_progress' || record.status === 'active'),
     )
     if (!list.length) return
-    const endDate = dayjs().format('YYYY-MM-DDTHH:mm:ss')
+    if (list.length === 1) {
+      const record = list[0]
+      const incidentId = recordIncidentId(record)
+      const asIncident = record.work_type === 'incident' && incidentId
+      openComplete({
+        kind: asIncident ? 'incident' : 'maintenance',
+        id: asIncident ? incidentId : record.id,
+        title: [record.building_name, record.system_type_name, record.so_thu_tu_dot ? `Đợt ${record.so_thu_tu_dot}` : '']
+          .filter(Boolean).join(' · '),
+        submit: (completedAt) => api.patch(`/personnel/tasks/${record.id}/`, {
+          status: 'completed',
+          ...(completedAt ? { end_date: completedAt } : {}),
+          ...(incidentId ? { incident_id: incidentId } : {}),
+        }),
+        onDone: () => fetchAssignments(),
+      })
+      return
+    }
     const results = await Promise.allSettled(list.map((record) => {
-      const incidentId =
-        record.incident_id
-        || (typeof record.incident === 'object' ? record.incident?.id : record.incident)
-      const payload = {
-        status: 'completed',
-        end_date: endDate,
-      }
+      const incidentId = recordIncidentId(record)
+      const payload = { status: 'completed' }
       if (incidentId) payload.incident_id = incidentId
       return api.patch(`/personnel/tasks/${record.id}/`, payload)
     }))
@@ -2485,6 +2504,7 @@ const Assignments = () => {
       className={usePlainTableCard ? 'assignments-table-page' : undefined}
       style={{ background: 'transparent', minHeight: '100%' }}
     >
+      {completeModal}
       {/* Đầu trang + thẻ + chọn kiểu xem */}
       {isMaintenancePage ? (
         <div className="dispatch-page-top">
@@ -3375,6 +3395,7 @@ const Assignments = () => {
               onChange={setDailyStaffingChecked}
               canEdit={canCreate || canEdit}
               otSource={editingAssignment?.id ? { sourceType: 'maintenance', sourceId: editingAssignment.id } : null}
+              busyCheck={{ exclude: editingAssignment?.id ? { kind: 'maintenance', id: editingAssignment.id } : null }}
             />
           </FormSection>
         </Form>

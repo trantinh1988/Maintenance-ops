@@ -12,6 +12,7 @@ import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import api from '../../../utils/api'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
+import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import { ExportMenu, StatusTag } from '../../../components/ui'
 import { workStatusTagColor } from '../../../constants/statusTones'
 import {
@@ -265,6 +266,7 @@ const ConstructionWorkViewModal = ({
           )}
 
           {work.id ? <SourceTaskStrip sourceType="construction" sourceId={work.id} /> : null}
+          {work.id && work.status === 'completed' ? <CompletionInfo kind="construction" id={work.id} /> : null}
 
           <Descriptions bordered size="small" column={isMobile ? 1 : 2} className="construction-work-detail-descriptions">
             <Descriptions.Item label="Mã Công Trình">{work.name || '-'}</Descriptions.Item>

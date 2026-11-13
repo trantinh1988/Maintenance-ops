@@ -252,10 +252,19 @@ def _work_rows(task, n, *, confirming=False, day=None):
         return [[button(_label(n, '▶️ Bắt đầu làm'), ACT_START)], [note, photo]]
     if task.status == StaffTask.STATUS_IN_PROGRESS:
         if confirming:
-            return [[
-                button(_label(n, '✔️ Xác nhận hoàn thành'), ACT_CONFIRM),
-                button('↩️ Để sau', ACT_BACK),
-            ]]
+            late = late_plan_end(task)
+            if late is None:
+                return [[
+                    button(_label(n, '✔️ Xác nhận hoàn thành'), ACT_CONFIRM),
+                    button('↩️ Để sau', ACT_BACK),
+                ]]
+            # Bấm sau giờ kết thúc kế hoạch (2026-11-13): bot không nhận giờ / người làm — xong đúng giờ kế hoạch
+            # thì chốt tại đây, làm muộn hơn thì mở web (hộp Xác nhận hoàn thành) để nhập giờ thực tế.
+            rows = [[button(_label(n, f'✔️ Xong đúng giờ kế hoạch {late:%H:%M %d/%m}'), ACT_CONFIRM)]]
+            later = _complete_later_url(task)
+            second = [{'text': '⏱ Xong muộn hơn → mở web', 'url': later}] if later else []
+            rows.append(second + [button('↩️ Để sau', ACT_BACK)])
+            return rows
         finish = button('✅ Hoàn thành', ACT_DONE)
         if day == 'todo':
             return [[button(_label(n, '🗓️ Đã làm hôm nay'), ACT_DAY)], [finish, note, photo]]
@@ -268,6 +277,37 @@ def _work_rows(task, n, *, confirming=False, day=None):
         # Vừa hoàn thành: còn 120 phút để gửi ảnh giai đoạn Hoàn thành.
         return [[done], [photo]] if within_grace(task.completed_at) else [[done]]
     return []
+
+
+def late_plan_end(task, now=None):
+    """Giờ kết thúc kế hoạch (giờ địa phương) nếu đã qua — xác nhận lúc này dùng giờ kế hoạch (services/work_completion)."""
+    from app.services import work_completion as wc
+
+    try:
+        obj = wc.get_source(task.source_type, task.source_id)
+        planned = wc.planned_end_of(task.source_type, obj)
+    except Exception:
+        return None
+    if not planned:
+        return None
+    if timezone.is_naive(planned):
+        planned = timezone.make_aware(planned, timezone.get_current_timezone())
+    if planned >= (now or timezone.now()):
+        return None
+    return timezone.localtime(planned)
+
+
+def _complete_later_url(task):
+    """Bảng công việc mở sẵn hộp Xác nhận hoàn thành — chỉ khi địa chỉ ứng dụng là https (Telegram yêu cầu)."""
+    from urllib.parse import urlencode
+
+    from app.services.telegram_service import app_base_url, get_settings
+
+    base = app_base_url(get_settings())
+    if not base.startswith('https://'):
+        return ''
+    query = urlencode({'source_type': task.source_type, 'source_id': task.source_id, 'complete': 1})
+    return f'{base}/tasks?{query}'
 
 
 def _render(user, entries, *, confirming=None):
@@ -440,6 +480,13 @@ def apply_action(user, task_id, action):
             return Outcome(NOT_STARTED, True, task)
 
         if action == ACT_DONE:
+            late = late_plan_end(task)
+            if late is not None:
+                return Outcome(
+                    f'Đã qua giờ kết thúc kế hoạch ({late:%H:%M %d/%m}). Xong đúng giờ đó → bấm «Xong đúng giờ '
+                    'kế hoạch». Làm muộn hơn → mở web để nhập giờ hoàn thành và người làm.',
+                    False, task, confirming=True,
+                )
             return Outcome('Bấm «Xác nhận hoàn thành» để đóng phiếu ở trang nguồn.', False, task, confirming=True)
 
         if action == ACT_CONFIRM:

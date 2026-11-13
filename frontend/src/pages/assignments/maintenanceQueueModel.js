@@ -57,7 +57,7 @@ export function toMaintenanceQueueItem(record, { canEdit, onComplete, onEdit }, 
   const actions = []
   if (canEdit && group !== 'done') {
     if (group === 'waiting') actions.push({ key: 'edit', label: 'Sửa lịch', onClick: () => onEdit(record) })
-    else actions.push({ key: 'complete', label: 'Hoàn thành', confirm: 'Xác nhận hoàn thành việc bảo trì này?', onClick: () => onComplete(record) })
+    else actions.push({ key: 'complete', label: 'Hoàn thành', onClick: () => onComplete(record) })
   }
   return {
     key: record.id,

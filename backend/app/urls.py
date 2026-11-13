@@ -14,7 +14,13 @@ from .maintenance_overview_views import (
     MaintenanceDispatchSummaryView,
     MaintenanceRoundStatesView,
 )
-from .staffing_busy_views import StaffingBusyView
+from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
+from .work_completion_views import (
+    WorkCompletionFinalizeView,
+    WorkCompletionInfoView,
+    WorkCompletionPreviewView,
+    WorkCompletionStatsView,
+)
 from .quick_search_views import BuildingActivityView, QuickSearchView
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
@@ -45,6 +51,8 @@ from .backup_drive_views import (
     DriveCheckView,
     DriveDownloadView,
     DriveFilesView,
+    MediaBackupSyncView,
+    MediaBackupView,
     DriveOAuthFinishView,
     DriveOAuthStartView,
     DriveSettingsView,
@@ -76,6 +84,7 @@ from .pdf_convert_views import (
     PdfConvertView,
 )
 from .system_settings_views import GeminiCheckView, SystemSettingsView
+from .avatar_views import MyAvatarView, PublicAvatarView
 from .company_views import PublicCompanyLogoView, PublicCompanyView, SystemCompanyLogoView, SystemCompanyView
 from .login_theme_views import (
     PublicLoginThemeImageView, PublicLoginThemeView, SystemLoginThemeCreateView, SystemLoginThemeDetailView,
@@ -333,6 +342,14 @@ urlpatterns = [
     path('maintenance-overview/reports-coverage/', MaintenanceReportsCoverageView.as_view(), name='maintenance-reports-coverage'),
     path('maintenance-overview/equipment-coverage/', EquipmentCoverageView.as_view(), name='maintenance-equipment-coverage'),
     path('staffing-busy/', StaffingBusyView.as_view(), name='staffing-busy'),
+    path('lead-suggestions/', LeadSuggestionView.as_view(), name='lead-suggestions'),
+    path('work-completion/info/', WorkCompletionInfoView.as_view(), name='work-completion-info'),
+    path('work-completion/stats/', WorkCompletionStatsView.as_view(), name='work-completion-stats'),
+    path(
+        'work-completion/<str:kind>/<int:pk>/finalize/',
+        WorkCompletionFinalizeView.as_view(), name='work-completion-finalize',
+    ),
+    path('work-completion/<str:kind>/<int:pk>/', WorkCompletionPreviewView.as_view(), name='work-completion-preview'),
     path('quick-search/', QuickSearchView.as_view(), name='quick-search'),
     path('buildings/<int:building_id>/activity/', BuildingActivityView.as_view(), name='building-activity'),
     path('system/host/', HostStatusView.as_view(), name='system-host'),
@@ -343,6 +360,8 @@ urlpatterns = [
     path('backup-drive/sync/', DriveSyncView.as_view(), name='backup-drive-sync'),
     path('backup-drive/upload/<int:backup_id>/', DriveUploadView.as_view(), name='backup-drive-upload'),
     path('backup-drive/files/', DriveFilesView.as_view(), name='backup-drive-files'),
+    path('backup-drive/media/', MediaBackupView.as_view(), name='backup-drive-media'),
+    path('backup-drive/media/sync/', MediaBackupSyncView.as_view(), name='backup-drive-media-sync'),
     path(
         'backup-drive/files/<str:file_id>/download/',
         DriveDownloadView.as_view(),
@@ -370,6 +389,8 @@ urlpatterns = [
     path('system/settings/gemini-check/', GeminiCheckView.as_view(), name='system-settings-gemini-check'),
     path('system/company/', SystemCompanyView.as_view(), name='system-company'),
     path('system/company/logo/', SystemCompanyLogoView.as_view(), name='system-company-logo'),
+    path('users/me/avatar/', MyAvatarView.as_view(), name='my-avatar'),
+    path('public/avatar/<int:user_id>/<str:version>/', PublicAvatarView.as_view(), name='public-avatar'),
     path('public/company/', PublicCompanyView.as_view(), name='public-company'),
     path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),
     path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),

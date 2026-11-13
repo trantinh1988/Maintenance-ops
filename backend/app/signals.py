@@ -415,6 +415,28 @@ def _project_lead_to_staff_profile(sender, instance, **kwargs):
         instance.project_manager_id = profile_id
 
 
+def _person_lists_to_profiles(sender, instance, **kwargs):
+    """Danh sách người làm (JSON id) và khóa người của các bản ghi gắn nhân viên: tài khoản đăng nhập
+    → hồ sơ nhân viên (services/people). Lưu bằng bulk_create không qua đây — các hàm lưu lưới tự quy đổi."""
+    if kwargs.get('raw'):
+        return
+    from app.services.people import PERSON_FK_FIELDS, PERSON_LIST_FIELDS, person_ids, to_person_list
+
+    name = sender.__name__
+    for field in PERSON_LIST_FIELDS.get(name, ()):
+        value = getattr(instance, field, None)
+        if isinstance(value, list) and value:
+            setattr(instance, field, to_person_list(value))
+    fk_fields = PERSON_FK_FIELDS.get(name, ())
+    if fk_fields:
+        wanted = {getattr(instance, f'{field}_id', None) for field in fk_fields} - {None}
+        mapping = person_ids(wanted)
+        for field in fk_fields:
+            current = getattr(instance, f'{field}_id', None)
+            if current and mapping.get(current, current) != current:
+                setattr(instance, f'{field}_id', mapping[current])
+
+
 def _connect_leader_normalizer():
     from django.db.models.signals import pre_save
     from app.models import ConstructionWork, Incident, PersonnelTask, Project, Repair, WarrantyProject
@@ -428,6 +450,14 @@ def _connect_leader_normalizer():
         _project_lead_to_staff_profile, sender=Project,
         dispatch_uid='leader_to_staff_profile_Project',
     )
+    from django.apps import apps
+    from app.services.people import PERSON_FK_FIELDS, PERSON_LIST_FIELDS
+
+    for model_name in set(PERSON_LIST_FIELDS) | set(PERSON_FK_FIELDS):
+        pre_save.connect(
+            _person_lists_to_profiles, sender=apps.get_model('app', model_name),
+            dispatch_uid=f'person_lists_to_profiles_{model_name}',
+        )
 
 
 _connect_leader_normalizer()

@@ -37,6 +37,8 @@ import {
   uploadWorkPhoto,
 } from './api'
 import OvertimePanel from './components/OvertimePanel'
+import useCompleteWork from '../../components/workCompletion/useCompleteWork'
+import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import {
   OT_PHOTO_PHASES,
   PHOTO_PHASES,
@@ -184,9 +186,14 @@ export default function TaskDetailDrawer({
   currentUserId,
   canAct = false,
   canManage = false,
+  autoComplete = false,
   onChanged,
 }) {
   const isMobile = useIsMobile()
+  const { openComplete, completeModal } = useCompleteWork()
+  const completedRef = useRef(null)
+  const autoCompleteRef = useRef(null)
+  const autoCompleteFnRef = useRef(null)
   const [saving, setSaving] = useState('')
   const [savedNotes, setSavedNotes] = useState({})
   const [doneDays, setDoneDays] = useState({})
@@ -287,6 +294,13 @@ export default function TaskDetailDrawer({
     viewerGen.current += 1
     viewerRef.current?.urls.forEach((url) => url && URL.revokeObjectURL(url))
   }, [])
+
+  useEffect(() => {
+    // Telegram «Xong muộn hơn → mở web»: /tasks?…&complete=1 mở sẵn hộp Xác nhận hoàn thành
+    if (!open || !autoComplete || !taskId || autoCompleteRef.current === taskId) return
+    autoCompleteRef.current = taskId
+    autoCompleteFnRef.current?.()
+  }, [open, autoComplete, taskId])
 
   if (!task) return null
 
@@ -410,7 +424,7 @@ export default function TaskDetailDrawer({
     applyDayMark(done)
   }
 
-  const applyStatus = async (next) => {
+  const applyStatus = async (next, completedAt = null) => {
     setSaving(`status:${next}`)
     try {
       if (noteDirty && canWriteNote) await persistNote(selectedDay, note)
@@ -418,6 +432,7 @@ export default function TaskDetailDrawer({
       const updated = await updateStaffTaskStatus(task.id, {
         status: next,
         ...(progressNote ? { progress_note: progressNote } : {}),
+        ...(completedAt ? { completed_at: completedAt } : {}),
       })
       const label = statusActions.find((item) => item.value === next)?.label || 'trạng thái mới'
       message.success(next === 'done' ? 'Đã xác nhận hoàn thành' : `Đã chuyển sang ${label}`)
@@ -435,15 +450,26 @@ export default function TaskDetailDrawer({
       applyStatus(next)
       return
     }
-    Modal.confirm({
-      title: 'Xác nhận hoàn thành',
-      content: task.source_type === 'incident'
-        ? 'Phiếu sự cố sẽ chuyển sang Hoàn thành. Ghi chú ngày đang chọn được lưu làm nội dung xử lý.'
-        : `Phiếu ${source.label} sẽ chuyển sang Hoàn thành ở trang nguồn.`,
-      okText: 'Hoàn thành',
-      cancelText: 'Hủy',
-      onOk: () => applyStatus('done'),
+    // Hộp chung «Xác nhận hoàn thành»: giờ hoàn thành thực tế tách khỏi lúc bấm (services/work_completion.py)
+    openComplete({
+      kind: task.source_type,
+      id: task.source_id,
+      title: task.title || source.label,
+      submit: async (completedAt) => {
+        const progressNote = (note || '').trim()
+        if (noteDirty && canWriteNote) await persistNote(selectedDay, note)
+        completedRef.current = await updateStaffTaskStatus(task.id, {
+          status: 'done',
+          ...(progressNote ? { progress_note: progressNote } : {}),
+          ...(completedAt ? { completed_at: completedAt } : {}),
+        })
+      },
+      onDone: () => onChanged(completedRef.current),
     })
+  }
+
+  autoCompleteFnRef.current = () => {
+    if (canChangeStatus && !projectTask && task.status === 'in_progress') changeStatus('done')
   }
 
   const submitHandover = async () => {
@@ -612,6 +638,9 @@ export default function TaskDetailDrawer({
             ) : null}
             {task.status === 'done' && task.source_type !== 'incident' && task.source_open_count === 0 ? (
               <Alert type="success" showIcon message="Mọi phần việc trên phiếu đã xong." />
+            ) : null}
+            {task.status === 'done' && !projectTask ? (
+              <CompletionInfo kind={task.source_type} id={task.source_id} />
             ) : null}
           </section>
 
@@ -793,6 +822,7 @@ export default function TaskDetailDrawer({
           ) : null}
         </div>
       </Drawer>
+      {completeModal}
 
       <Modal
         title="Chuyển giao việc chưa xong"

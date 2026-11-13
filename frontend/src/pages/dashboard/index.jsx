@@ -146,7 +146,7 @@ const Dashboard = () => {
       )}
 
       {/* 2. Việc hôm nay + Hàng đợi */}
-      <div className="cov-grid dash-row">
+      <div className="cov-grid dash-row dash-row-pair">
         <div className={showQueue ? 'cov-span-7' : 'cov-span-12'}>
           <ScheduleTodayCard
             items={schedule}

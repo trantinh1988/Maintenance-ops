@@ -87,6 +87,35 @@ export function lastWorkDay(task) {
   return dates[dates.length - 1] || ''
 }
 
+/** Ngày có ô Tăng ca (OT kế hoạch) của việc — API `ot_dates`. */
+export function otDates(task) {
+  return [...(task?.ot_dates || [])].filter(Boolean).sort()
+}
+
+/** «Chỉ OT»: ngày có ô Tăng ca nhưng không có ca trên lưới phân công. */
+export function otOnlyDates(task) {
+  const work = new Set(workDates(task))
+  return otDates(task).filter((day) => !work.has(day))
+}
+
+export const otOnlyOn = (task, day) => Boolean(day) && otOnlyDates(task).includes(day)
+
+/**
+ * Ngày hiện trên lịch (Hôm nay / Sắp tới / lưới tuần) = ngày có ca + ngày «Chỉ OT».
+ * Quá hạn, chưa cập nhật, thiếu người, tiến độ vẫn chỉ tính ngày có ca (workDates).
+ */
+export function calendarDates(task) {
+  return [...new Set([...workDates(task), ...otOnlyDates(task)])].sort()
+}
+
+export function onCalendar(task, day) {
+  return scheduledOn(task, day) || otOnlyOn(task, day)
+}
+
+export function nextCalendarDay(task, today = todayKey()) {
+  return calendarDates(task).find((day) => day >= today) || ''
+}
+
 export const dayDone = (task, day) => Boolean(day) && (task?.done_dates || []).includes(day)
 export const dayPhoto = (task, day) => Boolean(day) && (task?.photo_dates || []).includes(day)
 export const dayNote = (task, day) => Boolean(day) && (task?.note_dates || []).includes(day)
@@ -157,15 +186,16 @@ export function scheduleInfo(task, today = todayKey()) {
     return { label: days ? `Quá hạn ${days} ngày` : 'Quá hạn', tone: 'danger' }
   }
   const due = dueDay(task)
-  const next = nextWorkDay(task, today)
-  const nextText = next && next !== today ? ` · làm ${dayLabel(next, today)}` : ''
+  const next = nextCalendarDay(task, today)
+  const otOnlyNext = otOnlyOn(task, next)
+  const nextText = next && next !== today ? ` · ${otOnlyNext ? 'OT' : 'làm'} ${dayLabel(next, today)}` : ''
   if (due === today) return { label: `Hạn hôm nay${nextText}`, tone: 'warning' }
   if (due) {
     const left = dayjs(due).diff(dayjs(today), 'day')
     if (left <= 2) return { label: `Còn ${left} ngày · hạn ${dayjs(due).format('DD/MM')}${nextText}`, tone: 'warning' }
     return { label: `Hạn ${dayjs(due).format('DD/MM/YYYY')}${nextText}`, tone: 'neutral' }
   }
-  if (next) return { label: `Làm ${dayLabel(next, today)}`, tone: 'neutral' }
+  if (next) return { label: `${otOnlyNext ? 'Chỉ OT' : 'Làm'} ${dayLabel(next, today)}`, tone: 'neutral' }
   return { label: 'Chưa xếp ngày', tone: 'neutral' }
 }
 
@@ -203,7 +233,7 @@ export const FOCUS_LABELS = {
 export function applyFocus(list, focus, today = todayKey()) {
   switch (focus) {
     case 'overdue': return list.filter((task) => isOverdue(task, today))
-    case 'today': return list.filter((task) => isOpenTask(task) && scheduledOn(task, today))
+    case 'today': return list.filter((task) => isOpenTask(task) && onCalendar(task, today))
     case 'stale': return list.filter((task) => isStaleToday(task, today))
     case 'unstaffed': return list.filter((task) => isUnstaffedToday(task, today))
     case 'progress': return list.filter((task) => task.status === 'in_progress')
@@ -253,14 +283,15 @@ export function urgencyRank(task, today = todayKey()) {
   if (isOverdue(task, today)) return 0
   if (isStaleToday(task, today)) return 1
   if (scheduledOn(task, today)) return task.status === 'in_progress' ? 2 : 3
+  if (otOnlyOn(task, today)) return 3
   return 4
 }
 
 export function compareUrgency(a, b, today = todayKey()) {
   const rank = urgencyRank(a, today) - urgencyRank(b, today)
   if (rank) return rank
-  const nextA = nextWorkDay(a, today) || '9999'
-  const nextB = nextWorkDay(b, today) || '9999'
+  const nextA = nextCalendarDay(a, today) || '9999'
+  const nextB = nextCalendarDay(b, today) || '9999'
   if (nextA !== nextB) return nextA < nextB ? -1 : 1
   const dueA = dueDay(a) || '9999'
   const dueB = dueDay(b) || '9999'
@@ -281,10 +312,10 @@ export function buildAgenda(list, today = todayKey()) {
     later: { key: 'later', title: 'Chưa có lịch gần', tone: 'neutral', hint: 'Sau 7 ngày hoặc chưa xếp ngày', items: [] },
   }
   list.filter(isOpenTask).forEach((task) => {
-    if (scheduledOn(task, today)) groups.today.items.push(task)
+    if (onCalendar(task, today)) groups.today.items.push(task)
     else if (isOverdue(task, today)) groups.overdue.items.push(task)
     else {
-      const next = nextWorkDay(task, today)
+      const next = nextCalendarDay(task, today)
       if (next && next <= horizon) groups.soon.items.push(task)
       else groups.later.items.push(task)
     }
@@ -430,7 +461,7 @@ export function buildTimeline(tasks, range) {
   const siteMap = new Map()
 
   tasks.forEach((task) => {
-    const dates = workDates(task)
+    const dates = calendarDates(task)
     const open = isOpenTask(task)
     const slots = new Set()
     let inWeek = false

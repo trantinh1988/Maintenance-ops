@@ -48,6 +48,13 @@ JOBS = {
         'worker': 'backup-cron',
         'runnable': True,
     },
+    'media_sync': {
+        'label': 'Sao lưu ảnh / file lên Google Drive',
+        'command': 'sync_media_to_drive',
+        'interval': 60,
+        'worker': 'backup-cron',
+        'runnable': True,
+    },
     'restore_check': {
         'label': 'Kiểm tra bản backup khôi phục được',
         'command': 'backup_restore_check',

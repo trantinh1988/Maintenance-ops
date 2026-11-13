@@ -105,15 +105,7 @@ const IncidentPopover = ({ record, canEdit, canDelete, onView, onEdit, onResolve
         <Button size="small" icon={<EyeOutlined />} onClick={run(onView)}>Xem</Button>
         {canEdit && <Button size="small" icon={<EditOutlined />} onClick={run(onEdit)}>Sửa</Button>}
         {canEdit && isIncidentActive(record.status) && (
-          <Popconfirm
-            title="Xác nhận hoàn thành?"
-            description="Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận."
-            okText="Xác nhận"
-            cancelText="Hủy"
-            onConfirm={run(onResolve)}
-          >
-            <Button size="small" type="primary" icon={<CheckOutlined />}>Xong</Button>
-          </Popconfirm>
+          <Button size="small" type="primary" icon={<CheckOutlined />} onClick={run(onResolve)}>Xong</Button>
         )}
         {canDelete && (
           <Popconfirm
@@ -320,7 +312,7 @@ const SiteDetail = ({
               title="Xác nhận hoàn thành"
               description={activeRecords.length > 1
                 ? `Đánh dấu đã xử lý ${activeRecords.length} sự cố đang làm của công trình này?`
-                : 'Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận.'}
+                : 'Mở hộp xác nhận để ghi giờ hoàn thành thực tế.'}
               okText="Xác nhận"
               cancelText="Hủy"
               onConfirm={() => onResolveAll?.(activeRecords)}

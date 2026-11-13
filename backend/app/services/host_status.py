@@ -93,7 +93,7 @@ MODULE_SPECS = [
     },
     {
         'key': 'tasks', 'label': 'Bảng công việc', 'section': _DAILY,
-        'tables': ['staff_tasks', 'work_daily_notes'],
+        'tables': ['staff_tasks', 'work_daily_notes', 'work_completions'],
         'note': 'Ảnh hiện trường tính vào trang nguồn của việc',
     },
     {
@@ -241,14 +241,14 @@ MODULE_SPECS = [
     {
         'key': 'users_admin', 'label': 'Quản trị viên', 'section': _SYSTEM,
         'tables': [
-            'roles', 'user_password_states',
+            'roles', 'user_password_states', 'user_avatars',
             'token_blacklist_outstandingtoken', 'token_blacklist_blacklistedtoken',
         ],
-        'note': 'Vai trò, phiên đăng nhập, mật khẩu tạm',
+        'note': 'Vai trò, phiên đăng nhập, mật khẩu tạm, ảnh đại diện',
     },
     {
         'key': 'system_backup', 'label': 'Backup', 'section': _SYSTEM,
-        'tables': ['backups', 'backup_schedules', 'backup_drive_settings'],
+        'tables': ['backups', 'backup_schedules', 'backup_drive_settings', 'media_drive_state', 'media_drive_files'],
     },
     {
         'key': 'system_log', 'label': 'Log', 'section': _SYSTEM,

@@ -770,6 +770,12 @@
   color: var(--task-success);
 }
 
+.task-pill b.is-ot {
+  color: var(--app-ot);
+  background: var(--app-ot-soft);
+  border-color: var(--app-ot-mid);
+}
+
 .task-pill:hover,
 .task-pill.is-active {
   border-color: var(--pill-fg);

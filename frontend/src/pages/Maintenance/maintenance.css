@@ -572,6 +572,10 @@
   min-width: 0;
 }
 
+.mnt-report-file > :not(.anticon) {
+  min-width: 0;
+}
+
 .mnt-report-file > .anticon {
   flex: none;
   font-size: 16px;

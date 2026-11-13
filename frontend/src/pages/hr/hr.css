@@ -25,6 +25,14 @@
   background: var(--app-text-secondary);
 }
 
+.hr-person .ant-avatar.app-user-avatar--image {
+  background: var(--app-fill);
+}
+
+.hr-person .ant-avatar.app-user-avatar--image.is-off {
+  opacity: 0.5;
+}
+
 .hr-person-text {
   min-width: 0;
 }

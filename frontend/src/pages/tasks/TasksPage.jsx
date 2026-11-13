@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Alert, Button, DatePicker, Input, Segmented, Select, Spin, message } from 'antd'
-import { ClearOutlined, LeftOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, DatePicker, Input, Segmented, Select, Spin, Tooltip, message } from 'antd'
+import { AuditOutlined, ClearOutlined, LeftOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useAuthStore } from '../../store/authStore'
 import { hasPermission, seesAllTasks } from '../../utils/permissions'
@@ -10,6 +10,7 @@ import { ExportMenu, FilterButton, PageToolbar, ReloadButton, StatCards } from '
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import { fetchStaffTasks, fetchTaskAssignees } from './api'
 import TaskDetailDrawer from './TaskDetailDrawer'
+import CompletionStatsDrawer from './components/CompletionStatsDrawer'
 import TodayAgenda from './components/TodayAgenda'
 import MobileAgenda from './components/MobileAgenda'
 import MobileWeek from './components/MobileWeek'
@@ -106,6 +107,7 @@ export default function TasksPage() {
   const user = useAuthStore((state) => state.user)
   // Khớp backend user_oversees_tasks: quyền «Xem tất cả» của Bảng công việc
   const oversee = seesAllTasks(user)
+  const [statsOpen, setStatsOpen] = useState(false)
   const canManage = oversee && hasPermission(user, 'tasks', 'edit')
   const narrow = useIsMobile()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -225,13 +227,15 @@ export default function TasksPage() {
   const closeTask = useCallback(() => {
     setActive(null)
     setActiveDay('')
-    writeParams({ task: '', day: '' })
+    writeParams({ task: '', day: '', complete: '' })
   }, [writeParams])
 
   // Mở đúng việc theo link: ?task=<id> hoặc ?source_id=&day= (tin Telegram cho người thực hiện).
   useEffect(() => {
     const taskId = searchParams.get('task') || ''
-    const linkKey = taskId || (sourceId && searchParams.get('day') ? `${sourceId}:${searchParams.get('day')}` : '')
+    // complete=1: nút «Xong muộn hơn → mở web» của Telegram — mở việc rồi hộp Xác nhận hoàn thành
+    const linkDay = searchParams.get('day') || (searchParams.get('complete') === '1' ? 'complete' : '')
+    const linkKey = taskId || (sourceId && linkDay ? `${sourceId}:${linkDay}` : '')
     if (!linkKey || linkApplied.current === linkKey || loading) return
     const found = pickLinkedTask(tasks, { taskId, sourceType: searchParams.get('source_type'), sourceId })
     linkApplied.current = linkKey
@@ -544,6 +548,11 @@ export default function TasksPage() {
       <div className="task-mtools">
         <div className="task-mtools__chips">{typeChips}</div>
         <FilterButton iconOnly count={filterCount} onClick={() => setFilterOpen(true)} />
+        {oversee ? (
+          <Tooltip title="Thống kê xác nhận hoàn thành">
+            <Button icon={<AuditOutlined />} onClick={() => setStatsOpen(true)} />
+          </Tooltip>
+        ) : null}
         <ReloadButton onClick={() => load()} loading={loading} />
         {showExport ? <ExportMenu iconOnly loading={exporting} items={exportItems} /> : null}
       </div>
@@ -576,6 +585,9 @@ export default function TasksPage() {
         right={(
           <>
             {weekNav}
+            {oversee ? (
+              <Button icon={<AuditOutlined />} onClick={() => setStatsOpen(true)}>Xác nhận hoàn thành</Button>
+            ) : null}
             <ReloadButton onClick={() => load()} loading={loading} />
             {showExport ? <ExportMenu loading={exporting} items={exportItems} /> : null}
           </>
@@ -737,8 +749,10 @@ export default function TasksPage() {
         currentUserId={user?.id}
         canAct={canAct(active)}
         canManage={canManage}
+        autoComplete={searchParams.get('complete') === '1'}
         onChanged={applyUpdatedTask}
       />
+      {oversee ? <CompletionStatsDrawer open={statsOpen} onClose={() => setStatsOpen(false)} /> : null}
     </div>
   )
 }

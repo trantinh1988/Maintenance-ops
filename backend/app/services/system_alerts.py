@@ -105,6 +105,7 @@ def _drive_problems(now):
             'Không đẩy được lên Google Drive',
             f'{names} — đã thử {gdrive_backup.MAX_ATTEMPTS} lần. Lỗi: {gave_up[0].drive_error[:200]}',
         ))
+    problems.extend(_media_problems())
     newest = Backup.objects.filter(status='completed').order_by('-created_at').first()
     if (
         newest is not None
@@ -118,6 +119,24 @@ def _drive_problems(now):
             'Kiểm tra tác vụ "Đẩy backup lên Google Drive".',
         ))
     return problems
+
+
+def _media_problems():
+    """Ảnh / file không đẩy được lên Drive sau nhiều lần thử (services/gdrive_media)."""
+    from app.services import gdrive_media
+
+    state = gdrive_media.get_state()
+    if state is None or not state.is_active:
+        return []
+    failed = gdrive_media.failed_records()
+    if not failed:
+        return []
+    names = ', '.join(record.path for record in failed[:3])
+    return [_problem(
+        'media_upload_failed',
+        'Không sao lưu được ảnh / file lên Google Drive',
+        f'{names} — đã thử {gdrive_media.FAILED_ALERT_ATTEMPTS} lần trở lên. Lỗi: {failed[0].error[:200]}',
+    )]
 
 
 def _restore_check_problems():

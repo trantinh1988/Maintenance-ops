@@ -45,6 +45,7 @@ import {
   REPAIR_STATUS_LABELS,
 } from '../../constants/incidentRepairLabels'
 import { useModulePermission } from '../../hooks/useModulePermission'
+import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import RepairDrawer from './components/RepairDrawer'
 import RepairDetailPanel from './components/RepairDetailPanel'
 import { repairKpiKey } from './components/RepairKpiCards'
@@ -60,7 +61,7 @@ import { useWorkQueue } from '../../components/workQueue/useWorkQueue'
 import PageHeader from '../../components/workQueue/PageHeader'
 import KpiFilterCards from '../../components/workQueue/KpiFilterCards'
 import SummaryList from '../../components/workQueue/SummaryList'
-import SuggestionBar from '../../components/workQueue/SuggestionBar'
+import LeadSuggestionBar from '../../components/workQueue/LeadSuggestionBar'
 import ViewSwitch from '../../components/workQueue/ViewSwitch'
 import StepQueue from '../../components/workQueue/StepQueue'
 import RepairFilters from './components/RepairFilters'
@@ -136,6 +137,7 @@ const RepairsPage = () => {
   const isMobile = useIsMobile()
   const [filterOpen, setFilterOpen] = useState(false)
   const { canCreate, canEdit, canDelete } = useModulePermission('repairs')
+  const { openComplete, completeModal } = useCompleteWork()
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [repairs, setRepairs] = useState([])
@@ -407,6 +409,10 @@ const RepairsPage = () => {
     setDrawerOpen(true)
   }
 
+  // Thanh gợi ý giao việc: người phụ trách điền sẵn khi mở phiếu từ gợi ý; đổi suggestKey = tải lại gợi ý
+  const [presetLeaderId, setPresetLeaderId] = useState(null)
+  const [suggestKey, setSuggestKey] = useState(0)
+
   const openRepair = async (record) => {
     setDrawerMode('edit')
     setSelectedRepair(record)
@@ -482,22 +488,24 @@ const RepairsPage = () => {
     }
   }
 
-  const handleComplete = async (record) => {
+  /** Hoàn thành qua hộp «Xác nhận hoàn thành» (components/workCompletion): giờ thực tế = ngày trả thực tế. */
+  const handleComplete = (record) => {
     const id = record?.id
     if (!id || record.status !== 'in_progress') return
-    try {
-      await api.patch(`/repairs/${id}/`, { status: 'completed' })
-      message.success('Đã xác nhận hoàn thành sửa chữa')
-      fetchRepairs(true, pagination.current, pagination.pageSize, true)
-      refreshKpi()
-      reloadQueue()
-    } catch (error) {
-      message.error(
-        error.response?.data?.detail ||
-          error.response?.data?.message ||
-          'Lỗi khi xác nhận hoàn thành',
-      )
-    }
+    openComplete({
+      kind: 'repair',
+      id,
+      title: getRepairTitle(record),
+      submit: (completedAt) => api.patch(`/repairs/${id}/`, {
+        status: 'completed',
+        ...(completedAt ? { actual_return_date: completedAt } : {}),
+      }),
+      onDone: () => {
+        fetchRepairs(true, pagination.current, pagination.pageSize, true)
+        refreshKpi()
+        reloadQueue()
+      },
+    })
   }
 
   const saveIntake = async (id, payload) => {
@@ -714,8 +722,6 @@ const RepairsPage = () => {
               icon: <CheckOutlined />,
               tone: 'success',
               hidden: !(canEdit && record.status === 'in_progress'),
-              confirm: 'Xác nhận hoàn thành',
-              description: 'Đánh dấu phiếu sửa chữa này là hoàn thành?',
               onClick: () => handleComplete(record),
             },
             {
@@ -1082,6 +1088,7 @@ const RepairsPage = () => {
 
   return (
     <div className="repairs-page fade-in">
+      {completeModal}
       <PageHeader headline={headline} actions={isMobile ? null : desktopActions}>
         {isMobile && mobileToolbar}
       </PageHeader>
@@ -1117,8 +1124,17 @@ const RepairsPage = () => {
 
       {attentionAlert}
 
-      {/* Gợi ý giao người — giai đoạn sau */}
-      <SuggestionBar visible={false} />
+      {/* Gợi ý giao việc: phiếu chưa có người + người nên giao (services/lead_suggest) */}
+      <LeadSuggestionBar
+        kind="repair"
+        enabled={canEdit}
+        refreshKey={suggestKey}
+        onOpen={(id) => { setPresetLeaderId(null); openRepair({ id }) }}
+        onAssign={(id, leaderId) => {
+          setPresetLeaderId(leaderId)
+          openRepair({ id })
+        }}
+      />
 
       <ViewSwitch
         value={repairView}
@@ -1150,7 +1166,10 @@ const RepairsPage = () => {
         onClose={() => {
           setDrawerOpen(false)
           setSelectedRepair(null)
+          setPresetLeaderId(null)
+          setSuggestKey((k) => k + 1)
         }}
+        presetLeaderId={presetLeaderId}
         onSaved={(updated) => {
           fetchRepairs(true, pagination.current, pagination.pageSize, true)
           refreshKpi()

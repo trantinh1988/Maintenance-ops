@@ -312,8 +312,7 @@ CORS_ALLOW_ALL_ORIGINS = True
 - [SETUP_PUBLIC_DOMAINS.md](SETUP_PUBLIC_DOMAINS.md) - Complete guide với SSL, security, troubleshooting
 
 **For deployment:**
-- [DEPLOY_ALL_FIXES.md](DEPLOY_ALL_FIXES.md) - All fixes deployment
-- [README_FIXES.md](README_FIXES.md) - Overview of all fixes
+- `scripts/deploy-vps.sh` - deploy lên VPS
 
 ---
 

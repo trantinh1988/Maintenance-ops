@@ -1,0 +1,54 @@
+.cw-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cw-title {
+  font-size: 15px;
+}
+
+.cw-plan {
+  font-size: 13px;
+}
+
+.cw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cw-hint {
+  font-size: 12px;
+}
+
+.cw-extend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cw-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--app-border-split);
+  border-radius: 6px;
+}
+
+.cw-group .ant-checkbox-wrapper {
+  margin-inline-start: 0;
+}
+
+.cw-busy {
+  font-size: 12px;
+}
+
+.cw-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+}

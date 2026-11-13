@@ -545,9 +545,14 @@ def check_connection(row=None):
     return row
 
 
-def upload_file(row, path, name, *, description=''):
-    """Upload resumable từng khúc CHUNK_SIZE. Trả về file id trên Drive."""
-    token = _session(row)
+def upload_file(row, path, name, *, description='', parent=None, mime='application/zip', app_properties=None,
+                token=None):
+    """Upload resumable từng khúc CHUNK_SIZE. Trả về file id trên Drive.
+
+    Mặc định = bản backup (.zip) vào thư mục backup, đánh dấu APP_PROPERTY. Sao lưu media
+    (services/gdrive_media) truyền thư mục con, kiểu file và dấu riêng.
+    """
+    token = token or _session(row)
     size = os.path.getsize(path)
     start = _call(
         'POST',
@@ -555,11 +560,11 @@ def upload_file(row, path, name, *, description=''):
         token,
         body={
             'name': name,
-            'parents': [row.folder_id],
+            'parents': [parent or row.folder_id],
             'description': description[:500],
-            'appProperties': {APP_PROPERTY: '1'},
+            'appProperties': app_properties or {APP_PROPERTY: '1'},
         },
-        headers={'X-Upload-Content-Type': 'application/zip', 'X-Upload-Content-Length': str(size)},
+        headers={'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': str(size)},
         raw=True,
     )
     session_url = start.headers.get('Location')

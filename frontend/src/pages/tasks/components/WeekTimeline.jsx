@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { buildTimeline, dayDone, dayPhoto, isExecutorView, jobsOnDay, shortTitle, slotDate } from '../taskModel'
+import { buildTimeline, dayDone, dayPhoto, isExecutorView, jobsOnDay, otOnlyOn, shortTitle, slotDate } from '../taskModel'
 import { displayStatus as displayStatusOf, sourceMeta } from '../constants'
 
 function pillTitle(task, dayKey, showLead) {
@@ -20,6 +20,7 @@ function DayPill({ task, dayKey, showLead, activeId, onOpen }) {
   const date = slotDate(dayKey)
   const done = dayDone(task, date)
   const photo = dayPhoto(task, date)
+  const otOnly = otOnlyOn(task, date)
   return (
     <button
       type="button"
@@ -39,6 +40,7 @@ function DayPill({ task, dayKey, showLead, activeId, onOpen }) {
       <span>{shortTitle(task)}</span>
       {done ? <b className="is-done">Đã làm</b> : null}
       {photo ? <b>Ảnh</b> : null}
+      {otOnly ? <b className="is-ot">Chỉ OT</b> : null}
     </button>
   )
 }

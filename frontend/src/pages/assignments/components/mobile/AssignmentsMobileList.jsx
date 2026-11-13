@@ -58,11 +58,15 @@ const AssignmentsMobileList = ({
                   Chi tiết
                 </Button>
                 {canComplete && (
-                  <Popconfirm title="Đánh dấu hoàn thành?" onConfirm={() => onComplete?.(record)}>
-                    <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: 'var(--app-success)' }}>
-                      Xong
-                    </Button>
-                  </Popconfirm>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CheckOutlined />}
+                    style={{ color: 'var(--app-success)' }}
+                    onClick={() => onComplete?.(record)}
+                  >
+                    Xong
+                  </Button>
                 )}
                 {canEdit && (
                   <Button

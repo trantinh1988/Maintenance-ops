@@ -4734,6 +4734,67 @@ class BackupDriveSettings(models.Model):
         return 'Google Drive'
 
 
+class MediaDriveState(models.Model):
+    """Sao lưu thư mục media (ảnh hiện trường, PDF, tài liệu) lên Google Drive — singleton pk=1 (2026-11-12).
+
+    Bản backup chỉ chứa database; file trong MEDIA_ROOT được đẩy từng file (chỉ file mới / đã đổi) vào
+    thư mục con «media» của thư mục backup. Dùng chung xác thực + thư mục của BackupDriveSettings.
+    Bảng riêng, đọc qua services/gdrive_media._tables_ready: worker chạy code mới trước migrate không lỗi.
+    """
+
+    is_active = models.BooleanField(default=False, help_text='Tự đẩy ảnh / file mới lên Google Drive')
+    folder_id = models.CharField(max_length=128, blank=True, default='', help_text='ID thư mục con «media» trên Drive')
+    parent_folder_id = models.CharField(
+        max_length=128, blank=True, default='',
+        help_text='Thư mục backup lúc tạo thư mục con — đổi thư mục backup thì tạo lại',
+    )
+    last_run_at = models.DateTimeField(null=True, blank=True)
+    last_ok = models.BooleanField(default=False)
+    last_error = models.TextField(blank=True, default='')
+    scan_files = models.PositiveIntegerField(default=0, help_text='Số file trên máy chủ ở lần quét cuối')
+    scan_bytes = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'media_drive_state'
+
+    def __str__(self):
+        return 'Sao lưu media lên Google Drive'
+
+
+class MediaDriveFile(models.Model):
+    """Một file trong MEDIA_ROOT đã / chưa lên Drive. `path` tương đối MEDIA_ROOT, dấu / ."""
+
+    path = models.CharField(max_length=500)
+    # unique trên băm SHA-1 của path: MySQL không cho unique CharField > 255 ký tự (mysql.W003)
+    path_hash = models.CharField(max_length=40, unique=True, editable=False)
+    size = models.BigIntegerField(default=0)
+    mtime = models.FloatField(default=0)
+    drive_file_id = models.CharField(max_length=128, blank=True, default='')
+    uploaded_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True, default='')
+    missing_since = models.DateTimeField(
+        null=True, blank=True, help_text='File đã xóa khỏi máy chủ — bản trên Drive giữ thêm một thời gian',
+    )
+
+    class Meta:
+        db_table = 'media_drive_files'
+
+    @staticmethod
+    def hash_path(path):
+        import hashlib
+        return hashlib.sha1(path.encode('utf-8')).hexdigest()
+
+    def save(self, *args, **kwargs):
+        self.path_hash = self.hash_path(self.path)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.path
+
+
 class GeminiSettings(models.Model):
     """Cài đặt Google Gemini (singleton pk=1) — dịch tài liệu ở công cụ PDF sang Word / Excel.
 
@@ -4909,3 +4970,61 @@ class UserPasswordState(models.Model):
 
     def __str__(self):
         return f'{self.user_id}: must_change={self.must_change_password}'
+
+
+class UserAvatar(models.Model):
+    """Ảnh đại diện của tài khoản (bảng riêng — không thêm cột vào users, worker nền đọc users).
+
+    Ảnh WEBP vuông ≤ 256 px lưu trong CSDL (nằm trong backup). `version` = mã băm ảnh: URL ảnh
+    mang mã này nên đổi ảnh = URL mới, và chỉ ai đã biết mã (qua API có JWT) mới tải được.
+    Đọc / ghi qua services/user_avatar.py (có kiểm bảng).
+    """
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, primary_key=True, related_name='avatar',
+    )
+    image = models.BinaryField()
+    version = models.CharField(max_length=32)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'user_avatars'
+
+    def __str__(self):
+        return f'Avatar {self.user_id}'
+
+
+class WorkCompletion(models.Model):
+    """
+    Lần xác nhận hoàn thành của một việc (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ) — 2026-11-13.
+
+    Tách «Hoàn thành lúc» (giờ thực tế, ghi vào giờ kết thúc của phiếu) khỏi «lúc xác nhận»: xác nhận trễ
+    không kéo dài lưới phân công. Bảng riêng (không thêm cột vào 4 bảng phiếu mà worker nền đọc mỗi phút),
+    đọc / ghi qua services/work_completion.py (có kiểm tra bảng). Mở lại phiếu → xóa dòng.
+    """
+    source_type = models.CharField(max_length=20, help_text='maintenance | incident | repair | construction')
+    source_id = models.PositiveIntegerField()
+    completed_at = models.DateTimeField(help_text='Hoàn thành lúc (giờ thực tế)')
+    planned_end = models.DateTimeField(null=True, blank=True, help_text='Giờ kết thúc kế hoạch lúc xác nhận')
+    confirmed_at = models.DateTimeField(help_text='Lúc bấm xác nhận')
+    confirmed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    leader = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='Người phụ trách lúc xác nhận',
+    )
+    on_behalf = models.BooleanField(default=False, help_text='Người khác xác nhận thay người phụ trách')
+    time_entered = models.BooleanField(default=False, help_text='Người xác nhận tự nhập giờ hoàn thành')
+    note = models.TextField(blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'work_completions'
+        unique_together = [('source_type', 'source_id')]
+        indexes = [
+            models.Index(fields=['confirmed_at']),
+            models.Index(fields=['leader', 'confirmed_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.source_type}#{self.source_id} @ {self.completed_at}'

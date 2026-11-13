@@ -41,7 +41,7 @@ export function toIncidentQueueItem(record, { canEdit, onAssign, onResolve }, no
   const actions = []
   if (canEdit && group !== 'done') {
     if (record.status === 'in_progress') {
-      actions.push({ key: 'resolve', label: 'Hoàn thành', confirm: 'Xác nhận đã xử lý xong sự cố?', onClick: () => onResolve(record) })
+      actions.push({ key: 'resolve', label: 'Hoàn thành', onClick: () => onResolve(record) })
     } else {
       actions.push({ key: 'assign', label: 'Phân công', type: 'primary', onClick: () => onAssign(record) })
     }

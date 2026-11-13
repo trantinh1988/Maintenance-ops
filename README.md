@@ -47,12 +47,12 @@ Giao diện web là SPA React. Cây menu sidebar là nguồn sự thật: `front
 | Tầng | Công nghệ |
 |------|-----------|
 | **Backend** | Django **4.2.13** + Django REST Framework 3.14, JWT (simplejwt), Gunicorn, WhiteNoise |
-| **Database** | MySQL 8.0 (production / Docker) · SQLite (portable / test) |
+| **Database** | MySQL 8.0 (production / Docker / test) |
 | **Cache** | Redis 7 (tùy chọn; `REDIS_URL`) — cache kế hoạch bảo trì |
 | **Frontend** | React 18 + Vite 5 + Ant Design 5 + Zustand + React Router 6 |
 | **Hạ tầng** | Docker Compose (MySQL, Redis, backend, frontend/nginx, backup-cron, plan-cache-warmer, reverse proxy) |
 
-> **Lưu ý:** Trợ lý AI / Ollama đã được gỡ khỏi luồng sản phẩm. Tài liệu `docs/AI_*`, `docs/OLLAMA_*` chỉ còn tính lịch sử. Tra cứu trên header dùng **Trợ lý tra cứu** (Gemini, chỉ đọc); ô tìm kiếm Bot Search cũ đã gỡ (2026-10-29).
+> **Lưu ý:** Trợ lý AI / Ollama đời cũ đã gỡ (mã và tài liệu đã xóa 2026-11-12). Tra cứu trên header dùng **Trợ lý tra cứu** (Gemini, chỉ đọc); ô tìm kiếm Bot Search cũ đã gỡ (2026-10-29).
 
 ---
 
@@ -70,7 +70,7 @@ Giao diện web là SPA React. Cây menu sidebar là nguồn sự thật: `front
 - Python ≥ 3.10 (khuyến nghị 3.12)
 - Node.js ≥ 18
 - RAM ≥ 2 GB
-- Xem [docs/HUONG_DAN_CAI_DAT_PYTHON.md](./docs/HUONG_DAN_CAI_DAT_PYTHON.md)
+- MySQL 8 (Docker ở `localhost:3307`), cấu hình trong `backend/.env`
 
 ---
 
@@ -112,9 +112,9 @@ docker-compose logs -f backend
 # Backend
 cd backend
 copy .env.example .env          # Windows
-# chỉnh USE_SQLITE=true hoặc MYSQL_* / REDIS_URL
+# chỉnh MYSQL_* / REDIS_URL
 pip install -r requirements.txt
-# migrations + runserver (xem *.bat: migrate_sqlite.bat, runserver_sqlite.bat)
+# python manage.py migrate && python manage.py runserver  (MySQL; chuỗi migration không chạy được trên SQLite)
 
 # Frontend
 cd frontend
@@ -255,7 +255,9 @@ Một bảng duy nhất gom việc từ năm nguồn: **Sự cố, Sửa chữa,
 | Bộ lọc | Tìm (công trình, việc, nhân viên, ghi chú), loại việc, người phụ trách, trạng thái. Xuất Excel / PDF / In ở Danh sách và Đã kết thúc. |
 | Chi tiết (drawer) | Trạng thái (Hoàn thành hỏi xác nhận), bàn giao, **dải ngày** (đánh dấu đã làm / ghi chú / ảnh từng ngày), người làm theo ngày, ghi chú, ảnh theo giai đoạn (tải nhiều ảnh một lần), nhật ký các ngày khác. Cảnh báo khi đóng mà ghi chú chưa lưu. |
 
-Link: `?view=today|week|list|closed`, `?task=<id>`, `?source_type=&source_id=&day=` (tin Telegram: mở thẳng chi tiết đúng ngày). Admin / quản lý xem toàn bộ; cập nhật việc của người khác cần quyền `tasks.edit`. Người khác chỉ thấy việc mình phụ trách hoặc được phân công thực hiện (chỉ đọc).
+**Xác nhận hoàn thành** (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ — mọi nút Hoàn thành, kể cả trên trang nguồn): hộp xác nhận có ô **Hoàn thành lúc**. Không sửa ô = giờ sớm hơn giữa *bây giờ* và *giờ kết thúc kế hoạch*, nên xác nhận trễ (chiều cùng ngày, hôm sau, quản lý xác nhận thay) **không kéo dài lưới phân công**. Chọn giờ muộn hơn kế hoạch → hộp hỏi ai làm phần kéo dài (ngày thêm, đổi ca S → N), có cảnh báo trùng lịch và nhắc OT phải qua phiếu OT. Mỗi lần xác nhận ghi lại người xác nhận, lúc bấm, có phải xác nhận thay không; chi tiết việc hiện dòng «Hoàn thành … · X xác nhận thay lúc …». Nút **Xác nhận hoàn thành** trên thanh công cụ (quyền Xem tất cả) = thống kê xác nhận trễ (> 2 giờ) / xác nhận thay theo người phụ trách. Telegram bấm sau giờ kế hoạch: [Xong đúng giờ kế hoạch] hoặc [Xong muộn hơn → mở web] (`?complete=1`).
+
+Link: `?view=today|week|list|closed`, `?task=<id>`, `?source_type=&source_id=&day=` (tin Telegram: mở thẳng chi tiết đúng ngày), `?source_type=&source_id=&complete=1` (mở sẵn hộp xác nhận hoàn thành). Admin / quản lý xem toàn bộ; cập nhật việc của người khác cần quyền `tasks.edit`. Người khác chỉ thấy việc mình phụ trách hoặc được phân công thực hiện (chỉ đọc).
 
 ### Quản lý công trình
 
@@ -517,12 +519,10 @@ Maintenance-ops/
 ├── .github/workflows/ci.yml # CI: test backend (MySQL 8), kiểm tra migration, build frontend
 ├── docs/
 ├── nginx/
-├── scripts/                 # script triển khai; scripts/legacy/ là script cũ không dùng
+├── scripts/                 # script triển khai, VPS
 ├── docker-compose.yml
 ├── start-dev.bat / stop-dev.bat / restart.bat
-├── README.md
-├── README_FIXES.md
-└── DEPLOY_NOW.md
+└── README.md
 ```
 
 Thêm một trang menu: thêm node vào `NAVIGATION_TREE`, khai báo route trong `App.jsx`, thêm cùng `module` vào `MODULE_ACTIONS` (`backend/app/services/role_permissions.py`). Sidebar và ma trận quyền cập nhật theo cây đó.
@@ -586,7 +586,8 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `GET incidents-repairs-overview/?year=&month=` (Tổng quan Sự cố & Sửa chữa — chỉ sự cố, sửa chữa, doanh thu) · `GET maintenance-overview/dispatch/` (trang Điều phối: đợt cần điều phối + tình trạng việc) · `?attention=` trên `incidents/`, `repairs/`, `personnel/tasks/` (thẻ cần xử lý, xem CLAUDE.md 3.7) · `repairs/revenue-summary/` (theo tháng, cùng kỳ, sắp có, chưa nhập giá)
 - `GET maintenance-overview/?year=&month=` (Tổng quan bảo trì) · `maintenance-overview/buildings/` (tình trạng từng công trình) · `maintenance-overview/states/` (tab Tới hạn / Quá hạn) · `maintenance-overview/equipment-coverage/` (ma trận thiết bị) · `maintenance-overview/reports-coverage/?year=&month=` (đợt xong thiếu biên bản)
 - `warranty-projects/`, `reports/`
-- `staff-tasks/` (`status`, `source_id`, `closed_from`, `closed_limit`, `light`) · `…/assignees/` · `…/status/` · `…/handover/` · `…/photos/` · `…/notes/` · `…/day-done/`
+- `staff-tasks/` (`status`, `source_id`, `closed_from`, `closed_limit`, `light`) · `…/assignees/` · `…/status/` (`completed_at` = «Hoàn thành lúc») · `…/handover/` · `…/photos/` · `…/notes/` · `…/day-done/`
+- Xác nhận hoàn thành: `GET work-completion/<kind>/<id>/?completed_at=` (xem trước: giờ mặc định, lưới đổi ra sao) · `POST …/<id>/finalize/` (`rows` người làm phần kéo dài, `note`) · `GET work-completion/info/?kind=&ids=` · `GET work-completion/stats/?from=&to=&kind=` — `kind` = `maintenance|incident|repair|construction`
 - `resource-files/`, `resource-brands/`, `system-device-configs/`
 - `roles/`, `departments/`, `users/`
 - `backups/`, `backup-schedules/`, `login-history/`, `system-logs/`, `activity-logs/`
@@ -703,7 +704,6 @@ docker exec maintenance_ops_backend python manage.py migrate --noinput
 
 | Tài liệu | Nội dung |
 |----------|----------|
-| [docs/HUONG_DAN_CAI_DAT_PYTHON.md](./docs/HUONG_DAN_CAI_DAT_PYTHON.md) | Cài Python / portable |
 | [docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md](./docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md) | Triển khai Web UI LAN |
 | [docs/HUONG_DAN_EXPORT_SQL_SEED.md](./docs/HUONG_DAN_EXPORT_SQL_SEED.md) | Export/import SQL seed |
 | [docs/SETUP_PUBLIC_DOMAINS.md](./docs/SETUP_PUBLIC_DOMAINS.md) | Domain công khai |
@@ -713,9 +713,7 @@ docker exec maintenance_ops_backend python manage.py migrate --noinput
 | [docs/PHAN_TICH_GIA_TRI_PHAN_MEM_V1.md](./docs/PHAN_TICH_GIA_TRI_PHAN_MEM_V1.md) | Phân tích giá trị V1 |
 | [docs/DE_XUAT_TINH_NANG_V2.md](./docs/DE_XUAT_TINH_NANG_V2.md) | Roadmap V2 |
 | [docs/BACKUP_REVIEW.md](./docs/BACKUP_REVIEW.md) | Review backup |
-| [README_FIXES.md](./README_FIXES.md) | Tổng hợp fix 502/404 & domain |
 | [frontend/HUONG_DAN_THEM_LOGO.md](./frontend/HUONG_DAN_THEM_LOGO.md) | Logo UI / báo cáo |
-| [DEPLOY_NOW.md](./DEPLOY_NOW.md) | Deploy nhanh |
 
 ---
 
@@ -739,7 +737,7 @@ docker-compose build backend && docker-compose up -d backend
 
 ### Frontend / proxy 502
 
-Xem [README_FIXES.md](./README_FIXES.md) và các `docs/FIX_502_*.md`. Thường liên quan timeout nginx hoặc backend chưa healthy.
+Thường do timeout nginx hoặc backend chưa healthy: xem `docker-compose logs -f backend`, trạng thái container và trang Hệ thống → Cấu hình máy chủ.
 
 ### Port đang bị chiếm (Windows)
 
@@ -809,7 +807,7 @@ docker-compose up -d
 - Redis cache kế hoạch bảo trì + `plan-cache-warmer`
 - Backup theo lịch (`backup-cron`), health checks, Gunicorn production
 - Gỡ AI chat / Ollama khỏi stack chạy thật
-- Sửa lỗi ops (502/404, media, routing) — xem `README_FIXES.md`
+- Sửa lỗi ops (502/404, media, routing)
 
 ### Version 1.0
 

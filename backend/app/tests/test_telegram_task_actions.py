@@ -1,5 +1,5 @@
 """Nút Đang làm / Hoàn thành trên tin Telegram: secret webhook, đúng người, đúng bước, không bấm lặp."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -152,20 +152,36 @@ class TelegramTaskActionTests(TestCase):
         self._press('d')
         self._refresh()
         self.assertEqual(self.task.status, StaffTask.STATUS_IN_PROGRESS, 'Bấm Hoàn thành chỉ hỏi xác nhận')
-        self.assertEqual(
-            [b['callback_data'] for b in self._last_markup()[0]],
-            [f'st:c:{self.task.id}:1', f'st:b:{self.task.id}:1'],
-        )
+        # Giờ kết thúc kế hoạch (21/10 08:00) đã qua → «Xong đúng giờ kế hoạch» + «Xong muộn hơn → mở web» (2026-11-13)
+        markup = self._last_markup()
+        self.assertEqual([b.get('callback_data') for b in markup[0]], [f'st:c:{self.task.id}:1'])
+        self.assertIn('kế hoạch 08:00 21/10', markup[0][0]['text'])
+        self.assertEqual(markup[1][0]['url'], (
+            f'https://baotri.example/tasks?source_type=construction&source_id={self.work.id}&complete=1'
+        ))
+        self.assertEqual(markup[1][1]['callback_data'], f'st:b:{self.task.id}:1')
 
         self._press('c')
         self._refresh()
         self.assertEqual(self.task.status, StaffTask.STATUS_DONE)
         self.assertIsNotNone(self.task.completed_at)
         self.assertEqual(self.work.status, 'completed')
+        # Xác nhận trễ không kéo dài khung: giờ hoàn thành = giờ kết thúc kế hoạch
+        self.assertEqual(self.work.end_date, timezone.make_aware(datetime(2026, 10, 21, 8, 0, 0)))
         self.assertEqual(self._last_markup()[0][0]['callback_data'], f'st:i:{self.task.id}:1')
         self.assertTrue(TelegramMessageLog.objects.filter(
             kind=TelegramMessageLog.KIND_ACTION, status=TelegramMessageLog.STATUS_SENT, user=self.leader,
         ).exists())
+
+    def test_confirm_before_planned_end_keeps_single_button(self):
+        self.work.end_date = timezone.now() + timedelta(hours=3)
+        self.work.save(update_fields=['end_date'])
+        self._press('s')
+        self._press('d')
+        self.assertEqual(
+            [b['callback_data'] for b in self._last_markup()[0]],
+            [f'st:c:{self.task.id}:1', f'st:b:{self.task.id}:1'],
+        )
 
     def test_cannot_finish_before_start(self):
         for action in ('d', 'c'):

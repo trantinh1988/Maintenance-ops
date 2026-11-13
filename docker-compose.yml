@@ -177,6 +177,7 @@ services:
           echo \"[$$(date -Iseconds)] run_scheduled_backups\" &&
           python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
           python manage.py sync_backups_to_drive || echo 'sync_backups_to_drive failed, will retry' &&
+          python manage.py sync_media_to_drive || echo 'sync_media_to_drive failed, will retry' &&
           python manage.py backup_restore_check || echo 'backup_restore_check failed, will retry' &&
           python manage.py recalculate_active_projects || echo 'recalculate_active_projects failed, will retry' &&
           echo \"[$$(date -Iseconds)] telegram_tick\" &&

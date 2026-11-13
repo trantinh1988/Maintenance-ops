@@ -45,18 +45,6 @@ python manage.py export_sql_seed --output seed_data.sql
 python manage.py export_sql_seed --output seed_data.sql --include-structure
 ```
 
-#### Export từ SQLite
-
-```bash
-cd backend
-
-# Set biến môi trường cho SQLite
-set DJANGO_SETTINGS_MODULE=maintenance_ops.settings_portable
-
-# Export dữ liệu
-python manage.py export_sql_seed --output seed_data.sqlite.sql --include-structure
-```
-
 ### Phương pháp 2: Sử dụng mysqldump trực tiếp
 
 #### Từ Docker Container
@@ -119,17 +107,6 @@ docker exec -i maintenance_ops_mysql mysql -u root -proot123 maintenance_ops < s
 
 # Hoặc từ host
 mysql -h localhost -P 3307 -u root -proot123 maintenance_ops < seed_data.sql
-```
-
-### Import vào SQLite
-
-```bash
-cd backend
-set DJANGO_SETTINGS_MODULE=maintenance_ops.settings_portable
-
-# SQLite không hỗ trợ import SQL trực tiếp từ MySQL
-# Nên sử dụng Django loaddata với JSON hoặc dùng restore_data command
-python manage.py restore_data --from-backup backup_file.zip
 ```
 
 ## Quy trình làm việc với SQL Seed

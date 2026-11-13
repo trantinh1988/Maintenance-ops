@@ -99,6 +99,8 @@ export default function IncidentFormDrawer({
   equipmentOptions = [],
   users = [],
   leaderUsers = [],
+  /** Người phụ trách điền sẵn khi mở từ thanh «Gợi ý giao việc» (chỉ khi phiếu chưa có người) */
+  presetLeaderId = null,
   canEdit = true,
   selectedBuildingInForm,
   selectedSystemTypeInForm,
@@ -178,6 +180,10 @@ export default function IncidentFormDrawer({
     setCurrentIncident(selectedIncident)
     fillFormFromIncident(selectedIncident)
     setActiveStep(statusToStep(selectedIncident.status))
+    if (presetLeaderId && !lockOwnLeader && !(selectedIncident.leader || selectedIncident.leader_id)) {
+      form.setFieldsValue({ leader_id: presetLeaderId })
+      setActiveStep((step) => Math.max(step, 1))
+    }
 
     const execStart = selectedIncident.execution_start ? dayjs(selectedIncident.execution_start) : null
     const execEnd = selectedIncident.execution_end ? dayjs(selectedIncident.execution_end) : execStart
@@ -793,6 +799,7 @@ export default function IncidentFormDrawer({
                   onChange={setDailyStaffingChecked}
                   canEdit={canEdit}
                   otSource={currentIncident?.id ? { sourceType: 'incident', sourceId: currentIncident.id } : null}
+                  busyCheck={{ exclude: currentIncident?.id ? { kind: 'incident', id: currentIncident.id } : null }}
                 />
               </FormSection>
             </>

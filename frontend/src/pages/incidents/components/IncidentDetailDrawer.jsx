@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import {
   Button,
   Descriptions,
-  Popconfirm,
   Space,
   Tag,
   Tooltip,
@@ -33,6 +32,7 @@ import IncidentAssignmentTimeline from './IncidentAssignmentTimeline'
 import IncidentTransferHistory from './IncidentTransferHistory'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import { INCIDENT_STEPS, incidentStep } from '../incidentQueueModel'
+import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 
 function staffNamesFromDailyPool(incident) {
   // Nhân viên = người thực hiện trên lưới Phân công theo ngày (có thể trùng Người phụ trách)
@@ -160,15 +160,7 @@ export default function IncidentDetailDrawer({
   const footer = canResolve || canAssign ? (
     <>
       {canResolve && (
-        <Popconfirm
-          title="Xác nhận đã xử lý xong sự cố?"
-          description="Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận."
-          okText="Xác nhận"
-          cancelText="Hủy"
-          onConfirm={() => onResolve(incident)}
-        >
-          <Button type="primary" icon={<CheckOutlined />}>Hoàn thành</Button>
-        </Popconfirm>
+        <Button type="primary" icon={<CheckOutlined />} onClick={() => onResolve(incident)}>Hoàn thành</Button>
       )}
       {canAssign && (
         <Tooltip title="Phân công người phụ trách và lịch theo ngày">
@@ -252,6 +244,7 @@ export default function IncidentDetailDrawer({
                 : '—'}
             </Descriptions.Item>
           </Descriptions>
+          {isCompleted ? <CompletionInfo kind="incident" id={incident.id} /> : null}
 
           <div className="wqp-section-title">Thông tin liên hệ</div>
           {contactPanel}

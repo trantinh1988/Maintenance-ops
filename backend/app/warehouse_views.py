@@ -557,6 +557,7 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         và không bị cắt bởi giới hạn page_size của các danh sách đó.
         """
         from .models import Building, ConstructionWork, Incident, Project, Repair, User
+        from .services.people import staff_profiles
 
         borrowers = [
             {
@@ -566,10 +567,7 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 'department': u.department,
                 'telegram_linked': bool(u.telegram_chat_id),
             }
-            for u in User.objects.filter(
-                role='technician', status='active', is_terminated=False,
-            ).exclude(employee_code__isnull=True).exclude(employee_code='').order_by('full_name')
-            if (u.department or '').strip().lower() in BORROWER_DEPARTMENTS
+            for u in staff_profiles(departments=BORROWER_DEPARTMENTS)
         ]
         projects = list(
             Project.objects.filter(status__in=('in_progress', 'planning'))

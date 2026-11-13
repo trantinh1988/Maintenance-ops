@@ -93,6 +93,7 @@ class UserSerializer(serializers.ModelSerializer):
     )
     staff_profile_detail = serializers.SerializerMethodField()
     login_account = serializers.SerializerMethodField()
+    avatar_url = serializers.SerializerMethodField()
 
     # Chỉ quản trị viên được ghi các trường này: chống leo quyền qua API người dùng.
     ADMIN_ONLY_FIELDS = ('password', 'permissions', 'staff_profile')
@@ -107,15 +108,37 @@ class UserSerializer(serializers.ModelSerializer):
             'probation_end_date', 'date_of_birth', 'id_card_number', 'emergency_contact',
             'is_terminated', 'termination_date', 'termination_reason',
             'telegram_linked', 'telegram_username',
-            'staff_profile', 'staff_profile_detail', 'login_account',
+            'staff_profile', 'staff_profile_detail', 'login_account', 'avatar_url',
         ]
         read_only_fields = [
             'id', 'created_at', 'last_login', 'is_terminated', 'termination_date', 'termination_reason',
-            'telegram_linked', 'telegram_username',
+            'telegram_linked', 'telegram_username', 'avatar_url',
         ]
 
     def get_telegram_linked(self, obj):
         return bool(getattr(obj, 'telegram_chat_id', None))
+
+    def get_avatar_url(self, obj):
+        # Danh sách: đọc bảng ảnh một lần cho cả trang (chỉ cột version, không đọc ảnh).
+        from app.services.user_avatar import avatar_url, versions_for
+
+        # Hồ sơ nhân viên (không đăng nhập) dùng ảnh của tài khoản đăng nhập trỏ tới nó (staff_profile).
+        root = self.root
+        cached = getattr(root, '_avatar_versions', None)
+        if cached is None:
+            versions = versions_for()
+            by_profile = {}
+            if versions:
+                by_profile = dict(
+                    User.objects.filter(pk__in=list(versions), staff_profile__isnull=False)
+                    .values_list('staff_profile_id', 'id')
+                )
+            cached = root._avatar_versions = (versions, by_profile)
+        versions, by_profile = cached
+        if obj.pk in versions:
+            return avatar_url(obj.pk, versions[obj.pk])
+        account_id = by_profile.get(obj.pk)
+        return avatar_url(account_id, versions.get(account_id)) if account_id else None
 
     def get_staff_profile_detail(self, obj):
         profile = obj.staff_profile if obj.staff_profile_id else None
@@ -513,13 +536,9 @@ class DepartmentSerializer(serializers.ModelSerializer):
 
     def get_employee_count(self, obj):
         from .models import User as UserModel
-        from .constants import UserRole
-        # Chỉ đếm hồ sơ Nhân viên (technician) — không đếm tài khoản tab Quản trị
-        return UserModel.objects.filter(
-            department=obj.name,
-            status='active',
-            role=UserRole.TECHNICIAN,
-        ).count()
+        from .services.people import profile_q
+        # Chỉ đếm hồ sơ nhân viên — không đếm tài khoản đăng nhập (kể cả tài khoản kỹ thuật cùng phòng)
+        return UserModel.objects.filter(profile_q(), department=obj.name, status='active').count()
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
@@ -2793,8 +2812,8 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
             if new_status in ('in_progress', 'completed') and not start:
                 attrs['start_date'] = now
                 start = now
-            if new_status == 'completed' and not end:
-                attrs['end_date'] = max(now, start) if start else now
+            # Hoàn thành: «Hoàn thành lúc» do signal work_completion đặt (giờ sớm hơn giữa bây giờ và giờ kết thúc
+            # kế hoạch; giờ nhập kèm thì giữ) — không ghi đè bằng giờ bấm.
             if (
                 old_status == 'completed'
                 and getattr(instance, 'converted_to_warranty', False)

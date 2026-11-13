@@ -12,7 +12,8 @@ export function mergeAssigneeSelectOptions(activeUsers = [], selectedIds = [], n
     .filter((u) => u && u.id != null)
     .map((u) => ({
       value: Number(u.id),
-      label: u.full_name || u.username || `User #${u.id}`,
+      // Kèm mã NV: hồ sơ nhân viên luôn có mã — nhìn là biết đúng hồ sơ (không nhầm với tài khoản đăng nhập)
+      label: `${u.full_name || u.username || `User #${u.id}`}${u.employee_code ? ` [${u.employee_code}]` : ''}`,
     }))
 
   const have = new Set(options.map((o) => o.value))

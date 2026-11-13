@@ -38,17 +38,15 @@ const RepairsMobileList = ({
                   Mở phiếu
                 </Button>
                 {canEdit && status === 'in_progress' && (
-                  <Popconfirm
-                    title="Xác nhận hoàn thành"
-                    description="Đánh dấu phiếu sửa chữa này là hoàn thành?"
-                    onConfirm={() => onComplete?.(record)}
-                    okText="Hoàn thành"
-                    cancelText="Hủy"
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CheckOutlined />}
+                    style={{ color: TONE.success.color }}
+                    onClick={() => onComplete?.(record)}
                   >
-                    <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: TONE.success.color }}>
-                      Hoàn thành
-                    </Button>
-                  </Popconfirm>
+                    Hoàn thành
+                  </Button>
                 )}
                 {canDelete && (
                   <Popconfirm title="Xóa phiếu sửa chữa?" onConfirm={() => onDelete?.(record)} okType="danger">

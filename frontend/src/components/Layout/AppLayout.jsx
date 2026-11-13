@@ -3,7 +3,6 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   Layout,
   Menu,
-  Avatar,
   Dropdown,
   Space,
   Drawer,
@@ -66,6 +65,7 @@ import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { resolvePageHeading } from '../../utils/pageTitle'
 import { useCompanyInfo, websiteLabel } from '../../utils/companyInfo'
 import ProfileModal from '../ProfileModal'
+import UserAvatar from '../UserAvatar'
 import { setThemeMode, useThemeMode } from '../../utils/themeMode'
 import BellNotifications from './BellNotifications'
 import AssistantIcon from '../../features/dataAssistant/AssistantIcon'
@@ -513,8 +513,8 @@ const AppLayout = () => {
           }}
         >
           <div className="app-mobile-nav-drawer-user">
-            <Avatar
-              icon={<UserOutlined />}
+            <UserAvatar
+              user={user}
               className="app-user-avatar"
               style={{ flexShrink: 0 }}
             />
@@ -649,8 +649,8 @@ const AppLayout = () => {
               placement="bottomRight"
             >
               <Space className="app-header-user">
-                <Avatar
-                  icon={<UserOutlined />}
+                <UserAvatar
+                  user={user}
                   size={isMobile ? 'small' : 'default'}
                   className="app-user-avatar"
                 />

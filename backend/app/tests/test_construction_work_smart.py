@@ -6,12 +6,22 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from app.constants import UserRole
+from django.utils import timezone
+
 from app.models import (
+    Building,
     ConstructionWork,
     ConstructionWorkDailyStaffing,
+    Incident,
+    Organization,
+    PersonnelTask,
+    PersonnelTaskDailyStaffing,
     Project,
     ProjectTask,
     ProjectTaskDailyStaffing,
+    Repair,
+    RepairDailyStaffing,
+    SystemType,
     User,
 )
 
@@ -81,6 +91,41 @@ class StaffingBusyTests(_Base):
         jobs = res.data['busy'][f'{self.worker.id}|{day.isoformat()}']
         self.assertEqual([j['kind'] for j in jobs], ['project'])
         self.assertEqual(jobs[0]['shift'], 'am')
+
+    def test_busy_excludes_maintenance_incident_repair_being_edited(self):
+        """Form Điều phối / Sự cố / Sửa chữa: bỏ chính phiếu đang sửa, vẫn báo các việc khác."""
+        day = date.today() + timedelta(days=1)
+        org = Organization.objects.create(name='CWS Org', code='CWS-ORG')
+        building = Building.objects.create(organization=org, name='CWS Tòa', code='CWS-B', building_type='building')
+        system = SystemType.objects.create(name='CWS Cam', code='CWS-CAM')
+        maint = PersonnelTask.objects.create(
+            building=building, system_type=system, work_type='maintenance',
+            execution_date=timezone.now(), status='in_progress', leader=self.worker,
+        )
+        incident = Incident.objects.create(
+            building=building, system_type=system, title='CWS-SC', status='in_progress',
+            leader=self.worker, priority='medium',
+        )
+        inc_task = PersonnelTask.objects.create(
+            building=building, system_type=system, work_type='incident', incident=incident,
+            execution_date=timezone.now(), status='in_progress', leader=self.worker,
+        )
+        repair = Repair.objects.create(equipment_name='Bơm', status='in_progress', receive_date=timezone.now())
+        PersonnelTaskDailyStaffing.objects.create(personnel_task=maint, user=self.worker, work_date=day, shift='am')
+        PersonnelTaskDailyStaffing.objects.create(personnel_task=inc_task, user=self.worker, work_date=day, shift='pm')
+        RepairDailyStaffing.objects.create(repair=repair, user=self.worker, work_date=day, shift='full')
+
+        def kinds(exclude_kind, exclude_id):
+            res = self.client.get('/api/staffing-busy/', {
+                'user_ids': str(self.worker.id), 'from': day.isoformat(), 'to': day.isoformat(),
+                'exclude_kind': exclude_kind, 'exclude_id': exclude_id,
+            })
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            return sorted(j['kind'] for j in res.data['busy'].get(f'{self.worker.id}|{day.isoformat()}', []))
+
+        self.assertEqual(kinds('maintenance', maint.id), ['incident', 'repair'])
+        self.assertEqual(kinds('incident', incident.id), ['maintenance', 'repair'])
+        self.assertEqual(kinds('repair', repair.id), ['incident', 'maintenance'])
 
     def test_bad_params(self):
         res = self.client.get('/api/staffing-busy/', {'user_ids': '1', 'from': 'x'})

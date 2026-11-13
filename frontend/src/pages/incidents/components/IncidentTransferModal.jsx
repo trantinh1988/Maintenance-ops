@@ -256,6 +256,7 @@ export default function IncidentTransferModal({
             checked={dailyStaffingChecked}
             onChange={setDailyStaffingChecked}
             canEdit={!busy}
+            busyCheck={{ exclude: incident?.id ? { kind: 'incident', id: incident.id } : null }}
           />
 
           <Form.Item name="reason" label="Ghi chú phân công" style={{ marginTop: 16 }}>

@@ -1734,6 +1734,10 @@ body {
   background: var(--app-primary);
 }
 
+.app-user-avatar.app-user-avatar--image.ant-avatar {
+  background: var(--app-fill);
+}
+
 .app-page-loader {
   display: flex;
   justify-content: center;

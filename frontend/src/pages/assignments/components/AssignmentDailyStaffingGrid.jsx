@@ -13,7 +13,7 @@ import {
   weightFromShift,
 } from '../staffingUtils'
 import './assignmentDailyStaffing.css'
-import { shiftsOverlap } from '../useStaffingBusy'
+import { shiftsOverlap, useStaffingBusy } from '../useStaffingBusy'
 import {
   dayColClass, DayLabel, dayInfo, dayTitle, ShiftLegend, todayKey, useScrollToToday,
 } from './staffingGridParts'
@@ -47,6 +47,11 @@ const AssignmentDailyStaffingGrid = ({
   canEdit = true,
   /** "userId|YYYY-MM-DD" → việc khác cùng ngày (useStaffingBusy) — tùy chọn */
   busyMap = null,
+  /**
+   * { exclude: { kind, id } | null } — lưới tự tải «người bận việc khác» cho các dòng đang hiện
+   * (GET /staffing-busy/), bỏ chính phiếu đang sửa. Bỏ qua khi đã truyền busyMap.
+   */
+  busyCheck = null,
   /** { sourceType, sourceId } — phiếu đã lưu: bật ô Tăng ca (OT) trên lưới (đặc tả OT mục 6) */
   otSource = null,
 }) => {
@@ -116,6 +121,15 @@ const AssignmentDailyStaffingGrid = ({
     })
     return Array.from(ids).sort((a, b) => a - b)
   }, [checked, extraUserIds, removedUserIds])
+
+  const loadedBusy = useStaffingBusy({
+    userIds: rowUserIds,
+    startDate,
+    endDate: rangeEnd,
+    exclude: busyCheck?.exclude || null,
+    enabled: Boolean(busyCheck) && !busyMap,
+  })
+  const busy = busyMap || (busyCheck ? loadedBusy : null)
 
   const nameOf = (userId) => {
     const uid = Number(userId)
@@ -266,7 +280,7 @@ const AssignmentDailyStaffingGrid = ({
         render: (_, row) => {
           const shift = getCellShift(checked, row.userId, d)
           const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
-          const jobs = busyMap?.[`${row.userId}|${d}`] || null
+          const jobs = busy?.[`${row.userId}|${d}`] || null
           // Ô có ca và chồng ca việc khác = trùng (viền cam); ô trống nhưng người đó bận = chấm báo trước
           const clash = Boolean(shift && jobs?.some((j) => shiftsOverlap(shift, j.shift)))
           const busyEmpty = Boolean(!shift && jobs?.length)
@@ -309,10 +323,10 @@ const AssignmentDailyStaffingGrid = ({
 
   const dataSource = rowUserIds.map((userId) => ({ key: userId, userId }))
 
-  const clashCount = busyMap
+  const clashCount = busy
     ? rowUserIds.reduce((sum, uid) => sum + dateColumns.filter((d) => {
         const shift = getCellShift(checked, uid, d)
-        return shift && (busyMap[`${uid}|${d}`] || []).some((j) => shiftsOverlap(shift, j.shift))
+        return shift && (busy[`${uid}|${d}`] || []).some((j) => shiftsOverlap(shift, j.shift))
       }).length, 0)
     : 0
 

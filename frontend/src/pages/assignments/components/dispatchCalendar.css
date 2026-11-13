@@ -321,3 +321,49 @@ button.dcal-block:focus-visible {
     min-width: 820px;
   }
 }
+
+/* Ngày nghỉ trên bảng công (2026-11-13): phép = cam, nghỉ bù từ OT = tím; nửa buổi tô nửa ô */
+.dcal-bg-cell.has-leave {
+  position: relative;
+  --dcal-leave: var(--app-warning);
+}
+.dcal-bg-cell.is-comp {
+  --dcal-leave: var(--app-ot);
+}
+.dcal-bg-cell.has-leave.part-full {
+  background: color-mix(in srgb, var(--dcal-leave) 12%, transparent);
+}
+.dcal-bg-cell.has-leave.part-am::before,
+.dcal-bg-cell.has-leave.part-pm::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  background: color-mix(in srgb, var(--dcal-leave) 14%, transparent);
+}
+.dcal-bg-cell.has-leave.part-am::before { left: 0; }
+.dcal-bg-cell.has-leave.part-pm::before { right: 0; }
+.dcal-leave-label {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--dcal-leave);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dcal-block.has-clash {
+  outline: 1.5px dashed var(--app-danger);
+  outline-offset: -1px;
+}
+.dcal-swatch-leave.is-leave { --dcal-tone: var(--app-warning); }
+.dcal-swatch-leave.is-comp { --dcal-tone: var(--app-ot); }
+.dcal-swatch-clash {
+  background: transparent;
+  border: 1.5px dashed var(--app-danger);
+}

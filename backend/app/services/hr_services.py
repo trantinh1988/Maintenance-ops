@@ -51,8 +51,9 @@ class TimesheetInitService:
     @staticmethod
     def _eligible_qs():
         from app.models import User
-        from app.constants import UserRole
-        return User.objects.filter(role=UserRole.TECHNICIAN)
+        from app.services.people import profile_q
+        # Chỉ hồ sơ nhân viên — tài khoản đăng nhập kỹ thuật (cùng vai trò / phòng) từng được tạo ô chấm công
+        return User.objects.filter(profile_q())
 
     @staticmethod
     def get_eligible_employee_state(year: int, month: int) -> tuple[list[int], dict[int, int]]:
@@ -1804,11 +1805,8 @@ class KPIScoringService:
     @classmethod
     def calculate_all(cls, year: int, month: int) -> list[dict]:
         """Tính KPI cho tất cả nhân viên trong tháng. Trả về list kết quả."""
-        from app.models import User
-        from app.constants import UserRole
-        employees = User.objects.filter(
-            status='active', is_terminated=False, role=UserRole.TECHNICIAN,
-        ).values_list('id', flat=True)
+        from app.services.people import staff_profiles
+        employees = staff_profiles().values_list('id', flat=True)
 
         results = []
         for emp_id in employees:

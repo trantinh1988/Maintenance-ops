@@ -322,8 +322,6 @@ export const buildAssignmentsColumns = ({
           icon: <CheckOutlined />,
           tone: 'success',
           hidden: !canEdit || !info.canComplete,
-          confirm: 'Xác nhận hoàn thành?',
-          description: 'Đánh dấu công việc bảo trì này là hoàn thành?',
           onClick: () => handleComplete?.(record),
         }
         const staff = { key: 'staff', label: 'Xếp người', icon: <TeamOutlined />, tone: 'warning', hidden: !canEdit, onClick: () => handleEdit(record) }

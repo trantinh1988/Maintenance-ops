@@ -678,6 +678,27 @@
   align-items: start;
 }
 
+/* Việc hôm nay + Hàng đợi nằm cạnh nhau: hai thẻ cao bằng nhau. Thẻ Hàng đợi quyết định chiều cao
+   (danh sách ≤ 560px), danh sách Việc hôm nay lấp đầy phần còn lại rồi cuộn bên trong. */
+@media (min-width: 1281px) {
+  .dash-row-pair {
+    align-items: stretch;
+  }
+
+  .dash-row-pair > div {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dash-row-pair > div > .ant-card {
+    flex: 1;
+  }
+
+  .dash-row-pair .dash-schedule-list {
+    max-height: none;
+  }
+}
+
 /* ---------- lời chào ---------- */
 .dash-hero {
   display: flex;

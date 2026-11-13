@@ -340,10 +340,10 @@ class HROverviewService:
     @classmethod
     def _load_employees(cls):
         from app.models import User
-        from app.constants import UserRole
+        from app.services.people import profile_q
 
         rows = list(
-            User.objects.filter(role=UserRole.TECHNICIAN).values(
+            User.objects.filter(profile_q()).values(
                 'id', 'full_name', 'username', 'department', 'employee_code',
                 'status', 'is_terminated', 'contract_type', 'termination_date',
                 'contract_end_date', 'probation_end_date', 'telegram_chat_id',

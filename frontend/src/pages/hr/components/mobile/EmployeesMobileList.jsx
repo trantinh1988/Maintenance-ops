@@ -1,10 +1,10 @@
+import UserAvatar from '../../../../components/UserAvatar'
 import { Button, Empty, Popconfirm, Tag } from 'antd'
 import {
   DeleteOutlined,
   EditOutlined,
   StopOutlined,
   UndoOutlined,
-  UserOutlined,
 } from '@ant-design/icons'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 
@@ -104,8 +104,9 @@ const EmployeesMobileList = ({
             }
           >
             <div className="mnt-m-card-header">
-              <span className="mnt-m-card-title">
-                <UserOutlined /> {record.full_name || record.username || '—'}
+              <span className="mnt-m-card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <UserAvatar user={record} size={28} className="app-user-avatar" />
+                {record.full_name || record.username || '—'}
               </span>
               <Tag color={statusTag.color} style={{ margin: 0 }}>
                 {statusTag.label}

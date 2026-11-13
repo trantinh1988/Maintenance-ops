@@ -126,6 +126,10 @@ def _mark_incident_resolved_from_personnel_task(task, preferred_incident_id=None
     if incident.status not in ('resolved', 'closed'):
         incident.status = 'resolved'
         update_fields.append('status')
+        # «Hoàn thành lúc» đã đặt trên việc Điều phối (signal work_completion) → dùng cho sự cố
+        if task.end_date and task.end_date != incident.execution_end:
+            incident.execution_end = task.end_date
+            update_fields.append('execution_end')
     if not incident.resolved_at:
         incident.resolved_at = now
         update_fields.append('resolved_at')
@@ -4460,7 +4464,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         if new_status not in ('completed', 'returned', 'cancelled'):
             from app.services.ot_requests import queue_urgent_ticket
             queue_urgent_ticket('repair', repair.id, self.request.user, request_data.get('execution_mode'))
-        # Phiếu chuyển sang hoàn thành/trả mà chưa nhập ngày trả: ghi nhận đến thời điểm hiện tại.
+        # Phiếu chuyển sang hoàn thành / trả mà chưa nhập ngày trả: signal work_completion đã đặt «Hoàn thành lúc»
+        # = giờ sớm hơn giữa bây giờ và ngày hẹn trả (xác nhận trễ không kéo dài lưới). Còn trống (vd. Đã trả
+        # từ trạng thái xong cũ chưa có ngày) → ghi nhận đến thời điểm hiện tại như trước.
         if (
             old_status not in REVENUE_RECOGNIZED_STATUSES
             and new_status in REVENUE_RECOGNIZED_STATUSES

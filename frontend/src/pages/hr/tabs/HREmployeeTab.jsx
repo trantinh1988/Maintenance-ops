@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Avatar, Button, Input, Pagination, Select, Spin, Table, Tag, Tooltip, Typography, message,
+  Button, Input, Pagination, Select, Spin, Table, Tag, Tooltip, Typography, message,
 } from 'antd'
 import {
   ApartmentOutlined,
@@ -25,6 +25,7 @@ import {
 } from '../../../components/ui'
 import MaintenanceFilterDrawer from '../../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import EmployeesMobileList from '../components/mobile/EmployeesMobileList'
+import UserAvatar from '../../../components/UserAvatar'
 import TerminateModal from '../modals/TerminateModal'
 import { exportEmployeeExcel, exportEmployeePDF } from '../utils/exportEmployeeReport'
 import {
@@ -209,7 +210,7 @@ const HREmployeeTab = ({
       fixed: 'left',
       render: (_, r) => (
         <div className="hr-person">
-          <Avatar size="small" icon={<UserOutlined />} className={r.is_terminated ? 'is-off' : ''} />
+          <UserAvatar user={r} size={32} className={r.is_terminated ? 'is-off' : ''} />
           <div className="hr-person-text">
             <div className="hr-person-name">{r.full_name || r.username}</div>
             <Text type="secondary" className="hr-person-sub">{r.employee_code || '—'}</Text>

@@ -1,4 +1,4 @@
-import { Button, Drawer, Form, Image, Input, Popconfirm, Space, Tag, Typography } from 'antd'
+import { Button, Drawer, Form, Image, Input, Space, Tag, Typography } from 'antd'
 import { CheckOutlined, EditOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { formatStaffingLaborStats } from '../staffingUtils'
@@ -7,6 +7,7 @@ import DailyLaborDetailPanel from './DailyLaborDetailPanel'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import StepProgress from '../../../components/workQueue/StepProgress'
 import { ExportMenu, FormDrawerFooter, FormSection, StatusTag } from '../../../components/ui'
+import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 
 const { Text } = Typography
 const DATE_TIME_FMT = 'DD/MM/YYYY HH:mm'
@@ -115,15 +116,8 @@ const AssignmentDetailModal = ({
         {isMaintenance ? 'Lưu đề xuất' : 'Lưu'}
       </Button>
       {canEdit && onComplete && isActive && (
-        <Popconfirm
-          title="Xác nhận hoàn thành"
-          description="Đánh dấu công việc bảo trì này là hoàn thành?"
-          okText="Hoàn thành"
-          cancelText="Hủy"
-          onConfirm={() => onComplete(record)}
-        >
-          <Button type="primary" icon={<CheckOutlined />}>Hoàn thành</Button>
-        </Popconfirm>
+        // Hộp «Xác nhận hoàn thành» (giờ thực tế) do trang mở — components/workCompletion
+        <Button type="primary" icon={<CheckOutlined />} onClick={() => onComplete(record)}>Hoàn thành</Button>
       )}
     </FormDrawerFooter>
   )
@@ -168,6 +162,11 @@ const AssignmentDetailModal = ({
 
           {isMaintenance && record.id ? (
             <SourceTaskStrip sourceType="maintenance" sourceId={record.id} />
+          ) : null}
+          {['completed', 'done'].includes(record.status) && record.id ? (
+            isMaintenance
+              ? <CompletionInfo kind="maintenance" id={record.id} />
+              : (record.incident_id ? <CompletionInfo kind="incident" id={record.incident_id} /> : null)
           ) : null}
 
           <FormSection step={1} title="Thông tin">

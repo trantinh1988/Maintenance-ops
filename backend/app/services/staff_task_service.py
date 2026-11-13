@@ -142,13 +142,9 @@ def maintenance_tasks_for_user(queryset, user):
 
 
 def task_subject_ids(user):
-    """Tài khoản đăng nhập và hồ sơ nhân viên đã liên kết được tính là một người."""
-    ids = {user.id}
-    linked = linked_staff_user_id(user)
-    if linked:
-        ids.add(linked)
-        ids.update(User.objects.filter(staff_profile_id=linked).values_list('id', flat=True))
-    return ids
+    """Tài khoản đăng nhập và hồ sơ nhân viên đã liên kết được tính là một người (= people.same_person_ids)."""
+    from app.services.people import same_person_ids
+    return same_person_ids(user)
 
 
 def _clip(value, limit):
@@ -584,19 +580,9 @@ def _clip_work_dates(dates, today):
 
 
 def assignment_staff():
-    """Nhân viên phân công: hồ sơ technician, phòng Kỹ thuật hoặc Đội ngoài, đang làm."""
-    users = User.objects.filter(
-        status='active',
-        is_terminated=False,
-        role=UserRole.TECHNICIAN,
-    ).order_by('full_name', 'id')
-    picked = []
-    for user in users:
-        department = (user.department or '').strip().lower()
-        if department not in TECH_DEPARTMENTS:
-            continue
-        picked.append(user)
-    return picked
+    """Nhân viên phân công: hồ sơ nhân viên (services/people) phòng Kỹ thuật hoặc Đội ngoài, đang làm."""
+    from app.services.people import staff_profiles
+    return staff_profiles(departments=TECH_DEPARTMENTS)
 
 
 def executor_rows(ids, *, work_date=None):
@@ -739,9 +725,24 @@ def executor_dates_for_user(user):
     return {key: sorted(days) for key, days in found.items()}
 
 
+def ot_plan_sources_for_user(user):
+    """Phiếu mà người này có ô Tăng ca (OT kế hoạch) — kể cả khi không có ca nào trên lưới («Chỉ OT»).
+
+    Tách khỏi executor_dates_for_user: ngày OT không phải ngày có ca, không được tính là ngày làm.
+    """
+    from app.models import OvertimePlanCell
+
+    ids = task_subject_ids(user)
+    if not ids:
+        return set()
+    return set(OvertimePlanCell.objects.filter(user_id__in=ids).values_list('source_type', 'source_id').distinct())
+
+
 def tasks_as_executor(user, *, statuses, source_type='', source_id=None):
     """Phiếu của người phụ trách khác, trên những ngày user được phân công thực hiện."""
     scope = executor_dates_for_user(user)
+    for key in ot_plan_sources_for_user(user):
+        scope.setdefault(key, [])
     if source_type:
         scope = {key: days for key, days in scope.items() if key[0] == source_type}
     if source_id:
@@ -1424,7 +1425,22 @@ def set_project_workflow_status(task, project_status, *, actor, progress_note=No
     return task
 
 
-def set_task_status(task, status, *, actor, progress_note=None):
+def _check_completion_time(task, completed_at):
+    """Giờ «Hoàn thành lúc» nhập trên Bảng công việc: không sau bây giờ, không trước giờ bắt đầu của phiếu."""
+    from app.services import work_completion as wc
+
+    try:
+        obj = wc.get_source(task.source_type, task.source_id)
+        return wc.resolve_completed_at(
+            wc.start_of(task.source_type, obj), wc.planned_end_of(task.source_type, obj),
+            completed_at, strict=True,
+        )
+    except wc.CompletionError as exc:
+        raise StaffTaskError(str(exc))
+
+
+def set_task_status(task, status, *, actor, progress_note=None, completed_at=None):
+    """completed_at: «Hoàn thành lúc» người xác nhận nhập (services/work_completion.py); trống = luật mặc định."""
     if status not in (
         StaffTask.STATUS_ASSIGNED,
         StaffTask.STATUS_IN_PROGRESS,
@@ -1438,6 +1454,9 @@ def set_task_status(task, status, *, actor, progress_note=None):
     if task.assignee_id not in task_subject_ids(actor) and not user_manages_tasks(actor):
         raise StaffTaskError('Bạn chỉ cập nhật việc của mình.')
     previous = task.status
+    completion_at = None
+    if status == StaffTask.STATUS_DONE and completed_at:
+        completion_at = _check_completion_time(task, completed_at)
     task.status = status
     if progress_note is not None:
         task.progress_note = _clip(progress_note, 2000)
@@ -1452,7 +1471,13 @@ def set_task_status(task, status, *, actor, progress_note=None):
     request_user = get_current_user()
     set_current_user(actor)
     try:
-        reflect_source_status(task)
+        if completion_at is not None:
+            from app.services.work_completion import completion_override
+
+            with completion_override(task.source_type, task.source_id, completion_at):
+                reflect_source_status(task)
+        else:
+            reflect_source_status(task)
     finally:
         set_current_user(request_user)
     if status == StaffTask.STATUS_DONE and previous != StaffTask.STATUS_DONE:
@@ -1533,7 +1558,13 @@ def user_can_see_source(user, source_type, source_id):
         source_id=source_id,
     ).exists():
         return True
-    return (source_type, source_id) in executor_dates_for_user(user)
+    if (source_type, source_id) in executor_dates_for_user(user):
+        return True
+    try:
+        sid = int(source_id)
+    except (TypeError, ValueError):
+        return False
+    return (source_type, sid) in ot_plan_sources_for_user(user)
 
 
 def _open_task_for(user, source_type, source_id):

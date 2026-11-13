@@ -19,7 +19,7 @@ const dayStats = (day, showOt) => {
 }
 
 /** Theo ngày: mỗi ngày một khối, liệt kê việc + người. Ngày trống vẫn hiện (khoảng ≤ 31 ngày). */
-export default function DayView({ board, showOt, showEmptyDays, onOpenJob, onOtJob }) {
+export default function DayView({ board, showOt, showEmptyDays, onOpenJob }) {
   const days = (board?.days || []).filter((d) => showEmptyDays || d.jobs.length || d.ot_unmatched?.length)
   if (!days.length) {
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có lịch trong khoảng ngày đã chọn" />
@@ -49,7 +49,6 @@ export default function DayView({ board, showOt, showEmptyDays, onOpenJob, onOtJ
                   job={job}
                   showOt={showOt}
                   onOpen={(j) => onOpenJob(j, day)}
-                  onOt={onOtJob ? (j) => onOtJob(j, day) : null}
                 />
               ))}
             </div>
