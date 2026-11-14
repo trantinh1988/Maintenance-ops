@@ -8,7 +8,11 @@ import { formatDate } from '../../maintenanceOverview/overviewModel'
  * Đợt đã xong nhưng chưa có biên bản (GET /maintenance-overview/reports-coverage/).
  * "Tải biên bản" mở form tải lên đã chọn sẵn công trình, hệ thống, đợt.
  */
-const MissingReportsPanel = ({ rows = [], loading, canCreate, onUpload, initialBuildingId = null, isMobile }) => {
+const MissingReportsPanel = ({
+  rows = [], loading, canCreate, onUpload, initialBuildingId = null, isMobile,
+  // Năm của báo cáo thiếu biên bản — chọn trong nút Thời gian của thanh lọc
+  year, yearOptions = [], onYearChange,
+}) => {
   const [search, setSearch] = useState('')
   const [zone, setZone] = useState(null)
   const [buildingId, setBuildingId] = useState(initialBuildingId)
@@ -87,6 +91,14 @@ const MissingReportsPanel = ({ rows = [], loading, canCreate, onUpload, initialB
           placeholder: 'Công trình, hệ thống, người phụ trách',
           onChange: (v) => setSearch(v || ''),
         }}
+        period={onYearChange ? {
+          yearsOnly: true,
+          months: false,
+          allowClear: false,
+          value: null,
+          onChange: () => {},
+          years: { value: year, options: yearOptions, onChange: onYearChange },
+        } : null}
         fields={[
           {
             key: 'zone',

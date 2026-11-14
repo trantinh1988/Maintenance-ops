@@ -101,3 +101,8 @@
     width: 100%;
   }
 }
+
+/* Trang dùng thanh lọc chung: không còn ô tìm / Năm trong danh sách */
+.hsb-list-row:empty {
+  display: none;
+}

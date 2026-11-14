@@ -292,6 +292,26 @@ export default function PlanBatchesTab() {
         placeholder: 'Công trình, khu vực, danh mục, hệ thống',
         onChange: (v) => setBatchFilters((prev) => ({ ...prev, search: v || '' })),
       }}
+      period={{
+        // Năm vận hành + tháng (batchFilters.month, cũng là lọc tháng mở từ Tổng quan)
+        yearsOnly: true,
+        value: batchFilters.month && Number.isInteger(activeOperatingYear)
+          ? {
+            start: dayjs(`${activeOperatingYear}-${String(batchFilters.month).padStart(2, '0')}-01`),
+            end: dayjs(`${activeOperatingYear}-${String(batchFilters.month).padStart(2, '0')}-01`).endOf('month').startOf('day'),
+          }
+          : null,
+        onChange: (p) => {
+          setBatchFilters((prev) => ({ ...prev, month: p ? p.start.month() + 1 : null }))
+          if (!p) clearAllDotsSearchParam()
+        },
+        emptyLabel: Number.isInteger(activeOperatingYear) ? `Cả năm ${activeOperatingYear}` : 'Tất cả năm',
+        years: {
+          value: activeOperatingYear ?? OPERATING_YEAR_ALL,
+          options: operatingYearSelectOptions,
+          onChange: (y) => setActiveOperatingYear(y === OPERATING_YEAR_ALL ? null : y),
+        },
+      }}
       fields={[
         {
           key: 'place',
@@ -333,16 +353,6 @@ export default function PlanBatchesTab() {
           onChange: (v) => {
             setBatchFilters((prev) => ({ ...prev, trang_thai: v ?? null }))
             if (!v) clearAllDotsSearchParam()
-          },
-        },
-      ]}
-      tags={[
-        batchFilters.month && {
-          key: 'month',
-          label: `Tháng ${batchFilters.month} (từ Tổng quan)`,
-          onClear: () => {
-            setBatchFilters((prev) => ({ ...prev, month: null }))
-            clearAllDotsSearchParam()
           },
         },
       ]}
@@ -418,12 +428,6 @@ export default function PlanBatchesTab() {
         {statsRow}
         <div className="mnt-m-toolbar">
           <div className="mnt-m-toolbar-row">
-            <Select
-              className="mnt-m-year-select"
-              value={activeOperatingYear ?? OPERATING_YEAR_ALL}
-              onChange={(year) => setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)}
-              options={operatingYearSelectOptions}
-            />
             <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
               <Tooltip title="Làm mới">
                 <Button
@@ -537,17 +541,6 @@ export default function PlanBatchesTab() {
                     }
                     right={
                       <>
-                        <span className="mnt-year-group">
-                          <span className="mnt-year-label">Năm:</span>
-                          <Select
-                            value={activeOperatingYear ?? OPERATING_YEAR_ALL}
-                            onChange={(year) =>
-                              setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
-                            }
-                            style={{ minWidth: 140 }}
-                            options={operatingYearSelectOptions}
-                          />
-                        </span>
                         <ReloadButton onClick={() => { refetchPlanItems(); refetchCycles(); fetchBatches({ force: true }); }} />
                         <ExportMenuButton
                           onPrint={handlePrintPlan}

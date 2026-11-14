@@ -360,6 +360,8 @@ const HistorySiteBoard = ({
   showSearch = true,
   // Từ khóa từ thanh lọc của trang (dùng khi showSearch = false)
   keyword: externalKeyword = '',
+  // false: năm chọn ở nút Thời gian của thanh lọc trang
+  showYear = true,
   buildings = [],
   listLoading = false,
   year,
@@ -451,13 +453,15 @@ const HistorySiteBoard = ({
                 aria-label="Tìm công trình"
               />
             )}
-            <Select
-              value={year}
-              onChange={onYearChange}
-              options={yearOptions}
-              aria-label="Năm"
-              style={showSearch ? { width: 104, flex: 'none' } : { width: '100%' }}
-            />
+            {showYear && (
+              <Select
+                value={year}
+                onChange={onYearChange}
+                options={yearOptions}
+                aria-label="Năm"
+                style={showSearch ? { width: 104, flex: 'none' } : { width: '100%' }}
+              />
+            )}
           </div>
           <Segmented
             block

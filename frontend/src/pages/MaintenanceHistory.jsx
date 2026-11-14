@@ -1037,7 +1037,9 @@ const MaintenanceHistory = () => {
           setFilters((prev) => ({ ...prev, start_date: p ? p.start : null, end_date: p ? p.end : null }))
           setPagination((pg) => ({ ...pg, current: 1 }))
         },
-        emptyLabel: 'Mọi ngày',
+        emptyLabel: `Cả năm ${statsYear}`,
+        // Năm của danh sách công trình / Tổng quan năm (thay ô Năm trong danh sách)
+        years: { value: statsYear, options: yearOptions, onChange: setStatsYear },
       }}
       fields={[
         {
@@ -1087,6 +1089,7 @@ const MaintenanceHistory = () => {
   const renderHistoryTimeline = () => (
     <HistorySiteBoard
       showSearch={false}
+      showYear={false}
       keyword={filters.search}
       buildings={siteList}
       listLoading={yearStatsLoading}

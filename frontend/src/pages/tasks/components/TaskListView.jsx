@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Pagination, Progress, Table, Tag } from 'antd'
+import { Pagination, Progress, Table, Tag, Tooltip } from 'antd'
 import { CameraOutlined } from '@ant-design/icons'
 import { displayStatus, sourceMeta } from '../constants'
 import {
@@ -8,6 +8,7 @@ import {
   executorsOn,
   isClosedTask,
   nextWorkDay,
+  progressHint,
   progressOf,
   scheduleInfo,
   siteName,
@@ -142,10 +143,12 @@ export default function TaskListView({
         const progress = progressOf(task)
         if (!progress.total) return <span className="task-muted">—</span>
         return (
-          <span className="task-card__progress">
-            <Progress percent={progress.percent} size="small" showInfo={false} />
-            <em>{progress.done}/{progress.total}</em>
-          </span>
+          <Tooltip title={progressHint(progress)}>
+            <span className="task-card__progress">
+              <Progress percent={progress.percent} size="small" showInfo={false} />
+              <em>{progress.done}/{progress.total}</em>
+            </span>
+          </Tooltip>
         )
       },
     },

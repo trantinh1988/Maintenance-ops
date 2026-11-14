@@ -1,4 +1,4 @@
-import { Button, Dropdown, Select } from 'antd'
+import { Button, Dropdown } from 'antd'
 import {
   PlusOutlined,
   ReloadOutlined,
@@ -9,7 +9,6 @@ import {
   UnorderedListOutlined,
   MoreOutlined,
 } from '@ant-design/icons'
-import dayjs from 'dayjs'
 import ModuleActionBar from '../../../components/incidentsRepairs/ModuleActionBar'
 import { ExportMenu, ReloadButton } from '../../../components/ui'
 
@@ -28,14 +27,7 @@ const ConstructionWorkToolbar = ({
   mobileListView = true,
   onToggleMobileListView,
 }) => {
-  const currentYear = dayjs().year()
-  const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-  const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
-  const yearOptions = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])]
-    .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
-    .sort((a, b) => b - a)
-    .map((y) => ({ label: String(y), value: y }))
-
+  // Năm vận hành chọn trong nút Thời gian của thanh lọc (FilterBar), không còn ô Năm ở đây
   if (isMobile) {
     const overflowItems = [
       {
@@ -82,14 +74,6 @@ const ConstructionWorkToolbar = ({
               aria-label="Thêm công việc thi công"
             />
           )}
-          <Select
-            value={activeOperatingYear}
-            onChange={onOperatingYearChange}
-            style={{ width: 84 }}
-            size="small"
-            options={yearOptions}
-            popupMatchSelectWidth={false}
-          />
         </div>
         <div className="cw-compact-bar__actions">
           <Dropdown menu={{ items: overflowItems }} trigger={['click']} placement="bottomRight">
@@ -108,17 +92,6 @@ const ConstructionWorkToolbar = ({
             Thêm công việc thi công
           </Button>
         )
-      }
-      center={
-        <>
-          <span className="ui-toolbar-count">Năm:</span>
-          <Select
-            value={activeOperatingYear}
-            onChange={onOperatingYearChange}
-            style={{ minWidth: 130 }}
-            options={yearOptions}
-          />
-        </>
       }
       right={
         <>

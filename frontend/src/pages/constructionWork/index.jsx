@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Card } from 'antd'
+import dayjs from 'dayjs'
 import { PlusOutlined } from '@ant-design/icons'
 import './constructionWork.css'
 import { useConstructionWork } from './hooks/useConstructionWork'
@@ -138,6 +139,15 @@ const ConstructionWorkPage = () => {
     />
   )
 
+  const yearOptions = useMemo(() => {
+    const currentYear = dayjs().year()
+    const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
+    return [...new Set([currentYear, activeOperatingYear, ...fromApi, currentYear - 2, currentYear - 1, currentYear + 1])]
+      .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
+      .sort((a, b) => b - a)
+      .map((y) => ({ label: String(y), value: y }))
+  }, [operatingYearsList, activeOperatingYear])
+
   // Thanh lọc mới — luôn hiện, thay khung lọc cũ (Ngày/Tháng + ô chọn)
   const filterBar = (
     <FilterBar
@@ -155,6 +165,8 @@ const ConstructionWorkPage = () => {
         emptyLabel: filters.overviewMonth
           ? `Tháng ${filters.overviewMonth}/${activeOperatingYear}`
           : `Cả năm ${activeOperatingYear || ''}`.trim(),
+        // Năm vận hành chọn trong nút Thời gian (bỏ ô Năm rời trên thanh công cụ)
+        years: { value: activeOperatingYear, options: yearOptions, onChange: setActiveOperatingYear },
       }}
       fields={[
         {

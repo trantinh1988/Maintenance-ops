@@ -1325,15 +1325,6 @@ const MaintenanceReports = () => {
           />
           {view === 'missing' && (
             <>
-              <Select
-                value={coverageYear}
-                onChange={setCoverageYear}
-                style={{ width: 110 }}
-                options={[0, 1, 2].map((i) => {
-                  const y = dayjs().year() - i
-                  return { value: y, label: `Năm ${y}` }
-                })}
-              />
               <ReloadButton onClick={coverage.reload} loading={coverage.loading} />
             </>
           )}
@@ -1345,6 +1336,12 @@ const MaintenanceReports = () => {
             canCreate={canCreate}
             onUpload={openUploadForMissing}
             initialBuildingId={initialMissingBuildingRef.current}
+            year={coverageYear}
+            yearOptions={[0, 1, 2].map((i) => {
+              const y = dayjs().year() - i
+              return { value: y, label: `Năm ${y}` }
+            })}
+            onYearChange={setCoverageYear}
             isMobile={isMobile}
           />
         ) : isMobile ? (

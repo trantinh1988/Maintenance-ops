@@ -2439,13 +2439,6 @@ const Assignments = () => {
 
   const dispatchDesktopActions = (
     <>
-      <span className="ui-toolbar-count">Năm vận hành</span>
-      <Select
-        value={activeOperatingYear}
-        onChange={handleOperatingYearChange}
-        options={operatingYearOptions}
-        style={{ minWidth: 110 }}
-      />
       <ReloadButton onClick={reloadDispatchPage} />
       <ExportMenu
         items={[
@@ -2489,7 +2482,9 @@ const Assignments = () => {
           ? { start: filters.date_range[0], end: filters.date_range[1] }
           : null,
         onChange: (p) => patchFilters({ date_range: p ? [p.start.startOf('day'), p.end.startOf('day')] : null }),
-        emptyLabel: isBoardView ? 'Cả năm vận hành' : 'Mọi ngày (cả năm)',
+        emptyLabel: activeOperatingYear ? `Cả năm ${activeOperatingYear}` : 'Mọi ngày',
+        // Năm vận hành chọn trong nút Thời gian (bỏ ô Năm vận hành rời trên thanh công cụ)
+        years: { value: activeOperatingYear, options: operatingYearOptions, onChange: handleOperatingYearChange },
         extraPresets: !isBoardView && listUsesDefaultRange
           ? [{ key: 'default', label: 'Quanh hôm nay (±3 ngày)', start: defaultRange[0], end: defaultRange[1] }]
           : [],
@@ -2611,15 +2606,6 @@ const Assignments = () => {
                       />
                     </Tooltip>
                   )}
-                  <Select
-                    className="mnt-m-year-select"
-                    value={activeOperatingYear}
-                    onChange={handleOperatingYearChange}
-                    options={operatingYearOptions}
-                    placeholder="Năm"
-                    allowClear
-                    style={{ minWidth: 100 }}
-                  />
                   <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
                     <Tooltip title="Làm mới">
                       <Button

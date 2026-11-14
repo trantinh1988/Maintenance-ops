@@ -140,12 +140,45 @@ export function isUnstaffedToday(task, today = todayKey()) {
 }
 
 /** Số ngày đã đánh dấu đã làm trên số ngày có lịch. */
-export function progressOf(task) {
+/**
+ * Ngày có lịch đã làm = đã bấm «Đã làm ngày này» hoặc có ảnh hiện trường ngày đó (ngày ≤ hôm nay).
+ * Trước 2026-11-14 chỉ đếm ngày đã bấm: đội Bảo trì / Sự cố / Sửa chữa thường chỉ gửi ảnh qua Telegram
+ * (nút «Đã làm hôm nay» chỉ có khi Đang làm và không phải ngày cuối) nên cột luôn 0, còn Dự án /
+ * Hạng mục nhỏ hay bấm nên có số — trông như «loại chạy, loại không». Ghi chú chữ không tính (có thể là
+ * «chưa làm được»).
+ */
+export function progressOf(task, today = todayKey()) {
   const dates = workDates(task)
-  const done = new Set(task?.done_dates || [])
-  const finished = dates.filter((day) => done.has(day)).length
+  const ticked = new Set(task?.done_dates || [])
+  const photos = new Set(task?.photo_dates || [])
+  let confirmed = 0
+  let byPhoto = 0
+  let missed = 0
+  dates.forEach((day) => {
+    if (ticked.has(day)) confirmed += 1
+    else if (day <= today && photos.has(day)) byPhoto += 1
+    else if (day < today) missed += 1
+  })
+  const finished = confirmed + byPhoto
   const total = dates.length
-  return { done: finished, total, percent: total ? Math.round((finished / total) * 100) : 0 }
+  return {
+    done: finished,
+    total,
+    confirmed,
+    byPhoto,
+    missed,
+    percent: total ? Math.round((finished / total) * 100) : 0,
+  }
+}
+
+/** Chú thích cột Tiến độ: tách ngày đã xác nhận / chỉ có ảnh / đã qua chưa cập nhật. */
+export function progressHint(progress) {
+  if (!progress?.total) return 'Chưa có ngày làm trên lịch phân công'
+  const parts = [`${progress.done}/${progress.total} ngày có lịch đã làm`]
+  if (progress.confirmed) parts.push(`${progress.confirmed} ngày đã bấm «Đã làm ngày này»`)
+  if (progress.byPhoto) parts.push(`${progress.byPhoto} ngày có ảnh hiện trường`)
+  if (progress.missed) parts.push(`${progress.missed} ngày đã qua chưa cập nhật`)
+  return parts.join(' · ')
 }
 
 export function closedStamp(task) {

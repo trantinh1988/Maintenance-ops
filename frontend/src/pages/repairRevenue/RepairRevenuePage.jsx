@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   Empty,
-  Select,
   Spin,
   Table,
   Tag,
@@ -37,7 +36,6 @@ import '../repairs/repairs.css'
 import './repairRevenue.css'
 import '../Maintenance/maintenance.css'
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `Tháng ${i + 1}` }))
 
 const parseMonth = (raw) => {
   const m = parseInt(raw, 10)
@@ -378,22 +376,36 @@ const RepairRevenuePage = () => {
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
   const nameOptions = (names = []) => names.map((name) => ({ label: name, value: name }))
-  const clearFilters = () => setFilters((prev) => ({ month: prev.month }))
+  const clearFilters = () => setFilters({ month: null })
 
   // Thanh lọc mới — Thời gian = ngày ghi nhận doanh thu; Năm / Tháng giữ trên thanh công cụ (dùng chung biểu đồ)
   const filterBar = (
     <FilterBar
       isMobile={isMobile}
       period={{
+        // Năm / tháng (bấm cột biểu đồ cũng đặt tháng) + khoảng ngày ghi nhận — chung một nút Thời gian
         value: filters.return_start_date && filters.return_end_date
           ? { start: dayjs(filters.return_start_date), end: dayjs(filters.return_end_date) }
-          : null,
-        onChange: (p) => setFilters((prev) => ({
-          ...prev,
-          return_start_date: p ? p.start.format('YYYY-MM-DD') : null,
-          return_end_date: p ? p.end.format('YYYY-MM-DD') : null,
-        })),
-        emptyLabel: 'Ngày ghi nhận: theo năm / tháng',
+          : filters.month
+            ? {
+              start: dayjs(`${activeOperatingYear}-${String(filters.month).padStart(2, '0')}-01`),
+              end: dayjs(`${activeOperatingYear}-${String(filters.month).padStart(2, '0')}-01`).endOf('month').startOf('day'),
+            }
+            : null,
+        onChange: (p) => {
+          const fullMonth = p
+            && p.start.date() === 1
+            && p.start.isSame(p.end, 'month')
+            && p.end.isSame(p.end.endOf('month'), 'day')
+          setFilters((prev) => ({
+            ...prev,
+            month: fullMonth ? p.start.month() + 1 : null,
+            return_start_date: p && !fullMonth ? p.start.format('YYYY-MM-DD') : null,
+            return_end_date: p && !fullMonth ? p.end.format('YYYY-MM-DD') : null,
+          }))
+        },
+        emptyLabel: `Cả năm ${activeOperatingYear}`,
+        years: { value: activeOperatingYear, options: yearOptions, onChange: setActiveOperatingYear },
       }}
       fields={[
         {
@@ -478,20 +490,6 @@ const RepairRevenuePage = () => {
     <div className="revenue-page">
       <Card className="fade-in glass">
         <PageToolbar
-          left={(
-            <>
-              <Select value={activeOperatingYear} onChange={setActiveOperatingYear} style={{ width: 96 }} options={yearOptions} aria-label="Năm" />
-              <Select
-                value={filters.month ?? undefined}
-                onChange={(v) => setFilters((prev) => ({ ...prev, month: v ?? null }))}
-                options={MONTH_OPTIONS}
-                style={{ width: 120 }}
-                placeholder="Cả năm"
-                allowClear
-                aria-label="Tháng"
-              />
-            </>
-          )}
           right={(
             <>
               <ReloadButton onClick={reload} />

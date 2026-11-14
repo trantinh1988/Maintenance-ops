@@ -9,6 +9,7 @@ import {
   isOpenTask,
   isOverdue,
   otOnlyOn,
+  progressHint,
   progressOf,
   scheduleInfo,
   scheduledOn,
@@ -128,7 +129,7 @@ export default function TaskCard({
       {!compact && (progress.total > 1 || task.photo_count || task.last_note) ? (
         <div className="task-card__meta">
           {progress.total > 1 ? (
-            <Tooltip title={`Đã làm ${progress.done}/${progress.total} ngày có lịch`}>
+            <Tooltip title={progressHint(progress)}>
               <span className="task-card__progress">
                 <Progress percent={progress.percent} size="small" showInfo={false} />
                 <em>{progress.done}/{progress.total} ngày</em>

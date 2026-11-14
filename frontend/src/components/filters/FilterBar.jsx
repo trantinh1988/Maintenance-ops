@@ -46,11 +46,12 @@ function PeriodControl({ period, isMobile }) {
     ? (years.options || []).find((o) => o.value === years.value)?.label
       || (years.value != null ? `Năm ${years.value}` : 'Tất cả năm')
     : null
+  // yearsOnly: trang không lọc theo ngày — nút Thời gian chỉ chọn Năm (+ Tháng nếu months !== false)
   const label = periodLabel(value, presets) || period.emptyLabel || yearLabel || 'Mọi thời gian'
   const allowClear = period.allowClear !== false
   const choose = (next) => {
     // Khoảng ngày ở năm khác → đổi luôn năm (năm là phạm vi gốc của trang, khoảng ngày lọc trong năm đó)
-    if (next && years && years.value != null && next.start.year() !== years.value) {
+    if (next && years && Number.isInteger(years.value) && next.start.year() !== years.value) {
       years.onChange(next.start.year())
     }
     period.onChange(next ? { start: next.start, end: next.end } : null)
@@ -61,7 +62,7 @@ function PeriodControl({ period, isMobile }) {
     period.onChange(null)
     setOpen(false)
   }
-  const monthYear = years?.value ?? dayjs().year()
+  const monthYear = Number.isInteger(years?.value) ? years.value : dayjs().year()
   const activeMonth = value
     && value.start.date() === 1
     && value.start.isSame(value.end, 'month')
@@ -86,7 +87,7 @@ function PeriodControl({ period, isMobile }) {
           </button>
         ))}
       </div>
-      {years.value != null && (
+      {Number.isInteger(years.value) && period.months !== false && (
         <div className="fb-period__line">
           <span className="fb-period__line-label">Tháng</span>
           {Array.from({ length: 12 }, (_, i) => {
@@ -107,7 +108,9 @@ function PeriodControl({ period, isMobile }) {
     </div>
   ) : null
 
-  const content = (
+  const content = period.yearsOnly ? (
+    <div className="fb-period-wrap">{yearsBlock}</div>
+  ) : (
     <div className="fb-period-wrap">
     {yearsBlock}
     <div className="fb-period">

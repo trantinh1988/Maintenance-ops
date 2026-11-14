@@ -6,7 +6,6 @@ import {
   Button,
   Grid,
   Input,
-  Select,
   Tooltip,
   Empty,
   message,
@@ -889,6 +888,8 @@ const RepairsPage = () => {
         value: periodFromDateFilters(filters),
         onChange: (p) => patchFilters(dateFiltersFromPeriod(p)),
         emptyLabel: `Cả năm ${activeOperatingYear || ''}`.trim(),
+        // Năm vận hành chọn trong nút Thời gian (bỏ ô Năm rời trên thanh công cụ)
+        years: { value: activeOperatingYear, options: yearOptions, onChange: setActiveOperatingYear },
         disabled: Boolean(filters.attention),
         disabledReason: attentionReason,
       }}
@@ -991,12 +992,6 @@ const RepairsPage = () => {
             />
           </Tooltip>
         )}
-        <Select
-          value={activeOperatingYear}
-          onChange={setActiveOperatingYear}
-          style={{ minWidth: 96, flex: '0 0 auto' }}
-          options={yearOptions}
-        />
         <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
           <Tooltip title="Làm mới">
             <Button
@@ -1020,13 +1015,6 @@ const RepairsPage = () => {
 
   const desktopActions = (
     <>
-      <span className="ui-toolbar-count">Năm</span>
-      <Select
-        value={activeOperatingYear}
-        onChange={setActiveOperatingYear}
-        style={{ minWidth: 110 }}
-        options={yearOptions}
-      />
       <ReloadButton onClick={reloadAll} />
       <ExportMenu
         loading={exportLoading}

@@ -256,6 +256,19 @@ export default function BuildingsTab() {
         placeholder: 'Tên công trình, hệ thống, danh mục',
         onChange: (v) => handleFilterChange('search', v || ''),
       }}
+      period={{
+        // Năm vận hành (thay ô Năm rời); tab Hợp đồng không lọc theo ngày
+        yearsOnly: true,
+        months: false,
+        allowClear: false,
+        value: null,
+        onChange: () => {},
+        years: {
+          value: activeOperatingYear ?? OPERATING_YEAR_ALL,
+          options: operatingYearSelectOptions,
+          onChange: (y) => setActiveOperatingYear(y === OPERATING_YEAR_ALL ? null : y),
+        },
+      }}
       fields={[
         {
           key: 'place',
@@ -330,13 +343,6 @@ export default function BuildingsTab() {
             )}
           </div>
           <div className="mnt-m-toolbar-row">
-            <Select
-              className="mnt-m-year-select"
-              size="middle"
-              value={activeOperatingYear ?? OPERATING_YEAR_ALL}
-              onChange={(year) => setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)}
-              options={operatingYearSelectOptions}
-            />
             <div className="mnt-m-toolbar-actions">
               {canEdit && (
                 <Tooltip title="Đồng bộ hệ thiếu">
@@ -446,17 +452,6 @@ export default function BuildingsTab() {
                     }
                     right={
                       <>
-                        <span className="mnt-year-group">
-                          <span className="mnt-year-label">Năm:</span>
-                          <Select
-                            value={activeOperatingYear ?? OPERATING_YEAR_ALL}
-                            onChange={(year) =>
-                              setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
-                            }
-                            style={{ minWidth: 140 }}
-                            options={operatingYearSelectOptions}
-                          />
-                        </span>
                         <Tooltip title="Làm mới">
                           <Button
                             icon={<ReloadOutlined />}
