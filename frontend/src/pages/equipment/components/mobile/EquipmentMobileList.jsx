@@ -1,48 +1,14 @@
-import { Button, Checkbox, Empty, Spin, Tag } from 'antd'
+import { Button, Checkbox, Empty, Spin } from 'antd'
 import { EditOutlined, HomeOutlined, ToolOutlined } from '@ant-design/icons'
-import { getEquipmentStatusLabel } from '../../equipmentReportData'
+import { StatusTag } from '../../../../components/ui'
+import { TONE } from '../../../../theme'
+import { equipmentSpecText, getEquipmentStatusLabel, getEquipmentStatusTone } from '../../equipmentReportData'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
-
-const STATUS_BORDER = {
-  active: 'var(--c-tx-52c41a)',
-  error: '#ff4d4f',
-  maintenance: '#faad14',
-  warranty: 'var(--c-tx-13c2c2)',
-  inactive: 'var(--c-bg-bfbfbf)',
-}
-
-const STATUS_TAG = {
-  active: 'success',
-  error: 'error',
-  maintenance: 'warning',
-  warranty: 'cyan',
-  inactive: 'default',
-}
-
-const getZoneName = (buildingsTree, buildingId) => {
-  if (!buildingsTree || !buildingId) return null
-  const walk = (nodes) => {
-    if (!Array.isArray(nodes)) return null
-    for (const node of nodes) {
-      if (node.building_type === 'zone' && node.children) {
-        if (node.children.some((c) => c.id === buildingId && c.building_type === 'building')) {
-          return node.name
-        }
-      }
-      if (node.children) {
-        const found = walk(node.children)
-        if (found) return found
-      }
-    }
-    return null
-  }
-  return walk(buildingsTree)
-}
 
 const EquipmentMobileList = ({
   items = [],
   loading = false,
-  buildingsTree = [],
+  placeOf,
   selectedRowKeys = [],
   setSelectedRowKeys,
   canEdit,
@@ -67,12 +33,13 @@ const EquipmentMobileList = ({
       {items.map((record) => {
         const status = record.status || 'active'
         const selected = selectedRowKeys.includes(record.id)
-        const zoneName = getZoneName(buildingsTree, record.building)
+        const zoneName = placeOf?.(record)?.zoneName
+        const tone = getEquipmentStatusTone(status)
 
         return (
           <MaintenanceMobileCard
             key={record.id}
-            borderColor={STATUS_BORDER[status] || 'var(--app-border-strong)'}
+            borderColor={(TONE[tone] || TONE.neutral).color}
             selected={selected}
             onClick={() => onOpenDetail?.(record)}
             actions={
@@ -108,24 +75,24 @@ const EquipmentMobileList = ({
               <div className="mnt-m-card-main">
                 <div className="mnt-m-card-header">
                   <span className="mnt-m-card-title">{record.name || '—'}</span>
-                  <Tag color={STATUS_TAG[status] || 'default'} style={{ margin: 0 }}>
+                  <StatusTag tone={tone} style={{ margin: 0 }}>
                     {getEquipmentStatusLabel(status)}
-                  </Tag>
+                  </StatusTag>
                 </div>
                 <div className="mnt-m-card-subtitle">
                   <HomeOutlined /> {record.building_name || '—'}
+                  {zoneName ? ` · ${zoneName}` : ''}
                 </div>
                 <div className="mnt-m-card-meta">
                   <span>
                     <ToolOutlined /> {record.system_type_name || '—'}
-                    {zoneName ? ` · ${zoneName}` : ''}
                   </span>
                   <span>
                     {[
-                      record.model ? `Model: ${record.model}` : null,
-                      `SL: ${record.quantity || 1}`,
-                      record.size ? `KT: ${record.size}` : null,
-                      record.diameter ? `Ø: ${record.diameter}` : null,
+                      `SL ${record.quantity || 1}`,
+                      record.model || null,
+                      record.serial_number ? `SN ${record.serial_number}` : null,
+                      equipmentSpecText(record) || null,
                     ]
                       .filter(Boolean)
                       .join(' · ')}

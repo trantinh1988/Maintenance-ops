@@ -378,11 +378,7 @@ const BuildingMasterList = ({
             <span className="buildings-master-list__breadcrumb">{selectionLabel}</span>
           )}
         </div>
-        {canCreate && hasZone && !crossZone && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={onAddBuilding}>
-            Thêm Công trình
-          </Button>
-        )}
+        {/* Nút «Thêm công trình» nằm ở thanh công cụ của trang (QuickAddButtons) — không lặp ở đây */}
       </div>
 
       {filterBar}

@@ -174,3 +174,116 @@
     max-height: none;
   }
 }
+
+/* ===== Danh sách thiết bị — ô 2 dòng (chính + phụ), cùng kiểu danh sách Công trình bảo trì ===== */
+.eq-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.eq-cell__main {
+  font-weight: 500;
+  color: var(--app-text);
+  overflow-wrap: anywhere;
+}
+
+.eq-cell__sub {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eq-cell__muted {
+  color: var(--app-text-45);
+}
+
+.eq-qty {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+/* ===== Drawer Chi tiết thiết bị ===== */
+.eq-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.eq-detail__title {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--app-text);
+  overflow-wrap: anywhere;
+}
+
+.eq-detail__subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--app-text-secondary);
+}
+
+.eq-detail__qty {
+  font-variant-numeric: tabular-nums;
+}
+
+.eq-detail__place {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border-split);
+  border-radius: 8px;
+  background: var(--app-fill-quaternary);
+}
+
+.eq-detail__place-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.eq-detail__place-row > .anticon {
+  color: var(--app-text-45);
+}
+
+.eq-detail__link {
+  margin-left: auto;
+  padding: 0;
+  height: auto;
+}
+
+.eq-detail__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.eq-detail-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eq-detail-fact.is-wide {
+  grid-column: 1 / -1;
+}
+
+.eq-detail-fact__label {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.eq-detail-fact__value {
+  overflow-wrap: anywhere;
+}

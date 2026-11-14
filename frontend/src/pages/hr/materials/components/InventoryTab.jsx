@@ -1,54 +1,44 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Badge, Button, Input, Select, Table } from 'antd'
-import { FilterOutlined } from '@ant-design/icons'
+import { useMemo } from 'react'
+import { Button, Empty, Table } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
+import FilterBar from '../../../../components/filters/FilterBar'
 import {
   LIFECYCLE_GROUP_EXCEPTION,
   LIFECYCLE_GROUP_EXPORTED,
   LIFECYCLE_LABELS,
-  UNCATEGORIZED_CATEGORY_ID,
 } from '../constants'
 import { useIsMobile } from '../../../../hooks/useIsMobile'
 import { buildInventoryColumns } from './inventoryColumns'
 import InventoryBulkBar from './InventoryBulkBar'
-import MaterialsStats from './MaterialsStats'
-import FilterDrawer from './mobile/FilterDrawer'
+import CategoryRail, { buildCategoryRailItems } from './CategoryRail'
 import InventoryCardList from './mobile/InventoryCardList'
 
 const LIFECYCLE_GROUPS = [LIFECYCLE_GROUP_EXPORTED, LIFECYCLE_GROUP_EXCEPTION]
 
-/** Đang lọc theo trạng thái / tìm kiếm → tự sổ danh sách thiết bị trong loại */
-function isStockScopeFilter(filters) {
-  return (
-    Boolean(filters?.lifecycle_status) ||
-    LIFECYCLE_GROUPS.includes(filters?.lifecycle_group) ||
-    Boolean(filters?.search)
-  )
-}
-
-function countInventoryFilters(filters) {
-  let n = 0
-  if (filters.category_id != null && filters.category_id !== '') n += 1
-  if (filters.lifecycle_status || filters.lifecycle_group) n += 1
-  return n
-}
+const LIFECYCLE_OPTIONS = [
+  { value: 'in_stock', label: 'Trong kho' },
+  { value: LIFECYCLE_GROUP_EXPORTED, label: 'Đang cho mượn (mọi loại xuất)' },
+  { value: LIFECYCLE_GROUP_EXCEPTION, label: 'Cần xử lý (sửa chữa / chờ thay)' },
+  ...Object.entries(LIFECYCLE_LABELS)
+    .filter(([k]) => k !== 'in_stock')
+    .map(([k, v]) => ({ value: k, label: v.text })),
+]
 
 function lifecycleSelectValue(filters) {
   if (LIFECYCLE_GROUPS.includes(filters.lifecycle_group)) return filters.lifecycle_group
   return filters.lifecycle_status
 }
 
-function applyLifecycleSelect(setFilters, value) {
-  setFilters((f) => {
-    if (LIFECYCLE_GROUPS.includes(value)) {
-      return { ...f, lifecycle_group: value, lifecycle_status: undefined }
-    }
-    if (!value) {
-      return { ...f, lifecycle_group: undefined, lifecycle_status: undefined }
-    }
-    return { ...f, lifecycle_status: value, lifecycle_group: undefined }
-  })
+function lifecyclePatch(value) {
+  if (LIFECYCLE_GROUPS.includes(value)) return { lifecycle_group: value, lifecycle_status: undefined }
+  return { lifecycle_status: value || undefined, lifecycle_group: undefined }
 }
 
+/**
+ * Tab Kho thiết bị.
+ * Máy tính: trái = loại (số trong kho / tổng + thanh khả dụng), phải = thiết bị của loại đang chọn (bảng phẳng).
+ * Chọn nhiều → BulkBar Xuất kho / Nhận trả / Xóa. Mobile: thẻ gom theo loại.
+ */
 const InventoryTab = ({
   filters,
   setFilters,
@@ -66,8 +56,8 @@ const InventoryTab = ({
   onBulkCheckin,
   onDeleteAssets,
   onEditAsset,
-  onCategoryStatClick,
   onAddAsset,
+  onAddCategory,
   onEditCategory,
   onDeleteCategory,
   onOpenCheckout,
@@ -80,36 +70,20 @@ const InventoryTab = ({
   onUpdateNotes,
 }) => {
   const isMobile = useIsMobile()
-  // Cây nhẹ: không tự mở rộng — người dùng mở loại khi cần.
-  // Riêng lọc Trong kho / Đã xuất: tự sổ hết loại đang hiện.
-  const [expandedRowKeys, setExpandedRowKeys] = useState([])
-  const [filterOpen, setFilterOpen] = useState(false)
+  const activeCategoryId = filters.category_id
+  const showCategory = activeCategoryId == null || activeCategoryId === ''
 
-  useEffect(() => {
-    if (!isStockScopeFilter(filters) || loading) return
-    const keys = (tableRows || [])
-      .filter((r) => r.is_category)
-      .map((r) => r.key)
-    setExpandedRowKeys(keys)
-  }, [
-    filters.lifecycle_status,
-    filters.lifecycle_group,
-    filters.category_id,
-    filters.search,
-    tableRows,
-    loading,
-  ])
+  const assets = useMemo(() => (tableRows || []).flatMap((cat) => cat.children || []), [tableRows])
+
+  const railItems = useMemo(() => buildCategoryRailItems(categories, stats), [categories, stats])
+  const activeCategory = railItems.find((c) => c.id === activeCategoryId) || null
 
   const columns = useMemo(
     () =>
       buildInventoryColumns({
-        canCreate,
         canEdit,
-        canDelete,
-        onAddAsset,
+        showCategory,
         onEditAsset,
-        onEditCategory,
-        onDeleteCategory,
         onOpenCheckout,
         onOpenCheckin,
         onOpenTransfer,
@@ -120,13 +94,9 @@ const InventoryTab = ({
         onUpdateNotes,
       }),
     [
-      canCreate,
       canEdit,
-      canDelete,
-      onAddAsset,
+      showCategory,
       onEditAsset,
-      onEditCategory,
-      onDeleteCategory,
       onOpenCheckout,
       onOpenCheckin,
       onOpenTransfer,
@@ -135,29 +105,52 @@ const InventoryTab = ({
       onOpenAssetHistory,
       onToggleLocationLock,
       onUpdateNotes,
-    ]
+    ],
   )
 
-  const activeFilterCount = countInventoryFilters(filters)
+  const selectCategory = (id) => {
+    setSelectedAssetKeys([])
+    setFilters((f) => ({ ...f, category_id: id }))
+  }
 
-  const categoryOptions = useMemo(() => {
-    const opts = categories.map((c) => ({ value: c.id, label: c.name }))
-    if ((stats?.uncategorized_total ?? 0) > 0) {
-      opts.push({ value: UNCATEGORIZED_CATEGORY_ID, label: 'Chưa phân loại' })
-    }
-    return opts
-  }, [categories, stats])
-
-  const lifecycleOptions = useMemo(
-    () => [
-      { value: LIFECYCLE_GROUP_EXPORTED, label: 'Đang cho mượn (mọi loại xuất)' },
-      { value: LIFECYCLE_GROUP_EXCEPTION, label: 'Cần xử lý (sửa chữa / chờ thay)' },
-      ...Object.entries(LIFECYCLE_LABELS).map(([k, v]) => ({
-        value: k,
-        label: v.text,
-      })),
-    ],
-    []
+  const filterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.search || '',
+        onChange: (v) => setFilters((f) => ({ ...f, search: v })),
+        placeholder: 'Tìm mã / tên / serial',
+      }}
+      fields={[
+        {
+          key: 'category',
+          label: 'Loại',
+          hidden: !isMobile,
+          value: filters.category_id,
+          onChange: (v) => selectCategory(v ?? undefined),
+          options: railItems.map((c) => ({ value: c.id, label: c.name })),
+          width: 170,
+        },
+        {
+          key: 'lifecycle',
+          label: 'Trạng thái',
+          value: lifecycleSelectValue(filters),
+          onChange: (v) => setFilters((f) => ({ ...f, ...lifecyclePatch(v) })),
+          options: LIFECYCLE_OPTIONS,
+          width: 170,
+        },
+      ]}
+      onReset={() =>
+        setFilters((f) => ({
+          ...f,
+          search: '',
+          lifecycle_status: undefined,
+          lifecycle_group: undefined,
+          ...(isMobile ? { category_id: undefined } : {}),
+        }))
+      }
+      summary={loading ? '' : `${assets.length} thiết bị`}
+    />
   )
 
   const bulkBar = (
@@ -173,67 +166,10 @@ const InventoryTab = ({
     />
   )
 
-  const categoryStats = (
-    <MaterialsStats categories={categories} stats={stats} filters={filters} onFilterChange={onCategoryStatClick} />
-  )
-
-  const clearInventoryFilters = () =>
-    setFilters((f) => ({
-      ...f,
-      category_id: undefined,
-      lifecycle_status: undefined,
-      lifecycle_group: undefined,
-    }))
-
   if (isMobile) {
     return (
       <>
-        {categoryStats}
-        <div className="materials-toolbar materials-toolbar--mobile">
-          <Input.Search
-            allowClear
-            placeholder="Tìm loại / mã / tên / serial"
-            className="materials-m-search"
-            defaultValue={filters.search || undefined}
-            onSearch={(v) => setFilters((f) => ({ ...f, search: v }))}
-          />
-          <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-            <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-              Lọc
-            </Button>
-          </Badge>
-        </div>
-
-        <FilterDrawer
-          open={filterOpen}
-          onClose={() => setFilterOpen(false)}
-          activeCount={activeFilterCount}
-          onClear={clearInventoryFilters}
-        >
-          <div className="materials-filter-field">
-            <label>Loại vật tư</label>
-            <Select
-              allowClear
-              placeholder="Lọc loại"
-              style={{ width: '100%' }}
-              value={filters.category_id}
-              onChange={(v) => setFilters((f) => ({ ...f, category_id: v }))}
-              options={categoryOptions}
-            />
-          </div>
-          <div className="materials-filter-field">
-            <label>Trạng thái</label>
-            <Select
-              allowClear
-              placeholder="Lọc trạng thái"
-              style={{ width: '100%' }}
-              value={lifecycleSelectValue(filters)}
-              onChange={(v) => applyLifecycleSelect(setFilters, v)}
-              options={lifecycleOptions}
-            />
-          </div>
-        </FilterDrawer>
-
+        {filterBar}
         {bulkBar}
         <InventoryCardList
           loading={loading}
@@ -259,65 +195,72 @@ const InventoryTab = ({
     )
   }
 
+  const canAddHere = canCreate && activeCategory && !activeCategory.uncategorized
+
   return (
-    <>
-      {categoryStats}
-      <div className="materials-toolbar">
-        <Select
-          allowClear
-          placeholder="Lọc loại"
-          style={{ width: 200 }}
-          value={filters.category_id}
-          onChange={(v) => setFilters((f) => ({ ...f, category_id: v }))}
-          options={categoryOptions}
-        />
-        <Select
-          allowClear
-          placeholder="Lọc trạng thái"
-          style={{ width: 200 }}
-          value={lifecycleSelectValue(filters)}
-          onChange={(v) => applyLifecycleSelect(setFilters, v)}
-          options={lifecycleOptions}
-        />
-        <Input.Search
-          allowClear
-          placeholder="Tìm loại / mã / tên / serial"
-          style={{ width: 260 }}
-          onSearch={(v) => setFilters((f) => ({ ...f, search: v }))}
-        />
-      </div>
-      {bulkBar}
-      <Table
-        className="materials-table"
-        rowKey="key"
-        loading={loading}
-        columns={columns}
-        dataSource={tableRows}
-        size="middle"
-        pagination={false}
-        sticky={{ offsetHeader: 64 }}
-        expandable={{
-          expandedRowKeys,
-          onExpandedRowsChange: setExpandedRowKeys,
-        }}
-        rowClassName={(record) =>
-          record.is_category ? 'materials-row-category' : ''
-        }
-        rowSelection={{
-          selectedRowKeys: selectedAssetKeys,
-          checkStrictly: true,
-          onChange: (keys) => {
-            setSelectedAssetKeys(keys.filter((k) => String(k).startsWith('asset-')))
-          },
-          getCheckboxProps: (record) => ({
-            disabled: Boolean(record.is_category),
-            style: record.is_category ? { display: 'none' } : undefined,
-          }),
-        }}
-        scroll={{ x: 1110 }}
-        locale={{ emptyText: 'Chưa có loại vật tư — hãy thêm «Máy Khoan», «Thang»…' }}
+    <div className="mat-inv">
+      <CategoryRail
+        categories={categories}
+        stats={stats}
+        activeId={activeCategoryId}
+        onSelect={selectCategory}
+        canCreate={canCreate}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        onAddCategory={onAddCategory}
+        onAddAsset={onAddAsset}
+        onEditCategory={onEditCategory}
+        onDeleteCategory={onDeleteCategory}
       />
-    </>
+      <section className="mat-inv-main">
+        <header className="mat-inv-head">
+          <div className="mat-inv-title">
+            <strong>{activeCategory ? activeCategory.name : 'Tất cả thiết bị'}</strong>
+            {activeCategory && (
+              <span className="mat-inv-sub">
+                {activeCategory.inStock} trong kho · {activeCategory.exported} đang mượn
+                {activeCategory.other ? ` · ${activeCategory.other} sửa / chờ thay` : ''}
+              </span>
+            )}
+          </div>
+          {canAddHere && (
+            <Button size="small" icon={<PlusOutlined />} onClick={() => onAddAsset(activeCategory.id)}>
+              Thêm thiết bị vào loại
+            </Button>
+          )}
+        </header>
+        {filterBar}
+        {bulkBar}
+        <Table
+          className="materials-table"
+          rowKey="key"
+          loading={loading}
+          columns={columns}
+          dataSource={assets}
+          size="middle"
+          pagination={assets.length > 100 ? { pageSize: 100, showSizeChanger: false } : false}
+          sticky={{ offsetHeader: 64 }}
+          rowClassName={(r) => (r.is_overdue ? 'materials-row-overdue' : '')}
+          rowSelection={{
+            selectedRowKeys: selectedAssetKeys,
+            onChange: (keys) => setSelectedAssetKeys(keys),
+          }}
+          scroll={{ x: 1150 }}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  railItems.length
+                    ? 'Không có thiết bị khớp bộ lọc'
+                    : 'Chưa có loại vật tư — hãy thêm «Máy Khoan», «Thang»…'
+                }
+              />
+            ),
+          }}
+        />
+      </section>
+    </div>
   )
 }
 

@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 import { Card, Form, Tabs, message } from 'antd'
 import {
   AlertOutlined,
-  AppstoreOutlined,
   ClockCircleOutlined,
   FolderOutlined,
   HistoryOutlined,
@@ -36,23 +35,26 @@ import {
 } from './utils/exportMaterials'
 import { groupHistoryTasks } from './utils/groupHistoryTasks'
 import { clampExpectedReturn } from './utils/expectedReturnRules'
-import { assetToReturnItem, movementToReturnItem, movementToTransferAsset } from './utils/returnItems'
-import { LIFECYCLE_GROUP_EXCEPTION, compareAssetsByActionPriority } from './constants'
+import { assetToReturnItem, isDueSoon, movementToReturnItem, movementToTransferAsset } from './utils/returnItems'
+import { LIFECYCLE_GROUP_EXCEPTION, compareAssetsByActionPriority, getCategoryColor } from './constants'
 import './materialsPage.css'
 
-/** Tab theo luồng nghiệp vụ: kho → đang cho mượn → phiếu đã lập. `overdue` là link cũ → Đang mượn + lọc quá hạn. */
+/**
+ * Tab theo việc hằng ngày của thủ kho: đang mượn (mặc định — ai giữ gì, cái nào cần thu về) → kho → phiếu đã lập.
+ * `overdue` là link cũ → Đang mượn + lọc quá hạn.
+ */
 const MATERIALS_TABS = new Set(['assets', 'loans', 'history'])
 
 const errorText = (err, fallback) => getApiErrorMessage(err, fallback)
 
-const LOAN_FILTERS = new Set(['all', 'attention', 'overdue'])
+const LOAN_FILTERS = new Set(['all', 'attention', 'overdue', 'due_soon'])
 
 const MaterialsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('materials')
   const [searchParams, setSearchParams] = useSearchParams()
   const rawTab = searchParams.get('tab')
   const [activeTab, setActiveTab] = useState(
-    rawTab === 'overdue' ? 'loans' : MATERIALS_TABS.has(rawTab) ? rawTab : 'assets',
+    rawTab === 'overdue' ? 'loans' : MATERIALS_TABS.has(rawTab) ? rawTab : 'loans',
   )
   // Tab Đang mượn: all | attention | overdue (link cũ ?tab=overdue → lọc quá hạn; Dashboard ?loan=attention)
   const [loanFilter, setLoanFilter] = useState(
@@ -66,7 +68,6 @@ const MaterialsPage = () => {
     loading,
     filters,
     setFilters,
-    applyCategoryStatFilter,
     loans,
     loansLoading,
     overdueLoans,
@@ -106,13 +107,22 @@ const MaterialsPage = () => {
 
   const tableRows = useMemo(
     () =>
-      treeData.map((cat) => ({
-        ...cat,
-        key: cat.key || cat.id,
-        children: [...(cat.children || [])]
-          .sort(compareAssetsByActionPriority)
-          .map((a) => ({ ...a, key: `asset-${a.id}`, is_category: false })),
-      })),
+      treeData.map((cat, index) => {
+        const color = getCategoryColor(cat.category_id ?? cat.id, index)?.ink
+        return {
+          ...cat,
+          key: cat.key || cat.id,
+          children: [...(cat.children || [])]
+            .sort(compareAssetsByActionPriority)
+            .map((a) => ({
+              ...a,
+              key: `asset-${a.id}`,
+              is_category: false,
+              category_name: cat.name,
+              category_color: color,
+            })),
+        }
+      }),
     [treeData],
   )
 
@@ -138,7 +148,7 @@ const MaterialsPage = () => {
     setActiveTab(key)
     if (key === 'history') ensureHistoryLoaded()
     const next = new URLSearchParams(searchParams)
-    if (key === 'assets') next.delete('tab')
+    if (key === 'loans') next.delete('tab')
     else next.set('tab', key)
     setSearchParams(next, { replace: true })
   }
@@ -546,6 +556,11 @@ const MaterialsPage = () => {
     setAssetModal({ open: true, categoryId: asset.category, editing: asset })
   }
 
+  const openAddCategory = () => {
+    categoryForm.resetFields()
+    setCategoryModal({ open: true, editing: null })
+  }
+
   const openEditCategory = (row) => {
     const cat = categories.find((c) => c.id === row.category_id)
     categoryForm.setFieldsValue({
@@ -620,7 +635,9 @@ const MaterialsPage = () => {
     activeTab === 'loans'
       ? loanFilter === 'all'
         ? 'loans'
-        : 'attention'
+        : loanFilter === 'due_soon'
+          ? null
+          : 'attention'
       : activeTab === 'assets'
         ? filters.lifecycle_status === 'in_stock'
           ? 'in_stock'
@@ -645,9 +662,28 @@ const MaterialsPage = () => {
     goTab('assets')
   }
 
+  // Cần thu hồi đứng đầu (việc phải làm); thẻ = 0 thì về màu trung tính, không gây chú ý
+  const attentionAny = stats?.attention?.any ?? 0
+  const exceptionCount = stats?.exception ?? 0
   const statItems = [
-    { key: 'total', label: 'Tổng thiết bị', value: stats?.total_active, tone: 'neutral', icon: <AppstoreOutlined /> },
-    { key: 'in_stock', label: 'Sẵn trong kho', value: stats?.in_stock, tone: 'success', icon: <InboxOutlined /> },
+    {
+      key: 'attention',
+      label: 'Cần thu hồi',
+      value: attentionAny,
+      tone: attentionAny ? 'danger' : 'neutral',
+      icon: <ClockCircleOutlined />,
+      hint: stats?.attention
+        ? attentionAny
+          ? [
+              stats.attention.overdue ? `${stats.attention.overdue} quá hạn` : null,
+              stats.attention.work_done ? `${stats.attention.work_done} việc đã xong` : null,
+              stats.attention.holder_inactive ? `${stats.attention.holder_inactive} người giữ đã nghỉ` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : 'Không có thiết bị cần thu về'
+        : undefined,
+    },
     {
       key: 'loans',
       label: 'Đang cho mượn',
@@ -657,20 +693,21 @@ const MaterialsPage = () => {
       hint: stats?.borrower_count ? `${stats.borrower_count} người đang giữ` : undefined,
     },
     {
-      key: 'attention',
-      label: 'Cần thu hồi',
-      value: stats?.attention?.any,
-      tone: 'danger',
-      icon: <ClockCircleOutlined />,
-      hint: stats?.attention
-        ? `${stats.attention.overdue} quá hạn · ${stats.attention.work_done} việc đã xong`
+      key: 'in_stock',
+      label: 'Sẵn trong kho',
+      value: stats?.in_stock,
+      suffix: stats?.total_active != null ? ` / ${stats.total_active}` : undefined,
+      tone: 'success',
+      icon: <InboxOutlined />,
+      hint: stats?.total_active
+        ? `${Math.round(((stats.in_stock || 0) / stats.total_active) * 100)}% thiết bị sẵn sàng xuất`
         : undefined,
     },
     {
       key: 'exception',
-      label: 'Cần xử lý',
-      value: stats?.exception,
-      tone: 'warning',
+      label: 'Hỏng cần xử lý',
+      value: exceptionCount,
+      tone: exceptionCount ? 'warning' : 'neutral',
       icon: <ToolOutlined />,
       hint: 'Đang sửa / chờ thay',
     },
@@ -686,12 +723,16 @@ const MaterialsPage = () => {
       ? overdueLoans
       : loanFilter === 'attention'
         ? loans.filter((m) => (m.attention || []).length)
-        : loans
+        : loanFilter === 'due_soon'
+          ? loans.filter((m) => isDueSoon(m))
+          : loans
+  const loanExportName = { all: ['VatTu_DangMuon', 'VẬT TƯ ĐANG CHO MƯỢN'], due_soon: ['VatTu_SapToiHan', 'VẬT TƯ SẮP TỚI HẠN TRẢ'] }[loanFilter]
+    || ['VatTu_CanThuHoi', 'VẬT TƯ CẦN THU HỒI']
   const exportItems =
     activeTab === 'loans'
       ? [
-          { key: 'excel', label: 'Excel — đang mượn', onClick: () => exportMovementsExcel(loansForExport, loanFilter === 'all' ? 'VatTu_DangMuon' : 'VatTu_CanThuHoi') },
-          { key: 'pdf', label: 'PDF — đang mượn', onClick: () => exportMovementsPdf(loansForExport, loanFilter === 'all' ? 'VẬT TƯ ĐANG CHO MƯỢN' : 'VẬT TƯ CẦN THU HỒI') },
+          { key: 'excel', label: 'Excel — đang mượn', onClick: () => exportMovementsExcel(loansForExport, loanExportName[0]) },
+          { key: 'pdf', label: 'PDF — đang mượn', onClick: () => exportMovementsPdf(loansForExport, loanExportName[1]) },
         ]
       : activeTab === 'history'
         ? [
@@ -719,42 +760,6 @@ const MaterialsPage = () => {
 
   const tabItems = [
     {
-      key: 'assets',
-      label: <TabLabel icon={<FolderOutlined />} label="Kho thiết bị" count={stats?.total_active} />,
-      children: (
-        <InventoryTab
-          filters={filters}
-          setFilters={setFilters}
-          categories={categories}
-          stats={stats}
-          loading={loading}
-          tableRows={tableRows}
-          selectedAssetKeys={selectedAssetKeys}
-          setSelectedAssetKeys={setSelectedAssetKeys}
-          selectedAssets={selectedAssets}
-          canCreate={canCreate}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          onBulkCheckout={openCheckout}
-          onBulkCheckin={(assets) => openCheckin(assets.map(assetToReturnItem))}
-          onDeleteAssets={handleDeleteAssets}
-          onEditAsset={openEditAsset}
-          onCategoryStatClick={applyCategoryStatFilter}
-          onAddAsset={openAddAsset}
-          onEditCategory={openEditCategory}
-          onDeleteCategory={handleDeleteCategory}
-          onOpenCheckout={(row) => openCheckout([row])}
-          onOpenCheckin={(row) => openCheckin([assetToReturnItem(row)])}
-          onOpenTransfer={openTransfer}
-          onOpenExtend={(row) => openExtend([assetToReturnItem(row)])}
-          onLifecycleAction={handleLifecycleAction}
-          onOpenAssetHistory={openAssetHistory}
-          onToggleLocationLock={handleToggleLocationLock}
-          onUpdateNotes={handleUpdateNotes}
-        />
-      ),
-    },
-    {
       key: 'loans',
       label: (
         <TabLabel
@@ -775,6 +780,42 @@ const MaterialsPage = () => {
           onExtend={(rows) => openExtend(rows.map(movementToReturnItem))}
           onTransfer={(row) => openTransfer(movementToTransferAsset(row))}
           onOpenSlip={openSlipModal}
+        />
+      ),
+    },
+    {
+      key: 'assets',
+      label: <TabLabel icon={<FolderOutlined />} label="Kho thiết bị" count={stats?.total_active} />,
+      children: (
+        <InventoryTab
+          filters={filters}
+          setFilters={setFilters}
+          categories={categories}
+          stats={stats}
+          loading={loading}
+          tableRows={tableRows}
+          selectedAssetKeys={selectedAssetKeys}
+          setSelectedAssetKeys={setSelectedAssetKeys}
+          selectedAssets={selectedAssets}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onBulkCheckout={openCheckout}
+          onBulkCheckin={(assets) => openCheckin(assets.map(assetToReturnItem))}
+          onDeleteAssets={handleDeleteAssets}
+          onEditAsset={openEditAsset}
+          onAddCategory={openAddCategory}
+          onAddAsset={openAddAsset}
+          onEditCategory={openEditCategory}
+          onDeleteCategory={handleDeleteCategory}
+          onOpenCheckout={(row) => openCheckout([row])}
+          onOpenCheckin={(row) => openCheckin([assetToReturnItem(row)])}
+          onOpenTransfer={openTransfer}
+          onOpenExtend={(row) => openExtend([assetToReturnItem(row)])}
+          onLifecycleAction={handleLifecycleAction}
+          onOpenAssetHistory={openAssetHistory}
+          onToggleLocationLock={handleToggleLocationLock}
+          onUpdateNotes={handleUpdateNotes}
         />
       ),
     },
@@ -812,10 +853,7 @@ const MaterialsPage = () => {
           if (!loans.length) message.info('Hiện không có thiết bị nào đang cho mượn')
         }}
         onAddAsset={() => openAddAsset(null)}
-        onAddCategory={() => {
-          categoryForm.resetFields()
-          setCategoryModal({ open: true, editing: null })
-        }}
+        onAddCategory={openAddCategory}
         onRefresh={refreshAll}
         exportItems={exportItems}
       />

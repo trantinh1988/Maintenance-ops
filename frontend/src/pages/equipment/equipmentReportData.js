@@ -8,24 +8,76 @@ export const EQUIPMENT_STATUS_LABELS = {
   warranty: 'Còn bảo hành',
 }
 
+/** Tông màu trạng thái thiết bị (StatusTag) — đỏ = lỗi, cam = đang bảo trì, xám = ngừng. */
+export const EQUIPMENT_STATUS_TONE = {
+  active: 'success',
+  error: 'danger',
+  maintenance: 'warning',
+  warranty: 'info',
+  inactive: 'neutral',
+}
+
+export const EQUIPMENT_STATUS_OPTIONS = Object.entries(EQUIPMENT_STATUS_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}))
+
 export const getEquipmentStatusLabel = (status) =>
   EQUIPMENT_STATUS_LABELS[status] || status || '—'
 
-/** Cột xuất — khớp bảng danh sách + danh mục / ghi chú (Excel). */
+export const getEquipmentStatusTone = (status) => EQUIPMENT_STATUS_TONE[status] || 'neutral'
+
+/** Thông số gọn: "100x100mm · Ø 50mm" (trống = ''). */
+export const equipmentSpecText = (item) =>
+  [item?.size ? String(item.size).trim() : '', item?.diameter ? `Ø ${String(item.diameter).trim()}` : '']
+    .filter(Boolean)
+    .join(' · ')
+
+/**
+ * Chỉ mục công trình → { zoneName, categoryName } từ cây Danh mục → Khu vực → Công trình.
+ * Tính một lần cho cả trang (bảng, mobile, chi tiết, xuất báo cáo).
+ */
+export const buildBuildingIndex = (tree = []) => {
+  const index = new Map()
+  const walk = (nodes, categoryName, zoneName) => {
+    ;(nodes || []).forEach((node) => {
+      if (!node) return
+      if (node.building_type === 'building') {
+        index.set(String(node.id), {
+          id: node.id,
+          name: node.name,
+          zoneName: zoneName || null,
+          categoryName: categoryName || null,
+        })
+        return
+      }
+      const nextCategory = node.building_type === 'category' ? node.name : categoryName
+      const nextZone = node.building_type === 'zone' ? node.name : zoneName
+      walk(node.children, nextCategory, nextZone)
+    })
+  }
+  walk(tree, null, null)
+  return index
+}
+
+/**
+ * Cột xuất. Excel = bảng phẳng đủ cột (lọc / sắp xếp được);
+ * In / PDF = gom theo công trình (dòng tiêu đề nhóm), nên bỏ cột Khu vực / Công trình.
+ */
 export const EQUIPMENT_EXPORT_COLUMNS = [
-  { key: 'stt', label: 'STT', width: 5, align: 'center', print: true, excel: true },
-  { key: 'categoryName', label: 'Danh mục', width: 14, align: 'left', print: true, excel: true },
-  { key: 'zoneName', label: 'Khu vực', width: 14, align: 'left', print: true, excel: true },
-  { key: 'building_name', label: 'Công trình', width: 18, align: 'left', print: true, excel: true },
-  { key: 'system_type_name', label: 'Hệ thống', width: 14, align: 'left', print: true, excel: true },
-  { key: 'name', label: 'Tên thiết bị', width: 22, align: 'left', print: true, excel: true },
-  { key: 'model', label: 'Model', width: 14, align: 'left', print: true, excel: true },
-  { key: 'serial_number', label: 'Serial', width: 14, align: 'left', print: false, excel: true },
-  { key: 'quantity', label: 'Số lượng', width: 8, align: 'center', print: true, excel: true },
-  { key: 'size', label: 'Kích thước', width: 12, align: 'left', print: true, excel: true },
-  { key: 'diameter', label: 'Đường kính', width: 10, align: 'left', print: true, excel: true },
-  { key: 'statusLabel', label: 'Tình trạng', width: 12, align: 'center', print: true, excel: true },
-  { key: 'notes', label: 'Ghi chú', width: 24, align: 'left', print: false, excel: true },
+  { key: 'stt', label: 'STT', width: 6, align: 'center', print: true, excel: true },
+  { key: 'zoneName', label: 'Khu vực', width: 16, align: 'left', print: false, excel: true },
+  { key: 'building_name', label: 'Công trình', width: 28, align: 'left', print: false, excel: true },
+  { key: 'system_type_name', label: 'Hệ thống', width: 16, align: 'left', print: true, excel: true, printWidth: '14%' },
+  { key: 'name', label: 'Tên thiết bị', width: 30, align: 'left', print: true, excel: true, printWidth: '26%' },
+  { key: 'model', label: 'Model', width: 18, align: 'left', print: true, excel: true, printWidth: '14%' },
+  { key: 'serial_number', label: 'Serial', width: 16, align: 'left', print: true, excel: true, printWidth: '11%' },
+  { key: 'quantity', label: 'SL', width: 7, align: 'center', print: true, excel: true, printWidth: '5%' },
+  { key: 'size', label: 'Kích thước', width: 12, align: 'left', print: false, excel: true },
+  { key: 'diameter', label: 'Đường kính', width: 11, align: 'left', print: false, excel: true },
+  { key: 'spec', label: 'Thông số', width: 16, align: 'left', print: true, excel: false, printWidth: '11%' },
+  { key: 'statusLabel', label: 'Tình trạng', width: 13, align: 'center', print: true, excel: true, printWidth: '9%' },
+  { key: 'notes', label: 'Ghi chú', width: 30, align: 'left', print: false, excel: true },
 ]
 
 const collator = new Intl.Collator('vi', { sensitivity: 'base', numeric: true })
@@ -37,7 +89,7 @@ const text = (value) => {
 
 /**
  * Chuẩn hóa + sắp xếp danh sách thiết bị để xuất báo cáo.
- * Thứ tự: Danh mục → Khu vực → Công trình → Hệ thống → Tên.
+ * Thứ tự: Khu vực → Công trình → Hệ thống → Tên (khớp nhóm theo công trình khi in).
  */
 export const normalizeEquipmentRows = (items, resolveZoneCategory) => {
   const rows = (items || []).map((item, index) => {
@@ -61,6 +113,8 @@ export const normalizeEquipmentRows = (items, resolveZoneCategory) => {
       quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1,
       size: text(item.size) || '—',
       diameter: text(item.diameter) || '—',
+      spec: equipmentSpecText(item) || '—',
+      buildingKey: String(buildingId ?? item.building_name ?? ''),
       status: item.status || '',
       statusLabel: getEquipmentStatusLabel(item.status),
       notes: text(item.notes) || '—',
@@ -68,7 +122,7 @@ export const normalizeEquipmentRows = (items, resolveZoneCategory) => {
   })
 
   rows.sort((a, b) => {
-    const keys = ['categoryName', 'zoneName', 'building_name', 'system_type_name', 'name', 'model']
+    const keys = ['zoneName', 'building_name', 'system_type_name', 'name', 'model']
     for (const key of keys) {
       const cmp = collator.compare(a[key] || '', b[key] || '')
       if (cmp !== 0) return cmp
@@ -124,21 +178,45 @@ export const buildEquipmentSummary = (rows = []) => {
     bySystem: groupBy(rows, (r) => r.system_type_name),
     byZone: groupBy(rows, (r) => r.zoneName),
     byCategory: groupBy(rows, (r) => r.categoryName),
+    byBuilding: groupRowsByBuilding(rows).map((g) => ({
+      name: g.name,
+      zoneName: g.zoneName,
+      count: g.rows.length,
+      quantity: g.quantity,
+      attention: g.rows.filter((r) => r.status === 'error' || r.status === 'maintenance').length,
+    })),
     generatedAt: dayjs(),
   }
 }
 
 export const buildEquipmentKpis = (summary) => {
-  const active = summary.byStatus.find((s) => s.status === 'active')
-  const error = summary.byStatus.find((s) => s.status === 'error')
-  const inactive = summary.byStatus.find((s) => s.status === 'inactive')
+  const count = (status) => summary.byStatus.find((s) => s.status === status)?.count || 0
+  const vn = (n) => Number(n || 0).toLocaleString('vi-VN')
   return [
-    { label: 'Số dòng', value: String(summary.totalRows) },
-    { label: 'Tổng số lượng', value: String(summary.totalQuantity) },
-    { label: 'Hoạt động', value: String(active?.count || 0) },
-    { label: 'Lỗi', value: String(error?.count || 0) },
-    { label: 'Ngừng', value: String(inactive?.count || 0) },
+    { label: 'Tổng số lượng', value: vn(summary.totalQuantity) },
+    { label: 'Dòng khai báo', value: vn(summary.totalRows) },
+    { label: 'Công trình', value: vn(summary.byBuilding.length) },
+    { label: 'Hệ thống', value: vn(summary.bySystem.length) },
+    { label: 'Lỗi / bảo trì', value: vn(count('error') + count('maintenance')) },
   ]
+}
+
+/** Gom dòng (đã sắp) theo công trình, giữ thứ tự xuất hiện — dùng cho bản in. */
+export const groupRowsByBuilding = (rows = []) => {
+  const groups = []
+  const byKey = new Map()
+  rows.forEach((row) => {
+    const key = row.buildingKey || row.building_name
+    let group = byKey.get(key)
+    if (!group) {
+      group = { key, name: row.building_name, zoneName: row.zoneName, rows: [], quantity: 0 }
+      byKey.set(key, group)
+      groups.push(group)
+    }
+    group.rows.push(row)
+    group.quantity += row.quantity || 0
+  })
+  return groups
 }
 
 /**

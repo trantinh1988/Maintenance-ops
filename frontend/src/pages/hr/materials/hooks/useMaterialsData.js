@@ -95,32 +95,6 @@ export default function useMaterialsData() {
     }
   }, [filters])
 
-  /**
-   * Bấm thẻ loại thiết bị. stockScope: 'all' | 'in_stock' | 'exported'.
-   * Bấm lại cùng phạm vi đang chọn → bỏ lọc.
-   */
-  const applyCategoryStatFilter = useCallback((categoryId, stockScope = 'all') => {
-    setFilters((f) => {
-      const sameCategory = f.category_id === categoryId
-      const currentScope = f.lifecycle_group === 'exported'
-        ? 'exported'
-        : f.lifecycle_status === 'in_stock'
-          ? 'in_stock'
-          : !f.lifecycle_status && !f.lifecycle_group
-            ? 'all'
-            : null
-      if (sameCategory && currentScope === stockScope) {
-        return { ...f, category_id: undefined, lifecycle_status: undefined, lifecycle_group: undefined }
-      }
-      return {
-        ...f,
-        category_id: categoryId,
-        lifecycle_status: stockScope === 'in_stock' ? 'in_stock' : undefined,
-        lifecycle_group: stockScope === 'exported' ? 'exported' : undefined,
-      }
-    })
-  }, [])
-
   const loadCategories = useCallback(async () => {
     try {
       const res = await api.get('/equipment-asset-categories/', { params: { status: 'active' } })
@@ -239,7 +213,6 @@ export default function useMaterialsData() {
     loading,
     filters,
     setFilters,
-    applyCategoryStatFilter,
     loans,
     loansLoading,
     overdueLoans,

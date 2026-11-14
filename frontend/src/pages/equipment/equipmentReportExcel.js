@@ -1,5 +1,6 @@
 import dayjs from 'dayjs'
 import { COMPANY_NAME, companyContactLine } from '../assignments/exportReportUtils'
+import { downloadXlsxWorkbook } from '../../utils/xlsxDownload'
 import {
   EQUIPMENT_EXPORT_COLUMNS,
   buildEquipmentReportPayload,
@@ -65,6 +66,8 @@ const statusFill = (status) => {
   return null
 }
 
+const SUM_FILL = 'FFE8F0FE'
+
 const buildListSheetData = (payload) => {
   const colCount = EXCEL_COLUMNS.length
   const metaLines = [
@@ -79,7 +82,9 @@ const buildListSheetData = (payload) => {
   const dataRows = payload.rows.map((row, rowIndex) => {
     const fill = statusFill(row.status)
     return EXCEL_COLUMNS.map((col) => {
-      const value = row[col.key]
+      const raw = row[col.key]
+      // Ô trống thật (không ghi "—") để lọc / sắp xếp trong Excel dễ hơn
+      const value = raw === '—' ? '' : raw
       return dataCell(value, rowIndex, {
         align: col.align || 'left',
         fill: col.key === 'statusLabel' && fill ? fill : undefined,
@@ -89,34 +94,31 @@ const buildListSheetData = (payload) => {
   })
 
   const qtyIndex = EXCEL_COLUMNS.findIndex((c) => c.key === 'quantity')
+  const n = payload.rows.length
   const sumRow = EXCEL_COLUMNS.map((col, i) => {
-    if (i === 0) {
-      return dataCell(`Tổng cộng (${payload.rows.length} dòng)`, payload.rows.length, {
-        bold: true,
-        fill: 'FFE8F0FE',
-      })
-    }
+    if (i === 0) return dataCell(`Tổng cộng (${n} dòng)`, n, { bold: true, fill: SUM_FILL })
     if (i === qtyIndex) {
-      return dataCell(payload.summary.totalQuantity, payload.rows.length, {
-        align: 'center',
-        bold: true,
-        fill: 'FFE8F0FE',
-      })
+      return dataCell(payload.summary.totalQuantity, n, { align: 'center', bold: true, fill: SUM_FILL })
     }
-    return dataCell('', payload.rows.length, { fill: 'FFE8F0FE' })
+    return dataCell('', n, { fill: SUM_FILL })
   })
 
   const sheetData = [...metaLines, headerRow, ...dataRows, sumRow]
   const metaRowCount = metaLines.length
-  const merges = Array.from({ length: metaRowCount - 1 }, (_, r) => ({
-    s: { r, c: 0 },
-    e: { r, c: colCount - 1 },
-  }))
+  const merges = [
+    ...Array.from({ length: metaRowCount - 1 }, (_, r) => ({ s: { r, c: 0 }, e: { r, c: colCount - 1 } })),
+    // "Tổng cộng" chiếm các cột trước SL
+    ...(qtyIndex > 1
+      ? [{ s: { r: sheetData.length - 1, c: 0 }, e: { r: sheetData.length - 1, c: qtyIndex - 1 } }]
+      : []),
+  ]
 
   return {
     sheetData,
     merges,
-    metaRowCount,
+    headerRow: metaRowCount,
+    lastDataRow: metaRowCount + n,
+    colCount,
     cols: EXCEL_COLUMNS.map((c) => ({ wch: c.width })),
     rows: [
       { hpt: 22 },
@@ -129,28 +131,61 @@ const buildListSheetData = (payload) => {
   }
 }
 
-const buildAggSheet = (title, groups) => {
+/** Một sheet "Tổng hợp": 3 bảng xếp chồng — tình trạng, hệ thống, công trình. */
+const buildSummarySheet = (payload) => {
+  const { summary } = payload
+  const COLS = 5
   const data = [
-    [metaCell(title, { bold: true, sz: 12, color: 'FF1F4E79' })],
+    [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
+    [metaCell('TỔNG HỢP THIẾT BỊ', { bold: true, sz: 12 })],
+    ...payload.metaItems.map((item) => [metaCell(`${item.label}: ${item.value}`)]),
     [],
-    [headerCell('Nhóm'), headerCell('Số dòng'), headerCell('Số lượng')],
-    ...(groups || []).map((g, i) => [
-      dataCell(g.name || g.label || '—', i),
-      dataCell(g.count, i, { align: 'center' }),
-      dataCell(g.quantity, i, { align: 'center' }),
-    ]),
   ]
-  const totalCount = (groups || []).reduce((s, g) => s + (g.count || 0), 0)
-  const totalQty = (groups || []).reduce((s, g) => s + (g.quantity || 0), 0)
-  data.push([
-    dataCell('Tổng', groups?.length || 0, { bold: true, fill: 'FFE8F0FE' }),
-    dataCell(totalCount, groups?.length || 0, { align: 'center', bold: true, fill: 'FFE8F0FE' }),
-    dataCell(totalQty, groups?.length || 0, { align: 'center', bold: true, fill: 'FFE8F0FE' }),
-  ])
-  return {
-    data,
-    cols: [{ wch: 28 }, { wch: 12 }, { wch: 12 }],
+  const merges = Array.from({ length: data.length - 1 }, (_, r) => ({ s: { r, c: 0 }, e: { r, c: COLS - 1 } }))
+
+  const table = (title, headers, rows, totals) => {
+    merges.push({ s: { r: data.length, c: 0 }, e: { r: data.length, c: COLS - 1 } })
+    data.push([metaCell(title, { bold: true, sz: 12, color: 'FF1F4E79' })])
+    data.push(headers.map(headerCell))
+    rows.forEach((cells, i) => {
+      data.push(cells.map((v, c) => dataCell(v, i, { align: c === 0 || (c === 1 && headers.length > 4) ? 'left' : 'center' })))
+    })
+    if (totals) {
+      data.push(totals.map((v, c) => dataCell(v, rows.length, { bold: true, fill: SUM_FILL, align: c === 0 ? 'left' : 'center' })))
+    }
+    data.push([])
   }
+
+  const pct = (q) => (summary.totalQuantity ? `${Math.round((q / summary.totalQuantity) * 1000) / 10}%` : '')
+
+  table(
+    'Theo tình trạng',
+    ['Tình trạng', 'Số dòng', 'Số lượng', 'Tỉ lệ SL'],
+    summary.byStatus.map((s) => [s.label, s.count, s.quantity, pct(s.quantity)]),
+    ['Tổng', summary.totalRows, summary.totalQuantity, '100%'],
+  )
+  table(
+    'Theo hệ thống',
+    ['Hệ thống', 'Số dòng', 'Số lượng', 'Tỉ lệ SL'],
+    [...summary.bySystem]
+      .sort((a, b) => b.quantity - a.quantity)
+      .map((g) => [g.name, g.count, g.quantity, pct(g.quantity)]),
+    ['Tổng', summary.totalRows, summary.totalQuantity, '100%'],
+  )
+  table(
+    'Theo công trình',
+    ['Công trình', 'Khu vực', 'Số dòng', 'Số lượng', 'Lỗi / bảo trì'],
+    summary.byBuilding.map((g) => [g.name, g.zoneName, g.count, g.quantity, g.attention || '']),
+    [
+      `Tổng (${summary.byBuilding.length} công trình)`,
+      '',
+      summary.totalRows,
+      summary.totalQuantity,
+      summary.byBuilding.reduce((s, g) => s + (g.attention || 0), 0) || '',
+    ],
+  )
+
+  return { data, merges, cols: [{ wch: 34 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 14 }] }
 }
 
 /** Sheet "Tổng hợp công trình": công trình × hệ thống (số lượng / "Thiếu"). */
@@ -236,30 +271,27 @@ export const exportEquipmentExcel = async ({
     XLSX.utils.book_append_sheet(wb, wsCov, 'Tổng hợp công trình')
   }
 
-  const list = buildListSheetData(payload)
-  const wsList = XLSX.utils.aoa_to_sheet(list.sheetData)
-  wsList['!merges'] = list.merges
-  wsList['!cols'] = list.cols
-  wsList['!rows'] = list.rows
-  XLSX.utils.book_append_sheet(wb, wsList, 'Danh sách')
+  if (payload.rows.length) {
+    const list = buildListSheetData(payload)
+    const wsList = XLSX.utils.aoa_to_sheet(list.sheetData)
+    wsList['!merges'] = list.merges
+    wsList['!cols'] = list.cols
+    wsList['!rows'] = list.rows
+    // Bộ lọc trên hàng tiêu đề
+    wsList['!autofilter'] = {
+      ref: XLSX.utils.encode_range({ s: { r: list.headerRow, c: 0 }, e: { r: list.lastDataRow, c: list.colCount - 1 } }),
+    }
+    XLSX.utils.book_append_sheet(wb, wsList, 'Danh sách')
 
-  const statusSheet = buildAggSheet('Tổng hợp theo tình trạng', payload.summary.byStatus)
-  const wsStatus = XLSX.utils.aoa_to_sheet(statusSheet.data)
-  wsStatus['!cols'] = statusSheet.cols
-  XLSX.utils.book_append_sheet(wb, wsStatus, 'Theo tình trạng')
-
-  const systemSheet = buildAggSheet('Tổng hợp theo hệ thống', payload.summary.bySystem)
-  const wsSystem = XLSX.utils.aoa_to_sheet(systemSheet.data)
-  wsSystem['!cols'] = systemSheet.cols
-  XLSX.utils.book_append_sheet(wb, wsSystem, 'Theo hệ thống')
-
-  const zoneSheet = buildAggSheet('Tổng hợp theo khu vực', payload.summary.byZone)
-  const wsZone = XLSX.utils.aoa_to_sheet(zoneSheet.data)
-  wsZone['!cols'] = zoneSheet.cols
-  XLSX.utils.book_append_sheet(wb, wsZone, 'Theo khu vực')
+    const sum = buildSummarySheet(payload)
+    const wsSum = XLSX.utils.aoa_to_sheet(sum.data)
+    wsSum['!merges'] = sum.merges
+    wsSum['!cols'] = sum.cols
+    XLSX.utils.book_append_sheet(wb, wsSum, 'Tổng hợp')
+  }
 
   const filename = `${coverage ? 'ThietBiTheoCongTrinh' : 'DanhSachThietBi'}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`
-  XLSX.writeFile(wb, filename)
+  await downloadXlsxWorkbook(XLSX, wb, filename)
 
   return {
     ok: true,

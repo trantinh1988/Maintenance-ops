@@ -9,6 +9,7 @@ import {
 import {
   EQUIPMENT_EXPORT_COLUMNS,
   buildEquipmentReportPayload,
+  groupRowsByBuilding,
 } from './equipmentReportData'
 
 const PRINT_COLUMNS = EQUIPMENT_EXPORT_COLUMNS.filter((c) => c.print)
@@ -19,6 +20,11 @@ const LOGO_LAYOUT_CSS = `
   .header .logo { max-width: 75px; max-height: 40px; object-fit: contain; display: block; }
   .header .header-info { flex: 1; text-align: left; }
   .header .header-content { text-align: center; }
+  table.eq-main tr.eq-grp td { background: #f0f0f0; font-weight: 700; font-size: 10px; }
+  table.eq-main tr.eq-grp td span { font-weight: 400; }
+  table.eq-main tr.eq-grp { break-inside: avoid; page-break-after: avoid; }
+  ${PRINT_COLUMNS.map((c, i) => (c.printWidth ? `table.eq-main th:nth-child(${i + 1}) { width: ${c.printWidth}; }` : '')).join(' ')}
+  table.eq-main th:nth-child(1) { width: 5%; }
 `
 
 const cellClass = (col) => {
@@ -26,64 +32,68 @@ const cellClass = (col) => {
   return ''
 }
 
+/** Thân bảng chính: mỗi công trình một dòng tiêu đề nhóm, STT chạy liên tục. */
 const buildTableRowsHtml = (rows) => {
-  const body = rows
-    .map((row) => {
-      const cells = PRINT_COLUMNS.map((col) => {
-        const raw = row[col.key]
-        const value = raw == null || raw === '' ? '—' : raw
-        return `<td class="${cellClass(col)}">${escapeHtml(value)}</td>`
-      }).join('')
-      return `<tr>${cells}</tr>`
+  const colCount = PRINT_COLUMNS.length
+  const vn = (n) => Number(n || 0).toLocaleString('vi-VN')
+  const body = groupRowsByBuilding(rows)
+    .map((group) => {
+      const head = `<tr class="eq-grp"><td colspan="${colCount}">${escapeHtml(group.name)}
+        <span> — ${escapeHtml(group.zoneName || '—')} · ${group.rows.length} dòng · SL ${vn(group.quantity)}</span></td></tr>`
+      const lines = group.rows
+        .map((row) => {
+          const cells = PRINT_COLUMNS.map((col) => {
+            const raw = row[col.key]
+            const value = raw == null || raw === '' ? '—' : raw
+            const text = col.key === 'name' ? `<strong>${escapeHtml(value)}</strong>` : escapeHtml(value)
+            return `<td class="${cellClass(col)}">${text}</td>`
+          }).join('')
+          return `<tr>${cells}</tr>`
+        })
+        .join('')
+      return head + lines
     })
     .join('')
 
   const totalQty = rows.reduce((sum, r) => sum + (r.quantity || 0), 0)
   const qtyIndex = PRINT_COLUMNS.findIndex((c) => c.key === 'quantity')
-  const beforeQty = Math.max(qtyIndex, 0)
-  const afterQty = PRINT_COLUMNS.length - beforeQty - 1
+  const beforeQty = Math.max(qtyIndex, 1)
+  const afterQty = colCount - beforeQty - 1
 
   const sumRow = `<tr style="font-weight:700">
-    <td class="num" colspan="${beforeQty}">Tổng cộng (${rows.length} dòng)</td>
-    <td class="num">${totalQty}</td>
+    <td colspan="${beforeQty}">Tổng cộng (${rows.length} dòng)</td>
+    <td class="num">${vn(totalQty)}</td>
     ${afterQty > 0 ? `<td colspan="${afterQty}"></td>` : ''}
   </tr>`
 
   return `${body}${sumRow}`
 }
 
+const summaryTable = (title, headers, rowsHtml) => `
+    <div class="section-title">${escapeHtml(title)}</div>
+    <table class="data-table" style="table-layout:auto;width:auto;min-width:420px">
+      <thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+      <tbody>${rowsHtml || `<tr><td colspan="${headers.length}" class="num">Không có dữ liệu</td></tr>`}</tbody>
+    </table>`
+
 const buildSummaryExtraHtml = (summary) => {
+  const pct = (q) => (summary.totalQuantity ? `${Math.round((q / summary.totalQuantity) * 1000) / 10}%` : '—')
   const statusRows = (summary.byStatus || [])
-    .map(
-      (s) =>
-        `<tr><td>${escapeHtml(s.label)}</td><td class="num">${s.count}</td><td class="num">${s.quantity}</td></tr>`,
-    )
+    .map((s) => `<tr><td>${escapeHtml(s.label)}</td><td class="num">${s.count}</td><td class="num">${s.quantity}</td><td class="num">${pct(s.quantity)}</td></tr>`)
     .join('')
 
-  const systemRows = (summary.bySystem || [])
+  const systems = [...(summary.bySystem || [])].sort((a, b) => b.quantity - a.quantity)
+  const systemRows = systems
     .slice(0, 20)
-    .map(
-      (s) =>
-        `<tr><td>${escapeHtml(s.name)}</td><td class="num">${s.count}</td><td class="num">${s.quantity}</td></tr>`,
-    )
+    .map((s) => `<tr><td>${escapeHtml(s.name)}</td><td class="num">${s.count}</td><td class="num">${s.quantity}</td><td class="num">${pct(s.quantity)}</td></tr>`)
     .join('')
-
-  const moreSystems =
-    (summary.bySystem || []).length > 20
-      ? `<div class="footnote">… và ${(summary.bySystem || []).length - 20} hệ thống khác (xem file Excel để đủ).</div>`
-      : ''
+  const moreSystems = systems.length > 20
+    ? `<div class="footnote">… và ${systems.length - 20} hệ thống khác (xem file Excel để đủ).</div>`
+    : ''
 
   return `
-    <div class="section-title">Tổng hợp theo tình trạng</div>
-    <table class="data-table" style="table-layout:auto;width:auto;min-width:360px">
-      <thead><tr><th>Tình trạng</th><th>Số dòng</th><th>Số lượng</th></tr></thead>
-      <tbody>${statusRows || '<tr><td colspan="3" class="num">Không có dữ liệu</td></tr>'}</tbody>
-    </table>
-    <div class="section-title">Tổng hợp theo hệ thống</div>
-    <table class="data-table" style="table-layout:auto;width:auto;min-width:420px">
-      <thead><tr><th>Hệ thống</th><th>Số dòng</th><th>Số lượng</th></tr></thead>
-      <tbody>${systemRows || '<tr><td colspan="3" class="num">Không có dữ liệu</td></tr>'}</tbody>
-    </table>
+    ${summaryTable('Tổng hợp theo tình trạng', ['Tình trạng', 'Số dòng', 'Số lượng', 'Tỉ lệ SL'], statusRows)}
+    ${summaryTable('Tổng hợp theo hệ thống', ['Hệ thống', 'Số dòng', 'Số lượng', 'Tỉ lệ SL'], systemRows)}
     ${moreSystems}
   `
 }
@@ -156,6 +166,7 @@ export const openEquipmentReportPrint = async ({
     introHtml: buildCoverageHtml(coverage),
     metaItems: payload.metaItems,
     kpis: payload.kpis,
+    tableTitle: 'Chi tiết theo công trình',
     tableHeaders: PRINT_COLUMNS.map((c) => c.label),
     tableRowsHtml: buildTableRowsHtml(payload.rows),
     extraHtml: buildSummaryExtraHtml(payload.summary),
@@ -164,7 +175,10 @@ export const openEquipmentReportPrint = async ({
         ? 'Gợi ý: trong hộp thoại in, chọn máy in “Microsoft Print to PDF” / “Save as PDF” để lưu file PDF.'
         : 'Tài liệu in từ hệ thống Maintenance Ops.',
     landscape: true,
-  }).replace('<style>', `<style>${LOGO_LAYOUT_CSS}`)
+  })
+    .replace('<style>', `<style>${LOGO_LAYOUT_CSS}`)
+    // Bảng chính (không có style riêng) → class eq-main để đặt độ rộng cột / dòng nhóm
+    .replace('<table class="data-table">', '<table class="data-table eq-main">')
 
   const printWindow = openPrintHtml(html)
   if (!printWindow) {

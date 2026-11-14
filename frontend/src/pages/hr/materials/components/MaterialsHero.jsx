@@ -12,15 +12,18 @@ import { ExportMenu, PageToolbar, ReloadButton } from '../../../../components/ui
 
 /**
  * Thanh công cụ trang Vật tư (tiêu đề trang đã hiện ở header).
- * Trái: hai việc hằng ngày của thủ kho — Xuất kho, Nhận trả — rồi Thêm thiết bị / loại.
- * Phải: Làm mới, Xuất (theo tab đang mở).
+ * Trái: chỉ hai việc hằng ngày của thủ kho — Xuất kho, Nhận trả.
+ * Phải: Danh mục (thêm thiết bị / loại — ít dùng), Làm mới, Xuất (theo tab đang mở).
  * exportItems: [{ key, label, onClick }]
  */
 const MaterialsHero = ({ canCreate, canEdit, onCheckout, onCheckin, onAddAsset, onAddCategory, onRefresh, exportItems }) => {
   const isMobile = useIsMobile()
 
   const addMenu = {
-    items: [{ key: 'category', icon: <AppstoreAddOutlined />, label: 'Thêm loại vật tư', onClick: onAddCategory }],
+    items: [
+      { key: 'asset', icon: <PlusOutlined />, label: 'Thêm thiết bị', onClick: onAddAsset },
+      { key: 'category', icon: <AppstoreAddOutlined />, label: 'Thêm loại vật tư', onClick: onAddCategory },
+    ],
   }
 
   if (isMobile) {
@@ -62,26 +65,26 @@ const MaterialsHero = ({ canCreate, canEdit, onCheckout, onCheckin, onAddAsset, 
   return (
     <PageToolbar
       left={
-        <>
-          {canEdit && (
-            <>
-              <Button type="primary" icon={<ExportOutlined />} onClick={onCheckout}>
-                Xuất kho
-              </Button>
-              <Button icon={<ImportOutlined />} onClick={onCheckin}>
-                Nhận trả
-              </Button>
-            </>
-          )}
-          {canCreate && (
-            <Dropdown.Button menu={addMenu} icon={<DownOutlined />} onClick={onAddAsset}>
-              <PlusOutlined /> Thêm thiết bị
-            </Dropdown.Button>
-          )}
-        </>
+        canEdit && (
+          <>
+            <Button type="primary" icon={<ExportOutlined />} onClick={onCheckout}>
+              Xuất kho
+            </Button>
+            <Button icon={<ImportOutlined />} onClick={onCheckin}>
+              Nhận trả
+            </Button>
+          </>
+        )
       }
       right={
         <>
+          {canCreate && (
+            <Dropdown menu={addMenu} trigger={['click']} placement="bottomRight">
+              <Button icon={<PlusOutlined />}>
+                Danh mục <DownOutlined />
+              </Button>
+            </Dropdown>
+          )}
           <ReloadButton onClick={() => onRefresh?.()} />
           <ExportMenu items={exportItems} />
         </>

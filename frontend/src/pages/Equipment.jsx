@@ -1,32 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Card,
   Button,
-  Space,
   Tag,
   Drawer,
   Form,
   Input,
-  Select,
-  InputNumber,
   message,
-  Row,
-  Col,
   Tooltip,
   Popconfirm,
   Empty,
   Tabs,
   Table,
   Pagination,
+  Space,
 } from 'antd'
 import {
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
   ToolOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
   WarningOutlined,
   AppstoreOutlined,
   ApartmentOutlined,
@@ -35,12 +29,19 @@ import {
   SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
-import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
+import { getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
 import { BulkBar, ExportMenu, ReloadButton, RowActions, StatCards, StatusTag, TabLabel } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import { useAuthStore } from '../store/authStore'
 import { hasPermission } from '../utils/permissions'
-import { buildCoverageTable, getEquipmentStatusLabel } from './equipment/equipmentReportData'
+import {
+  EQUIPMENT_STATUS_OPTIONS,
+  buildBuildingIndex,
+  buildCoverageTable,
+  equipmentSpecText,
+  getEquipmentStatusLabel,
+  getEquipmentStatusTone,
+} from './equipment/equipmentReportData'
 import { openEquipmentReportPrint } from './equipment/equipmentReportHtml'
 import { exportEquipmentExcel } from './equipment/equipmentReportExcel'
 import { buildStatsStripItems } from './equipment/equipmentFilterHelpers'
@@ -48,6 +49,7 @@ import {
   EquipmentStatsStrip,
   EquipmentDetailModal,
 } from './equipment/components'
+import EquipmentFormDrawer from './equipment/components/EquipmentFormDrawer'
 import useIsMobile from '../hooks/useIsMobile'
 import FilterBar from '../components/filters/FilterBar'
 import { buildZoneTreeData, placeValue } from '../components/filters/filterBarModel'
@@ -81,11 +83,7 @@ const Equipment = () => {
   const [activeTab, setActiveTab] = useState('category')
   const [systemTypeModalVisible, setSystemTypeModalVisible] = useState(false)
   const [editingSystemType, setEditingSystemType] = useState(null)
-  const [selectedZoneInModal, setSelectedZoneInModal] = useState(null)
-  const [selectedCategoryInModal, setSelectedCategoryInModal] = useState(null)
-  const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
-  const [buildingSystemTypes, setBuildingSystemTypes] = useState([])
-  const [maintenanceSystemTypes, setMaintenanceSystemTypes] = useState([]) // Hệ thống đang bảo trì theo công trình
+  const [formDefaults, setFormDefaults] = useState(null)
   // ?building=&system_type= (từ Dashboard công trình / Chi tiết hệ thống) → lọc sẵn
   const [filters, setFilters] = useState(() => {
     const params = new URLSearchParams(window.location.search)
@@ -100,7 +98,6 @@ const Equipment = () => {
       search: '',
     }
   })
-  const [form] = Form.useForm()
   const [systemTypeForm] = Form.useForm()
   const [pagination, setPagination] = useState({
     current: 1,
@@ -268,155 +265,28 @@ const Equipment = () => {
     }
   }
 
-  // Lấy các hệ thống được gán cho (các) công trình từ BuildingSystemType (is_active=True)
-  const fetchMaintenanceSystemTypes = async (buildingIds) => {
-    const ids = Array.isArray(buildingIds) ? buildingIds : (buildingIds ? [buildingIds] : [])
-    if (ids.length === 0) {
-      setMaintenanceSystemTypes([])
-      return
-    }
-    try {
-      const seen = new Set()
-      const allFormatted = []
-      for (const buildingId of ids) {
-        const response = await api.get(`/buildings/${buildingId}/`)
-        const building = response.data
-        const systemTypes = building?.system_types || []
-        for (const st of systemTypes) {
-          const id = st.id
-          if (seen.has(id)) continue
-          seen.add(id)
-          allFormatted.push({
-            id,
-            name: st.name || st.code || 'Unknown',
-            code: st.code || '',
-          })
-        }
-      }
-      setMaintenanceSystemTypes(allFormatted)
-    } catch (error) {
-      console.error('Error fetching building system types:', error)
-      setMaintenanceSystemTypes([])
-    }
+  // Công trình → khu vực / danh mục: tính một lần, dùng cho bảng, mobile, chi tiết, xuất báo cáo
+  const buildingIndex = useMemo(() => buildBuildingIndex(buildingsTree), [buildingsTree])
+  const placeOf = (record) => {
+    const id = typeof record?.building === 'object' && record.building ? record.building.id : (record?.building ?? record?.building_id)
+    return (id != null && buildingIndex.get(String(id))) || null
   }
 
-  const fetchBuildingSystemTypes = async (buildingId) => {
-    if (!buildingId) {
-      setBuildingSystemTypes([])
-      return
-    }
-    try {
-      // Lấy danh sách hệ thống kỹ thuật đang bảo trì từ Building
-      // Building có field system_types được lấy từ BuildingSystemType (is_active=True)
-      const response = await api.get(`/buildings/${buildingId}/`)
-      const building = response.data
-      
-      console.log('[Equipment] Fetching system types for building:', buildingId)
-      console.log('[Equipment] Building data:', building)
-      
-      // Lấy system_types từ building (đã được filter is_active=True)
-      const systemTypes = building?.system_types || []
-      
-      console.log('[Equipment] System types found:', systemTypes.length)
-      console.log('[Equipment] System types:', systemTypes)
-      
-      // Format để phù hợp với Select component
-      const formattedSystemTypes = systemTypes.map(st => ({
-        id: st.id,
-        name: st.name || st.code || 'Unknown',
-        code: st.code || '',
-      }))
-      
-      setBuildingSystemTypes(formattedSystemTypes)
-    } catch (error) {
-      console.error('Error fetching building system types:', error)
-      setBuildingSystemTypes([])
-    }
-  }
-
-  // Đảm bảo form được set lại category và zone khi selectedCategoryInModal/selectedZoneInModal thay đổi và đang edit
-  // Set form values khi modal mở và editing equipment có dữ liệu
-  useEffect(() => {
-    if (modalVisible && editingEquipment) {
-      // Đợi một chút để đảm bảo Select components đã render với options
-      const timer = setTimeout(() => {
-        const formValues = {
-          category: selectedCategoryInModal,
-          zone: selectedZoneInModal,
-          building: editingEquipment.building || editingEquipment.building_id,
-          system_type: editingEquipment.system_type ?? editingEquipment.system_type_id ?? null,
-          name: editingEquipment.name,
-          model: editingEquipment.model,
-          quantity: editingEquipment.quantity || 1,
-          size: editingEquipment.size,
-          diameter: editingEquipment.diameter,
-          status: editingEquipment.status || 'active',
-          notes: editingEquipment.notes,
-        }
-        form.setFieldsValue(formValues)
-      }, 200)
-      return () => clearTimeout(timer)
-    }
-  }, [modalVisible, editingEquipment, selectedCategoryInModal, selectedZoneInModal, form])
-
-  // Helper functions for tree — dùng utils dùng chung (cùng logic với Sự cố / Bảo trì)
-  const getBuildingsByZoneId = (zoneId) => getBuildingsByZone(buildingsTree, zoneId)
+  const singleOf = (value) => (Array.isArray(value) ? (value.length === 1 ? value[0] : null) : value || null)
 
   const handleCreate = () => {
     setEditingEquipment(null)
-    setSelectedZoneInModal(null)
-    setSelectedCategoryInModal(null)
-    setSelectedBuildingInModal(null)
-    setBuildingSystemTypes([])
-    form.resetFields()
+    // Đang lọc đúng một công trình / hệ thống → điền sẵn vào form
+    setFormDefaults({
+      building: singleOf(filters.building),
+      system_type: singleOf(filters.system_type),
+    })
     setModalVisible(true)
   }
 
-  const handleEdit = async (record) => {
+  const handleEdit = (record) => {
+    if (!record) return
     setEditingEquipment(record)
-    
-    const buildingId = record.building || record.building_id
-    
-    // Category: ưu tiên từ record.category_name, fallback từ buildingsTree
-    let finalCategoryId = null
-    if (record.category_name) {
-      const categories = getCategories(buildingsTree)
-      const foundCategory = categories.find(c => (c.name || '').trim() === (record.category_name || '').trim())
-      if (foundCategory) {
-        finalCategoryId = foundCategory.id
-      }
-    }
-    // Fallback: tìm từ buildingsTree bằng buildingId (không cần building object)
-    if (!finalCategoryId && buildingId) {
-      const categoryObj = findCategoryForBuilding(buildingsTree, buildingId)
-      finalCategoryId = categoryObj ? (categoryObj.id ?? categoryObj) : null
-    }
-    
-    // Zone: ưu tiên từ record.zone_name, fallback từ buildingsTree
-    let zoneId = null
-    if (record.zone_name && finalCategoryId) {
-      const zones = getZonesByCategory(buildingsTree, finalCategoryId)
-      const foundZone = zones.find(z => (z.name || '').trim() === (record.zone_name || '').trim())
-      if (foundZone) {
-        zoneId = foundZone.id
-      }
-    }
-    // Fallback: tìm từ buildingsTree bằng buildingId (không cần building object)
-    if (!zoneId && buildingId) {
-      zoneId = findZoneForBuilding(buildingsTree, buildingId)
-    }
-    
-    setSelectedCategoryInModal(finalCategoryId)
-    setSelectedZoneInModal(zoneId)
-    setSelectedBuildingInModal(buildingId)
-    
-    if (buildingId) {
-      await fetchBuildingSystemTypes(buildingId)
-    } else {
-      setBuildingSystemTypes([])
-    }
-    
-    // Mở modal - useEffect sẽ tự động set form values khi modal đã mở và state đã sẵn sàng
     setModalVisible(true)
   }
 
@@ -437,7 +307,7 @@ const Equipment = () => {
       try {
         const { data } = await api.get(`/equipment/${id}/`)
         if (cancelled || !data) return
-        await handleEdit(data)
+        handleEdit(data)
       } catch {
         message.error('Không tải được thiết bị')
       } finally {
@@ -499,40 +369,15 @@ const Equipment = () => {
   const closeEquipmentDrawer = () => {
     setModalVisible(false)
     setEditingEquipment(null)
-    setSelectedZoneInModal(null)
-    setSelectedCategoryInModal(null)
-    setSelectedBuildingInModal(null)
-    setBuildingSystemTypes([])
-    form.resetFields()
-  }
-
-  const resolveZoneName = (record) => {
-    if (record?.zone_name) return record.zone_name
-    const buildingId = record?.building || record?.building_id
-    if (!buildingId || !buildingsTree?.length) return null
-    const walk = (nodes) => {
-      if (!Array.isArray(nodes)) return null
-      for (const node of nodes) {
-        if (node.building_type === 'zone' && node.children) {
-          if (node.children.some((c) => c.id === buildingId && c.building_type === 'building')) {
-            return node.name
-          }
-        }
-        if (node.children) {
-          const found = walk(node.children)
-          if (found) return found
-        }
-      }
-      return null
-    }
-    return walk(buildingsTree)
   }
 
   const openEquipmentDetail = (record) => {
     if (!record) return
+    const place = placeOf(record)
     setDetailEquipment({
       ...record,
-      zone_name: resolveZoneName(record) || record.zone_name || null,
+      zone_name: place?.zoneName || record.zone_name || null,
+      category_name: place?.categoryName || record.category_name || null,
     })
     setDetailOpen(true)
   }
@@ -542,56 +387,14 @@ const Equipment = () => {
     setDetailEquipment(null)
   }
 
-  const handleEditFromDetail = async (record) => {
+  const handleEditFromDetail = (record) => {
     closeEquipmentDetail()
-    await handleEdit(record)
+    handleEdit(record)
   }
 
-  const handleSubmit = async (values, { keepOpen = false } = {}) => {
-    try {
-      const payload = {
-        building: values.building,
-        system_type: values.system_type,
-        name: values.name,
-        model: values.model || null,
-        quantity: values.quantity || 1,
-        size: values.size || null,
-        diameter: values.diameter || null,
-        notes: values.notes || null,
-        status: values.status || 'active',
-      }
-      
-      if (editingEquipment) {
-        await api.put(`/equipment/${editingEquipment.id}/`, payload)
-        message.success('Cập nhật thành công')
-      } else {
-        await api.post('/equipment/', payload)
-        message.success('Tạo mới thành công')
-      }
-
-      if (keepOpen && !editingEquipment) {
-        // Giữ ngữ cảnh vị trí để nhập tiếp; xóa thông tin thiết bị vừa lưu
-        const keepValues = {
-          category: values.category,
-          zone: values.zone,
-          building: values.building,
-          system_type: values.system_type,
-          quantity: 1,
-          status: 'active',
-        }
-        form.resetFields()
-        form.setFieldsValue(keepValues)
-        refreshAfterChange()
-        return
-      }
-
-      closeEquipmentDrawer()
-      refreshAfterChange()
-    } catch (error) {
-      console.error('Error saving equipment:', error)
-      const errorMsg = error.response?.data?.detail || 'Có lỗi xảy ra'
-      message.error(errorMsg)
-    }
+  const handleDeleteFromDetail = async (record) => {
+    closeEquipmentDetail()
+    await handleDelete(record.id)
   }
 
   const handleFilterChange = (key, value) => {
@@ -618,7 +421,6 @@ const Equipment = () => {
       status: null,
       search: '',
     })
-    setMaintenanceSystemTypes([])
   }
 
   // Danh sách công trình cho dropdown: có thể lọc theo bất kỳ (category/zone) hoặc hiển thị tất cả
@@ -660,37 +462,9 @@ const Equipment = () => {
 
   // Export functions
   const getZoneAndCategoryByBuilding = (buildingValue) => {
-    const buildingId = typeof buildingValue === 'object' && buildingValue !== null ? buildingValue.id : buildingValue
-    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) {
-      return { zoneName: '-', categoryName: '-' }
-    }
-
-    const targetId = String(buildingId)
-
-    const walk = (nodes, parentCategoryName = null) => {
-      if (!nodes || !Array.isArray(nodes)) return null
-      for (const node of nodes) {
-        let currentCategoryName = parentCategoryName
-        if (node?.building_type === 'category') {
-          currentCategoryName = node?.name || parentCategoryName
-        }
-
-        if (node?.building_type === 'zone' && Array.isArray(node.children)) {
-          const hasBuilding = node.children.some((child) => String(child?.id) === targetId)
-          if (hasBuilding) {
-            return { zoneName: node?.name || '-', categoryName: currentCategoryName || '-' }
-          }
-        }
-
-        if (Array.isArray(node?.children) && node.children.length > 0) {
-          const found = walk(node.children, currentCategoryName)
-          if (found) return found
-        }
-      }
-      return null
-    }
-
-    return walk(buildingsTree) || { zoneName: '-', categoryName: '-' }
+    const id = typeof buildingValue === 'object' && buildingValue !== null ? buildingValue.id : buildingValue
+    const place = id != null ? buildingIndex.get(String(id)) : null
+    return { zoneName: place?.zoneName || '-', categoryName: place?.categoryName || '-' }
   }
 
   /** Resolve nhãn bộ lọc hiện tại để ghi vào báo cáo. */
@@ -892,22 +666,6 @@ const Equipment = () => {
   const handleExportPDF = () => runPrintOrPdf('pdf')
   const handlePrint = () => runPrintOrPdf('print')
 
-  // Status helpers
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case 'active':
-        return <CheckCircleOutlined style={{ color: 'var(--c-tx-52c41a)' }} />
-      case 'error':
-        return <CloseCircleOutlined style={{ color: '#ff4d4f' }} />
-      case 'inactive':
-        return <WarningOutlined style={{ color: '#d9d9d9' }} />
-      default:
-        return <WarningOutlined />
-    }
-  }
-
-  const getStatusLabel = (status) => getEquipmentStatusLabel(status)
-
   // System Type Management
   const handleCreateSystemType = () => {
     setEditingSystemType(null)
@@ -953,90 +711,36 @@ const Equipment = () => {
     }
   }
 
-  // Table columns
+  // Cột bảng — cùng kiểu danh sách đã làm lại (Công trình bảo trì, Điều phối…):
+  // ô chính 2 dòng (tên + dòng phụ), trạng thái bằng StatusTag, thao tác luôn hiện ở cột cuối.
+  const muted = (text) => <span className="eq-cell__muted">{text}</span>
   const equipmentColumns = [
     {
-      title: 'STT',
-      key: 'stt',
-      width: 60,
-      fixed: 'left',
-      render: (_, __, index) => {
-        const start = (pagination.current - 1) * pagination.pageSize
-        return start + index + 1
-      },
-    },
-    {
-      title: 'Khu vực',
-      key: 'zone',
-      width: 150,
-      sorter: (a, b) => {
-        const getZoneName = (record) => {
-          if (!record.building) return ''
-          const findZoneForBuilding = (nodes, buildingId) => {
-            if (!nodes || !Array.isArray(nodes)) return null
-            for (const node of nodes) {
-              if (node.building_type === 'zone' && node.children) {
-                const buildingInZone = node.children.find(child => 
-                  child.id === buildingId && child.building_type === 'building'
-                )
-                if (buildingInZone) return node.name
-              }
-              if (node.children) {
-                const found = findZoneForBuilding(node.children, buildingId)
-                if (found) return found
-              }
-            }
-            return null
-          }
-          return findZoneForBuilding(buildingsTree, record.building) || ''
-        }
-        const zoneA = getZoneName(a)
-        const zoneB = getZoneName(b)
-        return zoneA.localeCompare(zoneB, 'vi')
-      },
+      title: 'Thiết bị',
+      key: 'name',
+      width: 280,
       render: (_, record) => {
-        if (!record.building) return '-'
-        
-        // Tìm zone chứa building này trong buildingsTree
-        const findZoneForBuilding = (nodes, buildingId) => {
-          if (!nodes || !Array.isArray(nodes)) return null
-          
-          for (const node of nodes) {
-            // Nếu node là zone và có children
-            if (node.building_type === 'zone' && node.children) {
-              // Kiểm tra xem building có trong children của zone này không
-              const buildingInZone = node.children.find(child => 
-                child.id === buildingId && child.building_type === 'building'
-              )
-              if (buildingInZone) {
-                return node.name
-              }
-            }
-            
-            // Tiếp tục tìm trong children
-            if (node.children) {
-              const found = findZoneForBuilding(node.children, buildingId)
-              if (found) return found
-            }
-          }
-          
-          return null
-        }
-        
-        const zoneName = findZoneForBuilding(buildingsTree, record.building)
-        return zoneName || '-'
+        const sub = [record.model, record.serial_number ? `SN ${record.serial_number}` : null].filter(Boolean).join(' · ')
+        return (
+          <div className="eq-cell">
+            <span className="eq-cell__main">{record.name || '—'}</span>
+            <span className="eq-cell__sub" title={sub}>{sub || 'Chưa có model'}</span>
+          </div>
+        )
       },
     },
     {
       title: 'Công trình',
-      dataIndex: 'building_name',
-      key: 'building_name',
-      width: 200,
-      defaultSortOrder: 'ascend',
-      sorter: (a, b) => {
-        const nameA = (a.building_name || '').toLowerCase()
-        const nameB = (b.building_name || '').toLowerCase()
-        return nameA.localeCompare(nameB, 'vi')
+      key: 'building',
+      width: 240,
+      render: (_, record) => {
+        const zone = placeOf(record)?.zoneName
+        return (
+          <div className="eq-cell">
+            <span className="eq-cell__main" style={{ fontWeight: 400 }}>{record.building_name || '—'}</span>
+            {zone ? <span className="eq-cell__sub">{zone}</span> : null}
+          </div>
+        )
       },
     },
     {
@@ -1044,60 +748,22 @@ const Equipment = () => {
       dataIndex: 'system_type_name',
       key: 'system_type_name',
       width: 150,
-      sorter: (a, b) => {
-        const nameA = (a.system_type_name || '').toLowerCase()
-        const nameB = (b.system_type_name || '').toLowerCase()
-        return nameA.localeCompare(nameB, 'vi')
-      },
+      render: (text) => text || muted('—'),
     },
     {
-      title: 'Tên thiết bị',
-      dataIndex: 'name',
-      key: 'name',
-      width: 200,
-      render: (text, record) => (
-        <Space>
-          {getStatusIcon(record.status)}
-          <span style={{ fontWeight: 500 }}>{text}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Model',
-      dataIndex: 'model',
-      key: 'model',
-      width: 150,
-      render: (text, record) => (
-        <Button
-          type="link"
-          style={{ padding: 0, height: 'auto' }}
-          onClick={(e) => {
-            e.stopPropagation()
-            openEquipmentDetail(record)
-          }}
-        >
-          {text || '—'}
-        </Button>
-      ),
-    },
-    {
-      title: 'Số lượng',
+      title: 'SL',
       dataIndex: 'quantity',
       key: 'quantity',
-      width: 100,
-      render: (qty) => qty || 1,
+      width: 64,
+      align: 'right',
+      render: (qty) => <span className="eq-qty">{Number(qty || 1).toLocaleString('vi-VN')}</span>,
     },
     {
-      title: 'Kích thước',
-      dataIndex: 'size',
-      key: 'size',
-      width: 120,
-    },
-    {
-      title: 'Đường kính',
-      dataIndex: 'diameter',
-      key: 'diameter',
-      width: 120,
+      title: 'Thông số',
+      key: 'spec',
+      width: 150,
+      responsive: ['xl'],
+      render: (_, record) => equipmentSpecText(record) || muted('—'),
     },
     {
       title: 'Tình trạng',
@@ -1105,9 +771,7 @@ const Equipment = () => {
       key: 'status',
       width: 120,
       render: (status) => (
-        <StatusTag tone={status === 'active' ? 'success' : status === 'error' ? 'danger' : 'neutral'}>
-          {getStatusLabel(status)}
-        </StatusTag>
+        <StatusTag tone={getEquipmentStatusTone(status)}>{getEquipmentStatusLabel(status)}</StatusTag>
       ),
     },
     {
@@ -1115,11 +779,22 @@ const Equipment = () => {
       key: 'action',
       fixed: 'right',
       width: 72,
-      align: 'right',
+      align: 'center',
       render: (_, record) => (
+        // Bấm dòng = Xem chi tiết; Sửa / Xóa gom trong "⋯" (max={1} → không nút nào nằm ngoài menu)
         <RowActions
+          max={1}
           actions={[
             { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },
+            {
+              key: 'delete',
+              label: 'Xóa',
+              icon: <DeleteOutlined />,
+              danger: true,
+              hidden: !canDelete,
+              confirm: 'Xóa thiết bị này?',
+              onClick: () => handleDelete(record.id),
+            },
           ]}
         />
       ),
@@ -1212,13 +887,7 @@ const Equipment = () => {
           key: 'status',
           label: 'Trạng thái',
           value: filters.status,
-          options: [
-            { value: 'active', label: 'Hoạt động' },
-            { value: 'inactive', label: 'Ngừng' },
-            { value: 'error', label: 'Lỗi' },
-            { value: 'maintenance', label: 'Bảo trì' },
-            { value: 'warranty', label: 'Bảo hành' },
-          ],
+          options: EQUIPMENT_STATUS_OPTIONS,
           onChange: (v) => handleFilterChange('status', v),
         },
       ]}
@@ -1361,7 +1030,7 @@ const Equipment = () => {
                   <EquipmentMobileList
                     items={equipment}
                     loading={loading}
-                    buildingsTree={buildingsTree}
+                    placeOf={placeOf}
                     selectedRowKeys={selectedRowKeys}
                     setSelectedRowKeys={setSelectedRowKeys}
                     canEdit={canEdit}
@@ -1466,9 +1135,8 @@ const Equipment = () => {
                         fetchEquipment(true, 1, size)
                       },
                     }}
-                    scroll={{
-                      x: 1200,
-                    }}
+                    scroll={{ x: 960 }}
+                    size="middle"
                   />
                 </div>
               ),
@@ -1611,193 +1279,22 @@ const Equipment = () => {
         equipment={detailEquipment}
         onClose={closeEquipmentDetail}
         canEdit={canEdit}
+        canDelete={canDelete}
         onEdit={handleEditFromDetail}
+        onDelete={handleDeleteFromDetail}
       />
 
-      {/* Equipment Drawer */}
-      <Drawer
-        className="mnt-form-drawer"
-        title={
-          <Space>
-            <ToolOutlined style={{ color: '#1677ff' }} />
-            <span>{editingEquipment ? 'Sửa thiết bị' : 'Thêm thiết bị mới'}</span>
-          </Space>
-        }
+      <EquipmentFormDrawer
         open={modalVisible}
+        editing={editingEquipment}
+        defaults={formDefaults}
+        buildingsTree={buildingsTree}
+        buildingIndex={buildingIndex}
+        systemTypes={systemTypes}
+        isMobile={isMobile}
         onClose={closeEquipmentDrawer}
-        width={isMobile ? '100%' : 'min(700px, 96vw)'}
-        destroyOnClose
-        footer={
-          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
-            <Button onClick={closeEquipmentDrawer}>Đóng</Button>
-            {!editingEquipment && (
-              <Button
-                onClick={() =>
-                  form.validateFields().then((values) => handleSubmit(values, { keepOpen: true }))
-                }
-              >
-                Thêm mới
-              </Button>
-            )}
-            <Button type="primary" onClick={() => form.submit()}>
-              Lưu
-            </Button>
-          </Space>
-        }
-      >
-        <Form form={form} layout="vertical" onFinish={(values) => handleSubmit(values)}>
-          <Form.Item
-            name="category"
-            label="Danh mục"
-            rules={[{ required: true, message: 'Vui lòng chọn danh mục' }]}
-          >
-            <Select
-              key={`category-select-${editingEquipment?.id || 'new'}-${selectedCategoryInModal || 'null'}`}
-              placeholder="Chọn danh mục"
-              onChange={(value) => {
-                setSelectedCategoryInModal(value)
-                setSelectedZoneInModal(null)
-                setSelectedBuildingInModal(null)
-                setBuildingSystemTypes([])
-                form.setFieldsValue({ zone: undefined, building: undefined, system_type: undefined })
-              }}
-              showSearch
-              filterOption={(input, option) =>
-                (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              {getCategories(buildingsTree).map(category => (
-                <Select.Option key={category.id} value={category.id} label={category.name}>
-                  {category.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-
-          <Form.Item
-            name="zone"
-            label="Khu vực"
-            rules={[{ required: true, message: 'Vui lòng chọn khu vực' }]}
-          >
-            <Select
-              key={`zone-select-${editingEquipment?.id || 'new'}-${selectedZoneInModal || 'null'}-${selectedCategoryInModal || 'null'}`}
-              placeholder={selectedCategoryInModal ? "Chọn khu vực" : "Vui lòng chọn danh mục trước"}
-              disabled={!selectedCategoryInModal}
-              onChange={(value) => {
-                setSelectedZoneInModal(value)
-                setSelectedBuildingInModal(null)
-                setBuildingSystemTypes([])
-                form.setFieldsValue({ building: undefined, system_type: undefined })
-              }}
-              showSearch
-              filterOption={(input, option) =>
-                (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              {selectedCategoryInModal
-                ? getZonesByCategory(buildingsTree, selectedCategoryInModal).map(zone => (
-                    <Select.Option key={zone.id} value={zone.id} label={zone.name}>
-                  {zone.name}
-                </Select.Option>
-                  ))
-                : null}
-            </Select>
-          </Form.Item>
-
-          <Form.Item
-            name="building"
-            label="Công trình"
-            rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
-          >
-            <Select
-              placeholder={selectedZoneInModal ? "Chọn công trình" : "Vui lòng chọn khu vực trước"}
-              disabled={!selectedZoneInModal}
-              onChange={(value) => {
-                setSelectedBuildingInModal(value)
-                form.setFieldsValue({ system_type: undefined })
-                fetchBuildingSystemTypes(value)
-              }}
-              showSearch
-              filterOption={(input, option) =>
-                (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              {selectedZoneInModal
-                ? getBuildingsByZoneId(selectedZoneInModal).map(building => (
-                    <Select.Option key={building.id} value={building.id} label={building.name}>
-                      {building.name}
-                    </Select.Option>
-                  ))
-                : null}
-            </Select>
-          </Form.Item>
-
-          <Form.Item
-            name="system_type"
-            label="Hệ thống"
-            rules={[{ required: true, message: 'Vui lòng chọn hệ thống' }]}
-          >
-            <Select
-              placeholder={selectedBuildingInModal ? "Chọn hệ thống" : "Vui lòng chọn công trình trước"}
-              disabled={!selectedBuildingInModal}
-              showSearch
-              filterOption={(input, option) =>
-                (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              {buildingSystemTypes.map(st => (
-                <Select.Option key={st.id} value={st.id} label={st.name}>
-                  {st.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-
-          <Form.Item
-            name="name"
-            label="Tên thiết bị"
-            rules={[{ required: true, message: 'Vui lòng nhập tên thiết bị' }]}
-          >
-            <Input placeholder="VD: Camera 1" />
-          </Form.Item>
-
-          <Form.Item name="model" label="Model">
-            <Input placeholder="VD: CAMERA-MODEL-001" />
-          </Form.Item>
-
-          <Row gutter={16} className="mnt-form-drawer-row">
-            <Col xs={24} sm={8}>
-              <Form.Item name="quantity" label="Số lượng" initialValue={1}>
-                <InputNumber min={1} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={8}>
-              <Form.Item name="size" label="Kích thước">
-                <Input placeholder="VD: 100x100mm" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={8}>
-              <Form.Item name="diameter" label="Đường kính">
-                <Input placeholder="VD: 50mm" />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item name="status" label="Tình trạng hoạt động" initialValue="active">
-            <Select>
-              <Select.Option value="active">Hoạt động</Select.Option>
-              <Select.Option value="inactive">Ngừng</Select.Option>
-              <Select.Option value="error">Lỗi</Select.Option>
-              <Select.Option value="maintenance">Bảo trì</Select.Option>
-              <Select.Option value="warranty">Còn bảo hành</Select.Option>
-            </Select>
-          </Form.Item>
-
-          <Form.Item name="notes" label="Ghi chú">
-            <TextArea rows={3} placeholder="Ghi chú về thiết bị..." />
-          </Form.Item>
-        </Form>
-      </Drawer>
+        onSaved={refreshAfterChange}
+      />
 
       {/* System Type Drawer */}
       <Drawer

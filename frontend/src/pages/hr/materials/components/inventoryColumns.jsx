@@ -1,15 +1,13 @@
-import { Button, Dropdown, Modal, Popconfirm, Space, Tag, Typography } from 'antd'
+import { Button, Dropdown, Modal, Space, Tag, Typography } from 'antd'
+import dayjs from 'dayjs'
 import { RowActions } from '../../../../components/ui'
 import {
   ClockCircleOutlined,
-  DeleteOutlined,
   DownOutlined,
   EditOutlined,
   ExportOutlined,
-  FolderOutlined,
   HistoryOutlined,
   ImportOutlined,
-  PlusOutlined,
   PushpinOutlined,
   SwapOutlined,
   ToolOutlined,
@@ -18,32 +16,19 @@ import {
   ALLOCATED_STATUSES,
   EXCEPTION_STATUSES,
   LIFECYCLE_LABELS,
-  getCategoryColor,
 } from '../constants'
 
 const { Text } = Typography
 
-/** Dòng loại: tên + số TB/kho/xuất trải qua Ghi chú, Trạng thái, Đang tại. */
-const CATEGORY_NAME_COL_SPAN = 4
-
-function categoryCell(row, span) {
-  if (!row.is_category) return {}
-  return { colSpan: span }
-}
-
 /**
- * Xây dựng cột cho bảng cây Loại / Thiết bị.
- * Tất cả hành động được truyền vào dưới dạng callback để tránh phụ thuộc vòng
- * với MaterialsPage (nơi giữ state modal/form).
+ * Cột bảng thiết bị (tab Kho thiết bị, bảng phẳng bên phải cột loại).
+ * showCategory: đang xem «Tất cả» → ghi tên loại dưới tên thiết bị.
+ * Mọi hành động truyền vào dạng callback (state modal / form nằm ở MaterialsPage).
  */
 export function buildInventoryColumns({
-  canCreate,
   canEdit,
-  canDelete,
-  onAddAsset,
+  showCategory = false,
   onEditAsset,
-  onEditCategory,
-  onDeleteCategory,
   onOpenCheckout,
   onOpenCheckin,
   onOpenTransfer,
@@ -55,95 +40,40 @@ export function buildInventoryColumns({
 }) {
   return [
     {
-      title: 'Loại / Thiết bị',
+      title: 'Thiết bị',
       dataIndex: 'name',
       width: 260,
       ellipsis: true,
-      onCell: (row) => categoryCell(row, CATEGORY_NAME_COL_SPAN),
-      render: (name, row) => {
-        if (row.is_category) {
-          const color = getCategoryColor(row.category_id ?? row.id)
-          return (
-            <Space size={6} wrap={false} style={{ whiteSpace: 'nowrap' }}>
-              <span
-                className="materials-cat-dot"
-                style={{ background: color.ink }}
-                aria-hidden
-              />
-              <FolderOutlined style={{ color: color.ink }} />
-              <Text strong style={{ fontSize: 14, color: color.ink }}>
-                {name}
-              </Text>
-              <Tag>{row.asset_count ?? 0} TB</Tag>
-              <Tag color="success">{row.in_stock_count ?? 0} trong kho</Tag>
-              <Tag color="processing">{row.exported_count ?? 0} đang mượn</Tag>
-            </Space>
-          )
-        }
-        return (
+      render: (name, row) => (
+        <div className="materials-asset-cell">
           <Space size={6} wrap={false} style={{ whiteSpace: 'nowrap' }}>
             <span className="materials-asset-name">{name}</span>
-            {row.asset_code && (
-              <span className="materials-asset-code">{row.asset_code}</span>
-            )}
+            {row.asset_code && <span className="materials-asset-code">{row.asset_code}</span>}
           </Space>
-        )
-      },
-    },
-    {
-      title: 'Ghi chú',
-      dataIndex: 'notes',
-      key: 'notes',
-      width: 180,
-      ellipsis: true,
-      onCell: (row) => categoryCell(row, 0),
-      render: (notes, row) => {
-        if (row.is_category) return <Text type="secondary">—</Text>
-        if (!canEdit || !onUpdateNotes) {
-          return (
-            <Text type="secondary" ellipsis title={notes || undefined}>
-              {notes || '—'}
-            </Text>
-          )
-        }
-        return (
-          <Text
-            className="materials-notes-cell"
-            type="secondary"
-            ellipsis
-            title={notes ? `${notes} (nhấp để sửa)` : 'Nhấp để sửa'}
-            style={{ cursor: 'pointer', display: 'block', minHeight: 22 }}
-            editable={{
-              tooltip: false,
-              triggerType: ['text'],
-              icon: <span />,
-              onChange: (value) => onUpdateNotes(row, value),
-            }}
-          >
-            {notes || '—'}
-          </Text>
-        )
-      },
+          {showCategory && row.category_name && (
+            <div className="materials-asset-cat">
+              <span className="materials-cat-dot" style={{ background: row.category_color }} aria-hidden />
+              {row.category_name}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       title: 'Trạng thái',
       dataIndex: 'lifecycle_status',
       width: 130,
-      onCell: (row) => categoryCell(row, 0),
       render: (s, row) => {
-        if (row.is_category) return null
         const meta = LIFECYCLE_LABELS[s] || { color: 'default', text: s }
         return <Tag color={meta.color}>{meta.text}</Tag>
       },
     },
     {
-      title: 'Nơi dùng (theo phiếu) / Người giữ',
+      title: 'Đang ở (theo phiếu) · Người giữ',
       key: 'loc',
       width: 320,
       ellipsis: true,
-      onCell: (row) => categoryCell(row, 0),
       render: (_, row) => {
-        if (row.is_category) return null
         // Phiếu mượn là nguồn sự thật; lịch phân công chỉ là gợi ý khi khác phiếu
         const place = row.lifecycle_status === 'in_stock'
           ? 'Trong kho'
@@ -176,38 +106,58 @@ export function buildInventoryColumns({
       },
     },
     {
+      title: 'Hạn trả',
+      key: 'due',
+      width: 110,
+      render: (_, row) => {
+        if (!row.expected_return_at || row.lifecycle_status === 'in_stock') return <Text type="secondary">—</Text>
+        const d = dayjs(row.expected_return_at)
+        return row.is_overdue ? (
+          <Text type="danger" strong>{d.format('DD/MM/YYYY')}</Text>
+        ) : (
+          <span>{d.format('DD/MM/YYYY')}</span>
+        )
+      },
+    },
+    {
+      title: 'Ghi chú',
+      dataIndex: 'notes',
+      key: 'notes',
+      width: 180,
+      ellipsis: true,
+      render: (notes, row) => {
+        if (!canEdit || !onUpdateNotes) {
+          return (
+            <Text type="secondary" ellipsis title={notes || undefined}>
+              {notes || '—'}
+            </Text>
+          )
+        }
+        return (
+          <Text
+            className="materials-notes-cell"
+            type="secondary"
+            ellipsis
+            title={notes ? `${notes} (nhấp để sửa)` : 'Nhấp để sửa'}
+            style={{ cursor: 'pointer', display: 'block', minHeight: 22 }}
+            editable={{
+              tooltip: false,
+              triggerType: ['text'],
+              icon: <span />,
+              onChange: (value) => onUpdateNotes(row, value),
+            }}
+          >
+            {notes || '—'}
+          </Text>
+        )
+      },
+    },
+    {
       title: 'Thao tác',
       key: 'actions',
       width: 200,
       fixed: 'right',
       render: (_, row) => {
-        if (row.is_category) {
-          return (
-            <Space size="small" wrap>
-              {canCreate && row.category_id && (
-                <Button size="small" icon={<PlusOutlined />} onClick={() => onAddAsset(row.category_id)}>
-                  Thêm TB
-                </Button>
-              )}
-              {canEdit && row.category_id && (
-                <Button size="small" icon={<EditOutlined />} onClick={() => onEditCategory(row)} />
-              )}
-              {canDelete && row.category_id && (
-                <Popconfirm
-                  title="Xóa loại này?"
-                  description={
-                    (row.children?.length || 0) > 0
-                      ? 'Loại còn thiết bị — cần xóa/chuyển hết thiết bị trước.'
-                      : 'Thao tác không hoàn tác.'
-                  }
-                  onConfirm={() => onDeleteCategory(row)}
-                >
-                  <Button size="small" danger icon={<DeleteOutlined />} />
-                </Popconfirm>
-              )}
-            </Space>
-          )
-        }
         const isAllocated = ALLOCATED_STATUSES.includes(row.lifecycle_status)
         const isException = EXCEPTION_STATUSES.includes(row.lifecycle_status)
         const lifecycleItems = (row.lifecycle_next_actions || []).map((a) => ({

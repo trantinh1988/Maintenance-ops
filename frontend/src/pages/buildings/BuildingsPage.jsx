@@ -857,34 +857,29 @@ const BuildingsPage = () => {
         activeKey={healthFilter}
         onItemClick={(key) => (key === 'all' ? setHealthFilter(null) : toggleHealth(key))}
       />
-      <div className="buildings-page__toolbar">
-        <Space wrap size={8} className="buildings-tab-actions">
-          {hasSelection && !isMobile && (
-            <>
-              <Tooltip title="Sao chép URL kèm selection hiện tại">
-                <Button size="small" icon={<LinkOutlined />} onClick={handleCopyLink}>
-                  Copy link
+      {/* Thanh công cụ: trái = nút chính Thêm (theo ngữ cảnh cây, ▾ = loại khác) · phải = thao tác phụ */}
+      {!isMobile && (canCreate || hasSelection) && (
+        <div className="buildings-page__toolbar">
+          <QuickAddButtons
+            canCreate={canCreate}
+            onShowModal={handleShowModal}
+            selectedCategory={selectedCategoryNode}
+            selectedZone={selectedZoneNode}
+          />
+          {hasSelection && (
+            <Space wrap size={8} className="buildings-tab-actions">
+              <Tooltip title="Sao chép đường dẫn kèm danh mục / khu vực / công trình đang chọn">
+                <Button icon={<LinkOutlined />} onClick={handleCopyLink}>
+                  Sao chép link
                 </Button>
               </Tooltip>
-              <Button
-                size="small"
-                icon={<ClearOutlined />}
-                onClick={handleClearSelection}
-              >
-                Xóa chọn
+              <Button icon={<ClearOutlined />} onClick={handleClearSelection}>
+                Bỏ chọn
               </Button>
-            </>
+            </Space>
           )}
-          {!isMobile && (
-            <QuickAddButtons
-              canCreate={canCreate}
-              onShowModal={handleShowModal}
-              selectedCategory={selectedCategoryNode}
-              selectedZone={selectedZoneNode}
-            />
-          )}
-        </Space>
-      </div>
+        </div>
+      )}
 
       <div className="buildings-page__tab-body">
         <Spin spinning={loading} className="buildings-split-spin">
