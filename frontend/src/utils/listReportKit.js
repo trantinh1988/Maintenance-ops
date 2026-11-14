@@ -69,6 +69,27 @@ const dataCell = (value, rowIndex, opts = {}) => ({
 
 const cellClass = (col) => (col.key === 'stt' || col.align === 'center' || col.align === 'right' ? 'num' : '')
 
+/** Một bảng dữ liệu có tiêu đề (HTML in / PDF) — dùng cho extraHtml khi báo cáo có nhiều bảng. */
+export function buildDataTableHtml({ title, columns = [], rows = [] } = {}) {
+  const head = columns.map((c) => `<th>${escapeHtml(c.label || c.title || c.key)}</th>`).join('')
+  const body = rows
+    .map((row) => `<tr>${columns
+      .map((col) => {
+        const raw = row[col.key]
+        const value = raw == null || raw === '' ? '—' : raw
+        const text = row._bold ? `<strong>${escapeHtml(value)}</strong>` : escapeHtml(value)
+        return `<td class="${cellClass(col)}">${text}</td>`
+      })
+      .join('')}</tr>`)
+    .join('')
+  return `
+    ${title ? `<div class="section-title">${escapeHtml(title)}</div>` : ''}
+    <table class="data-table">
+      <thead><tr>${head}</tr></thead>
+      <tbody>${body || `<tr><td colspan="${columns.length || 1}" class="num">Không có dữ liệu</td></tr>`}</tbody>
+    </table>`
+}
+
 export function buildSummaryTablesHtml(sections = []) {
   return sections
     .map((section) => {
@@ -110,6 +131,7 @@ export async function openStyledListReportPrint({
   footnote,
   mode = 'print',
   landscape = true,
+  tableTitle,
 } = {}) {
   if (!rows.length) return { ok: false, reason: 'empty' }
 
@@ -141,6 +163,7 @@ export async function openStyledListReportPrint({
     tableHeaders: columns.map((c) => c.label || c.title || c.key),
     tableRowsHtml,
     extraHtml,
+    ...(tableTitle ? { tableTitle } : {}),
     footnote:
       footnote ||
       (mode === 'pdf'
@@ -270,6 +293,56 @@ export async function exportStyledListExcel({
   const filename = `${filenamePrefix}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`
   await downloadXlsxWorkbook(XLSX, wb, filename)
   return { ok: true, filename, count: rows.length }
+}
+
+/**
+ * Xuất .xlsx một sheet gồm nhiều bảng xếp chồng, mỗi bảng có tiêu đề riêng.
+ * tables: [{ title, columns: [{key, label, align, width}], rows: [{..., _bold}] }]
+ */
+export async function exportStyledTablesExcel({
+  title,
+  filenamePrefix = 'BaoCao',
+  sheetName = 'Báo cáo',
+  metaItems = [],
+  tables = [],
+} = {}) {
+  const XLSX = (await import('xlsx-js-style')).default
+  const wb = XLSX.utils.book_new()
+  const colCount = Math.max(1, ...tables.map((t) => (t.columns || []).length))
+
+  const data = [
+    [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
+    [metaCell(companyContactLine())],
+    [metaCell(title, { bold: true, sz: 12 })],
+    ...metaItems.map((item) => [metaCell(`${item.label}: ${item.value}`)]),
+    [],
+  ]
+  const merges = Array.from({ length: data.length - 1 }, (_, r) => ({ s: { r, c: 0 }, e: { r, c: colCount - 1 } }))
+  const widths = Array.from({ length: colCount }, () => 10)
+
+  tables.forEach((table) => {
+    const columns = table.columns || []
+    merges.push({ s: { r: data.length, c: 0 }, e: { r: data.length, c: colCount - 1 } })
+    data.push([metaCell(table.title || '', { bold: true, sz: 12, color: 'FF1F4E79' })])
+    data.push(columns.map((col) => headerCell(col.label || col.title || col.key)))
+    ;(table.rows || []).forEach((row, rowIndex) => {
+      data.push(columns.map((col) => dataCell(
+        row[col.key] == null || row[col.key] === '' ? '—' : row[col.key],
+        rowIndex,
+        { align: col.align || 'left', bold: !!row._bold, fill: row._bold ? 'FFE8F0FE' : undefined },
+      )))
+    })
+    data.push([])
+    columns.forEach((col, i) => { widths[i] = Math.max(widths[i], col.width || 12) })
+  })
+
+  const ws = XLSX.utils.aoa_to_sheet(data)
+  ws['!merges'] = merges
+  ws['!cols'] = widths.map((wch) => ({ wch }))
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0, 31))
+  const filename = `${filenamePrefix}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`
+  await downloadXlsxWorkbook(XLSX, wb, filename)
+  return { ok: true, filename }
 }
 
 /**

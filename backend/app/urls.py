@@ -84,7 +84,7 @@ from .pdf_convert_views import (
     PdfConvertView,
 )
 from .system_settings_views import GeminiCheckView, SystemSettingsView
-from .avatar_views import MyAvatarView, PublicAvatarView
+from .avatar_views import AvatarLookupView, MyAvatarView, PublicAvatarView
 from .company_views import PublicCompanyLogoView, PublicCompanyView, SystemCompanyLogoView, SystemCompanyView
 from .login_theme_views import (
     PublicLoginThemeImageView, PublicLoginThemeView, SystemLoginThemeCreateView, SystemLoginThemeDetailView,
@@ -103,10 +103,12 @@ from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
 from .work_schedule_project_views import WorkScheduleProjectEntriesView
 from .work_schedule_staff_stats_views import (
+    KpiStaffGroupsView,
     StaffAssignmentStatsView,
     StaffAssignmentStatsDetailsView,
 )
 from .work_schedule_board_views import WorkScheduleBoardView
+from .work_plan_views import WorkPlanDelayView, WorkPlanExtendView, WorkPlanHolidaysView, WorkPlanInfoView
 from .hr_views import (
     TimesheetViewSet, LeaveRequestViewSet,
     EmployeeKPIViewSet, LeaveBalanceViewSet, OvertimeRecordViewSet,
@@ -321,10 +323,19 @@ urlpatterns = [
         name='work-schedule-staff-assignment-stats',
     ),
     path(
+        'work-schedule/staff-assignment-stats/groups/',
+        KpiStaffGroupsView.as_view(),
+        name='work-schedule-staff-assignment-stats-groups',
+    ),
+    path(
         'work-schedule/staff-assignment-stats/details/',
         StaffAssignmentStatsDetailsView.as_view(),
         name='work-schedule-staff-assignment-stats-details',
     ),
+    path('work-plan/info/', WorkPlanInfoView.as_view(), name='work-plan-info'),
+    path('work-plan/holidays/', WorkPlanHolidaysView.as_view(), name='work-plan-holidays'),
+    path('work-plan/<str:kind>/<int:source_id>/extend/', WorkPlanExtendView.as_view(), name='work-plan-extend'),
+    path('work-plan/<str:kind>/<int:source_id>/delay/', WorkPlanDelayView.as_view(), name='work-plan-delay'),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
     path('construction-overview/', ConstructionOverviewView.as_view(), name='construction-overview'),
     path('tools/pdf-convert/', PdfConvertView.as_view(), name='pdf-convert'),
@@ -390,6 +401,7 @@ urlpatterns = [
     path('system/company/', SystemCompanyView.as_view(), name='system-company'),
     path('system/company/logo/', SystemCompanyLogoView.as_view(), name='system-company-logo'),
     path('users/me/avatar/', MyAvatarView.as_view(), name='my-avatar'),
+    path('avatars/', AvatarLookupView.as_view(), name='avatar-lookup'),
     path('public/avatar/<int:user_id>/<str:version>/', PublicAvatarView.as_view(), name='public-avatar'),
     path('public/company/', PublicCompanyView.as_view(), name='public-company'),
     path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),

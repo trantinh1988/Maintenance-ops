@@ -640,3 +640,11 @@
   white-space: nowrap;
   vertical-align: bottom;
 }
+
+/* Thanh lọc mới nằm trong khung toolbar (desktop) — bỏ khung riêng */
+.construction-work-page .ant-card .cw-filter-bar {
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}

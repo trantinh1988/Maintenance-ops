@@ -115,3 +115,30 @@ class EmployeeProfileAvatarTests(TestCase):
         self.assertEqual(by_id[profile.id]['avatar_url'], url)
         self.assertEqual(by_id[account.id]['avatar_url'], url)
         self.assertIsNone(by_id[lonely.id]['avatar_url'])
+
+
+class AvatarLookupTests(TestCase):
+    """GET /api/avatars/?ids= — cột Phụ trách · nhân viên của các danh sách việc."""
+
+    def test_lookup_by_ids_with_profile_fallback(self):
+        profile = User.objects.create_user(
+            username='lk_profile', email='lk_profile@test.com', password=None,
+            full_name='Ho So', role=UserRole.TECHNICIAN, employee_code='NV-777',
+        )
+        account = _user('lk_account')
+        account.staff_profile = profile
+        account.save(update_fields=['staff_profile'])
+        plain = _user('lk_plain')
+
+        client = APIClient()
+        client.force_authenticate(account)
+        url = _upload(client, _image()).data['avatar_url']
+
+        viewer = APIClient()
+        viewer.force_authenticate(plain)
+        res = viewer.get(f'/api/avatars/?ids={profile.pk},{account.pk},{plain.pk},abc')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['avatars'], {str(profile.pk): url, str(account.pk): url})
+
+    def test_requires_login(self):
+        self.assertIn(APIClient().get('/api/avatars/?ids=1').status_code, (401, 403))

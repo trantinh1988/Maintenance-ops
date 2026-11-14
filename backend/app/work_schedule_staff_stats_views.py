@@ -47,6 +47,45 @@ class StaffAssignmentStatsView(APIView):
             )
 
 
+class KpiStaffGroupsView(APIView):
+    """
+    GET /api/work-schedule/staff-assignment-stats/groups/ — danh sách Quản lý (không chấm KPI).
+    PUT {manager_ids: [...]} — thay danh sách; cần quyền Sửa Nhân viên (hr_employees.edit).
+    """
+
+    permission_classes = [CanViewWorkSchedule]
+
+    def get(self, request):
+        from app.services import kpi_groups
+
+        return Response({
+            'items': kpi_groups.list_groups(),
+            'can_edit': user_has_module_action(request.user, 'hr_employees', 'edit'),
+            'ready': kpi_groups.table_ready(),
+        })
+
+    def put(self, request):
+        from app.services import kpi_groups
+
+        if not user_has_module_action(request.user, 'hr_employees', 'edit'):
+            return Response(
+                {'detail': 'Cần quyền Sửa Nhân viên để đổi nhóm quản lý.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        raw = request.data.get('manager_ids')
+        if not isinstance(raw, list):
+            return Response({'detail': 'manager_ids phải là danh sách id.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            ids = [int(x) for x in raw]
+        except (TypeError, ValueError):
+            return Response({'detail': 'manager_ids phải là danh sách id.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            items = kpi_groups.set_managers(ids, actor=request.user)
+        except RuntimeError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({'items': items, 'can_edit': True, 'ready': True})
+
+
 class StaffAssignmentStatsDetailsView(APIView):
     """GET /api/work-schedule/staff-assignment-stats/details/ — drill-down list."""
 

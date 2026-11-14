@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
-import { Avatar, Button, Empty, Popconfirm, Skeleton, Tag } from 'antd'
+import { Button, Empty, Popconfirm, Skeleton, Tag } from 'antd'
 import { CheckCircleOutlined, DownOutlined, RightOutlined } from '@ant-design/icons'
 import { StatusTag } from '../ui'
 import { TONE } from '../../theme'
 import useIsMobile from '../../hooks/useIsMobile'
 import StepProgress from './StepProgress'
+import { PersonAvatar, initialsOf as personInitials } from '../people/PeopleCell'
 import { QUEUE_GROUPS } from './WorkQueue'
 import './workQueuePage.css'
 
@@ -12,18 +13,15 @@ import './workQueuePage.css'
  * Hàng đợi có thanh tiến độ theo bước (layout mới của Sự cố). Chỉ hiển thị — nhóm và nút lấy từ item
  * do *QueueModel.js của trang dựng (cùng luật nhóm với WorkQueue):
  *   { key, group, record, title, desc?, meta?, priority?: {label, color}, tags?: [{text, tone}],
- *     steps, step, stepCaption, leader, staff, person? (tên chính thay leader), staffLine? (dòng phụ, null = ẩn),
+ *     steps, step, stepCaption, leader, leaderId?, staff, person? (tên chính thay leader), personId?,
+ *     staffLine? (dòng phụ, null = ẩn),
  *     due?: {text, tone, title}, dueSub?, actions: [{ key, label, type?, confirm?, onClick }] }
  * Desktop: bảng lưới cuộn ngang trong khung; mobile: thẻ. Nhóm bấm để thu gọn (`collapsed`, `onToggleGroup`).
  */
 const fold = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const toneColor = (tone) => (TONE[tone] || TONE.neutral).color
 
-export const initialsOf = (name) => {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean)
-  if (!words.length) return '?'
-  return words.slice(-2).map((w) => w[0]).join('').toUpperCase()
-}
+export const initialsOf = personInitials
 
 const Actions = ({ actions = [] }) => (
   <span className="wqp-actions" onClick={(e) => e.stopPropagation()}>
@@ -45,11 +43,10 @@ const Actions = ({ actions = [] }) => (
 const Person = ({ item, unassignedLabel }) => {
   // `person` (nếu có) = tên hiển thị chính; mặc định là người phụ trách
   const name = item.person !== undefined ? item.person : item.leader
+  const personId = item.person !== undefined ? item.personId : item.leaderId
   return (
     <div className="wqp-person">
-      <Avatar size={28} className={`wqp-avatar${name ? '' : ' is-none'}`}>
-        {name ? initialsOf(name) : '?'}
-      </Avatar>
+      <PersonAvatar userId={personId} name={name} size={28} />
       <div className="wqp-person-text">
         <div className="wqp-person-name">{name || unassignedLabel}</div>
         {item.staffLine !== null && (

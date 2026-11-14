@@ -274,9 +274,8 @@ class StaffAssignmentStatsServiceTests(TestCase):
         by_name = {e['full_name']: e for e in data['employees']}
         self.assertEqual(by_name['Phạm PM']['lead_count'], 1)
         self.assertEqual(by_name['Phạm PM']['worker_count'], 0)
-        # PT only: 2.0 × 1.2 × 1 ngày = 2.4
-        # PT dự án không có mặt trên lưới: vẫn 1 đơn vị × 2.0 × 50% = 1.0
-        self.assertAlmostEqual(by_name['Phạm PM']['kpi_detail']['output_points'], 1.0, places=2)
+        # PT dự án không có mặt trên lưới, đội 1 người: 1 ngày × 0,5 (quy mô) × 1,2 × 50% = 0,3
+        self.assertAlmostEqual(by_name['Phạm PM']['kpi_detail']['output_points'], 0.3, places=2)
         self.assertEqual(by_name['Trần Worker']['worker_count'], 1)
         self.assertEqual(by_name['Trần Worker']['lead_count'], 0)
 
@@ -676,7 +675,8 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertEqual(by_name['Nguyễn Lead']['lead_count'], 1)
         # Phụ trách không tick lưới: không tính ngày có mặt, vẫn được 1 đơn vị việc phụ trách
         self.assertAlmostEqual(by_name['Nguyễn Lead']['assigned_days'], 0.0, places=2)
-        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_detail']['output_points'], 0.75, places=2)
+        # PT điều phối 1 người 1 ngày: 0,5 × 1,1 × 50% = 0,275
+        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_detail']['output_points'], 0.28, places=2)
         self.assertEqual(by_name['Trần Worker']['worker_count'], 1)
 
     def test_construction_gap_days_on_grid_not_counted(self):
@@ -727,8 +727,8 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertAlmostEqual(by_name['Nguyễn Lead']['assigned_days'], 7.0, places=2)
         # Công quy đổi = 7 ngày tick (không tính 2 ngày trống). Worker: 7 × 1.0
         self.assertAlmostEqual(by_name['Trần Worker']['kpi_detail']['output_points'], 7.0, places=2)
-        # Lead vừa PT vừa TH, có điều phối Worker: 7 × (1.0 + 1.5 × 50%) = 12.25
-        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_detail']['output_points'], 12.25, places=2)
+        # Lead vừa PT vừa TH, điều phối 1 người: 7 × 1,0 + 7 × 0,5 × 1,1 × 50% = 8,925
+        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_detail']['output_points'], 8.92, places=2)
 
     def test_details_merge_lead_and_worker_same_job(self):
         ConstructionWork.objects.create(
@@ -879,9 +879,9 @@ class StaffAssignmentStatsServiceTests(TestCase):
             sources={'construction', 'repair'},
         )
         by_name = {e['full_name']: e for e in data['employees']}
-        # Lead: HM 2 ngày điều phối Worker → 2 × 1.5 × 50% = 1.5;
-        # SC vừa PT vừa TH một mình → chỉ TH 1 × 1.15 → 2.65
-        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_detail']['output_points'], 2.65, places=2)
+        # Lead: HM 2 ngày điều phối 1 người → 2 × 0,5 × 1,1 × 50% = 0,55;
+        # SC vừa PT vừa TH một mình → chỉ TH 1 × 1,15 → 1,7
+        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_detail']['output_points'], 1.7, places=2)
         # Worker HM 2 ngày × 1.0
         self.assertAlmostEqual(by_name['Trần Worker']['kpi_detail']['output_points'], 2.0, places=2)
         self.assertAlmostEqual(by_name['Trần Worker']['assigned_days'], 2.0, places=2)
@@ -946,8 +946,9 @@ class StaffAssignmentStatsServiceTests(TestCase):
         worker = by_name['Trần Worker']
         # Ngày PC: sự cố buổi sáng trùng ngày đầu HM → ngày đó vẫn 1 → 10 ngày (không 10.5)
         self.assertAlmostEqual(worker['assigned_days'], 10.0, places=2)
-        # HM 10 ngày × 1.0 + sự cố 1 ca (0,5) × 1.3 = 10.65
-        self.assertAlmostEqual(worker['kpi_detail']['output_points'], 10.65, places=2)
+        # Ngày đầu: HM cả ngày + sự cố buổi sáng = 1,5 → chia HM 2/3, sự cố 1/3 (một ngày tối đa 1)
+        # HM 9 + 2/3 ngày × 1,0 + sự cố 1/3 × 1,3 = 10,1
+        self.assertAlmostEqual(worker['kpi_detail']['output_points'], 10.1, places=2)
 
     def test_kpi_project_same_day_not_multiplied_by_tasks(self):
         """Dự án: cùng 1 ngày trên nhiều Công việc chỉ tính 1 lần (trần 1.0)."""
@@ -995,7 +996,8 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertAlmostEqual(by_name['Trần Worker']['assigned_days'], 1.0, places=2)
         self.assertAlmostEqual(by_name['Phạm PM']['assigned_days'], 1.0, places=2)
         # Một dự án = một việc dù 2 Công việc: PM 1 đv × (1.1 + 2.0 × 50%) = 2.1
-        self.assertAlmostEqual(by_name['Phạm PM']['kpi_detail']['output_points'], 2.1, places=2)
+        # TH 1 × 1,1 + PT 1 ngày, đội 1 người: 0,5 × 1,2 × 50% = 1,4
+        self.assertAlmostEqual(by_name['Phạm PM']['kpi_detail']['output_points'], 1.4, places=2)
         # Worker: 1 đv × 1.1
         self.assertAlmostEqual(by_name['Trần Worker']['kpi_detail']['output_points'], 1.1, places=2)
 
@@ -1155,12 +1157,12 @@ class StaffStatsTableMatchesDetailsTests(TestCase):
             date_from=self.range[0], date_to=self.range[1], user_ids=[self.lead.id],
         )
         lead = summary['employees'][0]
-        # PT có điều phối Worker: 1 đv × (1.0 + 1.5 × 50%) = 1.75
-        self.assertAlmostEqual(lead['kpi_detail']['output_points'], 1.75, places=2)
+        # PT điều phối 1 người: 1 × 1,0 + 1 × 0,5 × 1,1 × 50% = 1,275
+        self.assertAlmostEqual(lead['kpi_detail']['output_points'], 1.28, places=2)
         details = StaffAssignmentStatsService.build_details(
             date_from=self.range[0], date_to=self.range[1], user_ids=[self.lead.id],
         )
-        self.assertAlmostEqual(sum(i['kpi_points'] for i in details['items']), 1.75, places=2)
+        self.assertAlmostEqual(sum(i['kpi_points'] for i in details['items']), 1.28, places=2)
         self.assertFalse(details['items'][0]['solo'])
 
     def test_long_project_task_not_due_until_its_deadline(self):
@@ -1205,3 +1207,200 @@ class StaffStatsTableMatchesDetailsTests(TestCase):
             date_from=self.range[0], date_to=self.range[1], user_ids=[self.worker.id],
         )['items'][0]
         self.assertEqual((card['due_done'], card['due_total']), (1, 2))
+
+
+class StaffKpiLeadAndProjectRulesTests(TestCase):
+    """Luật 2026-11-13: công phụ trách theo ngày đội làm; dự án tính đủ mọi người phụ trách."""
+
+    setUp = StaffAssignmentStatsServiceTests.setUp
+    _tz = StaffAssignmentStatsServiceTests._tz
+
+    def _project(self, code, status='in_progress', pm=None):
+        project = Project.objects.create(
+            code=code, name=f'Dự án {code}', building=self.building, status=status,
+            start_date=self.range[0], planned_end_date=self.range[1], project_manager=pm,
+        )
+        phase = ProjectPhase.objects.create(project=project, name='P1', order=1)
+        task = ProjectTask.objects.create(
+            project=project, phase=phase, name='Lắp đặt', start_date=self.range[0],
+            due_date=self.range[1], status='in_progress',
+        )
+        return project, task
+
+    def test_lead_off_grid_gets_team_days(self):
+        cw = ConstructionWork.objects.create(
+            name='Thi công tủ', building_name='Site A', leader=self.lead, employee_ids=[self.worker.id],
+            start_date=self._tz(self.day), end_date=self._tz(self.day + timedelta(days=4), 17),
+            status='in_progress',
+        )
+        for offset in range(3):
+            ConstructionWorkDailyStaffing.objects.create(
+                construction_work=cw, user=self.worker, work_date=self.day + timedelta(days=offset), shift='full',
+            )
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.range[0], date_to=self.range[1], sources={'construction'},
+        )
+        lead = {e['full_name']: e for e in data['employees']}['Nguyễn Lead']
+        # 3 ngày đội (1 người) làm × 0,5 × 1,1 × 50% (trước 2026-11-13 chỉ tính 1 ngày)
+        self.assertAlmostEqual(lead['kpi_detail']['lead_points'], 0.83, places=2)
+        self.assertEqual(lead['kpi_detail']['field_days'], 0)
+
+    def test_project_pm_off_grid_and_chief_on_grid_both_credited(self):
+        from app.models import ProjectTaskDailyStaffing
+
+        project, task = self._project('PRJ-2LEAD', pm=self.pm)
+        ProjectAssignment.objects.create(project=project, user=self.lead, role='chief_commander', status='active')
+        for offset in range(4):
+            for user in (self.lead, self.worker):
+                ProjectTaskDailyStaffing.objects.create(
+                    task=task, user=user, work_date=self.day + timedelta(days=offset),
+                )
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.range[0], date_to=self.range[1], sources={'project'},
+        )
+        by_name = {e['full_name']: e for e in data['employees']}
+        # Phụ trách dự án không có tên trên lưới: 4 ngày đội làm × 2,0 × 50%
+        self.assertEqual(by_name['Phạm PM']['lead_count'], 1)
+        # đội 2 người (Chỉ huy trưởng + thợ): 4 × 1,0 × 1,2 × 50% = 2,4
+        self.assertAlmostEqual(by_name['Phạm PM']['kpi_detail']['lead_points'], 2.4, places=2)
+        # Chỉ huy trưởng làm cùng thợ: TH 4 × 1,1 + PT 4 × 2,0 × 50%
+        chief = by_name['Nguyễn Lead']['kpi_detail']
+        self.assertAlmostEqual(chief['worker_points'], 4.4, places=2)
+        # Chỉ huy trưởng: đội ngoài mình 1 người → 4 × 0,5 × 1,2 × 50% = 1,2
+        self.assertAlmostEqual(chief['lead_points'], 1.2, places=2)
+
+    def test_closed_project_keeps_past_work(self):
+        from app.models import ProjectTaskDailyStaffing
+
+        _project, task = self._project('PRJ-CLOSED', status='closed')
+        ProjectTaskDailyStaffing.objects.create(task=task, user=self.worker, work_date=self.day)
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.range[0], date_to=self.range[1], sources={'project'},
+        )
+        worker = {e['full_name']: e for e in data['employees']}['Trần Worker']
+        self.assertAlmostEqual(worker['kpi_detail']['worker_points'], 1.1, places=2)
+
+    def test_timesheet_absence_and_ot_hours_in_kpi(self):
+        from decimal import Decimal
+        from app.models import OvertimeRecord, Timesheet
+
+        cw = ConstructionWork.objects.create(
+            name='Việc tháng 7', building_name='Site A', leader=self.worker, employee_ids=[self.worker.id],
+            start_date=self._tz(self.range[0]), end_date=self._tz(self.range[1], 17), status='in_progress',
+        )
+        Timesheet.objects.create(employee=self.worker, year=2026, month=7, day=14, status='ABSENT')
+        Timesheet.objects.create(employee=self.worker, year=2026, month=7, day=16, status='LEAVE')
+        OvertimeRecord.objects.create(
+            employee=self.worker, source_type='CONSTRUCTION', source_id=cw.id, work_date=self.day,
+            ot_hours=Decimal('3.5'),
+        )
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.range[0], date_to=self.range[1], sources={'construction'},
+        )
+        detail = {e['full_name']: e for e in data['employees']}['Trần Worker']['kpi_detail']
+        self.assertEqual(detail['attendance_source'], 'timesheet')
+        self.assertEqual(detail['absent_days'], 1.0)
+        self.assertEqual(detail['leave_days'], 1.0)
+        self.assertAlmostEqual(detail['ot_hours'], 3.5, places=2)
+        self.assertGreater(detail['parts']['ot'], 0)
+        self.assertLess(detail['parts']['attendance'], 20)
+
+    def test_ot_from_urgent_ticket_counted_as_urgent(self):
+        from decimal import Decimal
+        from app.models import OvertimeRecord, OvertimeSession
+        from app.services import staff_kpi
+        from app.services.overtime_sessions import RECORD_MARK
+
+        field_names = {f.name for f in OvertimeSession._meta.get_fields()}
+        kwargs = {'work_date': self.day, 'ot_source': 'B1', 'lead': self.worker}
+        if 'source_type' in field_names:
+            kwargs['source_type'] = 'incident'
+        if 'source_id' in field_names:
+            kwargs['source_id'] = 1
+        session = OvertimeSession.objects.create(**kwargs)
+        OvertimeRecord.objects.create(
+            employee=self.worker, source_type='INCIDENT', source_id=1, work_date=self.day,
+            ot_hours=Decimal('2'), note=f'{RECORD_MARK} #{session.id} · đêm 0.50 giờ',
+        )
+        OvertimeRecord.objects.create(
+            employee=self.worker, source_type='CONSTRUCTION', source_id=2, work_date=self.day,
+            ot_hours=Decimal('3'),
+        )
+        got = staff_kpi.ot_by_user([self.worker.id], self.range[0], self.range[1])[self.worker.id]
+        self.assertEqual((got['urgent'], got['planned']), (2.0, 3.0))
+        self.assertEqual(got['months'], {'2026-07': 5.0})
+
+    def test_same_day_on_two_jobs_counts_one_day(self):
+        """Trường hợp 29/10/2026: cả ngày Dự án + cả ngày Hạng mục nhỏ → 0,5 + 0,5, không phải 2 ngày."""
+        from app.models import ProjectTaskDailyStaffing
+
+        _project, task = self._project('PRJ-SAMEDAY')
+        ProjectTaskDailyStaffing.objects.create(task=task, user=self.worker, work_date=self.day)
+        cw = ConstructionWork.objects.create(
+            name='HM cùng ngày', building_name='Site A', leader=self.lead, employee_ids=[self.worker.id],
+            start_date=self._tz(self.day), end_date=self._tz(self.day, 17), status='in_progress',
+        )
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=cw, user=self.worker, work_date=self.day, shift='full',
+        )
+        data = StaffAssignmentStatsService.build_summary(date_from=self.range[0], date_to=self.range[1])
+        worker = {e['full_name']: e for e in data['employees']}['Trần Worker']
+        # 0,5 × 1,1 (dự án) + 0,5 × 1,0 (hạng mục) = 1,05
+        self.assertAlmostEqual(worker['kpi_detail']['worker_points'], 1.05, places=2)
+        items = StaffAssignmentStatsService.build_details(
+            date_from=self.range[0], date_to=self.range[1], user_ids=[self.worker.id], sources={'construction'},
+        )['items']
+        # Lọc chỉ Hạng mục nhỏ vẫn chia ngày theo toàn bộ việc → 0,5 ngày
+        self.assertAlmostEqual(items[0]['worker_days'], 0.5, places=2)
+
+    def test_lead_credit_grows_with_team_size(self):
+        cw = ConstructionWork.objects.create(
+            name='Đội lớn', building_name='Site A', leader=self.lead, employee_ids=[],
+            start_date=self._tz(self.day), end_date=self._tz(self.day, 17), status='in_progress',
+        )
+        crew = [self.worker, self.pm]
+        for i in range(3):
+            crew.append(User.objects.create_user(
+                username=f'crew{i}', email=f'crew{i}@test.com', password='test', full_name=f'Thợ {i}',
+                role=UserRole.TECHNICIAN, department='Kỹ thuật', status='active', employee_code=f'NVC{i}',
+            ))
+        for user in crew:
+            ConstructionWorkDailyStaffing.objects.create(
+                construction_work=cw, user=user, work_date=self.day, shift='full',
+            )
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.range[0], date_to=self.range[1], sources={'construction'},
+        )
+        lead = {e['full_name']: e for e in data['employees']}['Nguyễn Lead']
+        # 5 người khác (≥ 4): 1 ngày × 1,5 × 1,1 × 50% = 0,825
+        self.assertAlmostEqual(lead['kpi_detail']['lead_points'], 0.83, places=2)
+
+    def test_manager_group_not_scored(self):
+        """Quản lý (vd. Trưởng phòng kỹ thuật): vẫn hiện số việc, không chấm KPI, không vào trung bình."""
+        from app.models import KpiStaffGroup
+        from app.services import kpi_groups
+
+        cw = ConstructionWork.objects.create(
+            name='HM quản lý', building_name='Site A', leader=self.lead, employee_ids=[self.worker.id],
+            start_date=self._tz(self.day), end_date=self._tz(self.day, 17), status='in_progress',
+        )
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=cw, user=self.worker, work_date=self.day, shift='full',
+        )
+        kpi_groups.set_managers([self.lead.id])
+        self.assertTrue(KpiStaffGroup.objects.filter(user=self.lead, group='manager').exists())
+        data = StaffAssignmentStatsService.build_summary(date_from=self.range[0], date_to=self.range[1])
+        by_name = {e['full_name']: e for e in data['employees']}
+        lead = by_name['Nguyễn Lead']
+        self.assertEqual(lead['kpi_group'], 'manager')
+        self.assertIsNone(lead['kpi_score'])
+        self.assertIsNone(lead['kpi_grade'])
+        self.assertEqual(lead['lead_count'], 1)
+        self.assertTrue(lead['kpi_detail']['manager'])
+        self.assertEqual(data['metrics']['manager_count'], 1)
+        self.assertEqual(data['metrics']['avg_kpi'], by_name['Trần Worker']['kpi_score'])
+        self.assertEqual(data['employees'][-1]['full_name'], 'Nguyễn Lead')
+        # Bỏ khỏi nhóm → chấm lại bình thường
+        kpi_groups.set_managers([])
+        data = StaffAssignmentStatsService.build_summary(date_from=self.range[0], date_to=self.range[1])
+        self.assertIsNotNone({e['full_name']: e for e in data['employees']}['Nguyễn Lead']['kpi_score'])

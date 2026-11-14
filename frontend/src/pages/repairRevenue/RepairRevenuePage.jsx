@@ -3,10 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   Button,
   Card,
-  Col,
-  DatePicker,
   Empty,
-  Row,
   Select,
   Spin,
   Table,
@@ -25,10 +22,9 @@ import {
 import dayjs from 'dayjs'
 import api, { getAllPaginatedData, getResponseObject } from '../../utils/api'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
-import { ExportMenu, FilterButton, PageToolbar, ReloadButton, StatCards } from '../../components/ui'
-import AdvancedFilterPanel from '../../components/incidentsRepairs/AdvancedFilterPanel'
+import { ExportMenu, PageToolbar, ReloadButton, StatCards } from '../../components/ui'
+import FilterBar from '../../components/filters/FilterBar'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
-import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import useIsMobile from '../../hooks/useIsMobile'
 import { CHART_SERIES, TONE } from '../../theme'
@@ -103,8 +99,6 @@ const RevenueMonthChart = ({ months = [], year, month, loading, onSelect }) => {
 const RepairRevenuePage = () => {
   const isMobile = useIsMobile()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [filterVisible, setFilterVisible] = useState(false)
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
   const [summary, setSummary] = useState(null)
@@ -383,48 +377,52 @@ const RepairRevenuePage = () => {
   ]
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
-  const activeFilterCount = [
-    filters.building_name,
-    filters.system_type_name,
-    filters.equipment_name,
-    filters.return_start_date || filters.return_end_date,
-  ].filter(Boolean).length
+  const nameOptions = (names = []) => names.map((name) => ({ label: name, value: name }))
+  const clearFilters = () => setFilters((prev) => ({ month: prev.month }))
 
-  const selectProps = (key, placeholder, options) => ({
-    placeholder,
-    style: { width: '100%' },
-    allowClear: true,
-    showSearch: true,
-    filterOption: (input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase()),
-    value: filters[key] || undefined,
-    onChange: (value) => setFilters((prev) => ({ ...prev, [key]: value || null })),
-    options: options.map((name) => ({ label: name, value: name })),
-  })
-
-  const rangePicker = (
-    <DatePicker.RangePicker
-      placeholder={['Ghi nhận từ', 'Ghi nhận đến']}
-      style={{ width: '100%' }}
-      value={
-        filters.return_start_date && filters.return_end_date
-          ? [dayjs(filters.return_start_date), dayjs(filters.return_end_date)]
-          : null
-      }
-      onChange={(dates) => setFilters((prev) => ({
-        ...prev,
-        return_start_date: dates?.[0] ? dates[0].format('YYYY-MM-DD') : null,
-        return_end_date: dates?.[1] ? dates[1].format('YYYY-MM-DD') : null,
-      }))}
+  // Thanh lọc mới — Thời gian = ngày ghi nhận doanh thu; Năm / Tháng giữ trên thanh công cụ (dùng chung biểu đồ)
+  const filterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      period={{
+        value: filters.return_start_date && filters.return_end_date
+          ? { start: dayjs(filters.return_start_date), end: dayjs(filters.return_end_date) }
+          : null,
+        onChange: (p) => setFilters((prev) => ({
+          ...prev,
+          return_start_date: p ? p.start.format('YYYY-MM-DD') : null,
+          return_end_date: p ? p.end.format('YYYY-MM-DD') : null,
+        })),
+        emptyLabel: 'Ngày ghi nhận: theo năm / tháng',
+      }}
+      fields={[
+        {
+          key: 'building_name',
+          label: 'Công trình',
+          width: 170,
+          value: filters.building_name,
+          options: nameOptions(filterOptions.buildingNames),
+          onChange: (v) => setFilters((prev) => ({ ...prev, building_name: v || null })),
+        },
+        {
+          key: 'system_type_name',
+          label: 'Hệ thống',
+          value: filters.system_type_name,
+          options: nameOptions(filterOptions.systemTypeNames),
+          onChange: (v) => setFilters((prev) => ({ ...prev, system_type_name: v || null })),
+        },
+        {
+          key: 'equipment_name',
+          label: 'Thiết bị',
+          value: filters.equipment_name,
+          options: nameOptions(filterOptions.equipmentNames),
+          onChange: (v) => setFilters((prev) => ({ ...prev, equipment_name: v || null })),
+        },
+      ]}
+      onReset={clearFilters}
+      summary={!loading ? `${totalCount.toLocaleString('vi-VN')} phiếu` : null}
     />
   )
-
-  const filterFields = [
-    ['Công trình', <Select {...selectProps('building_name', 'Công trình', filterOptions.buildingNames)} />],
-    ['Hệ thống', <Select {...selectProps('system_type_name', 'Hệ thống', filterOptions.systemTypeNames)} />],
-    ['Thiết bị', <Select {...selectProps('equipment_name', 'Thiết bị', filterOptions.equipmentNames)} />],
-    ['Ngày ghi nhận', rangePicker],
-  ]
-  const clearFilters = () => setFilters((prev) => ({ month: prev.month }))
 
   const paginationBar = (
     <ListPaginationBar
@@ -496,11 +494,6 @@ const RepairRevenuePage = () => {
           )}
           right={(
             <>
-              <FilterButton
-                active={isMobile ? filterOpen : filterVisible}
-                count={activeFilterCount}
-                onClick={() => (isMobile ? setFilterOpen(true) : setFilterVisible((v) => !v))}
-              />
               <ReloadButton onClick={reload} />
               <ExportMenu
                 loading={exportLoading}
@@ -525,19 +518,7 @@ const RepairRevenuePage = () => {
 
         {isMobile ? (
           <>
-            <MaintenanceFilterDrawer
-              open={filterOpen}
-              onClose={() => setFilterOpen(false)}
-              activeCount={activeFilterCount}
-              onClear={clearFilters}
-            >
-              {filterFields.map(([label, field]) => (
-                <div key={label} className="mnt-m-filter-field">
-                  <label>{label}</label>
-                  {field}
-                </div>
-              ))}
-            </MaintenanceFilterDrawer>
+            {filterBar}
             <Spin spinning={loading}>
               <RevenueMobileList items={repairs} totalCost={totalCost} onOpen={openRepair} />
             </Spin>
@@ -546,16 +527,7 @@ const RepairRevenuePage = () => {
           </>
         ) : (
           <>
-            <AdvancedFilterPanel visible={filterVisible}>
-              <Row gutter={[12, 12]} align="middle">
-                {filterFields.map(([label, field]) => (
-                  <Col key={label} xs={24} sm={12} md={6}>{field}</Col>
-                ))}
-                <Col span={24}>
-                  <Button onClick={clearFilters}>Xóa bộ lọc</Button>
-                </Col>
-              </Row>
-            </AdvancedFilterPanel>
+            {filterBar}
 
             <div className="revenue-layout">
               <div className="revenue-main">

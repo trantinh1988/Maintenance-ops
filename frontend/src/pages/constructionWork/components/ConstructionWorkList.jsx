@@ -7,8 +7,6 @@ import {
   DeleteOutlined,
   HomeOutlined,
   ToolOutlined,
-  UserOutlined,
-  TeamOutlined,
   CheckOutlined,
   PlayCircleOutlined,
   SafetyCertificateOutlined,
@@ -18,7 +16,6 @@ import dayjs from 'dayjs'
 import {
   collectEmployeeNames,
   formatDateRange,
-  formatEmployeeCountLabel,
   canAdvanceConstructionStatus,
   canMutateConstructionWork,
   getConstructionDueInfo,
@@ -33,6 +30,7 @@ import {
 import { useModulePermission } from '../../../hooks/useModulePermission'
 import { isProjectManagerRole } from '../../../utils/permissions'
 import ListPaginationBar from '../../../components/incidentsRepairs/ListPaginationBar'
+import PeopleCell from '../../../components/people/PeopleCell'
 
 const CELL_STYLE = { display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%' }
 const DATE_FMT = 'DD/MM/YYYY HH:mm'
@@ -191,39 +189,16 @@ const ConstructionWorkList = ({
         },
       },
       {
-        title: 'Người phụ trách',
-        dataIndex: 'leader_name',
+        title: 'Phụ trách · nhân viên',
         key: 'leader',
-        width: 130,
-        ellipsis: true,
-        render: (text) => (
-          <Tooltip title={text || '-'}>
-            <span style={CELL_STYLE}>
-              <UserOutlined style={{ color: 'var(--c-tx-13c2c2)', flexShrink: 0 }} />
-              <span className="construction-work-cell-ellipsis">{text || '-'}</span>
-            </span>
-          </Tooltip>
+        width: 210,
+        render: (_, record) => (
+          <PeopleCell
+            leaderId={record.leader_id || record.leader}
+            leaderName={record.leader_name}
+            staff={collectEmployeeNames(record, users)}
+          />
         ),
-      },
-      {
-        title: 'Nhân viên',
-        key: 'employees',
-        width: 100,
-        render: (_, record) => {
-          const names = collectEmployeeNames(record, users)
-          const label = formatEmployeeCountLabel(names.length)
-          if (names.length === 0) {
-            return <span style={{ color: '#999' }}>-</span>
-          }
-          return (
-            <Tooltip title={names.join(', ')}>
-              <span style={CELL_STYLE}>
-                <TeamOutlined style={{ color: '#1677ff', flexShrink: 0 }} />
-                <span className="construction-work-cell-ellipsis">{label}</span>
-              </span>
-            </Tooltip>
-          )
-        },
       },
       {
         // Trạng thái đã nằm ở thanh Tiến độ — cột này chỉ còn hạn và bảo hành

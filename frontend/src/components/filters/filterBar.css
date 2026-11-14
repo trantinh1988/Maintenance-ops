@@ -1,0 +1,298 @@
+/* Thanh lọc chung — components/filters/FilterBar.jsx */
+.fb {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-split);
+  border-radius: 10px;
+}
+
+.fb__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fb__search {
+  flex: 1 1 260px;
+  min-width: 220px;
+  max-width: 380px;
+}
+
+.fb__chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Nút Thời gian / Lọc thêm */
+.fb-chip.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  border-radius: 999px;
+}
+
+.fb-chip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-chip__caret,
+.fb-chip__clear {
+  font-size: 10px;
+  color: var(--app-text-45);
+}
+
+.fb-chip__clear:hover {
+  color: var(--app-text-88);
+}
+
+.fb-chip.is-active.ant-btn,
+.fb-select.is-active .ant-select-selector {
+  border-color: var(--app-primary) !important;
+  background: var(--app-primary-soft) !important;
+  color: var(--app-primary);
+}
+
+.fb-chip.is-active .fb-chip__clear {
+  color: var(--app-primary);
+}
+
+/* Ô chọn dạng chip: "Trạng thái  Tất cả ▾" */
+.fb-select .ant-select-selector {
+  border-radius: 999px !important;
+}
+
+.fb-select__label {
+  color: var(--app-text-55);
+  font-size: 12px;
+  margin-inline-end: 2px;
+  white-space: nowrap;
+}
+
+.fb-select.is-active .fb-select__label {
+  color: var(--app-primary);
+}
+
+.fb-select .ant-select-selection-placeholder {
+  color: var(--app-text-45);
+}
+
+.fb__reset.ant-btn {
+  padding-inline: 4px;
+}
+
+.fb__summary {
+  margin-left: auto;
+  color: var(--app-text-45);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fb__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+}
+
+.fb__tags-label {
+  color: var(--app-text-45);
+  font-size: 12px;
+  margin-inline-end: 6px;
+}
+
+/* Bảng chọn Thời gian */
+.fb-period {
+  display: flex;
+  gap: 16px;
+  max-width: 560px;
+}
+
+.fb-period__presets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
+  padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--app-border-split);
+}
+
+.fb-period__preset {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text-88);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.fb-period__preset:hover {
+  background: var(--app-fill);
+}
+
+.fb-period__preset.is-active {
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+  font-weight: 500;
+}
+
+.fb-period__pickers {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 250px;
+}
+
+.fb-period__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fb-period__row > span {
+  color: var(--app-text-55);
+  font-size: 12px;
+}
+
+.fb-period__row .ant-picker {
+  width: 100%;
+}
+
+/* Mobile: ô tìm cả dòng, chip cuộn ngang một hàng */
+.fb--mobile {
+  padding: 8px;
+  margin-bottom: 10px;
+}
+
+.fb--mobile .fb__search {
+  flex: 1 1 100%;
+  max-width: none;
+  min-width: 0;
+}
+
+.fb--mobile .fb__chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.fb--mobile .fb__chips::-webkit-scrollbar {
+  display: none;
+}
+
+.fb--mobile .fb__chips > * {
+  flex: 0 0 auto;
+}
+
+.fb--mobile .fb__summary {
+  margin-left: 0;
+}
+
+@media (max-width: 767px) {
+  .fb-period {
+    flex-direction: column;
+    gap: 10px;
+    max-width: calc(100vw - 48px);
+  }
+
+  .fb-period__presets {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+    padding-inline-end: 0;
+    padding-bottom: 8px;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--app-border-split);
+  }
+
+  .fb-period__preset {
+    border: 1px solid var(--app-border-split);
+    border-radius: 999px;
+  }
+
+  .fb-period__pickers {
+    min-width: 0;
+  }
+}
+
+/* Chọn năm / tháng trong bảng Thời gian */
+.fb-period-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fb-period__years {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--app-border-split);
+  max-width: 560px;
+}
+
+.fb-period__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.fb-period__line-label {
+  width: 44px;
+  color: var(--app-text-55);
+  font-size: 12px;
+}
+
+.fb-period__chip {
+  padding: 2px 10px;
+  border: 1px solid var(--app-border-split);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-text-88);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.fb-period__chip:hover {
+  background: var(--app-fill);
+}
+
+.fb-period__chip--month {
+  min-width: 40px;
+  padding-inline: 6px;
+}
+
+.fb-period__chip.is-current {
+  border-color: var(--app-primary);
+  color: var(--app-primary);
+}
+
+.fb-period__chip.is-active {
+  border-color: var(--app-primary);
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+  font-weight: 500;
+}
+
+@media (max-width: 767px) {
+  .fb-period__years {
+    max-width: calc(100vw - 48px);
+  }
+}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Alert,
   Table,
   Tag,
   Button,
@@ -11,13 +10,11 @@ import {
   Tooltip,
   Empty,
   message,
-  Badge,
   Spin,
 } from 'antd'
 import {
   PlusOutlined,
   DeleteOutlined,
-  FilterOutlined,
   ReloadOutlined,
   CheckOutlined,
 } from '@ant-design/icons'
@@ -27,15 +24,14 @@ import { filterLeaderUsers, filterTechDepartmentUsers } from '../../utils/rolePe
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
 import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
-import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import useIsMobile from '../../hooks/useIsMobile'
-import { ExportMenu, FilterButton, ReloadButton, RowActions } from '../../components/ui'
+import { ExportMenu, ReloadButton, RowActions } from '../../components/ui'
+import FilterBar, { peopleOptions } from '../../components/filters/FilterBar'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
-import FilterDateModeControl from '../../components/incidentsRepairs/FilterDateModeControl'
-import FilterKeywordSuggest from '../../components/incidentsRepairs/FilterKeywordSuggest'
 import {
-  applyDateModeFilterChange,
+  dateFiltersFromPeriod,
   hydrateDateFiltersFromRange,
+  periodFromDateFilters,
   resolveDateFilterBounds,
   sameDateFilterState,
 } from '../../components/incidentsRepairs/dateFilterUtils'
@@ -64,7 +60,6 @@ import SummaryList from '../../components/workQueue/SummaryList'
 import LeadSuggestionBar from '../../components/workQueue/LeadSuggestionBar'
 import ViewSwitch from '../../components/workQueue/ViewSwitch'
 import StepQueue from '../../components/workQueue/StepQueue'
-import RepairFilters from './components/RepairFilters'
 import RepairsMobileList from './components/mobile/RepairsMobileList'
 import {
   exportRepairsListExcel,
@@ -81,6 +76,7 @@ import {
   isChargeableRepair,
 } from './utils'
 import { formatVndCompact } from '../repairRevenue/utils'
+import { RepairPeopleCell } from './components/RepairPeopleCell'
 import './repairs.css'
 import '../Maintenance/maintenance.css'
 
@@ -90,9 +86,14 @@ const EMPTY_REPAIR_FILTERS = {
   dateMode: 'day',
   filterDate: null,
   filterMonth: null,
+  filterRange: null,
   status: null,
   title: null,
   repair_location: null,
+  leader: null,
+  building_name: null,
+  system_type_name: null,
+  is_chargeable: null,
   focus_id: null,
   // Thẻ tồn đọng (overdue, unassigned, …) — bỏ qua năm / ngày / trạng thái
   attention: null,
@@ -135,14 +136,12 @@ function parseOperatingYearFromSearchParams(searchParams, fallback) {
 
 const RepairsPage = () => {
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen] = useState(false)
   const { canCreate, canEdit, canDelete } = useModulePermission('repairs')
   const { openComplete, completeModal } = useCompleteWork()
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
-  const [filterVisible, setFilterVisible] = useState(false)
   const [exportLoading, setExportLoading] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerMode, setDrawerMode] = useState('create')
@@ -263,6 +262,10 @@ const RepairsPage = () => {
       }
     }
     if (f.repair_location) params.repair_location = f.repair_location
+    if (f.leader) params.leader = f.leader
+    if (f.building_name) params.building_name = f.building_name
+    if (f.system_type_name) params.system_type_name = f.system_type_name
+    if (f.is_chargeable) params.is_chargeable = f.is_chargeable === 'yes' ? 'true' : 'false'
     return params
   }, [])
 
@@ -370,22 +373,12 @@ const RepairsPage = () => {
       }
       if (
         hasDates &&
-        !sameDateFilterState(
-          {
-            dateMode: next.dateMode,
-            filterDate: next.filterDate,
-            filterMonth: next.filterMonth,
-          },
-          {
-            dateMode: parsed.dateMode,
-            filterDate: parsed.filterDate,
-            filterMonth: parsed.filterMonth,
-          },
-        )
+        !sameDateFilterState(next, parsed)
       ) {
         next.dateMode = parsed.dateMode
         next.filterDate = parsed.filterDate
         next.filterMonth = parsed.filterMonth
+        next.filterRange = parsed.filterRange
         changed = true
       }
       if (hasSearch && next.title !== parsed.title) {
@@ -467,6 +460,7 @@ const RepairsPage = () => {
       dateMode: 'day',
       filterDate: null,
       filterMonth: null,
+      filterRange: null,
       status: null,
     }))
     openRepair({ id })
@@ -569,12 +563,11 @@ const RepairsPage = () => {
     return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
   }, [buildingSuggestOptions, systemSuggestOptions, repairs])
 
-  const handleFilterChange = (key, value) => {
+  /** Đổi điều kiện lọc thủ công → bỏ ghim phiếu (focus_id) */
+  const patchFilters = (patch) => {
     setFilters((prev) => {
-      const next = applyDateModeFilterChange(prev, key, value)
-      if (key !== 'focus_id' && prev.focus_id != null) {
-        next.focus_id = null
-      }
+      const next = { ...prev, ...patch }
+      if (!('focus_id' in patch) && prev.focus_id != null) next.focus_id = null
       return next
     })
   }
@@ -651,23 +644,11 @@ const RepairsPage = () => {
       },
     },
     {
-      title: 'Người xử lý',
+      title: 'Phụ trách · nhân viên',
       key: 'handlers',
       width: '18%',
-      ellipsis: true,
       className: 'col-handlers',
-      render: (_, record) => {
-        const names = Array.isArray(record.assigned_to_names)
-          ? record.assigned_to_names.filter(Boolean)
-          : []
-        if (!names.length) return <span className="repairs-muted">—</span>
-        const text = names.join(', ')
-        return (
-          <span title={text} className="repairs-handlers-cell">
-            {text}
-          </span>
-        )
-      },
+      render: (_, record) => <RepairPeopleCell record={record} />,
     },
     {
       title: 'Trạng thái',
@@ -740,17 +721,6 @@ const RepairsPage = () => {
   ]
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
-
-  const activeFilterCount = useMemo(() => {
-    let n = 0
-    if (resolveDateFilterBounds(filters)) n += 1
-    if (filters.status) n += 1
-    if (filters.title?.trim()) n += 1
-    if (filters.repair_location) n += 1
-    if (filters.focus_id != null && filters.focus_id !== '') n += 1
-    if (filters.attention) n += 1
-    return n
-  }, [filters])
 
   const kpiPeriodLabel = kpiMonth ? `T${kpiMonth}/${activeOperatingYear}` : `năm ${activeOperatingYear || ''}`.trim()
 
@@ -898,19 +868,99 @@ const RepairsPage = () => {
     </div>
   )
 
-  const attentionAlert = filters.attention && (
-    <Alert
-      type="info"
-      showIcon
-      className="repairs-attention-alert"
-      message={`Đang xem: ${REPAIR_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / ngày / trạng thái.`}
-      action={<Button size="small" onClick={() => setFilters((prev) => ({ ...prev, attention: null }))}>Bỏ lọc</Button>}
-    />
-  )
-
   const clearRepairFilters = () => {
     setFilters({ ...EMPTY_REPAIR_FILTERS })
   }
+
+  // Thanh lọc mới (Danh sách; Hàng đợi có ô tìm riêng, không theo bộ lọc)
+  const attentionReason = filters.attention
+    ? `Đang xem thẻ «${REPAIR_ATTENTION_LABELS[filters.attention] || filters.attention}» — tính mọi thời điểm. Bỏ thẻ để lọc theo thời gian / trạng thái.`
+    : null
+  const filterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.title,
+        options: keywordSuggestOptions,
+        placeholder: 'Tiêu đề / công trình / hệ thống / thiết bị',
+        onChange: (v) => patchFilters({ title: v || null }),
+      }}
+      period={{
+        value: periodFromDateFilters(filters),
+        onChange: (p) => patchFilters(dateFiltersFromPeriod(p)),
+        emptyLabel: `Cả năm ${activeOperatingYear || ''}`.trim(),
+        disabled: Boolean(filters.attention),
+        disabledReason: attentionReason,
+      }}
+      fields={[
+        {
+          key: 'status',
+          label: 'Trạng thái',
+          value: filters.status,
+          options: [...statusFilterOptions, { value: 'done', label: 'Đã xong (HT + đã trả)' }],
+          onChange: (v) => patchFilters({ status: v }),
+          disabled: Boolean(filters.attention),
+          disabledReason: attentionReason,
+        },
+        {
+          key: 'repair_location',
+          label: 'Nơi SC',
+          value: filters.repair_location,
+          options: REPAIR_LOCATION_OPTIONS,
+          onChange: (v) => patchFilters({ repair_location: v }),
+        },
+        {
+          key: 'building_name',
+          label: 'Công trình',
+          width: 170,
+          value: filters.building_name,
+          options: buildingSuggestOptions.map((name) => ({ value: name, label: name })),
+          onChange: (v) => patchFilters({ building_name: v }),
+        },
+        {
+          key: 'leader',
+          label: 'Phụ trách',
+          more: true,
+          value: filters.leader,
+          options: peopleOptions(leaderUsers),
+          onChange: (v) => patchFilters({ leader: v }),
+        },
+        {
+          key: 'system_type_name',
+          label: 'Hệ thống',
+          more: true,
+          value: filters.system_type_name,
+          options: systemSuggestOptions.map((name) => ({ value: name, label: name })),
+          onChange: (v) => patchFilters({ system_type_name: v }),
+        },
+        {
+          key: 'is_chargeable',
+          label: 'Thu phí',
+          more: true,
+          value: filters.is_chargeable,
+          options: [
+            { value: 'yes', label: 'Có thu phí' },
+            { value: 'no', label: 'Không thu phí' },
+          ],
+          onChange: (v) => patchFilters({ is_chargeable: v }),
+        },
+      ]}
+      tags={[
+        filters.attention && {
+          key: 'attention',
+          label: `Thẻ: ${REPAIR_ATTENTION_LABELS[filters.attention] || filters.attention} (mọi thời điểm)`,
+          onClear: () => patchFilters({ attention: null }),
+        },
+        filters.focus_id != null && filters.focus_id !== '' && {
+          key: 'focus',
+          label: 'Chỉ phiếu mở từ liên kết',
+          onClear: () => patchFilters({ focus_id: null }),
+        },
+      ]}
+      onReset={clearRepairFilters}
+      summary={!loading ? `${totalCount.toLocaleString('vi-VN')} phiếu` : null}
+    />
+  )
 
   const paginationBar = (
     <ListPaginationBar
@@ -926,52 +976,6 @@ const RepairsPage = () => {
     />
   )
 
-  const filterFields = (
-    <>
-      <div className="mnt-m-filter-field">
-        <label>Thời gian</label>
-        <FilterDateModeControl
-          compact
-          size="middle"
-          dateMode={filters.dateMode || 'day'}
-          filterDate={filters.filterDate}
-          filterMonth={filters.filterMonth}
-          onChange={handleFilterChange}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Từ khóa</label>
-        <FilterKeywordSuggest
-          value={filters.title}
-          options={keywordSuggestOptions}
-          placeholder="Tiêu đề / công trình / hệ thống"
-          onCommit={(value) => handleFilterChange('title', value)}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Nơi SC</label>
-        <Select
-          placeholder="Nơi SC"
-          allowClear
-          style={{ width: '100%' }}
-          value={filters.repair_location}
-          onChange={(v) => handleFilterChange('repair_location', v || null)}
-          options={REPAIR_LOCATION_OPTIONS}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Trạng thái</label>
-        <Select
-          placeholder="Trạng thái"
-          allowClear
-          style={{ width: '100%' }}
-          value={filters.status}
-          onChange={(v) => handleFilterChange('status', v || null)}
-          options={statusFilterOptions}
-        />
-      </div>
-    </>
-  )
 
   const mobileToolbar = (
     <div className="mnt-m-toolbar">
@@ -987,11 +991,6 @@ const RepairsPage = () => {
             />
           </Tooltip>
         )}
-        <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-          <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-            Lọc
-          </Button>
-        </Badge>
         <Select
           value={activeOperatingYear}
           onChange={setActiveOperatingYear}
@@ -1028,7 +1027,6 @@ const RepairsPage = () => {
         style={{ minWidth: 110 }}
         options={yearOptions}
       />
-      <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
       <ReloadButton onClick={reloadAll} />
       <ExportMenu
         loading={exportLoading}
@@ -1093,25 +1091,6 @@ const RepairsPage = () => {
         {isMobile && mobileToolbar}
       </PageHeader>
 
-      {isMobile ? (
-        <MaintenanceFilterDrawer
-          open={filterOpen}
-          onClose={() => setFilterOpen(false)}
-          activeCount={activeFilterCount}
-          onClear={clearRepairFilters}
-        >
-          {filterFields}
-        </MaintenanceFilterDrawer>
-      ) : (
-        <RepairFilters
-          visible={filterVisible}
-          filters={filters}
-          statusOptions={statusFilterOptions}
-          keywordOptions={keywordSuggestOptions}
-          onFilterChange={handleFilterChange}
-          onReset={clearRepairFilters}
-        />
-      )}
 
       <KpiFilterCards
         items={kpiTiles}
@@ -1121,8 +1100,6 @@ const RepairsPage = () => {
       />
 
       <SummaryList items={summaryItems} activeKey={kpiActiveKey} onSelect={handleSelectKpi} />
-
-      {attentionAlert}
 
       {/* Gợi ý giao việc: phiếu chưa có người + người nên giao (services/lead_suggest) */}
       <LeadSuggestionBar
@@ -1150,6 +1127,8 @@ const RepairsPage = () => {
           />
         ) : null}
       />
+
+      {repairView !== 'queue' && filterBar}
 
       {repairView === 'queue' ? queueView : listView}
 

@@ -38,6 +38,7 @@ import {
   pruneCheckedToDates,
   inferShiftForWorkDate,
 } from '../../assignments/staffingUtils'
+import { resolveDateFilterBounds } from '../../../components/incidentsRepairs/dateFilterUtils'
 
 /** Đếm theo trạng thái + nhóm cần chú ý (quá hạn, trễ bắt đầu) — khớp backend ?due= */
 function countWorks(items) {
@@ -91,14 +92,17 @@ const getInitialFilters = () => {
 }
 
 const INITIAL_FILTERS = {
-  dateMode: 'day', // 'day' | 'month'
+  dateMode: 'day', // 'day' | 'month' | 'range'
   filterDate: null,
   filterMonth: null,
+  filterRange: null,
   keyword: null,
   status: null,
   converted_to_warranty: null,
   due: null,
   leader: null,
+  building: null,
+  system: null,
   overviewMonth: null,
 }
 
@@ -116,18 +120,12 @@ function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
   if (filters.converted_to_warranty) params.converted_to_warranty = 'true'
   if (filters.due) params.due = filters.due
   if (filters.leader) params.leader = filters.leader
+  if (filters.building) params.building = filters.building
+  if (filters.system) params.system = filters.system
 
-  const hasDayFilter = filters.dateMode === 'day' && filters.filterDate
-  const hasMonthFilter = filters.dateMode === 'month' && filters.filterMonth
-
-  if (hasDayFilter) {
-    const day = filters.filterDate.format('YYYY-MM-DD')
-    params['date_range[]'] = [day, day]
-  } else if (hasMonthFilter) {
-    params['date_range[]'] = [
-      filters.filterMonth.startOf('month').format('YYYY-MM-DD'),
-      filters.filterMonth.endOf('month').format('YYYY-MM-DD'),
-    ]
+  const bounds = resolveDateFilterBounds(filters)
+  if (bounds) {
+    params['date_range[]'] = [bounds.start, bounds.end]
   } else if (activeOperatingYear) {
     // Chỉ dùng năm toolbar khi không có lọc ngày/tháng
     params.operating_year = activeOperatingYear
@@ -689,6 +687,7 @@ export function useConstructionWork() {
       keyword: searchQ || prev.keyword,
       filterDate: null,
       filterMonth: null,
+      filterRange: null,
       status: null,
       converted_to_warranty: null,
       due: null,
@@ -825,18 +824,31 @@ export function useConstructionWork() {
     }
   }
 
+  /** Đổi nhiều điều kiện một lần (thanh lọc mới), cùng luật với handleFilterChange */
+  const patchFilters = (patch) => {
+    setFilters((prev) => {
+      const next = { ...prev, ...patch }
+      if ('status' in patch) next.converted_to_warranty = null
+      // Bỏ lọc tháng từ Tổng quan khi người dùng tự chọn thời gian
+      if ('dateMode' in patch) next.overviewMonth = null
+      if (!('focus_id' in patch) && prev.focus_id != null) next.focus_id = null
+      return next
+    })
+  }
+
   const handleFilterChange = (key, value) => {
     setFilters((prev) => {
       const next = { ...prev, [key]: value }
       if (key === 'dateMode') {
-        if (value === 'day') next.filterMonth = null
-        if (value === 'month') next.filterDate = null
+        if (value !== 'day') next.filterDate = null
+        if (value !== 'month') next.filterMonth = null
+        if (value !== 'range') next.filterRange = null
       }
       if (key === 'status') {
         next.converted_to_warranty = null
       }
       // Bỏ lọc tháng từ Tổng quan khi người dùng tự chọn ngày / tháng
-      if (key === 'filterDate' || key === 'filterMonth') {
+      if (key === 'filterDate' || key === 'filterMonth' || key === 'filterRange') {
         next.overviewMonth = null
       }
       // Đổi bộ lọc thủ công → bỏ pin FAB
@@ -967,6 +979,7 @@ export function useConstructionWork() {
     dailyStaffingChecked,
     setDailyStaffingChecked,
     handleFilterChange,
+    patchFilters,
     handleStatusCardClick,
     handleReset,
     handlePrint,

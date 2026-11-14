@@ -38,7 +38,7 @@ function roleTone(row) {
 
 /**
  * Drawer danh sách công việc drill-down (theo role / user).
- * Layout thẻ — đồng bộ với Nhật ký phân công.
+ * Layout thẻ — đồng bộ với Chi tiết KPI.
  */
 export default function AssignmentDetailDrawer({
   open,
@@ -149,8 +149,8 @@ export default function AssignmentDetailDrawer({
                 <strong>{summary.completed}</strong> hoàn thành
               </span>
               <span className="sas-log-summary__sep" aria-hidden>·</span>
-              <span className="sas-log-summary__item" title="Tổng công quy đổi tới hôm nay — khớp cột Công quy đổi trên bảng">
-                <strong>{summary.points}</strong> công quy đổi
+              <span className="sas-log-summary__item" title="Tổng công làm + công phụ trách tới hôm nay">
+                <strong>{summary.points}</strong> công
               </span>
               {summary.due > 0 && (
                 <>
@@ -213,9 +213,9 @@ export default function AssignmentDetailDrawer({
                         {row.kpi_points != null && (
                           <>
                             <span className="sas-log-card__dot-sep" aria-hidden>·</span>
-                            <span className="sas-log-card__kpi" title="Ngày làm tới hôm nay · công quy đổi tính vào KPI (tối thiểu 1 ca = 0,5 ngày × hệ số)">
-                              {Number(row.work_days || 0)} ngày · <b>{row.kpi_points_worker}</b> công TH
-                              {row.kpi_points_lead > 0 ? <> · <b>{row.kpi_points_lead}</b> công PT</> : null}
+                            <span className="sas-log-card__kpi" title="Ngày làm tới hôm nay · công tính vào KPI (tối thiểu 1 ca = 0,5 ngày × hệ số)">
+                              {Number(row.work_days || 0)} ngày · <b>{row.kpi_points_worker}</b> công làm
+                              {row.kpi_points_lead > 0 ? <> · <b>{row.kpi_points_lead}</b> công phụ trách ({row.lead_days} ngày đội)</> : null}
                               {row.solo && row.role === 'both' ? ' (làm một mình — không cộng điểm phụ trách)' : ''}
                             </span>
                           </>

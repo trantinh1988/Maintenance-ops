@@ -2,7 +2,8 @@ import React from 'react'
 import { Select, Tag, Tooltip } from 'antd'
 import { RowActions, StatusTag } from '../../../components/ui'
 import { MAINTENANCE_STEPS, maintenanceListRow } from '../maintenanceQueueModel'
-import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined, StarFilled, TeamOutlined } from '@ant-design/icons'
+import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined, TeamOutlined } from '@ant-design/icons'
+import PeopleCell from '../../../components/people/PeopleCell'
 import dayjs from 'dayjs'
 
 const ELLIPSIS_STYLE = {
@@ -126,33 +127,18 @@ export const buildAssignmentsColumns = ({
     sortOrder: sortState.field === 'end_date' ? sortState.order : null,
   }
 
-  const leaderColumn = {
-    title: 'Người phụ trách',
-    dataIndex: 'leader_name',
-    key: 'leader_name',
-    width: '10%',
-  }
-
-  const assignmentsColumn = {
-    title: 'Nhân viên',
-    key: 'assignments',
-    render: (_, record) => {
-      const assignmentCount = record.assignments?.length || 0
-      if (assignmentCount === 0) return '-'
-      const userNames = record.assignments
-        ?.map((a) => a.user_name)
-        .filter(Boolean)
-        .join(', ') || '-'
-      if (userNames.length > 30) {
-        return (
-          <Tooltip title={userNames}>
-            <span>{userNames.substring(0, 30)}...</span>
-          </Tooltip>
-        )
-      }
-      return userNames
-    },
-    width: '12%',
+  const peopleColumn = {
+    title: 'Phụ trách · nhân viên',
+    key: 'people',
+    width: '18%',
+    render: (_, record) => (
+      <PeopleCell
+        leaderId={record.leader}
+        leaderName={record.leader_name}
+        staff={(record.assignments || []).map((a) => a.user_name)}
+        unassignedLabel="Chưa có phụ trách"
+      />
+    ),
   }
 
   const statusColumn = {
@@ -285,26 +271,19 @@ export const buildAssignmentsColumns = ({
       },
     },
     {
-      title: 'Nhân sự',
+      title: 'Phụ trách · nhân viên',
       key: 'people',
-      width: 200,
+      width: 220,
       render: (_, record) => {
         const info = rowInfo(record)
-        const all = [info.leader ? `Phụ trách: ${info.leader}` : null, info.staff.length ? `Thực hiện: ${info.staff.join(', ')}` : null]
-          .filter(Boolean).join('\n')
         return (
-          <Tooltip title={all ? <span style={{ whiteSpace: 'pre-line' }}>{all}</span> : null}>
-            <div className="mlist-cell">
-              <span className="mlist-main">
-                {info.leader ? <><StarFilled className="mlist-lead" /> {info.leader}</> : <span className="mlist-sub">Chưa có phụ trách</span>}
-              </span>
-              {info.noStaff ? (
-                <span className="mlist-due is-warning">Chưa có nhân sự</span>
-              ) : info.others.length ? (
-                <span className="mlist-sub">+{info.others.length} người thực hiện</span>
-              ) : null}
-            </div>
-          </Tooltip>
+          <PeopleCell
+            leaderId={info.leaderId}
+            leaderName={info.leader}
+            staff={info.others}
+            unassignedLabel="Chưa có phụ trách"
+            emptyStaff={info.noStaff ? { text: 'Chưa có nhân sự', tone: 'warning' } : null}
+          />
         )
       },
     },
@@ -355,8 +334,7 @@ export const buildAssignmentsColumns = ({
     systemColumn,
     executionDateColumn,
     endDateColumn,
-    leaderColumn,
-    assignmentsColumn,
+    peopleColumn,
     statusColumn,
     actionColumn,
   ]

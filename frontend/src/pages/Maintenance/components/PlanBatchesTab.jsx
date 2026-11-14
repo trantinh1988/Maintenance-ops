@@ -29,7 +29,6 @@ import {
   CheckCircleOutlined,
   WarningOutlined,
   CalendarOutlined,
-  FilterOutlined,
   ReloadOutlined,
   SyncOutlined,
   HomeOutlined,
@@ -56,19 +55,19 @@ import {
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 import useIsMobile from '../../../hooks/useIsMobile'
-import { FilterButton, ReloadButton } from '../../../components/ui'
+import { ReloadButton } from '../../../components/ui'
 import TabToolbar from './TabToolbar'
 import ExportMenuButton from './ExportMenuButton'
 import MaintenanceStatCard from './MaintenanceStatCard'
 import TablePagination from './TablePagination'
-import MaintenanceFilterDrawer from './mobile/MaintenanceFilterDrawer'
+import FilterBar from '../../../components/filters/FilterBar'
+import { buildPlaceTreeData, placePatch, placeValue } from '../../../components/filters/filterBarModel'
 import PlanBatchMobileList from './mobile/PlanBatchMobileList'
 
 const { TextArea } = Input
 
 export default function PlanBatchesTab() {
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen] = useState(false)
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
@@ -269,25 +268,6 @@ export default function PlanBatchesTab() {
     oldContractBatchCount,
   } = useMaintenancePage()
 
-  const activeFilterCount = useMemo(() => {
-    let n = 0
-    if (batchFilters.category && batchFilters.category !== 'all') n += 1
-    if (batchFilters.zone && batchFilters.zone !== 'all') n += 1
-    if (batchFilters.building && batchFilters.building !== 'all') n += 1
-    if (Array.isArray(batchFilters.system_type) ? batchFilters.system_type.length : batchFilters.system_type) n += 1
-    if (batchFilters.dot && batchFilters.dot !== 'all') n += 1
-    if (batchFilters.trang_thai && batchFilters.trang_thai !== 'all') n += 1
-    if (batchFilters.month) n += 1
-    if (batchFilters.search?.trim()) n += 1
-    return n
-  }, [batchFilters])
-
-  const planBuildingsForFilter = useMemo(() => {
-    if (batchFilters.zone) return getBuildingsByZoneId(batchFilters.zone)
-    if (batchFilters.category) return getBuildingsByCategory(buildingsTree, batchFilters.category)
-    return allBuildings || []
-  }, [batchFilters.zone, batchFilters.category, buildingsTree, allBuildings, getBuildingsByZoneId])
-
   const resetBatchFilters = () => {
     setBatchFilters({
       category: null,
@@ -301,6 +281,74 @@ export default function PlanBatchesTab() {
     })
     clearAllDotsSearchParam()
   }
+
+  // Thanh lọc chung (thay nút Bộ lọc + khung 6 ô lọc / drawer Lọc cũ); có thêm ô tìm
+  const batchFilterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: batchFilters.search,
+        options: [],
+        placeholder: 'Công trình, khu vực, danh mục, hệ thống',
+        onChange: (v) => setBatchFilters((prev) => ({ ...prev, search: v || '' })),
+      }}
+      fields={[
+        {
+          key: 'place',
+          label: 'Nơi',
+          type: 'tree',
+          width: 170,
+          treeData: buildPlaceTreeData(buildingsTree),
+          value: placeValue(batchFilters),
+          onChange: (v) => setBatchFilters((prev) => ({ ...prev, ...placePatch(v) })),
+        },
+        {
+          key: 'system_type',
+          label: 'Hệ thống',
+          multiple: true,
+          width: 180,
+          value: Array.isArray(batchFilters.system_type)
+            ? batchFilters.system_type
+            : batchFilters.system_type ? [batchFilters.system_type] : [],
+          options: systemTypes.map((st) => ({ value: st.id, label: st.name })),
+          onChange: (v) => setBatchFilters((prev) => ({ ...prev, system_type: v || [] })),
+        },
+        {
+          key: 'dot',
+          label: 'Đợt',
+          width: 110,
+          value: batchFilters.dot,
+          options: batchDots.map((dot) => ({ value: dot, label: `Đợt ${dot}` })),
+          onChange: (v) => setBatchFilters((prev) => ({ ...prev, dot: v ?? null })),
+        },
+        {
+          key: 'trang_thai',
+          label: 'Trạng thái',
+          value: batchFilters.trang_thai,
+          options: [
+            { value: 'planned', label: 'Chưa làm' },
+            { value: 'in_progress', label: 'Đang làm' },
+            { value: 'done', label: 'Đã xong' },
+          ],
+          onChange: (v) => {
+            setBatchFilters((prev) => ({ ...prev, trang_thai: v ?? null }))
+            if (!v) clearAllDotsSearchParam()
+          },
+        },
+      ]}
+      tags={[
+        batchFilters.month && {
+          key: 'month',
+          label: `Tháng ${batchFilters.month} (từ Tổng quan)`,
+          onClear: () => {
+            setBatchFilters((prev) => ({ ...prev, month: null }))
+            clearAllDotsSearchParam()
+          },
+        },
+      ]}
+      onReset={resetBatchFilters}
+    />
+  )
 
   const statsRow = (
     <Row gutter={[8, 8]} className="mnt-m-stats" style={{ marginBottom: 8 }}>
@@ -364,131 +412,6 @@ export default function PlanBatchesTab() {
     </Row>
   )
 
-  const filterDrawerFields = (
-    <>
-      <div className="mnt-m-filter-field">
-        <label>Danh mục</label>
-        <Select
-          placeholder="Chọn danh mục"
-          value={batchFilters.category}
-          onChange={(value) =>
-            setBatchFilters((prev) => ({
-              ...prev,
-              category: value === 'all' ? undefined : value,
-              zone: null,
-              building: null,
-            }))
-          }
-          style={{ width: '100%' }}
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          options={[
-            { value: 'all', label: 'Tất cả' },
-            ...getCategoriesList().map((c) => ({ value: c.id, label: c.name })),
-          ]}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Khu vực</label>
-        <Select
-          placeholder="Chọn khu vực"
-          value={batchFilters.zone}
-          onChange={(value) =>
-            setBatchFilters((prev) => ({
-              ...prev,
-              zone: value === 'all' ? null : value,
-              building: null,
-            }))
-          }
-          style={{ width: '100%' }}
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          options={[
-            { value: 'all', label: 'Tất cả' },
-            ...getZonesListForBatch().map((z) => ({ value: z.id, label: z.name })),
-          ]}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Công trình</label>
-        <Select
-          placeholder="Chọn công trình"
-          value={batchFilters.building}
-          onChange={(value) =>
-            setBatchFilters((prev) => ({ ...prev, building: value === 'all' ? null : value }))
-          }
-          style={{ width: '100%' }}
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          options={[
-            { value: 'all', label: 'Tất cả' },
-            ...planBuildingsForFilter.map((b) => ({ value: b.id, label: b.name })),
-          ]}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Hệ thống</label>
-        <Select
-          mode="multiple"
-          placeholder="Chọn hệ thống"
-          value={
-            Array.isArray(batchFilters.system_type)
-              ? batchFilters.system_type
-              : batchFilters.system_type
-                ? [batchFilters.system_type]
-                : []
-          }
-          onChange={(values) => setBatchFilters((prev) => ({ ...prev, system_type: values || [] }))}
-          style={{ width: '100%' }}
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          maxTagCount="responsive"
-          options={systemTypes.map((st) => ({ value: st.id, label: st.name }))}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Đợt</label>
-        <Select
-          placeholder="Chọn đợt"
-          value={batchFilters.dot}
-          onChange={(value) =>
-            setBatchFilters((prev) => ({ ...prev, dot: value === 'all' ? null : value }))
-          }
-          style={{ width: '100%' }}
-          allowClear
-          options={[
-            { value: 'all', label: 'Tất cả' },
-            ...batchDots.map((dot) => ({ value: dot, label: `Đợt ${dot}` })),
-          ]}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Trạng thái</label>
-        <Select
-          placeholder="Chọn trạng thái"
-          value={batchFilters.trang_thai}
-          onChange={(value) => {
-            const next = value === 'all' ? null : value
-            setBatchFilters((prev) => ({ ...prev, trang_thai: next }))
-            if (!next) clearAllDotsSearchParam()
-          }}
-          style={{ width: '100%' }}
-          allowClear
-          options={[
-            { value: 'all', label: 'Tất cả' },
-            { value: 'planned', label: 'Chưa làm' },
-            { value: 'in_progress', label: 'Đang làm' },
-            { value: 'done', label: 'Đã xong' },
-          ]}
-        />
-      </div>
-    </>
-  )
-
   if (isMobile) {
     return (
       <>
@@ -501,11 +424,6 @@ export default function PlanBatchesTab() {
               onChange={(year) => setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)}
               options={operatingYearSelectOptions}
             />
-            <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-              <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                Lọc
-              </Button>
-            </Badge>
             <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
               <Tooltip title="Làm mới">
                 <Button
@@ -530,14 +448,7 @@ export default function PlanBatchesTab() {
           </div>
         </div>
 
-        <MaintenanceFilterDrawer
-          open={filterOpen}
-          onClose={() => setFilterOpen(false)}
-          activeCount={activeFilterCount}
-          onClear={resetBatchFilters}
-        >
-          {filterDrawerFields}
-        </MaintenanceFilterDrawer>
+        {batchFilterBar}
 
         {isAllDotsBatchView && (
           <Alert
@@ -637,7 +548,6 @@ export default function PlanBatchesTab() {
                             options={operatingYearSelectOptions}
                           />
                         </span>
-                        <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible(!filterVisible)} />
                         <ReloadButton onClick={() => { refetchPlanItems(); refetchCycles(); fetchBatches({ force: true }); }} />
                         <ExportMenuButton
                           onPrint={handlePrintPlan}
@@ -649,192 +559,7 @@ export default function PlanBatchesTab() {
                     }
                   />
 
-                  {filterVisible && (
-                  <Card
-                    size="small"
-                    className="fade-in glass filter-row-horizontal"
-                    style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}
-                  >
-                    <Row gutter={[12, 12]} align="middle">
-                      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Danh mục</div>
-                        <Select
-                          placeholder="Chọn danh mục"
-                          value={batchFilters.category}
-                          onChange={(value) => setBatchFilters(prev => ({ 
-                            ...prev, 
-                            category: value === 'all' ? undefined : value,
-                            zone: null,
-                            building: null 
-                          }))}
-                          style={{ width: '100%' }}
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          filterOption={(input, option) =>
-                            (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                          }
-                        >
-                          <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-                          {buildingsTree && Array.isArray(buildingsTree) && getCategoriesList().length > 0 ? (
-                            getCategoriesList().map(category => (
-                              <Select.Option key={category.id} value={category.id} label={category.name}>
-                                {category.name || category.label || `Danh mục ${category.id}`}
-                            </Select.Option>
-                            ))
-                          ) : null}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Khu vực</div>
-                        <Select
-                          placeholder={batchFilters.category ? "Chọn khu vực trong danh mục" : "Chọn khu vực"}
-                          value={batchFilters.zone}
-                          onChange={(value) => setBatchFilters(prev => ({ ...prev, zone: value === 'all' ? null : value, building: null }))}
-                          style={{ width: '100%' }}
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          filterOption={(input, option) =>
-                            (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                          }
-                        >
-                          <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-                          {getZonesListForBatch().map(zone => (
-                            <Select.Option key={zone.id} value={zone.id} label={zone.name}>
-                              {zone.name}
-                            </Select.Option>
-                          ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Công trình</div>
-                        <Select
-                          placeholder="Chọn công trình"
-                          value={batchFilters.building}
-                          onChange={(value) => setBatchFilters(prev => ({ ...prev, building: value === 'all' ? null : value }))}
-                          style={{ width: '100%' }}
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          filterOption={(input, option) =>
-                            (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                          }
-                        >
-                          <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-                          {batchFilters.zone
-                            ? getBuildingsByZoneId(batchFilters.zone).map(building => (
-                                <Select.Option key={building.id} value={building.id} label={building.name}>
-                                  {building.name}
-                                </Select.Option>
-                              ))
-                            : batchFilters.category
-                            ? getBuildingsByCategory(buildingsTree, batchFilters.category).map(building => (
-                                <Select.Option key={building.id} value={building.id} label={building.name}>
-                                  {building.name}
-                                </Select.Option>
-                              ))
-                            : (allBuildings || []).map(building => (
-                                <Select.Option key={building.id} value={building.id} label={building.name}>
-                                  {building.name}
-                                </Select.Option>
-                              ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Hệ thống</div>
-                        <Select
-                          mode="multiple"
-                          placeholder="Chọn 1 hoặc nhiều hệ thống"
-                          value={batchFilters.system_type}
-                          onChange={(values) =>
-                            setBatchFilters(prev => ({
-                              ...prev,
-                              system_type: Array.isArray(values) ? values : [],
-                            }))
-                          }
-                          style={{ width: '100%' }}
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          filterOption={(input, option) =>
-                            (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                          }
-                        >
-                          {systemTypes.map(st => (
-                            <Select.Option key={st.id} value={st.id} label={st.name}>
-                              {st.name}
-                            </Select.Option>
-                          ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Đợt</div>
-                        <Select
-                          placeholder="Chọn đợt"
-                          value={batchFilters.dot}
-                          onChange={(value) => setBatchFilters(prev => ({ ...prev, dot: value === 'all' ? null : value }))}
-                          style={{ width: '100%' }}
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          filterOption={(input, option) =>
-                            (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                          }
-                        >
-                          <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-                          {batchDots.map(dot => (
-                            <Select.Option key={dot} value={dot} label={`Đợt ${dot}`}>
-                              Đợt {dot}
-                            </Select.Option>
-                          ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: 'var(--app-gray-666)' }}>Trạng thái</div>
-                        <Select
-                          placeholder="Chọn trạng thái"
-                          value={batchFilters.trang_thai}
-                          onChange={(value) => {
-                            const nextStatus = value === 'all' ? null : value
-                            setBatchFilters((prev) => ({ ...prev, trang_thai: nextStatus }))
-                            if (!nextStatus) clearAllDotsSearchParam()
-                          }}
-                          style={{ width: '100%' }}
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          filterOption={(input, option) =>
-                            (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                          }
-                        >
-                          <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-                          <Select.Option value="planned" label="Chưa làm">Chưa làm</Select.Option>
-                          <Select.Option value="in_progress" label="Đang làm">Đang làm</Select.Option>
-                          <Select.Option value="done" label="Đã xong">Đã xong</Select.Option>
-                        </Select>
-                      </Col>
-                      <Col flex="0 0 auto" style={{ minWidth: 120 }}>
-                        <div style={{ marginBottom: 4, fontSize: 12, color: 'transparent' }}>Đặt lại</div>
-                        <Button icon={<ReloadOutlined />} onClick={() => {
-                          setBatchFilters({
-                            category: null,
-                            zone: null,
-                            building: null,
-                            system_type: null,
-                            dot: null,
-                            trang_thai: null,
-                            month: null,
-                            search: '',
-                          })
-                          clearAllDotsSearchParam()
-                        }} style={{ width: '100%' }}>
-                          Đặt lại
-                        </Button>
-                      </Col>
-                    </Row>
-                  </Card>
-                  )}
+                  {batchFilterBar}
 
 
                   {isAllDotsBatchView && (

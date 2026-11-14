@@ -1,54 +1,104 @@
 import { message } from 'antd'
 import dayjs from 'dayjs'
 import {
+  buildDataTableHtml,
+  exportStyledTablesExcel,
   openStyledListReportPrint,
-  exportStyledListExcel,
 } from '../../../utils/listReportKit'
-import { ROLE_LABELS, STAFF_STATS_SOURCE_LABELS } from './constants'
+import { GRADE_LABEL, fmtKpi, kpiPartRows, summarizeBySource } from './kpiModel'
 
-const COLUMNS = [
-  { key: 'stt', label: 'STT', align: 'center', width: 8 },
-  { key: 'date_range', label: 'Thời gian', width: 16 },
-  { key: 'source', label: 'Nguồn', width: 14 },
-  { key: 'site_name', label: 'Công trình / Site', width: 22 },
-  { key: 'title', label: 'Hạng mục / Nội dung', width: 28 },
-  { key: 'role', label: 'Vai trò', width: 16 },
-  { key: 'status', label: 'Trạng thái', width: 12 },
+/**
+ * Xuất "Chi tiết KPI" của một nhân viên: chỉ 2 bảng — Điểm KPI và Tóm tắt theo loại việc
+ * (không xuất danh sách từng việc).
+ */
+
+const num = (v) => String(Math.round((Number(v) || 0) * 100) / 100).replace('.', ',')
+
+const KPI_COLUMNS = [
+  { key: 'label', label: 'Phần', width: 18 },
+  { key: 'short', label: 'Ý nghĩa', width: 22 },
+  { key: 'figure', label: 'Số liệu', width: 48 },
+  { key: 'score', label: 'Điểm', align: 'center', width: 10 },
+  { key: 'max', label: 'Tối đa', align: 'center', width: 10 },
 ]
 
-function fmtRange(from, to) {
-  const a = from ? dayjs(from).format('DD/MM/YYYY') : '—'
-  const b = to ? dayjs(to).format('DD/MM/YYYY') : a
-  return a === b ? a : `${a} – ${b}`
+const SOURCE_COLUMNS = [
+  { key: 'label', label: 'Loại việc', width: 18 },
+  { key: 'jobs', label: 'Số việc', align: 'center', width: 10 },
+  { key: 'lead', label: 'Phụ trách', align: 'center', width: 10 },
+  { key: 'worker', label: 'Làm', align: 'center', width: 10 },
+  { key: 'days', label: 'Ngày làm', align: 'center', width: 10 },
+  { key: 'workerPts', label: 'Công làm', align: 'center', width: 10 },
+  { key: 'leadPts', label: 'Công phụ trách', align: 'center', width: 12 },
+  { key: 'due', label: 'Tiến độ', align: 'center', width: 10 },
+  { key: 'done', label: 'Đã xong', align: 'center', width: 10 },
+]
+
+function buildKpiRows(employee) {
+  const detail = employee?.kpi_detail
+  if (detail?.manager) {
+    return [
+      ...kpiPartRows(detail).map((r) => ({ label: r.label, short: r.short, figure: r.figure, score: '—', max: '—' })),
+      { _bold: true, label: 'Quản lý', short: 'Không chấm KPI', figure: 'Số liệu để tham khảo, không xếp loại', score: '—', max: '—' },
+    ]
+  }
+  if (!detail || detail.too_short || employee?.kpi_score == null) {
+    return [{
+      label: 'Chưa chấm KPI',
+      figure: detail?.too_short
+        ? `Kỳ chỉ có ${detail.available_days} ngày công — cần ≥ ${detail.min_days || 5} ngày`
+        : 'Kỳ chưa có ngày công',
+    }]
+  }
+  const rows = kpiPartRows(detail).map((r) => ({
+    label: r.bonus ? `${r.label} (điểm cộng)` : r.label,
+    short: r.short,
+    figure: r.figure,
+    score: `${r.bonus ? '+' : ''}${num(r.score)}`,
+    max: r.bonus ? `+${r.max}` : r.max,
+  }))
+  rows.push({
+    _bold: true,
+    label: 'Tổng KPI',
+    short: employee.kpi_grade ? `Xếp loại ${employee.kpi_grade} · ${GRADE_LABEL[employee.kpi_grade]}` : '',
+    figure: detail.raw_score > employee.kpi_score ? `Tổng ${num(detail.raw_score)}, giới hạn 100` : '',
+    score: fmtKpi(employee.kpi_score),
+    max: 100,
+  })
+  return rows
 }
 
-function buildTimelineRows(items = []) {
-  return (items || []).map((row, index) => ({
-    stt: index + 1,
-    date_range: fmtRange(row.date_from, row.date_to),
-    source: row.source_label || STAFF_STATS_SOURCE_LABELS[row.source] || row.source || '—',
-    site_name: row.site_name || '—',
-    title: row.title || '—',
-    role: row.role_label || ROLE_LABELS[row.role] || row.role || '—',
-    status: row.status_label || row.status || '—',
-    statusKey: row.status_bucket,
-    isLead: row.role === 'lead' || row.role === 'both',
+function buildSourceRows(items) {
+  return summarizeBySource(items).map((r) => ({
+    _bold: !!r.isTotal,
+    label: r.label,
+    jobs: r.jobs,
+    lead: r.lead,
+    worker: r.worker,
+    days: num(r.days),
+    workerPts: num(r.workerPts),
+    leadPts: r.leadPts ? num(r.leadPts) : '—',
+    due: r.due ? `${r.dueDone}/${r.due}` : '—',
+    done: r.done,
   }))
 }
 
 function buildMeta({ employee, dateFrom, dateTo }) {
-  const nameParts = [
-    employee?.employee_code,
-    employee?.full_name,
-    employee?.department,
-  ].filter(Boolean)
+  const nameParts = [employee?.employee_code, employee?.full_name, employee?.department].filter(Boolean)
   return [
     { label: 'Nhân viên', value: nameParts.join(' · ') || '—' },
     {
       label: 'Khoảng thời gian',
       value: `${dayjs(dateFrom).format('DD/MM/YYYY')} – ${dayjs(dateTo).format('DD/MM/YYYY')}`,
     },
-    { label: 'Ngày xuất', value: dayjs().format('DD/MM/YYYY HH:mm') },
+    {
+      label: 'Điểm KPI',
+      value: employee?.kpi_group === 'manager'
+        ? 'Quản lý — không chấm KPI'
+        : employee?.kpi_score == null
+        ? 'Chưa chấm'
+        : `${fmtKpi(employee.kpi_score)}/100${employee.kpi_grade ? ` · ${employee.kpi_grade} ${GRADE_LABEL[employee.kpi_grade]}` : ''}`,
+    },
   ]
 }
 
@@ -58,17 +108,22 @@ function buildFilenameSuffix(employee) {
   return code || name || 'NV'
 }
 
-async function runTimelinePrint(items, { employee, dateFrom, dateTo, mode = 'print' } = {}) {
-  const rows = buildTimelineRows(items)
-  if (!rows.length) {
-    message.warning('Không có dữ liệu để xuất')
-    return { ok: false }
-  }
+const TITLE = 'CHI TIẾT KPI NHÂN SỰ'
+
+async function runPrint(items, { employee, dateFrom, dateTo, mode = 'print' } = {}) {
+  const kpiRows = buildKpiRows(employee)
   const result = await openStyledListReportPrint({
-    title: 'NHẬT KÝ PHÂN CÔNG NHÂN SỰ',
+    title: TITLE,
     metaItems: buildMeta({ employee, dateFrom, dateTo }),
-    columns: COLUMNS,
-    rows,
+    tableTitle: 'Điểm KPI',
+    columns: KPI_COLUMNS,
+    rows: kpiRows,
+    extraHtml: buildDataTableHtml({
+      title: 'Tóm tắt theo loại việc',
+      columns: SOURCE_COLUMNS,
+      rows: buildSourceRows(items),
+    }),
+    landscape: false,
     mode,
   })
   if (!result.ok) {
@@ -79,44 +134,33 @@ async function runTimelinePrint(items, { employee, dateFrom, dateTo, mode = 'pri
     }
     return result
   }
-  if (mode === 'pdf') {
-    message.success('Đã mở hộp thoại in — chọn “Lưu dưới dạng PDF” để xuất file PDF')
-  } else {
-    message.success(`Đang in ${result.count} dòng nhật ký`)
-  }
+  message.success(mode === 'pdf'
+    ? 'Đã mở hộp thoại in — chọn “Lưu dưới dạng PDF” để xuất file PDF'
+    : 'Đang in Chi tiết KPI')
   return result
 }
 
 export async function printStaffTimelineReport(items, options = {}) {
-  return runTimelinePrint(items, { ...options, mode: 'print' })
+  return runPrint(items, { ...options, mode: 'print' })
 }
 
 export async function exportStaffTimelinePdf(items, options = {}) {
-  return runTimelinePrint(items, { ...options, mode: 'pdf' })
+  return runPrint(items, { ...options, mode: 'pdf' })
 }
 
 export async function exportStaffTimelineExcel(items, { employee, dateFrom, dateTo } = {}) {
-  const rows = buildTimelineRows(items)
-  if (!rows.length) {
-    message.warning('Không có dữ liệu để xuất')
-    return { ok: false }
-  }
   try {
-    const result = await exportStyledListExcel({
-      title: 'NHẬT KÝ PHÂN CÔNG NHÂN SỰ',
-      filenamePrefix: `NhatKyPhanCong_${buildFilenameSuffix(employee)}_`,
+    const result = await exportStyledTablesExcel({
+      title: TITLE,
+      filenamePrefix: `ChiTietKPI_${buildFilenameSuffix(employee)}_`,
+      sheetName: 'Chi tiết KPI',
       metaItems: buildMeta({ employee, dateFrom, dateTo }),
-      columns: COLUMNS,
-      rows,
-      boldKeys: ['title', 'site_name'],
-      getCellFill: (row, col) => {
-        if (col.key === 'role' && row.isLead) return 'FFFFF7E6'
-        if (col.key === 'status' && row.statusKey === 'completed') return 'FFF6FFED'
-        return null
-      },
-      sumLabel: `Tổng cộng (${rows.length} dòng)`,
+      tables: [
+        { title: 'Điểm KPI', columns: KPI_COLUMNS, rows: buildKpiRows(employee) },
+        { title: 'Tóm tắt theo loại việc', columns: SOURCE_COLUMNS, rows: buildSourceRows(items) },
+      ],
     })
-    message.success(`Đã xuất Excel ${result.count} dòng nhật ký`)
+    message.success('Đã xuất Excel Chi tiết KPI')
     return result
   } catch (error) {
     console.error(error)

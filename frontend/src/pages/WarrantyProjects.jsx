@@ -14,14 +14,12 @@ import {
   Row,
   Col,
   Descriptions,
-  Badge,
   Pagination,
   Tooltip,
 } from 'antd'
 import {
   PlusOutlined,
   LinkOutlined,
-  FilterOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getAllPaginatedData, getResponseData } from '../utils/api'
@@ -46,11 +44,10 @@ import WarrantyMonthsField from './warranty/components/WarrantyMonthsField'
 import WarrantyStatCards from './warranty/WarrantyStatCards'
 import ExportMenuButton from './Maintenance/components/ExportMenuButton'
 import { PageToolbar, ReloadButton } from '../components/ui'
-import WarrantyFilters from './warranty/WarrantyFilters'
+import FilterBar from '../components/filters/FilterBar'
 import WarrantyProjectsTable from './warranty/WarrantyProjectsTable'
 import WarrantyMobileList from './warranty/components/mobile/WarrantyMobileList'
 import WarrantySourceFilesModal from './warranty/components/WarrantySourceFilesModal'
-import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import {
   exportWarrantyProjectsCsv,
   exportWarrantyProjectsPdf,
@@ -64,8 +61,7 @@ import './Maintenance/maintenance.css'
 const { TextArea } = Input
 
 const EMPTY_FILTERS = {
-  code: '',
-  name: '',
+  search: '',
   warranty_months: null,
   status: null,
   date_range: null,
@@ -74,7 +70,6 @@ const EMPTY_FILTERS = {
 const WarrantyProjects = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_warranty')
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [loading, setLoading] = useState(false)
@@ -140,8 +135,8 @@ const WarrantyProjects = () => {
     try {
       setLoading(true)
       const params = {}
-      if (filters.code) params.code = filters.code.trim()
-      if (filters.name) params.name = filters.name.trim()
+      // Một ô tìm: mã, tên, địa chỉ, nội dung, người / SĐT liên hệ (search_fields của WarrantyProjectViewSet)
+      if (filters.search?.trim()) params.search = filters.search.trim()
       if (filters.warranty_months) params.warranty_months = filters.warranty_months
       if (filters.status) params.status = filters.status
       if (filters.date_range && Array.isArray(filters.date_range) && filters.date_range.length === 2) {
@@ -176,16 +171,6 @@ const WarrantyProjects = () => {
     const filtered = filterByKpi(projects, kpiFilter)
     return sortProjectsForDisplay(filtered)
   }, [projects, kpiFilter])
-
-  const activeFilterCount = useMemo(() => {
-    let count = 0
-    if (filters.code?.trim()) count += 1
-    if (filters.name?.trim()) count += 1
-    if (filters.warranty_months != null) count += 1
-    if (filters.status) count += 1
-    if (filters.date_range && Array.isArray(filters.date_range) && filters.date_range.length === 2) count += 1
-    return count
-  }, [filters])
 
   const mobileProjects = useMemo(() => {
     const start = (pagination.current - 1) * pagination.pageSize
@@ -383,6 +368,44 @@ const WarrantyProjects = () => {
     setFilters((prev) => ({ ...prev, status: null }))
   }
 
+  // Thanh lọc chung (thay khung lọc Mã / Tên / ngày / BH / trạng thái và drawer Lọc trên mobile)
+  const warrantyFilterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.search,
+        options: [],
+        placeholder: 'Mã, tên, địa chỉ, người liên hệ',
+        onChange: (v) => handleFilterChange('search', v || ''),
+      }}
+      period={{
+        value: Array.isArray(filters.date_range) && filters.date_range.length === 2
+          ? { start: filters.date_range[0], end: filters.date_range[1] }
+          : null,
+        onChange: (p) => handleFilterChange('date_range', p ? [p.start, p.end] : null),
+        emptyLabel: 'Mọi thời gian',
+      }}
+      fields={[
+        {
+          key: 'status',
+          label: 'Trạng thái BH',
+          value: filters.status,
+          options: WARRANTY_STATUS_FILTER_OPTIONS,
+          onChange: (v) => handleFilterChange('status', v),
+        },
+        {
+          key: 'warranty_months',
+          label: 'Thời gian BH',
+          value: filters.warranty_months,
+          options: WARRANTY_OPTIONS,
+          onChange: (v) => handleFilterChange('warranty_months', v),
+        },
+      ]}
+      onReset={handleResetFilters}
+      summary={!loading ? `${displayProjects.length.toLocaleString('vi-VN')} công trình` : null}
+    />
+  )
+
   const handlePrint = async () => {
     if (!displayProjects.length) {
       message.warning('Không có dữ liệu để in')
@@ -467,11 +490,6 @@ const WarrantyProjects = () => {
                     />
                   </Tooltip>
                 )}
-                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                    Lọc
-                  </Button>
-                </Badge>
                 <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
                   <ReloadButton onClick={() => fetchProjects()} loading={loading} className="mnt-m-btn-icon mnt-m-btn-reload" />
                   <ExportMenuButton
@@ -492,72 +510,7 @@ const WarrantyProjects = () => {
               onKpiClick={handleKpiClick}
             />
 
-            <MaintenanceFilterDrawer
-              open={filterOpen}
-              onClose={() => setFilterOpen(false)}
-              activeCount={activeFilterCount}
-              onClear={handleResetFilters}
-            >
-              <div className="mnt-m-filter-field">
-                <label>Khoảng ngày</label>
-                <DatePicker.RangePicker
-                  style={{ width: '100%' }}
-                  placeholder={['Ngày bắt đầu', 'Ngày kết thúc']}
-                  value={filters.date_range}
-                  format="DD/MM/YYYY"
-                  onChange={(dates) => {
-                    if (dates && dates.length === 2) {
-                      const [start, end] = dates
-                      if (start && end && start.isAfter(end, 'day')) {
-                        message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                        return
-                      }
-                    }
-                    handleFilterChange('date_range', dates)
-                  }}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Mã công trình</label>
-                <Input
-                  placeholder="Mã công trình"
-                  value={filters.code}
-                  onChange={(e) => handleFilterChange('code', e.target.value)}
-                  allowClear
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Tên công trình</label>
-                <Input
-                  placeholder="Tên công trình"
-                  value={filters.name}
-                  onChange={(e) => handleFilterChange('name', e.target.value)}
-                  allowClear
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Thời gian bảo hành</label>
-                <Select
-                  placeholder="Thời gian bảo hành"
-                  allowClear
-                  style={{ width: '100%' }}
-                  value={filters.warranty_months || undefined}
-                  options={WARRANTY_OPTIONS}
-                  onChange={(value) => handleFilterChange('warranty_months', value)}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Trạng thái bảo hành</label>
-                <Select
-                  placeholder="Trạng thái bảo hành"
-                  allowClear
-                  style={{ width: '100%' }}
-                  value={filters.status || undefined}
-                  options={WARRANTY_STATUS_FILTER_OPTIONS}
-                  onChange={(value) => handleFilterChange('status', value)}
-                />
-              </div>
-            </MaintenanceFilterDrawer>
+            {warrantyFilterBar}
 
             <WarrantyMobileList
               items={mobileProjects}
@@ -617,11 +570,7 @@ const WarrantyProjects = () => {
               onKpiClick={handleKpiClick}
             />
 
-            <WarrantyFilters
-              filters={filters}
-              onFilterChange={handleFilterChange}
-              onReset={handleResetFilters}
-            />
+            {warrantyFilterBar}
 
             <WarrantyProjectsTable
               dataSource={displayProjects}

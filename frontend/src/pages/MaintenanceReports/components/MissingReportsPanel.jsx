@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Button, Empty, Input, Select, Table, Tag } from 'antd'
-import { SearchOutlined, UploadOutlined } from '@ant-design/icons'
+import { Button, Empty, Table } from 'antd'
+import { UploadOutlined } from '@ant-design/icons'
+import FilterBar from '../../../components/filters/FilterBar'
 import { formatDate } from '../../maintenanceOverview/overviewModel'
 
 /**
@@ -78,29 +79,33 @@ const MissingReportsPanel = ({ rows = [], loading, canCreate, onUpload, initialB
 
   return (
     <>
-      <div className="mnt-missing-toolbar">
-        <Input
-          allowClear
-          prefix={<SearchOutlined />}
-          placeholder="Tìm công trình, hệ thống, người phụ trách..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ width: isMobile ? '100%' : 300 }}
-        />
-        <Select
-          allowClear
-          placeholder="Khu vực"
-          value={zone}
-          onChange={(v) => setZone(v ?? null)}
-          options={zones}
-          style={{ width: isMobile ? '100%' : 180 }}
-        />
-        {buildingName && (
-          <Tag closable onClose={() => setBuildingId(null)} color="processing">
-            {buildingName}
-          </Tag>
-        )}
-      </div>
+      <FilterBar
+        isMobile={isMobile}
+        search={{
+          value: search,
+          options: [],
+          placeholder: 'Công trình, hệ thống, người phụ trách',
+          onChange: (v) => setSearch(v || ''),
+        }}
+        fields={[
+          {
+            key: 'zone',
+            label: 'Khu vực',
+            value: zone,
+            options: zones,
+            onChange: (v) => setZone(v ?? null),
+          },
+        ]}
+        tags={[
+          buildingName && { key: 'building', label: buildingName, onClear: () => setBuildingId(null) },
+        ]}
+        onReset={() => {
+          setSearch('')
+          setZone(null)
+          setBuildingId(null)
+        }}
+        summary={`${filtered.length.toLocaleString('vi-VN')} đợt`}
+      />
 
       {isMobile ? (
         filtered.length === 0 ? (

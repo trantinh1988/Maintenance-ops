@@ -6,16 +6,17 @@ import {
   ExclamationCircleOutlined,
   EyeOutlined,
   FieldTimeOutlined,
-  SearchOutlined,
   SendOutlined,
   UserDeleteOutlined,
 } from '@ant-design/icons'
-import { ExportMenu, FilterButton, ReloadButton, RowActions, StatCards } from '../../../components/ui'
+import { ExportMenu, ReloadButton, RowActions, StatCards } from '../../../components/ui'
+import FilterBar from '../../../components/filters/FilterBar'
+import { buildPlaceTreeData, placePatch, placeValue } from '../../../components/filters/filterBarModel'
 import { useModulePermission } from '../../../hooks/useModulePermission'
 import useIsMobile from '../../../hooks/useIsMobile'
 import { exportStyledListExcel, openStyledListReportPrint } from '../../../utils/listReportKit'
 import { STATE_META, formatDate, formatDays, toneColor } from '../../maintenanceOverview/overviewModel'
-import { getBuildingsByCategory, getCategories, getZones, getZonesByCategory } from '../utils'
+import { getBuildingsByCategory } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 import TabToolbar from './TabToolbar'
 import TablePagination from './TablePagination'
@@ -99,7 +100,6 @@ export default function RoundStatusTab({ mode }) {
     ...EMPTY_FILTERS,
     building: Number(searchParams.get('building')) || null,
   }))
-  const [filterVisible, setFilterVisible] = useState(false)
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [exporting, setExporting] = useState(false)
 
@@ -152,18 +152,6 @@ export default function RoundStatusTab({ mode }) {
     icon: b.icon,
     hint: b.hint || `${counts[b.key]?.systems ?? 0} hệ thống`,
   }))
-
-  const activeFilterCount = ['category', 'zone', 'building', 'system_type'].filter((k) => filters[k]).length
-  const categories = getCategories(buildingsTree)
-  const zones = filters.category ? getZonesByCategory(buildingsTree, filters.category) : getZones(buildingsTree)
-  const buildingOptions = useMemo(() => {
-    const map = new Map()
-    ;(roundStates?.rows || []).forEach((r) => {
-      if (filters.zone && r.zone_id !== filters.zone) return
-      if (!map.has(r.building_id)) map.set(r.building_id, { value: r.building_id, label: r.building_name })
-    })
-    return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, 'vi'))
-  }, [roundStates, filters.zone])
 
   const setFilter = (key, value) =>
     setFilters((prev) => {
@@ -315,27 +303,37 @@ export default function RoundStatusTab({ mode }) {
     }
   }
 
-  const filterPanel = filterVisible && (
-    <Card size="small" className="mnt-round-filters" style={{ marginBottom: 12 }}>
-      <Row gutter={[12, 12]}>
-        <Col xs={24} sm={12} lg={6}>
-          <Select allowClear placeholder="Danh mục" style={{ width: '100%' }} value={filters.category}
-            onChange={(v) => setFilter('category', v)} options={categories.map((c) => ({ value: c.id, label: c.name }))} />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Select allowClear placeholder="Khu vực" style={{ width: '100%' }} value={filters.zone}
-            onChange={(v) => setFilter('zone', v)} options={zones.map((z) => ({ value: z.id, label: z.name }))} />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Select allowClear showSearch optionFilterProp="label" placeholder="Công trình" style={{ width: '100%' }}
-            value={filters.building} onChange={(v) => setFilter('building', v)} options={buildingOptions} />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Select allowClear placeholder="Hệ thống" style={{ width: '100%' }} value={filters.system_type}
-            onChange={(v) => setFilter('system_type', v)} options={systemTypes.map((s) => ({ value: s.id, label: s.name }))} />
-        </Col>
-      </Row>
-    </Card>
+  // Thanh lọc chung (thay ô tìm + nút Bộ lọc + khung 4 ô lọc cũ)
+  const filterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.search,
+        options: [],
+        placeholder: 'Công trình, khu vực, hệ thống, người phụ trách',
+        onChange: (v) => setFilter('search', v || ''),
+      }}
+      fields={[
+        {
+          key: 'place',
+          label: 'Nơi',
+          type: 'tree',
+          width: 170,
+          treeData: buildPlaceTreeData(buildingsTree),
+          value: placeValue(filters),
+          onChange: (v) => setFilters((prev) => ({ ...prev, ...placePatch(v) })),
+        },
+        {
+          key: 'system_type',
+          label: 'Hệ thống',
+          value: filters.system_type,
+          options: systemTypes.map((st) => ({ value: st.id, label: st.name })),
+          onChange: (v) => setFilter('system_type', v),
+        },
+      ]}
+      onReset={() => setFilters({ ...EMPTY_FILTERS })}
+      summary={`${rows.length.toLocaleString('vi-VN')} dòng`}
+    />
   )
 
   return (
@@ -348,19 +346,8 @@ export default function RoundStatusTab({ mode }) {
       />
 
       <TabToolbar
-        left={
-          <Input
-            allowClear
-            prefix={<SearchOutlined />}
-            placeholder="Tìm công trình, khu vực, hệ thống, người phụ trách..."
-            value={filters.search}
-            onChange={(e) => setFilter('search', e.target.value)}
-            style={{ width: isMobile ? '100%' : 320 }}
-          />
-        }
         right={
           <>
-            <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} iconOnly={isMobile} />
             <ReloadButton onClick={reloadRoundStates} loading={roundStatesLoading} />
             <ExportMenu
               loading={exporting}
@@ -375,7 +362,7 @@ export default function RoundStatusTab({ mode }) {
         }
       />
 
-      {filterPanel}
+      {filterBar}
 
       <div className="mnt-round-rule">
         {mode === 'overdue'

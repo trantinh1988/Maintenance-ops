@@ -356,6 +356,10 @@ const SiteDetail = ({
 }
 
 const HistorySiteBoard = ({
+  // false: trang đã có ô tìm trên thanh lọc chung (FilterBar) — bỏ ô tìm trùng trong danh sách công trình
+  showSearch = true,
+  // Từ khóa từ thanh lọc của trang (dùng khi showSearch = false)
+  keyword: externalKeyword = '',
   buildings = [],
   listLoading = false,
   year,
@@ -379,11 +383,11 @@ const HistorySiteBoard = ({
   }, [buildings, selectedId, selectedFallback])
   const lateTotal = buildings.filter((b) => b.late > 0).length
   const visible = useMemo(() => {
-    const q = fold(keyword.trim())
+    const q = fold((showSearch ? keyword : externalKeyword).trim())
     return list.filter((b) => (scope !== 'late' || b.late > 0 || b.building_id === selectedId) && (
       !q || fold(`${b.building_name} ${b.zone_name}`).includes(q)
     ))
-  }, [list, keyword, scope, selectedId])
+  }, [list, keyword, externalKeyword, showSearch, scope, selectedId])
 
   // Mobile: màn danh sách ↔ màn chi tiết (công trình đang chọn hoặc Tổng quan năm)
   const [mobileOverview, setMobileOverview] = useState(false)
@@ -438,19 +442,21 @@ const HistorySiteBoard = ({
       <aside className="msb-list" aria-label="Danh sách công trình">
         <div className="msb-list-tools">
           <div className="hsb-list-row">
-            <Input.Search
-              allowClear
-              placeholder="Tìm công trình, khu vực…"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              aria-label="Tìm công trình"
-            />
+            {showSearch && (
+              <Input.Search
+                allowClear
+                placeholder="Tìm công trình, khu vực…"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                aria-label="Tìm công trình"
+              />
+            )}
             <Select
               value={year}
               onChange={onYearChange}
               options={yearOptions}
               aria-label="Năm"
-              style={{ width: 104, flex: 'none' }}
+              style={showSearch ? { width: 104, flex: 'none' } : { width: '100%' }}
             />
           </div>
           <Segmented
@@ -490,7 +496,7 @@ const HistorySiteBoard = ({
         ) : (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={keyword || scope === 'late' ? 'Không có công trình khớp' : `Chưa có đợt nào năm ${year}`}
+            description={keyword || externalKeyword || scope === 'late' ? 'Không có công trình khớp' : `Chưa có đợt nào năm ${year}`}
           />
         )}
       </aside>

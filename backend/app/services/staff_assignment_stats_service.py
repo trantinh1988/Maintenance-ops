@@ -14,9 +14,10 @@ Quy tắc (đã chốt):
   - Repair chỉ at_site
   - Project: TH chỉ NV có trên lưới Phân công (daily staffing) trong khoảng lọc;
     Quản lý dự án / Chỉ huy trưởng = Người phụ trách (tài khoản đăng nhập tính theo hồ sơ NV đã liên kết);
-    lead chưa tick trên lưới → vẫn đếm CV Phụ trách, ngày = union ngày có phân công của dự án (hoặc credit 1)
-  - KPI 0–100 (services/staff_kpi.py): sử dụng ngày công 40 + khối lượng 40 + hoàn thành việc
-    đến hạn 20; luôn tính trên mọi nguồn / vai trò, chỉ phần đã diễn ra tới hôm nay
+    mỗi người phụ trách chưa có tên trên lưới vẫn đếm việc phụ trách (một dòng / người)
+  - KPI (services/staff_kpi.py): chuyên cần 20 + khối lượng 50 + phụ trách 10 + đúng hạn 20, điểm cộng
+    tăng ca ≤ 10 (tổng ≤ 100); công phụ trách theo ngày ĐỘI làm (lead_days); luôn tính trên mọi
+    nguồn / vai trò, chỉ phần đã diễn ra tới hôm nay
 """
 from __future__ import annotations
 
@@ -76,7 +77,10 @@ CANCELLED_STATUSES = frozenset({
     'cancelled', 'deleted', 'inactive',
 })
 
-EXCLUDED_PROJECT_STATUSES = frozenset({'closed', 'cancelled'})
+# Dự án hủy: bỏ hẳn. Dự án đã đóng (xong, đã nghiệm thu): giữ ngày đã làm (tới hôm nay) để KPI /
+# Lịch công tác các tháng trước không mất công, bỏ lịch tương lai còn sót trên lưới.
+EXCLUDED_PROJECT_STATUSES = frozenset({'cancelled'})
+CLOSED_PROJECT_STATUSES = frozenset({'closed'})
 
 MAX_RANGE_DAYS = 366
 
@@ -350,6 +354,73 @@ def _append_stats_row(
             row['date_from'] = row_from.isoformat()
             row['date_to'] = (row_to or row_from).isoformat()
     rows.append(row)
+
+
+def _row_day_map(row: dict, date_from: date | None, date_to: date | None) -> dict[str, float]:
+    """
+    Ngày có mặt của một dòng: lưới theo ngày (ca N = 1, S/C = 0,5); phiếu chưa có lưới →
+    mỗi ngày trong khoảng của dòng (cắt theo kỳ) = 1. Dòng phụ trách chỉ ghi công (credit_only) → {}.
+    """
+    weights = row.get('day_weights') or {}
+    if weights:
+        return {str(k)[:10]: float(v or 0) for k, v in weights.items() if v and float(v) > 0}
+    if row.get('credit_only'):
+        return {}
+    start, end = _to_date(row.get('date_from')), _to_date(row.get('date_to'))
+    if date_from and date_to:
+        clipped = _clip_interval(start, end, date_from, date_to)
+        if not clipped:
+            return {}
+        start, end = clipped
+    if not start:
+        return {}
+    out: dict[str, float] = {}
+    cur = start
+    while cur <= (end or start):
+        out[cur.isoformat()] = 1.0
+        cur += timedelta(days=1)
+    return out
+
+
+def _plan_key(source: str, source_id) -> tuple | None:
+    """Khóa kế hoạch gốc (services/work_plan.py) của một dòng: dự án theo Công việc, còn lại theo phiếu."""
+    try:
+        sid = int(source_id)
+    except (TypeError, ValueError):
+        return None
+    if sid <= 0:
+        return None  # dòng ghi công người phụ trách dự án (source_id âm)
+    if source == 'project':
+        return ('project_task', sid)
+    if source in ('maintenance', 'incident', 'repair', 'construction'):
+        return (source, sid)
+    return None
+
+
+def _plan_summary(outs: dict) -> dict:
+    """Tóm tắt kết quả kế hoạch của một việc (một hoặc nhiều phiếu / Công việc) cho thẻ chi tiết."""
+    items = list(outs.values())
+    counts: dict[str, int] = {}
+    for o in items:
+        key = 'excused' if o['excused'] and o['status'] in ('late', 'overdue') else o['status']
+        counts[key] = counts.get(key, 0) + 1
+    single = items[0] if len(items) == 1 else None
+    return {
+        'count': len(items),
+        'counts': counts,
+        'planned_days': single['planned_days'] if single else None,
+        'actual_start': single['actual_start'] if single else None,
+        'actual_days': single['actual_days'] if single else None,
+        'late_days': single['late_days'] if single else None,
+        'early_days': single['early_days'] if single else None,
+        'late_hours': single['late_hours'] if single else None,
+        'planned_end': single['planned_end'] if single else None,
+        'extended': single['extended'] if single else sum(o['extended'] for o in items),
+        'factor': single['factor'] if single else None,
+        'status': single['status'] if single else None,
+        'excused': single['excused'] if single else False,
+        'delay_reason': single['delay_reason'] if single else '',
+    }
 
 
 def _merge_day_weights(*maps: dict | None) -> dict[str, float]:
@@ -1117,7 +1188,12 @@ class StaffAssignmentStatsService:
             if row.get('user_id') is not None:
                 row['user_id'] = team_canonical.get(row['user_id'], row['user_id'])
         jobs_by_user = cls._jobs_by_user(rows, date_from, date_to, {}, team_rows=all_rows)
-        cls._score_jobs(jobs_by_user, date_from, date_to)
+        # Chia ngày trùng theo TOÀN BỘ việc của người đó (không theo bộ lọc loại việc) → thẻ khớp bảng
+        shown = set(jobs_by_user)
+        context = cls._jobs_by_user(
+            [r for r in all_rows if r.get('user_id') in shown], date_from, date_to, {}, team_rows=all_rows,
+        )
+        cls._score_jobs(jobs_by_user, date_from, date_to, context=context)
         job_lookup = {(uid, job['key']): job for uid, jobs in jobs_by_user.items() for job in jobs}
 
         rows = _merge_dual_role_rows(rows)
@@ -1146,6 +1222,11 @@ class StaffAssignmentStatsService:
             row['due_total'] = job['due_total'] if job else 0
             row['due_done'] = job['due_done'] if job else 0
             row['solo'] = job['solo'] if job else False
+            row['worker_days'] = job['worker_days_count'] if job else None
+            row['lead_days'] = job['lead_days_count'] if job else None
+            row['team_size'] = job['team_size'] if job else None
+            row['plan'] = job.get('plan_summary') if job else None
+            row['plan_factor'] = job.get('plan_factor', 1.0) if job else 1.0
 
         for row in rows:
             uid = row.get('user_id')
@@ -1231,11 +1312,20 @@ class StaffAssignmentStatsService:
                 return ('project', row['project_id'])
             return (row['source'], row.get('source_id'))
 
-        # Ai THỰC HIỆN mỗi phiếu / dự án — để biết người phụ trách có điều phối ai khác không
+        # Ai THỰC HIỆN mỗi phiếu / dự án và vào những ngày nào — để biết người phụ trách điều phối
+        # ai, bao nhiêu ngày (công phụ trách tính theo ngày ĐỘI làm, không theo ngày PT có tên trên lưới)
         workers_by_record: dict[tuple, set[int]] = defaultdict(set)
+        worker_days_by_record: dict[tuple, dict[int, dict[str, float]]] = defaultdict(dict)
         for row in (team_rows if team_rows is not None else rows):
             if row.get('user_id') is not None and (row.get('role') or 'worker') == 'worker':
-                workers_by_record[record_key(row)].add(id_to_canonical.get(row['user_id'], row['user_id']))
+                rec = record_key(row)
+                wuid = id_to_canonical.get(row['user_id'], row['user_id'])
+                workers_by_record[rec].add(wuid)
+                cur = worker_days_by_record[rec].get(wuid) or {}
+                # Dự án: nhiều Công việc cùng ngày → ngày đó vẫn 1
+                for day, w in _row_day_map(row, date_from, date_to).items():
+                    cur[day] = min(1.0, cur.get(day, 0.0) + w) if rec[0] == 'project' else max(cur.get(day, 0.0), w)
+                worker_days_by_record[rec][wuid] = cur
 
         for row in rows:
             raw_uid = row.get('user_id')
@@ -1261,6 +1351,8 @@ class StaffAssignmentStatsService:
                 'site': site.casefold() if isinstance(site, str) else (str(site) if site else None),
                 'record': record_key(row),
                 'part': row.get('source_id'),
+                'wdays': _row_day_map(row, date_from, date_to) if (row.get('role') or 'worker') == 'worker' else {},
+                'plan_key': _plan_key(src, row.get('source_id')),
             }
             # Ngày công của riêng phiếu / Công việc này (trọng số tỉ lệ hoàn thành)
             if item['day_weights']:
@@ -1279,23 +1371,30 @@ class StaffAssignmentStatsService:
             job = groups.get((uid, key))
             if job is None:
                 job = groups[(uid, key)] = {
-                    'uid': uid, 'key': key, 'source': src, 'roles': set(), 'by_part': {},
+                    'uid': uid, 'key': key, 'source': src, 'roles': set(), 'by_part': {}, 'worker_parts': {},
                     'start': item['start'], 'end': item['end'], 'credit_only': item['credit_only'],
-                    'due': None, 'done': True, 'sites': set(), 'records': set(), 'due_items': {},
+                    'due': None, 'done': True, 'sites': set(), 'records': set(), 'lead_records': set(),
+                    'due_items': {},
                 }
             cls._absorb_item(job, item)
             # Cùng một phiếu / Công việc (dòng PT + TH trùng ngày) → lấy max;
             # khác Công việc trong một dự án → cộng (sáng việc A + chiều việc B = 1 ngày)
             part = row.get('source_id')
             job['by_part'][part] = _merge_day_weights(job['by_part'].get(part), item['day_weights'])
+            if item['wdays']:
+                job['worker_parts'][part] = _merge_day_weights(job['worker_parts'].get(part), item['wdays'])
 
         out: dict[int, list[dict]] = defaultdict(list)
-        for job in groups.values():
+        def _sum_parts(parts: dict) -> dict[str, float]:
             weights: dict[str, float] = {}
-            for part_weights in job.pop('by_part').values():
+            for part_weights in parts.values():
                 for day, w in part_weights.items():
                     weights[day] = min(1.0, weights.get(day, 0.0) + w)
-            job['day_weights'] = weights
+            return weights
+
+        for job in groups.values():
+            job['day_weights'] = _sum_parts(job.pop('by_part'))
+            job['worker_days'] = _sum_parts(job.pop('worker_parts'))
             out[job['uid']].append(job)
         for (uid, src, site_key), items in clusters.items():
             items.sort(key=lambda i: (i['start'], i['end'] or i['start']))
@@ -1305,13 +1404,15 @@ class StaffAssignmentStatsService:
                 if block is None or item['start'] > block['end']:
                     block = {
                         'uid': uid, 'key': ('cluster', src, site_key, item['start'].isoformat()),
-                        'source': src, 'roles': set(), 'day_weights': {}, 'start': item['start'],
-                        'end': end, 'credit_only': item['credit_only'], 'due': None, 'done': True,
-                        'sites': set(), 'records': set(), 'due_items': {},
+                        'source': src, 'roles': set(), 'day_weights': {}, 'worker_days': {},
+                        'start': item['start'], 'end': end, 'credit_only': item['credit_only'],
+                        'due': None, 'done': True, 'sites': set(), 'records': set(),
+                        'lead_records': set(), 'due_items': {},
                     }
                     out[uid].append(block)
                 block['end'] = max(block['end'], end)
                 block['day_weights'] = _merge_day_weights(block['day_weights'], item['day_weights'])
+                block['worker_days'] = _merge_day_weights(block['worker_days'], item['wdays'])
                 cls._absorb_item(block, item)
 
         # Làm một mình: vừa phụ trách vừa thực hiện mà không có ai khác thực hiện cùng
@@ -1323,6 +1424,23 @@ class StaffAssignmentStatsService:
                 others.discard(uid)
                 job['team_size'] = len(others) + (1 if 'worker' in job['roles'] else 0)
                 job['solo'] = 'worker' in job['roles'] and not others
+                # Ngày đội (người khác) làm trên các phiếu mình phụ trách → công phụ trách.
+                # Không có ai khác → None: staff_kpi tính theo số ngày của việc như trước.
+                team_days: dict[str, float] = {}
+                team_people: dict[str, set] = defaultdict(set)
+                has_team = False
+                for rec in job.pop('lead_records'):
+                    for wuid, days in worker_days_by_record.get(rec, {}).items():
+                        if wuid == uid:
+                            continue
+                        has_team = True
+                        team_days = _merge_day_weights(team_days, days)
+                        for day, w in days.items():
+                            if w and float(w) > 0:
+                                team_people[day].add(wuid)
+                job['lead_days'] = team_days if has_team else None
+                # Số người khác có tên mỗi ngày → hệ số quy mô đội
+                job['lead_team_size'] = {d: len(p) for d, p in team_people.items()} if has_team else None
         return out
 
     @staticmethod
@@ -1339,6 +1457,12 @@ class StaffAssignmentStatsService:
         if item['site']:
             job['sites'].add(item['site'])
         job['records'].add(item['record'])
+        if item['role'] == 'lead':
+            job['lead_records'].add(item['record'])
+        if item.get('plan_key'):
+            parts = job.setdefault('plan_parts', {})
+            prev = parts.get(item['part'])
+            parts[item['part']] = (item['plan_key'], max(item['days'], prev[1] if prev else 0.0))
         # Mỗi phiếu / Công việc có hạn riêng; dòng PT + TH cùng phiếu gộp lại (ngày lấy max)
         if item['due']:
             cur = job['due_items'].get(item['part'])
@@ -1355,10 +1479,12 @@ class StaffAssignmentStatsService:
         jobs_by_user: dict[int, list[dict]],
         date_from: date | None,
         date_to: date | None,
+        context: dict[int, list[dict]] | None = None,
     ) -> dict[int, dict]:
         """
         Gắn ngày công / điểm việc cho từng việc và chấm KPI 0–100 từng người (services/staff_kpi.py).
-        Chỉ tính phần đã diễn ra tới hôm nay.
+        Chỉ tính phần đã diễn ra tới hôm nay. context = toàn bộ việc của từng người (khi jobs_by_user
+        đã lọc theo loại việc) để chia ngày trùng giống bảng tổng.
         """
         from app.services import staff_kpi
 
@@ -1366,34 +1492,100 @@ class StaffAssignmentStatsService:
             return {}
         until = min(date_to, timezone.localdate())
         holidays = staff_kpi.holidays_between(date_from, date_to)
-        workdays = len(staff_kpi.available_days(date_from, until, holidays)) if until >= date_from else 0
-        leave = staff_kpi.leave_days_by_user(jobs_by_user.keys(), date_from, until)
+        workday_list = staff_kpi.available_days(date_from, until, holidays) if until >= date_from else []
+        workdays = len(workday_list)
+        sheet = staff_kpi.timesheet_days_by_user(jobs_by_user.keys(), date_from, until, holidays) if until >= date_from else {}
+        ot = staff_kpi.ot_by_user(jobs_by_user.keys(), date_from, until) if until >= date_from else {}
+
+        from app.services import work_plan
+
+        plan_keys = {key for jobs in jobs_by_user.values() for job in jobs
+                     for key, _d in (job.get('plan_parts') or {}).values()}
+        plan = work_plan.outcomes(plan_keys, until, holidays) if plan_keys and until >= date_from else {}
 
         result = {}
         for uid, jobs in jobs_by_user.items():
+            staff_kpi.apportion_days(jobs, (context or {}).get(uid))
             for job in jobs:
-                job['work_days'] = round(staff_kpi.job_days_elapsed(job, until), 2)
+                cls._apply_plan(job, plan)
+            for job in jobs:
+                worker_days = staff_kpi.job_worker_days(job, until)
+                lead_days = staff_kpi.job_lead_days(job, until)
+                # Ngày hiển thị trên thẻ: ngày mình làm; chỉ phụ trách → ngày đội làm
+                job['work_days'] = round(
+                    worker_days if 'worker' in job['roles'] else (lead_days or staff_kpi.job_days_elapsed(job, until)),
+                    2,
+                )
+                job['worker_days_count'] = round(worker_days, 2)
+                job['lead_days_count'] = round(lead_days, 2)
                 worker_pts, lead_pts = staff_kpi.job_points_split(job, until)
                 job['kpi_points_worker'] = round(worker_pts, 2)
                 job['kpi_points_lead'] = round(lead_pts, 2)
                 job['kpi_points'] = round(job['kpi_points_worker'] + job['kpi_points_lead'], 2)
-                due = [d for d in job['due_items'].values() if date_from <= d['due'] <= until]
+                due = []
+                for part, d in job['due_items'].items():
+                    o = job['plan_outcomes'].get(part)
+                    if o is not None:
+                        continue  # có kế hoạch gốc → chấm theo kết quả tiến độ bên dưới
+                    if date_from <= d['due'] <= until:
+                        due.append({**d, 'score': 1.0 if d['done'] else 0.0, 'status': 'done' if d['done'] else 'overdue'})
+                for part, o in job['plan_outcomes'].items():
+                    if o['score'] is None or not o.get('due_on'):
+                        continue
+                    if date_from <= date.fromisoformat(o['due_on']) <= until:
+                        days = (job.get('plan_parts') or {}).get(part, (None, 1.0))[1]
+                        due.append({'score': o['score'], 'days': days, 'status': o['status'], 'excused': o['excused']})
                 job['due_list'] = due
                 job['due_total'] = len(due)
-                job['due_done'] = sum(1 for d in due if d['done'])
+                job['due_done'] = sum(1 for d in due if d['score'] >= 1)
                 job['is_due'] = bool(due)
             result[uid] = staff_kpi.compute_kpi(
                 jobs=jobs,
                 due_jobs={
-                    (job['key'], i): (max(0.5, d['days']), d['done'])
+                    (job['key'], i): (max(0.5, d['days']), d['score'])
                     for job in jobs for i, d in enumerate(job['due_list'])
                 },
-                leave_days=leave.get(uid, 0.0),
+                leave_days=(sheet.get(uid) or {}).get('leave', 0.0),
+                absent_days=(sheet[uid]['absent'] if uid in sheet else None),
+                workday_list=workday_list,
+                sheet_days=(sheet[uid]['days'] if uid in sheet else None),
+                ot_hours=ot.get(uid) or 0.0,
                 workdays=workdays,
                 until=until,
             )
             result[uid]['until'] = until.isoformat()
+            # Tiến độ: đếm theo kết quả (chỉ việc có kế hoạch gốc mới phân biệt sớm / trễ)
+            counts = {'early': 0, 'on_time': 0, 'late': 0, 'overdue': 0, 'excused': 0, 'planned': 0, 'done': 0}
+            for job in jobs:
+                for d in job['due_list']:
+                    st = d.get('status')
+                    if d.get('excused') and st in ('late', 'overdue'):
+                        counts['excused'] += 1
+                    elif st in counts:
+                        counts[st] += 1
+                    if 'excused' in d:  # dòng tính theo kế hoạch gốc
+                        counts['planned'] += 1
+            result[uid]['progress'] = counts
         return result
+
+    @staticmethod
+    def _apply_plan(job: dict, plan: dict) -> None:
+        """
+        Gắn kết quả kế hoạch gốc vào việc: job['plan_outcomes'] = {part: kết quả}, job['plan_factor'] =
+        hệ số tiến độ (trung bình theo ngày công của các phần; phần chưa xong / không có kế hoạch = 1).
+        """
+        outs = {}
+        weighted = total = 0.0
+        for part, (key, days) in (job.get('plan_parts') or {}).items():
+            o = plan.get(key)
+            if o is not None:
+                outs[part] = o
+            w = max(0.5, float(days or 0))
+            total += w
+            weighted += w * (o['factor'] if o is not None else 1.0)
+        job['plan_outcomes'] = outs
+        job['plan_factor'] = round(weighted / total, 3) if total and outs else 1.0
+        job['plan_summary'] = _plan_summary(outs) if outs else None
 
     @classmethod
     def _aggregate(
@@ -1424,6 +1616,9 @@ class StaffAssignmentStatsService:
                 if uid in shown
             }
         kpi_by_person = cls._score_jobs(kpi_jobs, date_from, date_to)
+        from app.services.kpi_groups import manager_ids
+
+        managers = manager_ids()
 
         employees = []
         all_sites: set[str] = set()
@@ -1436,7 +1631,12 @@ class StaffAssignmentStatsService:
                 by_source[job['source']] = by_source.get(job['source'], 0) + 1
                 sites |= job['sites']
             all_sites |= sites
+            is_manager = uid in managers
+            if is_manager and kpi:
+                # Quản lý: vẫn thấy số liệu, không chấm điểm / xếp loại
+                kpi = {**kpi, 'score': None, 'grade': None, 'manager': True}
             employees.append({
+                'kpi_group': 'manager' if is_manager else None,
                 'user_id': uid,
                 'linked_user_ids': linked.get(uid, [uid]),
                 'employee_code': getattr(user, 'employee_code', None) if user else None,
@@ -1460,6 +1660,7 @@ class StaffAssignmentStatsService:
         # Cùng điểm → ai nhiều công quy đổi hơn (TH + PT) đứng trước, không xếp theo số việc
         employees.sort(
             key=lambda e: (
+                e['kpi_group'] == 'manager',  # Quản lý xếp cuối bảng
                 -(e['kpi_score'] if e['kpi_score'] is not None else -1),
                 -((e['kpi_detail'] or {}).get('output_points') or 0),
                 (e['full_name'] or '').casefold(),
@@ -1481,6 +1682,7 @@ class StaffAssignmentStatsService:
                 'total_assigned_days': _round_kpi(sum(e['assigned_days'] for e in employees)),
                 'kpi_until': until.isoformat() if until else None,
                 'kpi_partial': kpi_partial,
+                'manager_count': sum(1 for e in employees if e['kpi_group'] == 'manager'),
             },
             'employees': employees,
         }
@@ -2061,6 +2263,10 @@ class StaffAssignmentStatsService:
             ProjectTaskDailyStaffing.objects
             .filter(work_date__gte=date_from, work_date__lte=date_to)
             .exclude(task__project__status__in=list(EXCLUDED_PROJECT_STATUSES))
+            .exclude(
+                task__project__status__in=list(CLOSED_PROJECT_STATUSES),
+                work_date__gt=timezone.localdate(),
+            )
             .select_related('task', 'task__project', 'task__project__building')
         )
 
@@ -2221,10 +2427,19 @@ class StaffAssignmentStatsService:
                     row['due_date'] = task.due_date.isoformat() if task.due_date else None
                     rows.append(row)
 
-        # Pass 2: Quản lý dự án chưa tick trên lưới → vẫn đếm CV Phụ trách.
-        # Nếu đã có lead (kể cả tài khoản đã liên kết hồ sơ NV) từ pass 1 → bỏ qua.
-        # Ngày PT = union ngày có phân công của dự án; không có → credit 1.0
+        # Pass 2: người phụ trách (Phụ trách dự án, Chỉ huy trưởng) không có tên trên lưới → vẫn ghi
+        # công phụ trách. Xét TỪNG NGƯỜI (gộp tài khoản ↔ hồ sơ): trước đây chỉ một người / dự án,
+        # nên Chỉ huy trưởng có tên trên lưới làm Phụ trách dự án không có tên mất công phụ trách.
+        lead_people: list[tuple[int, set[int]]] = []
         for pid, lead_ids in expanded_leads.items():
+            identity = _staff_identity_map(lead_ids)
+            by_person: dict[int, set[int]] = defaultdict(set)
+            for lid in lead_ids:
+                by_person[identity.get(lid, lid)].add(lid)
+            for person, ids in by_person.items():
+                lead_people.append((pid, ids | {person}))
+
+        for pid, lead_ids in lead_people:
             already = lead_emitted_by_project.get(pid) or set()
             if already & lead_ids:
                 continue
@@ -2249,7 +2464,7 @@ class StaffAssignmentStatsService:
 
             # source_id âm theo project để không trùng task_id; aggregate dùng project_id cho KPI PT
             lead_source_id = -int(pid)
-            # Chỉ emit 1 lead đại diện / dự án (ưu tiên bản có trong user_filter, rồi id nhỏ)
+            # Một dòng / người phụ trách (ưu tiên id trong user_filter, rồi id nhỏ)
             candidates = sorted(lead_ids)
             if user_filter is not None:
                 in_filter = [uid for uid in candidates if uid in user_filter]

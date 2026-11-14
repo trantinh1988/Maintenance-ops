@@ -8,6 +8,7 @@ import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import StepProgress from '../../../components/workQueue/StepProgress'
 import { ExportMenu, FormDrawerFooter, FormSection, StatusTag } from '../../../components/ui'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
+import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
 
 const { Text } = Typography
 const DATE_TIME_FMT = 'DD/MM/YYYY HH:mm'
@@ -162,6 +163,11 @@ const AssignmentDetailModal = ({
 
           {isMaintenance && record.id ? (
             <SourceTaskStrip sourceType="maintenance" sourceId={record.id} />
+          ) : null}
+          {record.id ? (
+            isMaintenance
+              ? <PlanBaselineInfo kind="maintenance" id={record.id} />
+              : (record.incident_id ? <PlanBaselineInfo kind="incident" id={record.incident_id} /> : null)
           ) : null}
           {['completed', 'done'].includes(record.status) && record.id ? (
             isMaintenance

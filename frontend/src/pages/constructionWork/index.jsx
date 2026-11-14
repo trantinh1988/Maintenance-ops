@@ -7,7 +7,9 @@ import { useConstructionWork } from './hooks/useConstructionWork'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import ConstructionWorkStatsBar from './components/ConstructionWorkStatsBar'
 import ConstructionWorkToolbar from './components/ConstructionWorkToolbar'
-import ConstructionWorkFilters from './components/ConstructionWorkFilters'
+import FilterBar, { peopleOptions } from '../../components/filters/FilterBar'
+import { CONSTRUCTION_DUE_LABELS } from '../../utils/constructionWorkDisplayUtils'
+import { dateFiltersFromPeriod, periodFromDateFilters } from '../../components/incidentsRepairs/dateFilterUtils'
 import ConstructionWorkList from './components/ConstructionWorkList'
 import ConstructionWorkMobileList from './components/ConstructionWorkMobileList'
 import ConstructionWorkFormModal from './components/ConstructionWorkFormModal'
@@ -23,7 +25,6 @@ const cardStyle = {}
 const ConstructionWorkPage = () => {
   const isMobile = useIsMobile()
   const [mobileListView, setMobileListView] = useState(false) // false = dạng thẻ (mặc định mobile)
-  const [showMobileSearch, setShowMobileSearch] = useState(false)
   const { canCreate } = useModulePermission('assignments_construction')
   const {
     loading,
@@ -84,6 +85,7 @@ const ConstructionWorkPage = () => {
     dailyStaffingChecked,
     setDailyStaffingChecked,
     handleFilterChange,
+    patchFilters,
     handleStatusCardClick,
     handleReset,
     handlePrint,
@@ -118,21 +120,6 @@ const ConstructionWorkPage = () => {
     onOpenDocuments: openWorkDocuments,
   }
 
-  const filtersActive = useMemo(() => {
-    if (!filters) return false
-    return Boolean(
-      filters.keyword ||
-      filters.status ||
-      filters.due ||
-      filters.overviewMonth ||
-      filters.converted_to_warranty ||
-      filters.leader ||
-      filters.filterDate ||
-      filters.filterMonth ||
-      (filters.dateMode && filters.dateMode !== 'day'),
-    )
-  }, [filters])
-
   const toolbar = (
     <ConstructionWorkToolbar
       onAdd={handleAdd}
@@ -148,26 +135,93 @@ const ConstructionWorkPage = () => {
       isMobile={isMobile}
       mobileListView={mobileListView}
       onToggleMobileListView={() => setMobileListView((v) => !v)}
-      showSearch={showMobileSearch}
-      searchActive={filtersActive}
-      onToggleSearch={() => {
-        setShowMobileSearch((prev) => {
-          if (prev) return false
-          return true
-        })
-      }}
     />
   )
 
+  // Thanh lọc mới — luôn hiện, thay khung lọc cũ (Ngày/Tháng + ô chọn)
   const filterBar = (
-    <ConstructionWorkFilters
-      filters={filters}
-      keywordOptions={keywordSuggestOptions}
-      leaderUsers={leaderUsers}
-      hideLeaderFilter={lockOwnLeader}
-      onFilterChange={handleFilterChange}
-      onReset={handleReset}
+    <FilterBar
       isMobile={isMobile}
+      className="cw-filter-bar"
+      search={{
+        value: filters.keyword,
+        options: keywordSuggestOptions,
+        placeholder: 'Mã CT / tên công trình / hệ thống',
+        onChange: (v) => patchFilters({ keyword: v || null }),
+      }}
+      period={{
+        value: periodFromDateFilters(filters),
+        onChange: (p) => patchFilters(dateFiltersFromPeriod(p)),
+        emptyLabel: filters.overviewMonth
+          ? `Tháng ${filters.overviewMonth}/${activeOperatingYear}`
+          : `Cả năm ${activeOperatingYear || ''}`.trim(),
+      }}
+      fields={[
+        {
+          key: 'status',
+          label: 'Trạng thái',
+          value: filters.status,
+          options: [
+            { label: 'Chờ thực hiện', value: 'pending' },
+            { label: 'Đang làm', value: 'in_progress' },
+            { label: 'Hoàn thành', value: 'completed' },
+            { label: 'Đã hủy', value: 'cancelled' },
+          ],
+          onChange: (v) => patchFilters({ status: v }),
+        },
+        {
+          key: 'due',
+          label: 'Cần xử lý',
+          width: 160,
+          value: filters.due,
+          options: Object.entries(CONSTRUCTION_DUE_LABELS).map(([value, label]) => ({ value, label })),
+          onChange: (v) => patchFilters({ due: v }),
+        },
+        {
+          key: 'leader',
+          label: 'Phụ trách',
+          hidden: lockOwnLeader,
+          value: filters.leader,
+          options: peopleOptions(leaderUsers),
+          onChange: (v) => patchFilters({ leader: v }),
+        },
+        {
+          key: 'building',
+          label: 'Công trình',
+          more: true,
+          width: 170,
+          value: filters.building,
+          options: buildingSuggestOptions.map((name) => ({ value: name, label: name })),
+          onChange: (v) => patchFilters({ building: v }),
+        },
+        {
+          key: 'system',
+          label: 'Hệ thống',
+          more: true,
+          value: filters.system,
+          options: systemSuggestOptions.map((name) => ({ value: name, label: name })),
+          onChange: (v) => patchFilters({ system: v }),
+        },
+      ]}
+      tags={[
+        filters.overviewMonth && {
+          key: 'month',
+          label: `Tháng ${filters.overviewMonth} (từ Tổng quan)`,
+          onClear: () => handleFilterChange('overviewMonth', null),
+        },
+        filters.converted_to_warranty && {
+          key: 'warranty',
+          label: 'Đã chuyển bảo hành',
+          onClear: () => handleFilterChange('converted_to_warranty', null),
+        },
+        filters.focus_id != null && filters.focus_id !== '' && {
+          key: 'focus',
+          label: 'Chỉ hạng mục mở từ liên kết',
+          onClear: () => handleFilterChange('focus_id', null),
+        },
+      ]}
+      onReset={handleReset}
+      summary={!loading ? `${sortedConstructionWorks.length.toLocaleString('vi-VN')} hạng mục` : null}
     />
   )
 
@@ -183,7 +237,7 @@ const ConstructionWorkPage = () => {
       {isMobile ? (
         <div className="cw-mobile-controls cw-mobile-controls--compact fade-in">
           {toolbar}
-          {showMobileSearch && filterBar}
+          {filterBar}
         </div>
       ) : (
         <Card className="fade-in glass" style={{ ...cardStyle, marginBottom: 16 }}>

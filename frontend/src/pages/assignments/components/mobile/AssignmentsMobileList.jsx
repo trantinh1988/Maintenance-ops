@@ -12,6 +12,7 @@ import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { StatusTag } from '../../../../components/ui'
 import { maintenanceListRow } from '../../maintenanceQueueModel'
+import PeopleCell from '../../../../components/people/PeopleCell'
 
 // Viền trái theo tông bước (cùng maintenanceListRow với bảng desktop)
 const TONE_BORDER = {
@@ -113,11 +114,16 @@ const AssignmentsMobileList = ({
                   {info.due.text}
                 </span>
               )}
-              <span>
-                <TeamOutlined /> {info.leader || 'Chưa có phụ trách'}
-                {info.others.length ? ` · +${info.others.length} người` : ''}
-                {info.noStaff ? <span style={{ color: 'var(--app-warning)' }}> · Chưa có nhân sự</span> : null}
-              </span>
+              <div className="pc-mobile">
+                <PeopleCell
+                  size={24}
+                  leaderId={info.leaderId}
+                  leaderName={info.leader}
+                  staff={info.others}
+                  unassignedLabel="Chưa có phụ trách"
+                  emptyStaff={info.noStaff ? { text: 'Chưa có nhân sự', tone: 'warning' } : null}
+                />
+              </div>
             </div>
           </MaintenanceMobileCard>
         )

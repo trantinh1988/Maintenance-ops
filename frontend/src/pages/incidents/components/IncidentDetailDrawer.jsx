@@ -33,6 +33,7 @@ import IncidentTransferHistory from './IncidentTransferHistory'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import { INCIDENT_STEPS, incidentStep } from '../incidentQueueModel'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
+import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
 
 function staffNamesFromDailyPool(incident) {
   // Nhân viên = người thực hiện trên lưới Phân công theo ngày (có thể trùng Người phụ trách)
@@ -244,6 +245,7 @@ export default function IncidentDetailDrawer({
                 : '—'}
             </Descriptions.Item>
           </Descriptions>
+          {incident.id ? <PlanBaselineInfo kind="incident" id={incident.id} /> : null}
           {isCompleted ? <CompletionInfo kind="incident" id={incident.id} /> : null}
 
           <div className="wqp-section-title">Thông tin liên hệ</div>

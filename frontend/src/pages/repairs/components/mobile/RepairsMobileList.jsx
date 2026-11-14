@@ -6,6 +6,7 @@ import { colorRepairStatus, labelRepairStatus } from '../../../../constants/inci
 import { TONE } from '../../../../theme'
 import { workStatusColor } from '../../../../constants/statusTones'
 import { describeRepairDue, isChargeableRepair } from '../../utils'
+import { RepairPeopleCell } from '../RepairPeopleCell'
 
 const RepairsMobileList = ({
   items = [],
@@ -83,11 +84,9 @@ const RepairsMobileList = ({
                 <span className={`repairs-due is-${due.tone}`} title={due.title}>{due.text}</span>
               )}
             </div>
-            {Array.isArray(record.assigned_to_names) && record.assigned_to_names.filter(Boolean).length > 0 && (
-              <div className="mnt-m-card-subtitle" style={{ marginTop: 4 }}>
-                NV: {record.assigned_to_names.filter(Boolean).join(', ')}
-              </div>
-            )}
+            <div className="pc-mobile">
+              <RepairPeopleCell record={record} size={24} />
+            </div>
           </MaintenanceMobileCard>
         )
       })}

@@ -48,14 +48,17 @@ export const STATUS_OPTIONS = Object.entries(INCIDENT_STATUS_LABELS)
   }))
 
 export const EMPTY_FILTERS = {
-  dateMode: 'day', // 'day' | 'month'
+  dateMode: 'day', // 'day' | 'month' | 'range'
   filterDate: null,
   filterMonth: null,
+  filterRange: null,
   category: null,
   zone: null,
   building: null,
   priority: null,
   status: null,
+  system_type: null,
+  leader: null,
   search: '',
   // Thẻ tồn đọng (open | overdue | unassigned | urgent | repeat) — bỏ qua năm / ngày / trạng thái
   attention: null,
@@ -262,22 +265,12 @@ export function mergeIncidentFiltersFromSearchParams(prev, searchParams) {
   }
   if (
     hasDates &&
-    !sameDateFilterState(
-      {
-        dateMode: next.dateMode,
-        filterDate: next.filterDate,
-        filterMonth: next.filterMonth,
-      },
-      {
-        dateMode: parsed.dateMode,
-        filterDate: parsed.filterDate,
-        filterMonth: parsed.filterMonth,
-      },
-    )
+    !sameDateFilterState(next, parsed)
   ) {
     next.dateMode = parsed.dateMode
     next.filterDate = parsed.filterDate
     next.filterMonth = parsed.filterMonth
+    next.filterRange = parsed.filterRange
     changed = true
   }
   if (hasSearch && next.search !== parsed.search) {

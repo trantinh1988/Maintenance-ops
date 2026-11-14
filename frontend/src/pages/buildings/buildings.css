@@ -1294,3 +1294,15 @@
     max-width: 180px;
   }
 }
+
+/* Thanh lọc chung trong danh sách công trình — không viền riêng, theo lề của danh sách */
+.buildings-master-list .buildings-filter-bar {
+  margin: 0 16px 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.buildings-master-list .buildings-filter-bar.fb--mobile {
+  margin: 8px 0;
+}

@@ -1,4 +1,5 @@
 import { Drawer, Form, Input, Select, Row, Col, AutoComplete, Upload, Button, Typography, Space, Alert, Modal } from 'antd'
+import DurationDaysField from '../../../components/workCompletion/DurationDaysField'
 import { PaperClipOutlined } from '@ant-design/icons'
 import { useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
@@ -488,6 +489,7 @@ const ConstructionWorkFormModal = ({
               </Form.Item>
             </Col>
           </Row>
+          <DurationDaysField startName="start_date" endName="end_date" />
 
           {watchedStartDate && (
             <div className="cw-form-schedule">

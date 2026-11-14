@@ -17,6 +17,7 @@ import { useAuthStore } from '../store/authStore'
 import api from '../utils/api'
 import { strongPasswordRule } from '../utils/passwordRules'
 import { SYSTEM_ROLE_DEFAULTS } from '../utils/rolePermissions'
+import { forgetAvatars } from './people/avatarStore'
 import UserAvatar from './UserAvatar'
 import './profileModal.css'
 
@@ -103,6 +104,7 @@ const ProfileModal = ({ open, onClose }) => {
     setProfile((prev) => (prev ? { ...prev, avatar_url: avatarUrl } : prev))
     const current = useAuthStore.getState().user
     if (current) setUser?.({ ...current, avatar_url: avatarUrl })
+    forgetAvatars()
   }
 
   const pickAvatar = () => fileInputRef.current?.click()

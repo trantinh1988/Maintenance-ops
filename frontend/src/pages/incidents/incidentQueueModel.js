@@ -55,6 +55,7 @@ export function toIncidentQueueItem(record, { canEdit, onAssign, onResolve }, no
     sub: [`Báo ${dayjs(record.reported_at).format('DD/MM HH:mm')}`, record.system_type_name, record.error_description]
       .filter(Boolean).join(' · '),
     leader: leader || null,
+    leaderId: record.leader_name ? record.leader : null,
     staff: assignees.join(', ') || null,
     flags,
     status: { key: record.status, label: labelIncidentStatus(record.status) },

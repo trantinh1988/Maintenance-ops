@@ -3,7 +3,6 @@ import {
   Button,
   Dropdown,
   Empty,
-  Input,
   Pagination,
   Popconfirm,
   Space,
@@ -19,10 +18,10 @@ import {
   FolderOutlined,
   HomeOutlined,
   PlusOutlined,
-  SearchOutlined,
 } from '@ant-design/icons'
 import BuildingsMasterMobileList from './mobile/BuildingsMasterMobileList'
-import { CONTRACT_META, STATE_META, contractLine, maintenanceLine, toneColor } from '../utils/healthModel'
+import { CONTRACT_META, HEALTH_FILTERS, STATE_META, contractLine, maintenanceLine, toneColor } from '../utils/healthModel'
+import FilterBar from '../../../components/filters/FilterBar'
 
 /** Ô "Bảo trì": trạng thái + việc cần chú ý nhất */
 const MaintenanceCell = ({ health }) => {
@@ -117,6 +116,7 @@ const BuildingMasterList = ({
   healthFilter = null,
   healthFilterLabel = '',
   onClearHealthFilter,
+  onHealthFilterChange,
   zoneNameOf,
 }) => {
   const [search, setSearch] = useState('')
@@ -179,16 +179,36 @@ const BuildingMasterList = ({
 
   const showEmpty = !listReady || filtered.length === 0
 
-  const filterBanner = crossZone ? (
-    <div className="buildings-health-banner">
-      <span>
-        Đang lọc <strong>{healthFilterLabel}</strong> trên mọi khu vực · {filtered.length} công trình
-      </span>
-      <Button size="small" type="link" onClick={onClearHealthFilter}>
-        Bỏ lọc
-      </Button>
-    </div>
-  ) : null
+  // Thanh lọc chung: ô tìm (trong khu vực đang chọn / mọi khu vực khi lọc tình trạng) + chip Tình trạng
+  const filterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      className="buildings-filter-bar"
+      search={listReady ? {
+        value: search,
+        options: [],
+        placeholder: 'Tên, địa chỉ, mã, NV phụ trách',
+        onChange: (v) => setSearch(v || ''),
+      } : null}
+      fields={[
+        {
+          key: 'health',
+          label: 'Tình trạng',
+          width: 170,
+          value: healthFilter,
+          options: Object.entries(HEALTH_FILTERS).map(([value, f]) => ({ value, label: f.label })),
+          onChange: (v) => (v ? onHealthFilterChange?.(v) : onClearHealthFilter?.()),
+        },
+      ]}
+      onReset={() => {
+        setSearch('')
+        onClearHealthFilter?.()
+      }}
+      summary={listReady
+        ? `${filtered.length.toLocaleString('vi-VN')} công trình${crossZone ? ' · mọi khu vực' : ''}`
+        : null}
+    />
+  )
 
   const createMenuItems = [
     {
@@ -273,19 +293,7 @@ const BuildingMasterList = ({
             </div>
           )}
 
-          {filterBanner}
-          {listReady && buildings.length > 0 && (
-            <div className="mnt-m-toolbar-row">
-              <Input
-                allowClear
-                className="mnt-m-search"
-                prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
-                placeholder="Tìm tên, địa chỉ, mã..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-          )}
+          {filterBar}
         </div>
 
         <div className="buildings-master-list__body">
@@ -377,21 +385,7 @@ const BuildingMasterList = ({
         )}
       </div>
 
-      {filterBanner}
-
-      {listReady && buildings.length > 0 && (
-        <div className="buildings-master-list__toolbar">
-          <Input
-            allowClear
-            size="small"
-            prefix={<SearchOutlined />}
-            placeholder="Tìm theo tên, địa chỉ, mã, NV phụ trách..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="buildings-master-list__search"
-          />
-        </div>
-      )}
+      {filterBar}
 
       <div className="buildings-master-list__body">
         {showEmpty ? (

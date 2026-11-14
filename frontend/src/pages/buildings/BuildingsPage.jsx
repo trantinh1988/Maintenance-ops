@@ -777,6 +777,7 @@ const BuildingsPage = () => {
       healthFilter={healthFilter}
       healthFilterLabel={healthFilter ? HEALTH_FILTERS[healthFilter].label : ''}
       onClearHealthFilter={() => setHealthFilter(null)}
+      onHealthFilterChange={setHealthFilter}
       zoneNameOf={zoneNameOf}
     />
   )

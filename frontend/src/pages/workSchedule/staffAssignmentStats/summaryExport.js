@@ -10,62 +10,45 @@ import {
   STAFF_STATS_SOURCES,
   STAFF_STATS_SOURCE_LABELS,
 } from './constants'
-import {
-  GRADE_LABEL,
-  KPI_PARTS,
-  LEAD_WEIGHTS,
-  WORKER_WEIGHTS,
-  fmtKpi,
-  kpiBreakdownLines,
-} from './kpiModel'
+import { fmtKpi } from './kpiModel'
 
+const num = (v) => Math.round((Number(v) || 0) * 100) / 100
+
+// Chỉ số liệu thống kê — không kèm diễn giải từng phần / công thức (xem nút "Cách tính KPI" trên trang)
 const COLUMNS = [
-  { key: 'stt', label: 'STT', align: 'center', width: 6 },
-  { key: 'employee_code', label: 'Mã NV', width: 10 },
+  { key: 'stt', label: 'STT', align: 'center', width: 5 },
+  { key: 'employee_code', label: 'Mã NV', width: 9 },
   { key: 'full_name', label: 'Họ tên', width: 22 },
-  { key: 'department', label: 'Phòng ban', width: 12 },
-  { key: 'lead_count', label: 'CV Phụ trách', align: 'center', width: 10 },
-  { key: 'worker_count', label: 'CV Thực hiện', align: 'center', width: 10 },
-  { key: 'total_assignments', label: 'Tổng CV', align: 'center', width: 8 },
-  { key: 'assigned_days', label: 'Ngày PC', align: 'center', width: 9 },
   ...STAFF_STATS_SOURCES.map((s) => ({
     key: `src_${s.value}`,
     label: s.label,
     align: 'center',
-    width: 10,
+    width: 9,
   })),
-  { key: 'kpi_score', label: 'KPI', align: 'center', width: 8 },
-  { key: 'kpi_grade', label: 'Xếp loại', align: 'center', width: 8 },
-  { key: 'kpi_note', label: 'Chi tiết KPI', align: 'left', width: 48 },
+  { key: 'lead_count', label: 'Phụ trách', align: 'center', width: 9 },
+  { key: 'worker_count', label: 'Thực hiện', align: 'center', width: 9 },
+  { key: 'total_assignments', label: 'Tổng việc', align: 'center', width: 8 },
+  { key: 'attendance', label: 'Chuyên cần (ngày)', align: 'center', width: 11 },
+  { key: 'idle_days', label: 'Ngày không việc', align: 'center', width: 9 },
+  { key: 'leave_days', label: 'Nghỉ phép', align: 'center', width: 8 },
+  { key: 'absent_days', label: 'Vắng', align: 'center', width: 7 },
+  { key: 'worker_points', label: 'Công làm', align: 'center', width: 9 },
+  { key: 'lead_points', label: 'Công PT', align: 'center', width: 8 },
+  { key: 'due', label: 'Tiến độ', align: 'center', width: 8 },
+  { key: 'ot_hours', label: 'Giờ OT', align: 'center', width: 8 },
+  { key: 'ot_urgent', label: 'OT đột xuất', align: 'center', width: 9 },
+  { key: 'ot_points', label: 'Điểm OT', align: 'center', width: 8 },
+  { key: 'kpi_score', label: 'KPI', align: 'center', width: 7 },
+  { key: 'kpi_grade', label: 'Xếp loại', align: 'center', width: 7 },
 ]
 
-/** Mô tả công thức KPI — hiện trên In / PDF / Excel (khớp backend services/staff_kpi.py) */
-const KPI_CALC_META = [
-  {
-    label: 'Cách tính KPI (0–100)',
-    value: KPI_PARTS.map((part) => `${part.label} ${part.max}đ: ${part.explain}`).join(' | '),
-  },
-  {
-    label: 'Hệ số thực hiện',
-    value: WORKER_WEIGHTS.map(([label, w]) => `${label} ${w}`).join(' · '),
-  },
-  {
-    label: 'Hệ số phụ trách',
-    value: LEAD_WEIGHTS.map(([label, w]) => `${label} ${w}`).join(' · '),
-  },
-  {
-    label: 'Xếp loại',
-    value: Object.entries(GRADE_LABEL).map(([g, l]) => `${g} ${l}`).join(' · '),
-  },
-]
+const PDF_HINT = 'Gợi ý: trong hộp thoại in, chọn máy in “Microsoft Print to PDF” / “Save as PDF” để lưu file PDF.'
 
-const KPI_CALC_FOOTNOTE = [
-  'Cách tính điểm KPI: Σ [(điểm PT + điểm TH) × ngày phân công] (PT ×1.2, TH ×1.0).',
-  'Ngày: chỉ ngày tick trên lưới (full=1 / am·pm=0.5; ngày trống 0/0 không tính); chưa có lưới → số ngày lịch clip.',
-  'W_PT: Dự án 2.0 · Hạng mục nhỏ 1.5 · Sửa chữa 1.2 · Sự cố 0.85 · Bảo trì 0.7.',
-  'W_TH: Sự cố 1.3 · Sửa chữa 1.15 · Dự án 1.1 · Hạng mục nhỏ 1.0 · Bảo trì 0.85.',
-  'Dự án: Quản lý dự án = PT; PT và TH theo ngày lịch (cùng ngày, nhiều Công việc = 1 lần, trần 1.0).',
-].join(' ')
+function attendanceText(d) {
+  if (!d || d.available_days == null) return '—'
+  if (d.attendance_need != null) return `${num(d.attendance_present)}/${num(d.attendance_need)}`
+  return d.attendance != null ? `${d.attendance}%` : '—'
+}
 
 function formatSourceList(sources) {
   if (!Array.isArray(sources) || !sources.length) return 'Tất cả'
@@ -83,22 +66,32 @@ function formatDept(departmentGroup) {
 
 function buildSummaryRows(employees = []) {
   return (employees || []).map((row, index) => {
+    const d = row.kpi_detail || {}
     const out = {
       stt: index + 1,
       employee_code: row.employee_code || '—',
       full_name: row.full_name || '—',
-      department: row.department || '—',
-      lead_count: Number(row.lead_count || 0),
-      worker_count: Number(row.worker_count || 0),
-      total_assignments: Number(row.total_assignments || 0),
-      assigned_days: Number(row.assigned_days || 0).toFixed(1),
     }
     STAFF_STATS_SOURCES.forEach(({ value }) => {
       out[`src_${value}`] = Number(row.by_source?.[value] || 0)
     })
-    out.kpi_score = fmtKpi(row.kpi_score)
-    out.kpi_grade = row.kpi_grade || '—'
-    out.kpi_note = kpiBreakdownLines(row.kpi_detail).join(' · ')
+    Object.assign(out, {
+      lead_count: Number(row.lead_count || 0),
+      worker_count: Number(row.worker_count || 0),
+      total_assignments: Number(row.total_assignments || 0),
+      attendance: attendanceText(d),
+      idle_days: num(d.idle_days),
+      leave_days: num(d.leave_days),
+      absent_days: num(d.absent_days),
+      worker_points: num(d.worker_points),
+      lead_points: num(d.lead_points),
+      due: d.due_total ? `${d.due_done}/${d.due_total}` : '—',
+      ot_hours: num(d.ot_hours),
+      ot_urgent: num(d.ot_urgent_hours),
+      ot_points: d.parts?.ot != null ? `+${d.parts.ot}` : '—',
+      kpi_score: fmtKpi(row.kpi_score),
+      kpi_grade: row.kpi_group === 'manager' ? 'Quản lý' : (row.kpi_grade || '—'),
+    })
     return out
   })
 }
@@ -110,6 +103,7 @@ function buildMeta({
   role,
   sources,
   metrics,
+  employeesCount,
 }) {
   return [
     {
@@ -118,28 +112,19 @@ function buildMeta({
     },
     { label: 'Nhóm', value: formatDept(departmentGroup) },
     { label: 'Vai trò', value: formatRole(role) },
-    { label: 'Nguồn', value: formatSourceList(sources) },
+    { label: 'Loại việc', value: formatSourceList(sources) },
     {
       label: 'Tổng quan',
       value: [
-        `Tổng lượt: ${Number(metrics?.total_assignments || 0)}`,
-        `Phụ trách: ${Number(metrics?.lead_count || 0)}`,
-        `Thực hiện: ${Number(metrics?.worker_count || 0)}`,
-        `Site: ${Number(metrics?.distinct_sites || 0)}`,
-        `Ngày PC: ${Number(metrics?.total_assigned_days || 0).toFixed(1)}`,
+        `${employeesCount ?? 0} nhân viên`,
+        `Tổng việc: ${Number(metrics?.total_assignments || 0)}`,
+        `Công trình: ${Number(metrics?.distinct_sites || 0)}`,
         `KPI trung bình: ${fmtKpi(metrics?.avg_kpi)}`,
+        ['A', 'B', 'C', 'D'].map((g) => `${g}: ${metrics?.grade_counts?.[g] ?? 0}`).join(' · '),
       ].join(' · '),
     },
-    ...KPI_CALC_META,
     { label: 'Ngày xuất', value: dayjs().format('DD/MM/YYYY HH:mm') },
   ]
-}
-
-function buildPrintFootnote(mode) {
-  if (mode === 'pdf') {
-    return `${KPI_CALC_FOOTNOTE} Gợi ý: trong hộp thoại in, chọn máy in “Microsoft Print to PDF” / “Save as PDF” để lưu file PDF.`
-  }
-  return KPI_CALC_FOOTNOTE
 }
 
 async function runSummaryPrint(employees, options = {}, mode = 'print') {
@@ -149,11 +134,11 @@ async function runSummaryPrint(employees, options = {}, mode = 'print') {
     return { ok: false }
   }
   const result = await openStyledListReportPrint({
-    title: 'THỐNG KÊ PHÂN CÔNG NHÂN SỰ',
-    metaItems: buildMeta(options),
+    title: 'THỐNG KÊ KPI NHÂN SỰ',
+    metaItems: buildMeta({ ...options, employeesCount: rows.length }),
     columns: COLUMNS,
     rows,
-    footnote: buildPrintFootnote(mode),
+    footnote: mode === 'pdf' ? PDF_HINT : undefined,
     mode,
   })
   if (!result.ok) {
@@ -189,9 +174,9 @@ export async function exportStaffStatsSummaryExcel(employees, options = {}) {
   try {
     const dept = formatDept(options.departmentGroup).replace(/\s+/g, '')
     const result = await exportStyledListExcel({
-      title: 'THỐNG KÊ PHÂN CÔNG NHÂN SỰ',
-      filenamePrefix: `ThongKePhanCong_${dept}_`,
-      metaItems: buildMeta(options),
+      title: 'THỐNG KÊ KPI NHÂN SỰ',
+      filenamePrefix: `ThongKeKPI_${dept}_`,
+      metaItems: buildMeta({ ...options, employeesCount: rows.length }),
       columns: COLUMNS,
       rows,
       boldKeys: ['full_name', 'employee_code'],

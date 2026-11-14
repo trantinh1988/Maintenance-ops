@@ -1,6 +1,15 @@
 import dayjs from 'dayjs'
 
-/** Convert day/month filter fields → { start, end } YYYY-MM-DD or null. */
+/**
+ * Lọc thời gian của Sự cố / Sửa chữa / Hạng mục nhỏ.
+ * State: dateMode 'day' (filterDate) | 'month' (filterMonth) | 'range' (filterRange = [dayjs, dayjs]).
+ * Thanh lọc mới (components/filters/FilterBar) làm việc với khoảng { start, end } —
+ * chuyển qua lại bằng periodFromDateFilters / dateFiltersFromPeriod.
+ */
+
+const EMPTY_DATE_FIELDS = { dateMode: 'day', filterDate: null, filterMonth: null, filterRange: null }
+
+/** Convert day/month/range filter fields → { start, end } YYYY-MM-DD or null. */
 export function resolveDateFilterBounds(filters = {}) {
   const mode = filters.dateMode || 'day'
   if (mode === 'day' && filters.filterDate) {
@@ -17,72 +26,84 @@ export function resolveDateFilterBounds(filters = {}) {
       end: month.endOf('month').format('YYYY-MM-DD'),
     }
   }
+  if (mode === 'range' && Array.isArray(filters.filterRange) && filters.filterRange.length === 2) {
+    const start = dayjs(filters.filterRange[0])
+    const end = dayjs(filters.filterRange[1])
+    if (!start.isValid() || !end.isValid()) return null
+    return { start: start.format('YYYY-MM-DD'), end: end.format('YYYY-MM-DD') }
+  }
   return null
 }
 
-/** KPI / overview: month number (1–12) when a date filter is active. */
+/** Khoảng đang lọc dạng { start: dayjs, end: dayjs } cho FilterBar, hoặc null. */
+export function periodFromDateFilters(filters = {}) {
+  const bounds = resolveDateFilterBounds(filters)
+  if (!bounds) return null
+  return { start: dayjs(bounds.start), end: dayjs(bounds.end) }
+}
+
+/** Khoảng từ FilterBar → các trường dateMode (một ngày = day, trọn tháng = month, còn lại = range). */
+export function dateFiltersFromPeriod(period) {
+  if (!period?.start || !period?.end) return { ...EMPTY_DATE_FIELDS }
+  const start = dayjs(period.start).startOf('day')
+  const end = dayjs(period.end).startOf('day')
+  if (start.isSame(end, 'day')) {
+    return { ...EMPTY_DATE_FIELDS, dateMode: 'day', filterDate: start }
+  }
+  if (start.date() === 1 && start.isSame(end, 'month') && end.isSame(end.endOf('month'), 'day')) {
+    return { ...EMPTY_DATE_FIELDS, dateMode: 'month', filterMonth: start }
+  }
+  return { ...EMPTY_DATE_FIELDS, dateMode: 'range', filterRange: [start, end] }
+}
+
+/** KPI / overview: month number (1–12) when the date filter lies in one month. */
 export function resolveDateFilterMonthNumber(filters = {}) {
-  const mode = filters.dateMode || 'day'
-  if (mode === 'day' && filters.filterDate) {
-    const d = dayjs(filters.filterDate)
-    return d.isValid() ? d.month() + 1 : null
-  }
-  if (mode === 'month' && filters.filterMonth) {
-    const m = dayjs(filters.filterMonth)
-    return m.isValid() ? m.month() + 1 : null
-  }
-  return null
+  const bounds = resolveDateFilterBounds(filters)
+  if (!bounds) return null
+  const start = dayjs(bounds.start)
+  const end = dayjs(bounds.end)
+  if (!start.isSame(end, 'month')) return null
+  return start.month() + 1
 }
 
 /** Human label for export headers. */
 export function formatDateFilterLabel(filters = {}) {
-  const mode = filters.dateMode || 'day'
-  if (mode === 'day' && filters.filterDate) {
-    const d = dayjs(filters.filterDate)
-    return d.isValid() ? d.format('DD/MM/YYYY') : null
-  }
-  if (mode === 'month' && filters.filterMonth) {
-    const m = dayjs(filters.filterMonth)
-    return m.isValid() ? m.format('MM/YYYY') : null
-  }
-  return null
+  const bounds = resolveDateFilterBounds(filters)
+  if (!bounds) return null
+  const start = dayjs(bounds.start)
+  const end = dayjs(bounds.end)
+  if (start.isSame(end, 'day')) return start.format('DD/MM/YYYY')
+  if ((filters.dateMode || 'day') === 'month') return start.format('MM/YYYY')
+  return `${start.format('DD/MM/YYYY')} – ${end.format('DD/MM/YYYY')}`
 }
 
 /**
- * Hydrate day/month fields from URL start_date + end_date.
- * Same calendar day → day mode; otherwise → month mode (start month).
+ * Hydrate date fields from URL start_date + end_date.
+ * Same day → day; full calendar month → month; otherwise → range.
  */
 export function hydrateDateFiltersFromRange(startDateParam, endDateParam) {
   if (!startDateParam || !endDateParam) return null
   const start = dayjs(startDateParam)
   const end = dayjs(endDateParam)
   if (!start.isValid() || !end.isValid()) return null
-  if (start.isSame(end, 'day')) {
-    return { dateMode: 'day', filterDate: start, filterMonth: null }
-  }
-  return { dateMode: 'month', filterMonth: start.startOf('month'), filterDate: null }
+  return dateFiltersFromPeriod({ start, end })
 }
 
 export function sameDateFilterState(a = {}, b = {}) {
-  const modeA = a.dateMode || 'day'
-  const modeB = b.dateMode || 'day'
-  if (modeA !== modeB) return false
-  if (modeA === 'day') {
-    if (!a.filterDate && !b.filterDate) return true
-    if (!a.filterDate || !b.filterDate) return false
-    return dayjs(a.filterDate).isSame(dayjs(b.filterDate), 'day')
-  }
-  if (!a.filterMonth && !b.filterMonth) return true
-  if (!a.filterMonth || !b.filterMonth) return false
-  return dayjs(a.filterMonth).isSame(dayjs(b.filterMonth), 'month')
+  const ba = resolveDateFilterBounds(a)
+  const bb = resolveDateFilterBounds(b)
+  if (!ba && !bb) return true
+  if (!ba || !bb) return false
+  return ba.start === bb.start && ba.end === bb.end
 }
 
 /** Apply dateMode mutual-clear rules onto a filter draft object. */
 export function applyDateModeFilterChange(prev, key, value) {
   const next = { ...prev, [key]: value }
   if (key === 'dateMode') {
-    if (value === 'day') next.filterMonth = null
-    if (value === 'month') next.filterDate = null
+    if (value !== 'day') next.filterDate = null
+    if (value !== 'month') next.filterMonth = null
+    if (value !== 'range') next.filterRange = null
   }
   return next
 }

@@ -16,6 +16,7 @@ import {
 } from '../../../../constants/incidentRepairLabels'
 import { TONE } from '../../../../theme'
 import { describeIncidentDeadline } from '../../incidentBoardModel'
+import PeopleCell from '../../../../components/people/PeopleCell'
 
 const IncidentsMobileList = ({
   items = [],
@@ -100,14 +101,14 @@ const IncidentsMobileList = ({
               {due ? (
                 <span style={{ color: TONE[due.tone]?.color, fontWeight: 600 }} title={due.title}>{due.text}</span>
               ) : null}
-              {record.leader_name || record.current_handler_name || record.handler_name || record.assigned_to_name ? (
-                <span>
-                  PT: {record.leader_name || record.current_handler_name || record.handler_name || record.assigned_to_name}
-                </span>
-              ) : null}
-              {Array.isArray(record.assignee_names) && record.assignee_names.filter(Boolean).length ? (
-                <span>NV: {record.assignee_names.filter(Boolean).join(', ')}</span>
-              ) : null}
+              <div className="pc-mobile">
+                <PeopleCell
+                  size={24}
+                  leaderId={record.leader_name ? record.leader : null}
+                  leaderName={record.leader_name || record.current_handler_name || record.handler_name || record.assigned_to_name}
+                  staff={Array.isArray(record.assignee_names) ? record.assignee_names : []}
+                />
+              </div>
             </div>
           </MaintenanceMobileCard>
         )

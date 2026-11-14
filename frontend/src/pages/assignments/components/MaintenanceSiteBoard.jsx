@@ -354,6 +354,8 @@ const SiteDetail = ({
 }
 
 const MaintenanceSiteBoard = ({
+  // false: trang đã có ô tìm trên thanh lọc chung (FilterBar) — bỏ ô tìm trùng trong danh sách công trình
+  showSearch = true,
   items = [],
   rounds = [],
   loading = false,
@@ -447,13 +449,15 @@ const MaintenanceSiteBoard = ({
     <div ref={detailRef} className={`msb${isMobile ? ' is-mobile' : ''}`}>
       <aside className="msb-list" aria-label="Danh sách công trình">
         <div className="msb-list-tools">
-          <Input.Search
-            allowClear
-            placeholder="Tìm công trình, khu vực, hệ thống…"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            aria-label="Tìm công trình"
-          />
+          {showSearch && (
+            <Input.Search
+              allowClear
+              placeholder="Tìm công trình, khu vực, hệ thống…"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              aria-label="Tìm công trình"
+            />
+          )}
           <Segmented
             block
             size="small"

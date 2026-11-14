@@ -38,6 +38,8 @@ import NameSuggestField from './NameSuggestField'
 import RepairImagesSection from './RepairImagesSection'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
+import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
+import DurationDaysField from '../../../components/workCompletion/DurationDaysField'
 import { useRepairImages } from '../hooks/useRepairImages'
 import {
   NEXT_STATUS,
@@ -572,6 +574,7 @@ export default function RepairDrawer({
         {!isCreate && currentRepair?.id ? (
           <SourceTaskStrip sourceType="repair" sourceId={currentRepair.id} />
         ) : null}
+        {!isCreate && currentRepair?.id ? <PlanBaselineInfo kind="repair" id={currentRepair.id} /> : null}
         {!isCreate && ['completed', 'returned'].includes(currentRepair?.status) ? (
           <CompletionInfo kind="repair" id={currentRepair.id} />
         ) : null}
@@ -654,6 +657,7 @@ export default function RepairDrawer({
                   </Form.Item>
                 </Col>
               </Row>
+              <DurationDaysField startName="receive_date" endName="expected_return_date" />
 
               <Row gutter={12}>
                 <Col xs={24} sm={12}>

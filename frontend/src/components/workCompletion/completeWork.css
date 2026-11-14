@@ -52,3 +52,15 @@
   gap: 4px 8px;
   font-size: 13px;
 }
+
+.cw-plan { margin-top: 4px; }
+.cw-plan .ant-btn-link { padding: 0 4px; height: auto; }
+
+.cw-duration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: -4px 0 12px;
+}
+.cw-duration > .ant-typography:last-child { font-size: 12px; }

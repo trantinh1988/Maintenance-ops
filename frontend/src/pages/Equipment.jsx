@@ -13,7 +13,6 @@ import {
   message,
   Row,
   Col,
-  Badge,
   Tooltip,
   Popconfirm,
   Empty,
@@ -26,7 +25,6 @@ import {
   EditOutlined,
   DeleteOutlined,
   ToolOutlined,
-  FilterOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
   WarningOutlined,
@@ -45,19 +43,14 @@ import { hasPermission } from '../utils/permissions'
 import { buildCoverageTable, getEquipmentStatusLabel } from './equipment/equipmentReportData'
 import { openEquipmentReportPrint } from './equipment/equipmentReportHtml'
 import { exportEquipmentExcel } from './equipment/equipmentReportExcel'
+import { buildStatsStripItems } from './equipment/equipmentFilterHelpers'
 import {
-  buildActiveFilterTags,
-  buildStatsStripItems,
-  countActiveFilters,
-} from './equipment/equipmentFilterHelpers'
-import {
-  EquipmentFilterBar,
-  EquipmentFilterPanel,
   EquipmentStatsStrip,
   EquipmentDetailModal,
 } from './equipment/components'
 import useIsMobile from '../hooks/useIsMobile'
-import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
+import FilterBar from '../components/filters/FilterBar'
+import { buildZoneTreeData, placeValue } from '../components/filters/filterBarModel'
 import EquipmentMobileList from './equipment/components/mobile/EquipmentMobileList'
 import SystemTypesMobileList from './equipment/components/mobile/SystemTypesMobileList'
 import EquipmentCoverageMatrix from './equipment/components/EquipmentCoverageMatrix'
@@ -73,7 +66,6 @@ const Equipment = () => {
   const authUser = useAuthStore((state) => state.user)
   const canManageSystemTypes = canEdit || hasPermission(authUser, 'buildings', 'edit')
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [equipment, setEquipment] = useState([])
@@ -118,7 +110,6 @@ const Equipment = () => {
   const [totalCount, setTotalCount] = useState(0)
   const [statsData, setStatsData] = useState([])
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
-  const [filterVisible, setFilterVisible] = useState(() => new URLSearchParams(window.location.search).has('building'))
   const coverage = useEquipmentCoverage()
   const [coverageView, setCoverageView] = useState('all')
 
@@ -652,7 +643,6 @@ const Equipment = () => {
     }
     if (systemTypeId != null) {
       setFilters(prev => ({ ...prev, system_type: [systemTypeId] }))
-      setFilterVisible(true)
       setPagination(prev => ({ ...prev, current: 1 }))
     }
   }
@@ -1166,19 +1156,76 @@ const Equipment = () => {
     ),
   }
 
-  const filterCategories = getCategories(buildingsTree)
-  const filterZones = filters.category
-    ? getZonesByCategory(buildingsTree, filters.category)
-    : getZones(buildingsTree)
   const filterBuildings = getBuildingsForFilter()
-  const activeFilterCount = countActiveFilters(filters)
-  const activeFilterTags = buildActiveFilterTags(filters, {
-    categories: filterCategories,
-    zones: filterZones,
-    buildings: filterBuildings,
-    systemTypes,
-  })
   const statsStripItems = buildStatsStripItems(statsByCategory)
+
+  // Thanh lọc chung (thay ô tìm + nút Bộ lọc + khung lọc / drawer Lọc cũ)
+  // Nơi = Danh mục / Khu vực (cây không có công trình — Công trình chọn nhiều ở chip riêng)
+  const placeTreeZones = buildZoneTreeData(buildingsTree)
+  const equipmentFilterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.search,
+        options: [],
+        placeholder: 'Tên, model, serial number',
+        onChange: (v) => handleFilterChange('search', v || ''),
+      }}
+      fields={[
+        {
+          key: 'place',
+          label: 'Nơi',
+          type: 'tree',
+          width: 160,
+          treeData: placeTreeZones,
+          value: placeValue({ category: filters.category, zone: filters.zone }),
+          onChange: (v) => {
+            const [prefix, raw] = String(v || '').split(':')
+            const id = Number(raw)
+            setFilters((prev) => ({
+              ...prev,
+              category: prefix === 'c' && Number.isFinite(id) ? id : null,
+              zone: prefix === 'z' && Number.isFinite(id) ? id : null,
+              building: [],
+            }))
+          },
+        },
+        {
+          key: 'building',
+          label: 'Công trình',
+          multiple: true,
+          width: 200,
+          value: Array.isArray(filters.building) ? filters.building : [],
+          options: filterBuildings.map((b) => ({ value: b.id, label: b.name })),
+          onChange: (v) => handleFilterChange('building', v || []),
+        },
+        {
+          key: 'system_type',
+          label: 'Hệ thống',
+          multiple: true,
+          width: 180,
+          value: Array.isArray(filters.system_type) ? filters.system_type : [],
+          options: systemTypes.map((st) => ({ value: st.id, label: st.name })),
+          onChange: (v) => handleFilterChange('system_type', v || []),
+        },
+        {
+          key: 'status',
+          label: 'Trạng thái',
+          value: filters.status,
+          options: [
+            { value: 'active', label: 'Hoạt động' },
+            { value: 'inactive', label: 'Ngừng' },
+            { value: 'error', label: 'Lỗi' },
+            { value: 'maintenance', label: 'Bảo trì' },
+            { value: 'warranty', label: 'Bảo hành' },
+          ],
+          onChange: (v) => handleFilterChange('status', v),
+        },
+      ]}
+      onReset={handleResetFilters}
+      summary={!loading ? `${totalCount.toLocaleString('vi-VN')} dòng` : null}
+    />
+  )
 
   const cov = coverage.data?.summary
   const equipmentCards = [
@@ -1237,7 +1284,6 @@ const Equipment = () => {
     const status = key === 'attention' ? 'error' : key === 'warranty' ? 'warranty' : null
     setActiveTab('category')
     setFilters((prev) => ({ ...prev, status }))
-    if (status) setFilterVisible(true)
   }
 
   // Bấm ô ma trận → danh sách thiết bị của công trình (+ hệ thống)
@@ -1251,7 +1297,6 @@ const Equipment = () => {
       status: null,
       search: '',
     }))
-    setFilterVisible(true)
     setActiveTab('category')
   }
 
@@ -1289,18 +1334,6 @@ const Equipment = () => {
                           />
                         </Tooltip>
                       )}
-                      <Input
-                        allowClear
-                        className="mnt-m-search"
-                        placeholder="Tìm tên / model / serial..."
-                        value={filters.search || ''}
-                        onChange={(e) => handleFilterChange('search', e.target.value)}
-                      />
-                      <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-                        <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                          Lọc
-                        </Button>
-                      </Badge>
                     </div>
                   </div>
 
@@ -1322,85 +1355,8 @@ const Equipment = () => {
 
                   <EquipmentStatsStrip items={statsStripItems} onChipClick={handleStatsCardClick} />
 
-                  <MaintenanceFilterDrawer
-                    open={filterOpen}
-                    onClose={() => setFilterOpen(false)}
-                    activeCount={activeFilterCount}
-                    onClear={handleResetFilters}
-                  >
-                    <div className="mnt-m-filter-field">
-                      <label>Danh mục</label>
-                      <Select
-                        allowClear
-                        placeholder="Tất cả danh mục"
-                        style={{ width: '100%' }}
-                        value={filters.category}
-                        onChange={(v) => handleFilterChange('category', v)}
-                        options={[
-                          { value: 'all', label: 'Tất cả' },
-                          ...filterCategories.map((c) => ({ value: c.id, label: c.name })),
-                        ]}
-                      />
-                    </div>
-                    <div className="mnt-m-filter-field">
-                      <label>Khu vực</label>
-                      <Select
-                        allowClear
-                        placeholder="Tất cả khu vực"
-                        style={{ width: '100%' }}
-                        value={filters.zone}
-                        onChange={(v) => handleFilterChange('zone', v)}
-                        options={[
-                          { value: 'all', label: 'Tất cả' },
-                          ...filterZones.map((z) => ({ value: z.id, label: z.name })),
-                        ]}
-                      />
-                    </div>
-                    <div className="mnt-m-filter-field">
-                      <label>Công trình</label>
-                      <Select
-                        mode="multiple"
-                        allowClear
-                        placeholder="Chọn công trình"
-                        style={{ width: '100%' }}
-                        value={Array.isArray(filters.building) ? filters.building : []}
-                        onChange={(v) => handleFilterChange('building', v)}
-                        maxTagCount="responsive"
-                        options={filterBuildings.map((b) => ({ value: b.id, label: b.name }))}
-                      />
-                    </div>
-                    <div className="mnt-m-filter-field">
-                      <label>Hệ thống</label>
-                      <Select
-                        mode="multiple"
-                        allowClear
-                        placeholder="Chọn hệ thống"
-                        style={{ width: '100%' }}
-                        value={Array.isArray(filters.system_type) ? filters.system_type : []}
-                        onChange={(v) => handleFilterChange('system_type', v)}
-                        maxTagCount="responsive"
-                        options={systemTypes.map((st) => ({ value: st.id, label: st.name }))}
-                      />
-                    </div>
-                    <div className="mnt-m-filter-field">
-                      <label>Trạng thái</label>
-                      <Select
-                        allowClear
-                        placeholder="Tất cả trạng thái"
-                        style={{ width: '100%' }}
-                        value={filters.status}
-                        onChange={(v) => handleFilterChange('status', v)}
-                        options={[
-                          { value: 'all', label: 'Tất cả' },
-                          { value: 'active', label: 'Hoạt động' },
-                          { value: 'inactive', label: 'Ngừng' },
-                          { value: 'error', label: 'Lỗi' },
-                          { value: 'maintenance', label: 'Bảo trì' },
-                          { value: 'warranty', label: 'Bảo hành' },
-                        ]}
-                      />
-                    </div>
-                  </MaintenanceFilterDrawer>
+                  {equipmentFilterBar}
+
 
                   <EquipmentMobileList
                     items={equipment}
@@ -1433,14 +1389,7 @@ const Equipment = () => {
                 </div>
               ) : (
                 <div className="equipment-list-layout">
-                  <EquipmentFilterBar
-                    searchValue={filters.search}
-                    onSearchChange={(value) => handleFilterChange('search', value)}
-                    filterVisible={filterVisible}
-                    onToggleFilter={() => setFilterVisible((v) => !v)}
-                    activeFilterCount={activeFilterCount}
-                    onResetFilters={handleResetFilters}
-                  />
+                  {equipmentFilterBar}
 
                   {canDelete && (
                     <BulkBar count={selectedRowKeys.length} onClear={() => setSelectedRowKeys([])}>
@@ -1456,19 +1405,6 @@ const Equipment = () => {
                       </Popconfirm>
                     </BulkBar>
                   )}
-
-                  <EquipmentFilterPanel
-                    visible={filterVisible}
-                    filters={filters}
-                    categories={filterCategories}
-                    zones={filterZones}
-                    buildings={filterBuildings}
-                    systemTypes={systemTypes}
-                    activeTags={activeFilterTags}
-                    onFilterChange={handleFilterChange}
-                    onResetFilters={handleResetFilters}
-                    onClearTag={(tag) => handleFilterChange(tag.clearKey, tag.clearValue)}
-                  />
 
                   <EquipmentStatsStrip
                     items={statsStripItems}

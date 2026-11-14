@@ -56,7 +56,7 @@ export const buildWarrantyFilterMeta = (labels = {}) => {
   const items = []
   if (labels.scope) items.push({ label: 'Phạm vi', value: labels.scope })
   if (labels.dateRange) items.push({ label: 'Khoảng ngày', value: labels.dateRange })
-  if (labels.code) items.push({ label: 'Mã', value: labels.code })
+  if (labels.search) items.push({ label: 'Từ khóa', value: labels.search })
   if (labels.name) items.push({ label: 'Tên', value: labels.name })
   if (labels.warrantyMonths) items.push({ label: 'Thời gian BH', value: labels.warrantyMonths })
   if (labels.status) items.push({ label: 'Trạng thái lọc', value: labels.status })
@@ -80,8 +80,7 @@ export const resolveWarrantyFilterLabels = ({ filters = {}, kpiFilter } = {}) =>
   return {
     scope: KPI_SCOPE_LABELS[kpiFilter] || 'Theo bộ lọc hiện tại',
     dateRange,
-    code: filters.code?.trim() || null,
-    name: filters.name?.trim() || null,
+    search: filters.search?.trim() || null,
     warrantyMonths: filters.warranty_months
       ? getWarrantyLabel(filters.warranty_months)
       : null,

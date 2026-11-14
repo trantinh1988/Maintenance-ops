@@ -68,6 +68,7 @@ export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onRetu
     sub: [record.building_name, record.system_type_name, location, record.receive_date ? `nhận ${dayjs(record.receive_date).format('DD/MM')}` : null]
       .filter(Boolean).join(' · '),
     leader: record.leader_name || null,
+    leaderId: record.leader || null,
     staff: names.join(', ') || null,
     flags,
     status: { key: record.status, label: labelRepairStatus(record.status) },
@@ -130,6 +131,7 @@ export function toRepairStepItem(item) {
     step: Math.max(step, 0),
     stepCaption: repairStepCaption(r),
     person,
+    personId: r.leader_name ? r.leader : (Array.isArray(r.assigned_to_ids) ? r.assigned_to_ids[0] : null) || null,
     staffLine: others.length ? `Cùng làm: ${others.join(', ')}` : null,
     dueSub: isNotReturned(r) && r.actual_return_date ? `Xong ${dayjs(r.actual_return_date).format('DD/MM')}` : '',
   }

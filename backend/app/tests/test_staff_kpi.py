@@ -70,9 +70,11 @@ class StaffKpiFormulaTests(SimpleTestCase):
         res = k.compute_kpi(jobs=jobs, due_jobs=due, leave_days=0, workdays=20, until=date(2026, 9, 30))
         self.assertEqual(res['completion_rate'], 50)
         self.assertEqual(res['parts']['completion'], 10.0)
-        self.assertEqual(res['parts']['utilization'], 30.0)
+        # Không có bảng công → chuyên cần theo ngày có việc: 20/20
+        self.assertEqual(res['parts']['attendance'], 20.0)
+        self.assertEqual(res['attendance_source'], 'schedule')
         # Không có lưới ca → mỗi phiếu tính trọn ngày: 20 × 1,15 ≥ chuẩn 20
-        self.assertEqual(res['parts']['output'], 40.0)
+        self.assertEqual(res['parts']['output'], 50.0)
         self.assertEqual(res['parts']['lead'], 0.0)
         self.assertEqual(res['score'], 80.0)
         self.assertEqual(res['grade'], 'B')
@@ -97,8 +99,9 @@ class StaffKpiLeadRuleTests(SimpleTestCase):
         team['solo'] = False
         lead_only = _job('construction', {'lead'}, date(2026, 9, 2))
         self.assertEqual(k.job_points(solo, until), 1.0)
-        self.assertEqual(k.job_points(team, until), 1.75)
-        self.assertEqual(k.job_points(lead_only, until), 0.75)
+        # Phiếu cũ không biết đội: quy mô 1,0 → 1 + 1,1 × 50%
+        self.assertAlmostEqual(k.job_points(team, until), 1.55)
+        self.assertAlmostEqual(k.job_points(lead_only, until), 0.55)
 
     def test_period_shorter_than_a_week_is_not_scored(self):
         jobs = [_job('repair', {'worker'}, date(2026, 9, 2))]
@@ -124,3 +127,161 @@ class StaffKpiLeadershipTests(SimpleTestCase):
         self.assertEqual(res_lieu['grade'], 'A')
         self.assertGreater(res_nam['lead_points'], 0)
         self.assertEqual(res_lieu['lead_points'], 0)
+
+
+class StaffKpiAttendanceOtTests(SimpleTestCase):
+    def _jobs(self):
+        return [_job('repair', {'worker'}, date(2026, 9, d)) for d in range(1, 21)]
+
+    def test_absence_on_timesheet_reduces_attendance(self):
+        res = k.compute_kpi(
+            jobs=self._jobs(), due_jobs={}, leave_days=0, workdays=20, until=date(2026, 9, 30), absent_days=2,
+        )
+        self.assertEqual(res['attendance_source'], 'timesheet')
+        self.assertEqual(res['attendance'], 90)
+        self.assertEqual(res['parts']['attendance'], 18.0)
+
+    def test_full_timesheet_attendance_even_with_little_work(self):
+        """Đi làm đủ nhưng ít việc: chuyên cần đủ, khối lượng thấp (không trừ hai lần)."""
+        jobs = [_job('maintenance', {'worker'}, date(2026, 9, d)) for d in range(1, 6)]
+        res = k.compute_kpi(jobs=jobs, due_jobs={}, leave_days=0, workdays=20, until=date(2026, 9, 30), absent_days=0)
+        self.assertEqual(res['parts']['attendance'], 20.0)
+        self.assertEqual(res['utilization'], 25)
+        self.assertLess(res['parts']['output'], 15)
+
+    def test_ot_bonus_capped_and_total_capped_at_100(self):
+        worker_only = k.compute_kpi(
+            jobs=self._jobs(), due_jobs={}, leave_days=0, workdays=20, until=date(2026, 9, 30),
+            absent_days=0, ot_hours=3,
+        )
+        # mốc = 40 × 20 / 26 = 30,8 giờ → 10 × √(3 / 30,8) = 3,1
+        self.assertEqual(worker_only['ot_target'], 30.8)
+        self.assertEqual(worker_only['parts']['ot'], 3.1)
+        self.assertEqual(worker_only['score'], 93.1)
+        lots = k.compute_kpi(
+            jobs=self._jobs(), due_jobs={}, leave_days=0, workdays=20, until=date(2026, 9, 30),
+            absent_days=0, ot_hours=40,
+        )
+        self.assertEqual(lots['parts']['ot'], 10.0)
+        self.assertEqual(lots['score'], 100.0)
+
+    def _ot_points(self, urgent=0.0, planned=0.0, months=None, workdays=26, leave=0):
+        res = k.compute_kpi(
+            jobs=self._jobs(), due_jobs={}, leave_days=leave, workdays=workdays, until=date(2026, 9, 30),
+            absent_days=0, ot_hours={'urgent': urgent, 'planned': planned, 'months': months or {}},
+        )
+        return res
+
+    def test_ot_month_of_2_10_50_hours_differ(self):
+        """Ví dụ người dùng: tháng đủ 26 ngày, mốc 40 giờ — 2 / 10 / 50 giờ có kế hoạch."""
+        self.assertEqual(self._ot_points(planned=2)['parts']['ot'], 2.2)
+        self.assertEqual(self._ot_points(planned=10)['parts']['ot'], 5.0)
+        self.assertEqual(self._ot_points(planned=50)['parts']['ot'], 10.0)
+
+    def test_urgent_ot_weighs_more_than_planned(self):
+        # 10 giờ đột xuất = 15 giờ quy đổi → 10 × √(15 / 40) = 6,1
+        res = self._ot_points(urgent=10)
+        self.assertEqual(res['ot_weighted'], 15.0)
+        self.assertEqual(res['parts']['ot'], 6.1)
+        self.assertGreater(res['parts']['ot'], self._ot_points(planned=10)['parts']['ot'])
+
+    def test_ot_target_same_for_everyone_in_period(self):
+        """Mốc theo ngày công của kỳ, không trừ phép — nghỉ phép không làm mốc thấp đi."""
+        self.assertEqual(self._ot_points(planned=10, leave=4)['ot_target'], 40.0)
+
+    def test_month_over_legal_limit_flagged(self):
+        res = self._ot_points(planned=52, months={'2026-09': 52})
+        self.assertEqual(res['ot_over_limit'], [{'month': '2026-09', 'hours': 52}])
+        self.assertEqual(self._ot_points(planned=30, months={'2026-09': 30})['ot_over_limit'], [])
+
+    def test_no_ot_is_not_penalized(self):
+        res = k.compute_kpi(jobs=self._jobs(), due_jobs={}, leave_days=0, workdays=20, until=date(2026, 9, 30))
+        self.assertEqual(res['parts']['ot'], 0.0)
+        self.assertEqual(res['score'], 90.0)
+        self.assertEqual(res['grade'], 'A')
+
+
+class StaffKpiLeadTeamDaysTests(SimpleTestCase):
+    def test_lead_credit_follows_team_days_not_own_grid_days(self):
+        until = date(2026, 9, 30)
+        team = {f'2026-09-{d:02d}': 1.0 for d in range(1, 11)}
+        lead_off_grid = _job('construction', {'lead'}, date(2026, 9, 1), credit_only=True)
+        lead_off_grid['lead_days'] = team
+        lead_off_grid['lead_team_size'] = {d: 3 for d in team}
+        lead_off_grid['worker_days'] = {}
+        # 10 ngày đội 3 người làm × 1,0 × 1,1 × 50%
+        self.assertAlmostEqual(k.job_points(lead_off_grid, until), 5.5)
+        lead_two_days = _job('construction', {'lead', 'worker'}, date(2026, 9, 1), date(2026, 9, 2))
+        lead_two_days['worker_days'] = {'2026-09-01': 1.0, '2026-09-02': 1.0}
+        lead_two_days['lead_days'] = team
+        lead_two_days['lead_team_size'] = {d: 3 for d in team}
+        worker, lead = k.job_points_split(lead_two_days, until)
+        self.assertAlmostEqual(worker, 2.0)
+        self.assertAlmostEqual(lead, 5.5)
+
+    def test_team_size_factor(self):
+        self.assertEqual([k.team_factor(n) for n in (0, 1, 2, 3, 4, 10)], [0.0, 0.5, 1.0, 1.0, 1.5, 1.5])
+
+    def test_overlapping_days_split_across_jobs(self):
+        until = date(2026, 10, 31)
+        a = _job('project', {'worker'}, date(2026, 10, 29))
+        a['worker_days'] = {'2026-10-29': 1.0}
+        b = _job('construction', {'worker'}, date(2026, 10, 29))
+        b['worker_days'] = {'2026-10-29': 1.0}
+        k.apportion_days([a, b])
+        self.assertAlmostEqual(k.job_worker_days(a, until) + k.job_worker_days(b, until), 1.0)
+        # ba việc nửa buổi cùng ngày (30/10) → mỗi việc 1/3
+        jobs = []
+        for src in ('incident', 'construction', 'construction'):
+            j = _job(src, {'worker'}, date(2026, 10, 30))
+            j['worker_days'] = {'2026-10-30': 0.5}
+            jobs.append(j)
+        k.apportion_days(jobs)
+        self.assertAlmostEqual(sum(k.job_worker_days(j, until) for j in jobs), 1.0)
+
+
+class StaffKpiAttendanceByDayTests(SimpleTestCase):
+    """Chuyên cần theo từng ngày = bảng công + lưới (N/S/C) + nghỉ phép (chốt 2026-11-14)."""
+
+    days = [date(2026, 10, d) for d in (1, 2, 3, 5, 6, 7)]  # T5 T6 T7 T2 T3 T4
+    until = date(2026, 10, 31)
+
+    def _job(self, weights, roles=('worker',)):
+        job = _job('construction', set(roles), date(2026, 10, 1), weights=weights)
+        return job
+
+    def test_each_day_type(self):
+        jobs = [self._job({'2026-10-01': 1.0, '2026-10-02': 0.5, '2026-10-03': 0.5, '2026-10-07': 1.0})]
+        sheet = {
+            '2026-10-01': 'FULL',       # N + cả ngày trên lưới → 1/1
+            '2026-10-02': 'FULL',       # N + chỉ ca sáng → 0,5/1 (thiếu 0,5)
+            '2026-10-03': 'MORNING',    # nghỉ phép sáng + ca chiều → 0,5/0,5
+            '2026-10-05': 'LEAVE',      # nghỉ phép cả ngày → bỏ
+            '2026-10-06': 'FULL',       # N mà không có việc → 0/1
+            '2026-10-07': 'ABSENT',     # vắng X (dù lưới có tên) → 0/1
+        }
+        att = k.attendance_by_day(jobs, self.days, sheet, self.until)
+        self.assertEqual(att, {'need': 4.5, 'present': 2.0, 'idle': 1.0, 'short': 0.5, 'absent': 1.0})
+
+    def test_lead_days_count_as_present(self):
+        lead = self._job({}, roles=('lead',))
+        lead['credit_only'] = True
+        lead['lead_days'] = {'2026-10-06': 1.0}
+        att = k.attendance_by_day([lead], self.days, {'2026-10-06': 'FULL'}, self.until)
+        self.assertEqual(att['present'], 1.0)
+
+    def test_compute_kpi_uses_daily_attendance(self):
+        jobs = [self._job({d.isoformat(): 1.0 for d in self.days[:3]})]
+        res = k.compute_kpi(
+            jobs=jobs, due_jobs={}, leave_days=0, workdays=6, until=self.until,
+            workday_list=self.days, sheet_days={d.isoformat(): 'FULL' for d in self.days},
+        )
+        self.assertEqual((res['attendance_present'], res['attendance_need'], res['idle_days']), (3.0, 6.0, 3.0))
+        self.assertEqual(res['attendance'], 50)
+        self.assertEqual(res['parts']['attendance'], 10.0)
+        # Không có bảng công (Đội ngoài) → mọi ngày phải có mặt 1
+        no_sheet = k.compute_kpi(
+            jobs=jobs, due_jobs={}, leave_days=0, workdays=6, until=self.until, workday_list=self.days,
+        )
+        self.assertEqual(no_sheet['attendance_source'], 'schedule')
+        self.assertEqual(no_sheet['attendance'], 50)

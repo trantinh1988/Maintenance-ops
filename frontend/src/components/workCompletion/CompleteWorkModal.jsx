@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Checkbox, Input, Modal, Space, Spin, Typography, message } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, Select, Space, Spin, Typography, message } from 'antd'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
 import DateTimeField from '../ui/DateTimeField'
@@ -46,6 +46,7 @@ export default function CompleteWorkModal({ options, onClose }) {
   const [touched, setTouched] = useState(false)
   const [checked, setChecked] = useState({})
   const [note, setNote] = useState('')
+  const [delayReason, setDelayReason] = useState('')
   const [saving, setSaving] = useState(false)
   const reqId = useRef(0)
 
@@ -74,6 +75,7 @@ export default function CompleteWorkModal({ options, onClose }) {
     setTouched(false)
     setChecked({})
     setNote('')
+    setDelayReason('')
     load(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, kind, id])
@@ -97,6 +99,12 @@ export default function CompleteWorkModal({ options, onClose }) {
   const extendGroups = useMemo(() => groupByDate(preview?.extend), [preview])
   const early = useMemo(() => earlyChanges(preview), [preview])
   const extendDates = extendGroups.map((g) => g.date)
+  // Kế hoạch gốc (services/work_plan.py): xong sau hạn gốc → hỏi lý do trễ
+  const plan = preview?.plan || null
+  const effectiveEnd = value || (preview?.default_completed_at ? dayjs(preview.default_completed_at) : null)
+  const lateVsBaseline = Boolean(
+    plan?.planned_end && effectiveEnd && dayjs(effectiveEnd).isAfter(dayjs(plan.planned_end), 'day'),
+  )
   const nobodyExtended = extendGroups.length > 0
     && !(preview?.extend || []).some((row) => checked[rowKey(row)])
 
@@ -115,6 +123,13 @@ export default function CompleteWorkModal({ options, onClose }) {
         await api.post(`/work-completion/${kind}/${id}/finalize/`, { rows, note: note.trim() })
       } catch (err) {
         message.warning(`Đã hoàn thành, nhưng chưa ghi được người làm phần kéo dài / ghi chú: ${errorText(err, 'lỗi máy chủ')}`)
+      }
+    }
+    if (lateVsBaseline && delayReason && preview?.plan_can_edit) {
+      try {
+        await api.post(`/work-plan/${kind}/${id}/delay/`, { reason: delayReason })
+      } catch (err) {
+        message.warning(`Đã hoàn thành, nhưng chưa ghi được lý do trễ: ${errorText(err, 'lỗi máy chủ')}`)
       }
     }
     setSaving(false)
@@ -274,6 +289,27 @@ export default function CompleteWorkModal({ options, onClose }) {
               message="Xong sớm hơn kế hoạch"
               description={`Lưới phân công sẽ: ${early.join('; ')}.`}
             />
+          ) : null}
+
+          {lateVsBaseline ? (
+            <div className="cw-field">
+              <Alert
+                type="warning"
+                showIcon
+                message={`Trễ so kế hoạch gốc (hạn ${dayjs(plan.planned_end).format('DD/MM/YYYY')})`}
+                description={preview?.plan_can_edit
+                  ? 'Chọn lý do. Lý do khách quan (không phải «Do đội») thì không trừ điểm Tiến độ của đội.'
+                  : 'Người có quyền Sửa có thể ghi lý do trễ sau trong chi tiết việc.'}
+              />
+              {preview?.plan_can_edit ? (
+                <Select
+                  style={{ width: '100%', marginTop: 8 }}
+                  value={delayReason}
+                  onChange={setDelayReason}
+                  options={[{ value: '', label: '— Lý do trễ (không bắt buộc) —' }, ...(preview?.delay_reasons || [])]}
+                />
+              ) : null}
+            </div>
           ) : null}
 
           <div className="cw-field">

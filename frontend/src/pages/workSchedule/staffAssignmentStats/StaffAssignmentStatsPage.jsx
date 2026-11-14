@@ -7,6 +7,7 @@ import StaffAssignSummaryTable from './StaffAssignSummaryTable'
 import AssignmentDetailDrawer from './AssignmentDetailDrawer'
 import StaffWorkTimelineDrawer from './StaffWorkTimelineDrawer'
 import KpiMethodPopover from './KpiMethodPopover'
+import KpiGroupsModal from './KpiGroupsModal'
 import {
   buildStatsQueryParams,
   defaultStatsPreset,
@@ -203,7 +204,10 @@ export default function StaffAssignmentStatsPage({
           onChange={handleDeptTabChange}
           options={STAFF_STATS_DEPT_TABS.map((t) => ({ value: t.key, label: t.label }))}
         />
-        <KpiMethodPopover />
+        <span className="sas-head-actions">
+          <KpiGroupsModal employees={employees} userOptions={filteredUserOptions} onSaved={loadData} />
+          <KpiMethodPopover />
+        </span>
       </div>
 
       <StaffAssignFilterBar
@@ -236,7 +240,7 @@ export default function StaffAssignmentStatsPage({
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="Kỳ đang chọn dưới 5 ngày công nên chưa chấm KPI — chọn Tháng này / Tháng trước để xem điểm và xếp loại. Số việc và công quy đổi vẫn hiển thị."
+          message="Kỳ đang chọn dưới 5 ngày công nên chưa chấm KPI — chọn Tháng này / Tháng trước để xem điểm và xếp loại. Số việc và công làm vẫn hiển thị."
         />
       ) : null}
       {!error && (metrics.kpi_partial || (metrics.kpi_until && metrics.kpi_until < dateToStr)) ? (
@@ -249,7 +253,7 @@ export default function StaffAssignmentStatsPage({
               ? `KPI tính tới hôm nay (${dayjs(metrics.kpi_until).format('DD/MM')}); số việc gồm cả lịch đã lên tới ${dayjs(dateToStr).format('DD/MM')}.`
               : null,
             metrics.kpi_partial
-              ? 'Đang lọc nguồn / vai trò: số việc theo bộ lọc, KPI vẫn tính trên toàn bộ việc của mỗi người.'
+              ? 'Đang lọc loại việc / vai trò: số việc theo bộ lọc, KPI vẫn tính trên toàn bộ việc của mỗi người.'
               : null,
           ].filter(Boolean).join(' ')}
         />

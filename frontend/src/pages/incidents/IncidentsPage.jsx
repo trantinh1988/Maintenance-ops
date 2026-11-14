@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Alert,
   Table,
   Tag,
   Button,
@@ -12,7 +11,6 @@ import {
   Tooltip,
   Empty,
   message,
-  Badge,
   Spin,
 } from 'antd'
 import {
@@ -20,19 +18,19 @@ import {
   DeleteOutlined,
   EditOutlined,
   CheckOutlined,
-  FilterOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getAllPaginatedData } from '../../utils/api'
 import { reportsCacheManager } from '../../utils/reportsCacheManager'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
-import { ExportMenu, FilterButton, ReloadButton, RowActions } from '../../components/ui'
+import { ExportMenu, ReloadButton, RowActions } from '../../components/ui'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
-import FilterDateModeControl from '../../components/incidentsRepairs/FilterDateModeControl'
-import FilterKeywordSuggest from '../../components/incidentsRepairs/FilterKeywordSuggest'
+import FilterBar, { peopleOptions } from '../../components/filters/FilterBar'
+import { buildPlaceTreeData, placePatch, placeValue } from '../../components/filters/filterBarModel'
 import {
-  applyDateModeFilterChange,
+  dateFiltersFromPeriod,
+  periodFromDateFilters,
   resolveDateFilterBounds,
   resolveDateFilterMonthNumber,
 } from '../../components/incidentsRepairs/dateFilterUtils'
@@ -48,11 +46,9 @@ import {
 } from '../Maintenance/utils'
 import { useBuildingsTree, useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
 import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
-import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import useIsMobile from '../../hooks/useIsMobile'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import { incidentKpiKey } from './components/IncidentKpiCards'
-import IncidentFilters from './components/IncidentFilters'
 import IncidentFormDrawer from './components/IncidentFormDrawer'
 import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
@@ -96,6 +92,7 @@ import {
   parseIncidentFiltersFromSearchParams,
   parseOperatingYearFromSearchParams,
 } from './utils'
+import PeopleCell from '../../components/people/PeopleCell'
 import './incidents.css'
 import '../Maintenance/maintenance.css'
 
@@ -132,7 +129,6 @@ const getStoredOperatingYear = () => {
 
 const IncidentsPage = () => {
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen] = useState(false)
   const { canCreate, canEdit, canDelete } = useModulePermission('incidents')
   const { openComplete, completeModal } = useCompleteWork()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -170,7 +166,6 @@ const IncidentsPage = () => {
   const incidentsFetchingRef = useRef(false)
   const pendingFetchRef = useRef(null)
   const bypassCacheOnceRef = useRef(false)
-  const [filterVisible, setFilterVisible] = useState(false)
   const [exportLoading, setExportLoading] = useState(false)
   // State giao diện của layout hàng đợi (không ảnh hưởng dữ liệu)
   const screens = Grid.useBreakpoint()
@@ -197,7 +192,7 @@ const IncidentsPage = () => {
 
   const kpiMonth = useMemo(
     () => resolveDateFilterMonthNumber(filters),
-    [filters.dateMode, filters.filterDate, filters.filterMonth],
+    [filters.dateMode, filters.filterDate, filters.filterMonth, filters.filterRange],
   )
 
   const { kpi, loading: kpiLoading, refresh: refreshKpi } = useIncidentKpi({
@@ -305,6 +300,8 @@ const IncidentsPage = () => {
       }
     }
     if (f.priority && f.priority !== 'all') params.priority = f.priority
+    if (f.system_type) params.system_type = f.system_type
+    if (f.leader) params.leader = f.leader
     const buildingIds = resolveBuildingIdsForFilters()
     if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
     if (f.search?.trim()) params.search = f.search.trim()
@@ -411,7 +408,7 @@ const IncidentsPage = () => {
         setBoardRounds(visible)
         setBoardLoading(false)
         const narrowed = Boolean(
-          params.status || params.start_date || params.end_date || params.search || params.priority
+          params.status || params.start_date || params.end_date || params.search || params.priority || params.leader
         )
         const buildingIds = [...new Set(
           visible.map((item) => item?.building).filter((id) => id != null),
@@ -423,6 +420,7 @@ const IncidentsPage = () => {
           delete roundParams.end_date
           delete roundParams.search
           delete roundParams.priority
+          delete roundParams.leader
           delete roundParams.page
           delete roundParams.page_size
           delete roundParams.building_ids
@@ -948,9 +946,7 @@ const IncidentsPage = () => {
     form.setFieldsValue({ equipment_ids: [] })
   }
 
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => applyDateModeFilterChange(prev, key, value))
-  }
+  const patchFilters = (patch) => setFilters((prev) => ({ ...prev, ...patch }))
 
   const handleResetFilters = () => {
     setFilters({ ...EMPTY_FILTERS })
@@ -1079,27 +1075,16 @@ const IncidentsPage = () => {
       render: (v) => v || '-',
     },
     {
-      title: 'Người phụ trách',
+      title: 'Phụ trách · nhân viên',
       key: 'leader_name',
-      width: 140,
-      ellipsis: true,
+      width: 220,
       render: (_, record) => (
-        record.leader_name || record.current_handler_name
-          ? record.leader_name || record.current_handler_name
-          : <span style={{ color: '#8c8c8c' }}>—</span>
+        <PeopleCell
+          leaderId={record.leader_name ? record.leader : null}
+          leaderName={record.leader_name || record.current_handler_name}
+          staff={Array.isArray(record.assignee_names) ? record.assignee_names : []}
+        />
       ),
-    },
-    {
-      title: 'Nhân viên',
-      key: 'assignee_names',
-      width: 160,
-      ellipsis: true,
-      render: (_, record) => {
-        const names = Array.isArray(record.assignee_names) ? record.assignee_names.filter(Boolean) : []
-        return names.length
-          ? <span title={names.join(', ')}>{names.join(', ')}</span>
-          : <span style={{ color: '#8c8c8c' }}>—</span>
-      },
     },
     {
       title: 'Trạng thái',
@@ -1162,17 +1147,6 @@ const IncidentsPage = () => {
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
   const kpiPeriodLabel = kpiMonth ? `T${kpiMonth}/${activeOperatingYear}` : `năm ${activeOperatingYear || ''}`.trim()
-
-  const activeFilterCount = useMemo(() => {
-    let n = 0
-    if (resolveDateFilterBounds(filters)) n += 1
-    if (filters.priority && filters.priority !== 'all') n += 1
-    if (filters.status && filters.status !== 'all') n += 1
-    if (filters.search?.trim()) n += 1
-    if (filters.building && filters.building !== 'all') n += 1
-    if (filters.attention) n += 1
-    return n
-  }, [filters])
 
   const reloadList = () => {
     reloadQueue()
@@ -1325,6 +1299,7 @@ const IncidentsPage = () => {
       </p>
       <Spin spinning={boardLoading}>
         <IncidentSiteBoard
+          showSearch={false}
           items={boardItems}
           rounds={boardRounds}
           loading={boardLoading}
@@ -1378,6 +1353,82 @@ const IncidentsPage = () => {
     </section>
   )
 
+  // Thanh lọc mới (Theo công trình + Danh sách; Hàng đợi có ô tìm riêng, không theo bộ lọc)
+  const attentionReason = filters.attention
+    ? `Đang xem thẻ «${INCIDENT_ATTENTION_LABELS[filters.attention] || filters.attention}» — tính mọi thời điểm. Bỏ thẻ để lọc theo thời gian / trạng thái.`
+    : null
+  const placeTree = useMemo(() => buildPlaceTreeData(buildingsTree), [buildingsTree])
+  const filterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.search,
+        options: keywordSuggestOptions,
+        placeholder: 'Mã sự cố / công trình / hệ thống / người phụ trách',
+        onChange: (v) => patchFilters({ search: v || '' }),
+      }}
+      period={{
+        value: periodFromDateFilters(filters),
+        onChange: (p) => patchFilters(dateFiltersFromPeriod(p)),
+        emptyLabel: `Cả năm ${activeOperatingYear || ''}`.trim(),
+        disabled: Boolean(filters.attention),
+        disabledReason: attentionReason,
+      }}
+      fields={[
+        {
+          key: 'place',
+          label: 'Nơi',
+          type: 'tree',
+          width: 170,
+          treeData: placeTree,
+          value: placeValue(filters),
+          onChange: (v) => patchFilters(placePatch(v)),
+        },
+        {
+          key: 'status',
+          label: 'Trạng thái',
+          value: filters.status,
+          options: STATUS_OPTIONS,
+          onChange: (v) => patchFilters({ status: v }),
+          disabled: Boolean(filters.attention),
+          disabledReason: attentionReason,
+        },
+        {
+          key: 'priority',
+          label: 'Mức độ',
+          value: filters.priority,
+          options: PRIORITY_OPTIONS,
+          onChange: (v) => patchFilters({ priority: v }),
+        },
+        {
+          key: 'system_type',
+          label: 'Hệ thống',
+          more: true,
+          value: filters.system_type,
+          options: (systemTypes || []).map((st) => ({ value: st.id, label: st.name })),
+          onChange: (v) => patchFilters({ system_type: v }),
+        },
+        {
+          key: 'leader',
+          label: 'Phụ trách',
+          more: true,
+          value: filters.leader,
+          options: peopleOptions(leaderUsers),
+          onChange: (v) => patchFilters({ leader: v }),
+        },
+      ]}
+      tags={[
+        filters.attention && {
+          key: 'attention',
+          label: `Thẻ: ${INCIDENT_ATTENTION_LABELS[filters.attention] || filters.attention} (mọi thời điểm)`,
+          onClear: clearAttention,
+        },
+      ]}
+      onReset={handleResetFilters}
+      summary={incidentView === 'table' && !loading ? `${totalCount.toLocaleString('vi-VN')} sự cố` : null}
+    />
+  )
+
   const mobileToolbar = (
     <div className="mnt-m-toolbar">
       <div className="mnt-m-toolbar-row">
@@ -1392,11 +1443,6 @@ const IncidentsPage = () => {
             />
           </Tooltip>
         )}
-        <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-          <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-            Lọc
-          </Button>
-        </Badge>
         <Select
           value={activeOperatingYear}
           onChange={setActiveOperatingYear}
@@ -1433,7 +1479,6 @@ const IncidentsPage = () => {
         style={{ minWidth: 110 }}
         options={yearOptions}
       />
-      <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
       <ReloadButton onClick={reloadList} />
       <ExportMenu
         loading={exportLoading}
@@ -1458,65 +1503,6 @@ const IncidentsPage = () => {
         {isMobile && mobileToolbar}
       </PageHeader>
 
-      {isMobile ? (
-        <MaintenanceFilterDrawer
-          open={filterOpen}
-          onClose={() => setFilterOpen(false)}
-          activeCount={activeFilterCount}
-          onClear={handleResetFilters}
-        >
-          <div className="mnt-m-filter-field">
-            <label>Thời gian</label>
-            <FilterDateModeControl
-              compact
-              size="middle"
-              dateMode={filters.dateMode || 'day'}
-              filterDate={filters.filterDate}
-              filterMonth={filters.filterMonth}
-              onChange={handleFilterChange}
-            />
-          </div>
-          <div className="mnt-m-filter-field">
-            <label>Từ khóa</label>
-            <FilterKeywordSuggest
-              value={filters.search}
-              options={keywordSuggestOptions}
-              placeholder="Mã sự cố / công trình / người phụ trách / nhân viên"
-              onCommit={(value) => handleFilterChange('search', value || '')}
-            />
-          </div>
-          <div className="mnt-m-filter-field">
-            <label>Mức độ</label>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn mức độ"
-              allowClear
-              value={filters.priority}
-              onChange={(value) => handleFilterChange('priority', value)}
-              options={[{ value: 'all', label: 'Tất cả' }, ...PRIORITY_OPTIONS]}
-            />
-          </div>
-          <div className="mnt-m-filter-field">
-            <label>Trạng thái</label>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn trạng thái"
-              allowClear
-              value={filters.status}
-              onChange={(value) => handleFilterChange('status', value)}
-              options={[{ value: 'all', label: 'Tất cả' }, ...STATUS_OPTIONS]}
-            />
-          </div>
-        </MaintenanceFilterDrawer>
-      ) : (
-        <IncidentFilters
-          visible={filterVisible}
-          filters={filters}
-          keywordOptions={keywordSuggestOptions}
-          onFilterChange={handleFilterChange}
-          onReset={handleResetFilters}
-        />
-      )}
 
       <KpiFilterCards
         items={kpiTiles}
@@ -1527,15 +1513,6 @@ const IncidentsPage = () => {
 
       <SummaryList items={summaryItems} activeKey={incidentKpiKey(filters)} onSelect={handleSelectKpi} />
 
-      {filters.attention && (
-        <Alert
-          type="info"
-          showIcon
-          className="incidents-attention-alert"
-          message={`Đang xem: ${INCIDENT_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / ngày / trạng thái.`}
-          action={<Button size="small" onClick={clearAttention}>Bỏ lọc</Button>}
-        />
-      )}
 
       {/* Gợi ý giao việc: sự cố chưa có người + người nên giao (services/lead_suggest) */}
       <LeadSuggestionBar
@@ -1567,6 +1544,8 @@ const IncidentsPage = () => {
           />
         ) : null}
       />
+
+      {incidentView !== 'queue' && filterBar}
 
       {incidentView === 'queue' ? queueView : incidentView === 'board' ? boardView : listView}
 

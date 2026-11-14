@@ -397,7 +397,7 @@
 
 .sas-kpi-weights {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
   font-size: 12px;
   margin-bottom: 8px;
@@ -415,3 +415,71 @@
 .sas-log-card__due { margin-left: 4px; }
 .sas-cong { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.3; }
 .sas-cong-lead { font-size: 12px; color: var(--app-primary); }
+
+/* ── Bảng tổng hợp: dòng phụ ───────────────────────────────────── */
+.sas-cong-sub { font-size: 12px; color: var(--app-text-45); }
+.sas-absent { color: var(--app-warning); font-weight: 600; }
+
+/* ── Cách tính KPI (popover) ──────────────────────────────────── */
+.sas-kpi-method__table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 10px;
+  font-size: 12.5px;
+}
+.sas-kpi-method__table th,
+.sas-kpi-method__table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--app-border-split);
+  vertical-align: top;
+  text-align: left;
+}
+.sas-kpi-method__table th { color: var(--app-text-55); font-weight: 600; }
+.sas-kpi-method__table td.is-num { text-align: center; font-weight: 600; white-space: nowrap; }
+.sas-kpi-method__short { font-size: 12px; color: var(--app-text-45); }
+
+/* ── Chi tiết KPI: bảng ───────────────────────────────────── */
+.sas-tl-heading {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text-88);
+}
+.sas-tl-heading:first-child { margin-top: 0; }
+.sas-tl-block {
+  margin-bottom: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-split);
+}
+.sas-tl-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+.sas-tl-score__num span { font-size: 28px; font-weight: 700; line-height: 1; color: var(--app-text-88); }
+.sas-tl-score__num small { font-size: 14px; color: var(--app-text-45); margin-left: 2px; }
+.sas-tl-muted { font-size: 12px; color: var(--app-text-45); }
+.sas-tl-bar { display: flex; align-items: center; gap: 8px; }
+.sas-tl-bar .ant-progress { flex: 1; margin: 0; min-width: 60px; }
+.sas-tl-bar__num { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; min-width: 46px; text-align: right; }
+.sas-tl-table .ant-table { background: transparent; }
+.sas-tl-table .sas-tl-total td { font-weight: 600; background: var(--app-fill-quaternary, var(--app-fill)); }
+.sas-tl-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sas-tl-job__title { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.sas-tl-job__title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sas-tl-points { font-size: 12.5px; line-height: 1.4; white-space: nowrap; }
+.sas-tl-due { font-size: 12px; margin-top: 2px; }
+.sas-tl-due.is-ok { color: var(--app-success); }
+.sas-tl-due.is-late { color: var(--app-warning); }
+.sas-tl-collapse { margin-top: 10px; }
+.sas-tl-collapse > .ant-collapse-item > .ant-collapse-header { padding: 4px 0 !important; align-items: center; }
+.sas-tl-collapse > .ant-collapse-item > .ant-collapse-header .sas-tl-heading { margin: 0; }
+.sas-tl-collapse .ant-collapse-content-box { padding: 4px 0 0 !important; }
+
+/* ── Quản lý không chấm KPI ───────────────────────────────────── */
+.sas-head-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.sas-summary-table .sas-row-manager > td { background: var(--app-fill-quaternary); }

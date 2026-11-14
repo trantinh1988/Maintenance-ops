@@ -1,0 +1,67 @@
+/* Ô «Phụ trách · nhân viên» (components/people/PeopleCell.jsx) */
+.pc-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pc-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.pc-name {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-name.is-none {
+  font-weight: 400;
+  color: var(--app-text-45);
+}
+
+.pc-sub {
+  font-size: 12px;
+  color: var(--app-text-55);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-sub.is-warning {
+  color: var(--app-warning);
+}
+
+.pc-sub.is-danger {
+  color: var(--app-danger);
+}
+
+.pc-avatar.ant-avatar {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--app-primary-active);
+  background: var(--app-primary-soft);
+}
+
+.pc-avatar.ant-avatar.is-image {
+  background: var(--app-fill);
+}
+
+.pc-avatar.ant-avatar.is-none {
+  color: var(--app-warning);
+  background: var(--app-surface);
+  border: 1px dashed var(--app-warning);
+}
+
+/* Thẻ mobile: ô người nằm một dòng riêng dưới phần thông tin */
+.pc-mobile {
+  flex-basis: 100%;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+}

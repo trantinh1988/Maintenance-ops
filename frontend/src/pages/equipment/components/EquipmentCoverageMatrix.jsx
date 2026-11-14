@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Button, Checkbox, Empty, Input, Segmented, Select, Skeleton, Tooltip } from 'antd'
-import { FileExcelOutlined, FilePdfOutlined, PrinterOutlined, SearchOutlined } from '@ant-design/icons'
+import { Button, Checkbox, Empty, Skeleton, Tooltip } from 'antd'
+import { FileExcelOutlined, FilePdfOutlined, PrinterOutlined } from '@ant-design/icons'
 import { BulkBar } from '../../../components/ui'
+import FilterBar from '../../../components/filters/FilterBar'
+import useIsMobile from '../../../hooks/useIsMobile'
 
 /**
  * Ma trận Công trình × Hệ thống (GET /maintenance-overview/equipment-coverage/).
@@ -10,6 +12,7 @@ import { BulkBar } from '../../../components/ui'
  * Chọn một / nhiều công trình → BulkBar Xuất Excel / PDF / In (`onExport(mode, rows, systems)`).
  */
 const EquipmentCoverageMatrix = ({ data, loading, onOpenCell, initialView = 'all', onExport, exporting = false }) => {
+  const isMobile = useIsMobile()
   const [view, setView] = useState(initialView)
   const [search, setSearch] = useState('')
   const [zone, setZone] = useState(null)
@@ -70,31 +73,39 @@ const EquipmentCoverageMatrix = ({ data, loading, onOpenCell, initialView = 'all
 
   return (
     <div className="eq-cov">
+      <FilterBar
+        isMobile={isMobile}
+        search={{
+          value: search,
+          options: [],
+          placeholder: 'Tên công trình, khu vực',
+          onChange: (v) => setSearch(v || ''),
+        }}
+        fields={[
+          {
+            key: 'view',
+            label: 'Hiển thị',
+            width: 190,
+            value: view === 'missing' ? 'missing' : null,
+            options: [{ value: 'missing', label: `Thiếu thiết bị (${missingCount})` }],
+            onChange: (v) => setView(v || 'all'),
+          },
+          {
+            key: 'zone',
+            label: 'Khu vực',
+            value: zone,
+            options: zones,
+            onChange: (v) => setZone(v ?? null),
+          },
+        ]}
+        onReset={() => {
+          setSearch('')
+          setZone(null)
+          setView('all')
+        }}
+        summary={`${rows.length.toLocaleString('vi-VN')} / ${(data?.rows?.length || 0).toLocaleString('vi-VN')} công trình`}
+      />
       <div className="eq-cov-toolbar">
-        <Segmented
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'all', label: `Tất cả (${data?.rows?.length || 0})` },
-            { value: 'missing', label: `Thiếu thiết bị (${missingCount})` },
-          ]}
-        />
-        <Select
-          allowClear
-          placeholder="Khu vực"
-          value={zone}
-          onChange={(v) => setZone(v ?? null)}
-          options={zones}
-          style={{ width: 180 }}
-        />
-        <Input
-          allowClear
-          prefix={<SearchOutlined />}
-          placeholder="Tìm công trình..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ width: 220 }}
-        />
         <span className="eq-cov-legend">
           <span className="eq-cov-cell is-missing">Thiếu</span> có HĐ bảo trì, chưa khai báo thiết bị
           <span className="eq-cov-cell is-none">·</span> có hệ thống, không có HĐ

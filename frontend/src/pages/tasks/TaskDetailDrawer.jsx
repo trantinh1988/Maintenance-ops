@@ -39,6 +39,7 @@ import {
 import OvertimePanel from './components/OvertimePanel'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
+import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
 import {
   OT_PHOTO_PHASES,
   PHOTO_PHASES,
@@ -639,6 +640,7 @@ export default function TaskDetailDrawer({
             {task.status === 'done' && task.source_type !== 'incident' && task.source_open_count === 0 ? (
               <Alert type="success" showIcon message="Mọi phần việc trên phiếu đã xong." />
             ) : null}
+            {!projectTask ? <PlanBaselineInfo kind={task.source_type} id={task.source_id} /> : null}
             {task.status === 'done' && !projectTask ? (
               <CompletionInfo kind={task.source_type} id={task.source_id} />
             ) : null}

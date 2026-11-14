@@ -17,9 +17,7 @@ import {
   PaperClipOutlined,
   PlayCircleOutlined,
   SafetyCertificateOutlined,
-  TeamOutlined,
   ToolOutlined,
-  UserOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
@@ -49,6 +47,7 @@ const DueBadge = ({ work }) => {
 import { useModulePermission } from '../../../hooks/useModulePermission'
 import { isProjectManagerRole } from '../../../utils/permissions'
 import ListPaginationBar from '../../../components/incidentsRepairs/ListPaginationBar'
+import PeopleCell from '../../../components/people/PeopleCell'
 
 const { Text } = Typography
 const DATE_SHORT = 'DD/MM'
@@ -234,18 +233,14 @@ const MobileConstructionWorkCard = ({
             <span className="cw-mobile-ellipsis">{work.system}</span>
           </div>
         )}
-        {work.leader_name && (
-          <div className="cw-mobile-card-meta-item">
-            <UserOutlined style={{ color: 'var(--c-tx-13c2c2)' }} />
-            <span className="cw-mobile-ellipsis">{work.leader_name}</span>
-          </div>
-        )}
-        {employeeNames.length > 0 && (
-          <div className="cw-mobile-card-meta-item">
-            <TeamOutlined style={{ color: '#1677ff' }} />
-            <span>{formatEmployeeCountLabel(employeeNames.length)}</span>
-          </div>
-        )}
+        <div className="pc-mobile">
+          <PeopleCell
+            size={24}
+            leaderId={work.leader_id || work.leader}
+            leaderName={work.leader_name}
+            staff={employeeNames}
+          />
+        </div>
       </div>
 
       <MobileActions

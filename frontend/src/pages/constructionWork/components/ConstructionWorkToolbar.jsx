@@ -8,8 +8,6 @@ import {
   AppstoreOutlined,
   UnorderedListOutlined,
   MoreOutlined,
-  SearchOutlined,
-  CloseOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import ModuleActionBar from '../../../components/incidentsRepairs/ModuleActionBar'
@@ -29,9 +27,6 @@ const ConstructionWorkToolbar = ({
   isMobile = false,
   mobileListView = true,
   onToggleMobileListView,
-  showSearch = false,
-  onToggleSearch,
-  searchActive = false,
 }) => {
   const currentYear = dayjs().year()
   const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
@@ -97,14 +92,6 @@ const ConstructionWorkToolbar = ({
           />
         </div>
         <div className="cw-compact-bar__actions">
-          <Button
-            type="text"
-            size="small"
-            className={showSearch || searchActive ? 'is-active' : undefined}
-            icon={showSearch ? <CloseOutlined /> : <SearchOutlined />}
-            onClick={onToggleSearch}
-            aria-label="Tìm kiếm / bộ lọc"
-          />
           <Dropdown menu={{ items: overflowItems }} trigger={['click']} placement="bottomRight">
             <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
           </Dropdown>

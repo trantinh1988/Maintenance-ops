@@ -88,8 +88,8 @@ MODULE_SPECS = [
     },
     {
         'key': 'hr_schedule', 'label': 'Lịch công tác', 'section': _DAILY,
-        'tables': ['work_schedule_settings'],
-        'note': 'Đọc lưới phân công của các trang việc',
+        'tables': ['work_schedule_settings', 'kpi_staff_groups', 'work_plan_settings', 'work_plan_baselines'],
+        'note': 'Đọc lưới phân công của các trang việc; nhóm KPI (quản lý không chấm điểm)',
     },
     {
         'key': 'tasks', 'label': 'Bảng công việc', 'section': _DAILY,

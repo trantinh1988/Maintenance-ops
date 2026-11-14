@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom'
 import api from '../../../utils/api'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
+import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
 import { ExportMenu, StatusTag } from '../../../components/ui'
 import { workStatusTagColor } from '../../../constants/statusTones'
 import {
@@ -266,6 +267,7 @@ const ConstructionWorkViewModal = ({
           )}
 
           {work.id ? <SourceTaskStrip sourceType="construction" sourceId={work.id} /> : null}
+          {work.id ? <PlanBaselineInfo kind="construction" id={work.id} /> : null}
           {work.id && work.status === 'completed' ? <CompletionInfo kind="construction" id={work.id} /> : null}
 
           <Descriptions bordered size="small" column={isMobile ? 1 : 2} className="construction-work-detail-descriptions">

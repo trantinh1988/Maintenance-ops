@@ -110,3 +110,27 @@ def avatar_bytes(user_id, version):
         return None
     row = UserAvatar.objects.filter(user_id=user_id, version=version).only('image').first()
     return bytes(row.image) if row is not None else None
+
+
+def urls_for(user_ids):
+    """{user_id: avatar_url} cho các id hỏi (bỏ người chưa có ảnh).
+
+    Hồ sơ nhân viên (không đăng nhập) lấy ảnh của tài khoản đăng nhập trỏ tới nó (`staff_profile`) —
+    cùng luật `UserSerializer.avatar_url`. Dùng cho cột Phụ trách / nhân viên của các danh sách.
+    """
+    from app.models import User
+
+    ids = {int(i) for i in user_ids if i}
+    if not ids or not table_ready():
+        return {}
+    accounts = dict(
+        User.objects.filter(staff_profile_id__in=ids).values_list('staff_profile_id', 'id')
+    )
+    versions = versions_for(ids | set(accounts.values()))
+    out = {}
+    for uid in ids:
+        if uid in versions:
+            out[uid] = avatar_url(uid, versions[uid])
+        elif accounts.get(uid) in versions:
+            out[uid] = avatar_url(accounts[uid], versions[accounts[uid]])
+    return out

@@ -15,7 +15,6 @@ import {
   Avatar,
   Row,
   Col,
-  Badge,
   Drawer,
   Form,
   Checkbox,
@@ -26,7 +25,6 @@ import {
 } from 'antd'
 import {
   SearchOutlined,
-  FilterOutlined,
   ReloadOutlined,
   UserOutlined,
   HomeOutlined,
@@ -43,11 +41,12 @@ import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useAuthStore } from '../store/authStore'
-import { ExportMenu, FilterButton, PageToolbar, ReloadButton } from '../components/ui'
+import { ExportMenu, PageToolbar, ReloadButton } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import { formatNameWithShift, formatPersonDaysNumber } from './assignments/staffingUtils'
 import useIsMobile from '../hooks/useIsMobile'
-import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
+import FilterBar from '../components/filters/FilterBar'
+import { buildZoneTreeData, placeValue, zonePatch } from '../components/filters/filterBarModel'
 import HistorySiteBoard from './MaintenanceHistory/components/HistorySiteBoard'
 import HistoryOverview from './MaintenanceHistory/components/HistoryOverview'
 import './Maintenance/maintenance.css'
@@ -55,7 +54,6 @@ import { flattenBuildingsFromTree, useBuildingsTree, useSystemTypes } from './Ma
 import * as MaintenanceUtils from './Maintenance/utils'
 import { COMPANY_NAME, COMPANY_HOTLINE, companyContactLine } from '../utils/companyInfo'
 
-const { RangePicker } = DatePicker
 
 const HistoryWorkdayList = ({ detail, formatDate }) => {
   const days = Array.isArray(detail?.daily_staffing?.days) ? detail.daily_staffing.days : []
@@ -136,7 +134,6 @@ const MaintenanceHistory = () => {
   const user = useAuthStore((state) => state.user)
   const { canDelete } = useModulePermission('maintenance_history')
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen] = useState(false)
   
   const [loading, setLoading] = useState(false)
   const [historyList, setHistoryList] = useState([])
@@ -171,7 +168,6 @@ const MaintenanceHistory = () => {
     pageSize: 10,
   })
   const [totalCount, setTotalCount] = useState(0)
-  const [filterVisible, setFilterVisible] = useState(false)
   const zonesCacheRef = useRef({ fetchedAt: 0, data: [] })
   const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
   const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
@@ -1021,19 +1017,77 @@ const MaintenanceHistory = () => {
     handleExportPDF()
   }
 
-  const activeHistoryFilterCount = [
-    filters.start_date,
-    filters.end_date,
-    filters.category_id && filters.category_id !== 'all' ? filters.category_id : null,
-    filters.zone_id && filters.zone_id !== 'all' ? filters.zone_id : null,
-    filters.building_id && filters.building_id !== 'all' ? filters.building_id : null,
-    filters.system_type_id && filters.system_type_id !== 'all' ? filters.system_type_id : null,
-    filters.so_thu_tu_dot && filters.so_thu_tu_dot !== 'all' ? filters.so_thu_tu_dot : null,
-    filters.trang_thai,
-  ].filter(Boolean).length
+  // Thanh lọc chung (thay nút Bộ lọc + khung 7 ô lọc / drawer Lọc cũ). Công trình chọn ở danh sách bên trái;
+  // ô tìm lọc danh sách đó (thay ô tìm trong danh sách) và vẫn gửi ?search= như link cũ.
+  const historyFilterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.search,
+        options: [],
+        placeholder: 'Tên công trình, khu vực',
+        onChange: (v) => {
+          setFilters((prev) => ({ ...prev, search: v || '' }))
+          setPagination((p) => ({ ...p, current: 1 }))
+        },
+      }}
+      period={{
+        value: filters.start_date && filters.end_date ? { start: filters.start_date, end: filters.end_date } : null,
+        onChange: (p) => {
+          setFilters((prev) => ({ ...prev, start_date: p ? p.start : null, end_date: p ? p.end : null }))
+          setPagination((pg) => ({ ...pg, current: 1 }))
+        },
+        emptyLabel: 'Mọi ngày',
+      }}
+      fields={[
+        {
+          key: 'place',
+          label: 'Nơi',
+          type: 'tree',
+          width: 160,
+          treeData: buildZoneTreeData(buildingsTree),
+          value: placeValue({ category: filters.category_id, zone: filters.zone_id }),
+          onChange: (v) => {
+            const { category, zone } = zonePatch(v)
+            setFilters((prev) => ({ ...prev, category_id: category, zone_id: zone }))
+            setPagination((pg) => ({ ...pg, current: 1 }))
+          },
+        },
+        {
+          key: 'system_type_id',
+          label: 'Hệ thống',
+          value: filters.system_type_id,
+          options: systemTypes.map((st) => ({ value: st.id, label: st.name })),
+          onChange: (v) => handleFilterChange('system_type_id', v ?? null),
+        },
+        {
+          key: 'so_thu_tu_dot',
+          label: 'Đợt',
+          width: 110,
+          value: filters.so_thu_tu_dot,
+          options: Array.from({ length: 24 }, (_, i) => ({ value: i + 1, label: `Đợt ${i + 1}` })),
+          onChange: (v) => handleFilterChange('so_thu_tu_dot', v ?? null),
+        },
+        {
+          key: 'trang_thai',
+          label: 'Đúng hạn',
+          value: filters.trang_thai,
+          options: [
+            { value: 'on_time', label: 'Đúng hạn' },
+            { value: 'late', label: 'Trễ' },
+            { value: 'early', label: 'Sớm' },
+          ],
+          onChange: (v) => handleFilterChange('trang_thai', v ?? null),
+        },
+      ]}
+      onReset={handleReset}
+    />
+  )
 
   const renderHistoryTimeline = () => (
     <HistorySiteBoard
+      showSearch={false}
+      keyword={filters.search}
       buildings={siteList}
       listLoading={yearStatsLoading}
       year={statsYear}
@@ -1078,11 +1132,6 @@ const MaintenanceHistory = () => {
           <PageToolbar
             left={
               <>
-                <FilterButton
-                  active={filterVisible}
-                  count={activeHistoryFilterCount}
-                  onClick={() => setFilterVisible(!filterVisible)}
-                />
                 <ReloadButton onClick={reloadAll} />
                 <span className="ui-toolbar-count">
                   {buildingSelected ? visibleHistory.length : totalCount} bản ghi
@@ -1106,312 +1155,20 @@ const MaintenanceHistory = () => {
                   <>
                     <div className="mnt-m-toolbar">
                       <div className="mnt-m-toolbar-row">
-                        <Badge count={activeHistoryFilterCount} size="small" offset={[-4, 4]}>
-                          <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                            Lọc
-                          </Button>
-                        </Badge>
                         <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
                           <Button icon={<ReloadOutlined />} onClick={reloadAll} />
                         </div>
                       </div>
                     </div>
 
-                    <MaintenanceFilterDrawer
-                      open={filterOpen}
-                      onClose={() => setFilterOpen(false)}
-                      activeCount={activeHistoryFilterCount}
-                      onClear={handleReset}
-                    >
-                      <div className="mnt-m-filter-field">
-                        <label>Khoảng ngày</label>
-                        <RangePicker
-                          style={{ width: '100%' }}
-                          placeholder={['Từ ngày', 'Đến ngày']}
-                          value={filters.start_date && filters.end_date ? [filters.start_date, filters.end_date] : null}
-                          onChange={(dates) => {
-                            setFilters((prev) => ({
-                              ...prev,
-                              start_date: dates?.[0] ?? null,
-                              end_date: dates?.[1] ?? null,
-                            }))
-                            setPagination((p) => ({ ...p, current: 1 }))
-                          }}
-                          format="DD/MM/YYYY"
-                        />
-                      </div>
-                      <div className="mnt-m-filter-field">
-                        <label>Danh mục</label>
-                        <Select
-                          style={{ width: '100%' }}
-                          placeholder="Danh mục"
-                          allowClear
-                          value={filters.category_id || undefined}
-                          onChange={(value) => handleFilterChange('category_id', value)}
-                          options={[
-                            { value: 'all', label: 'Tất cả' },
-                            ...(categoriesList || []).map((c) => ({ value: c.id, label: c.name })),
-                          ]}
-                        />
-                      </div>
-                      <div className="mnt-m-filter-field">
-                        <label>Khu vực</label>
-                        <Select
-                          style={{ width: '100%' }}
-                          placeholder="Khu vực"
-                          allowClear
-                          value={filters.zone_id || undefined}
-                          onChange={(value) => handleFilterChange('zone_id', value)}
-                          options={[
-                            { value: 'all', label: 'Tất cả' },
-                            ...filteredZones.map((z) => ({ value: z.id, label: z.name })),
-                          ]}
-                        />
-                      </div>
-                      <div className="mnt-m-filter-field">
-                        <label>Công trình</label>
-                        <Select
-                          style={{ width: '100%' }}
-                          placeholder="Công trình"
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          value={filters.building_id || undefined}
-                          onChange={(value) => handleFilterChange('building_id', value)}
-                          options={[
-                            { value: 'all', label: 'Tất cả' },
-                            ...filteredBuildings.map((b) => ({ value: b.id, label: b.name })),
-                          ]}
-                        />
-                      </div>
-                      <div className="mnt-m-filter-field">
-                        <label>Hệ thống</label>
-                        <Select
-                          style={{ width: '100%' }}
-                          placeholder="Hệ thống"
-                          allowClear
-                          value={filters.system_type_id || undefined}
-                          onChange={(value) => handleFilterChange('system_type_id', value)}
-                          options={[
-                            { value: 'all', label: 'Tất cả' },
-                            ...systemTypes.map((s) => ({ value: s.id, label: s.name })),
-                          ]}
-                        />
-                      </div>
-                      <div className="mnt-m-filter-field">
-                        <label>Đợt</label>
-                        <Select
-                          style={{ width: '100%' }}
-                          placeholder="Đợt"
-                          allowClear
-                          value={filters.so_thu_tu_dot || undefined}
-                          onChange={(value) => handleFilterChange('so_thu_tu_dot', value)}
-                          options={[
-                            { value: 'all', label: 'Tất cả' },
-                            ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((dot) => ({
-                              value: dot,
-                              label: `Đợt ${dot}`,
-                            })),
-                          ]}
-                        />
-                      </div>
-                      <div className="mnt-m-filter-field">
-                        <label>Trạng thái</label>
-                        <Select
-                          style={{ width: '100%' }}
-                          placeholder="Trạng thái"
-                          allowClear
-                          value={filters.trang_thai || undefined}
-                          onChange={(value) => handleFilterChange('trang_thai', value)}
-                          options={[
-                            { value: 'on_time', label: 'Đúng hạn' },
-                            { value: 'late', label: 'Trễ' },
-                            { value: 'early', label: 'Sớm' },
-                          ]}
-                        />
-                      </div>
-                    </MaintenanceFilterDrawer>
+                    {historyFilterBar}
 
                     {renderHistoryTimeline()}
                   </>
                 ) : (
 
                 <>
-      <div>
-        {filterVisible && (
-        <Card 
-          size="small"
-          className="fade-in glass"
-          style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}
-        >
-        <Row gutter={[12, 12]} align="middle" wrap={false}>
-          {/* Từ ngày - Đến ngày */}
-          <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <RangePicker
-              style={{ width: '100%' }}
-              placeholder={['Từ ngày', 'Đến ngày']}
-              value={filters.start_date && filters.end_date ? [filters.start_date, filters.end_date] : null}
-              onChange={(dates) => {
-                if (dates && dates.length === 2) {
-                  const [startDate, endDate] = dates
-                  if (startDate && endDate && startDate.isAfter(endDate)) {
-                    message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                    return
-                  }
-                }
-                setFilters((prev) => ({
-                  ...prev,
-                  start_date: dates?.[0] ?? null,
-                  end_date: dates?.[1] ?? null,
-                }))
-                setPagination((p) => ({ ...p, current: 1 }))
-              }}
-              disabledDate={(current) => {
-                if (!filters.start_date && !filters.end_date) return false
-                if (filters.start_date && !filters.end_date) {
-                  return current && current.isBefore(filters.start_date, 'day')
-                }
-                if (filters.end_date && !filters.start_date) {
-                  return current && current.isAfter(filters.end_date, 'day')
-                }
-                return false
-              }}
-              format="DD/MM/YYYY"
-              size="small"
-            />
-          </Col>
-          {/* Danh mục */}
-          <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Danh mục"
-              allowClear
-              value={filters.category_id || undefined}
-              onChange={(value) => handleFilterChange('category_id', value)}
-              size="small"
-              showSearch
-              optionFilterProp="label"
-              filterOption={(input, option) =>
-                (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-              }
-            >
-              <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-              {categoriesList.map((category) => (
-                <Select.Option key={category.id} value={category.id} label={category.name}>
-                  {category.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          {/* Khu vực */}
-          <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Khu vực"
-              allowClear
-              value={filters.zone_id || undefined}
-              onChange={(value) => handleFilterChange('zone_id', value)}
-              size="small"
-              showSearch
-              optionFilterProp="label"
-              filterOption={(input, option) =>
-                (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-              }
-            >
-              <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-              {filteredZones.map((zone) => (
-                <Select.Option key={zone.id} value={zone.id} label={zone.name}>
-                  {zone.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          {/* Công trình */}
-          <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Công trình"
-              allowClear
-              value={filters.building_id || undefined}
-              onChange={(value) => handleFilterChange('building_id', value)}
-              size="small"
-              showSearch
-              optionFilterProp="label"
-              filterOption={(input, option) =>
-                (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-              }
-            >
-              <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-              {filteredBuildings.map((building) => (
-                <Select.Option key={building.id} value={building.id} label={building.name}>
-                  {building.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          {/* Hệ thống */}
-          <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Hệ thống"
-              allowClear
-              value={filters.system_type_id || undefined}
-              onChange={(value) => handleFilterChange('system_type_id', value)}
-              size="small"
-              showSearch
-              optionFilterProp="label"
-              filterOption={(input, option) =>
-                (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-              }
-            >
-              <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-              {systemTypes.map((system) => (
-                <Select.Option key={system.id} value={system.id} label={system.name}>
-                  {system.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          {/* Đợt */}
-          <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Đợt"
-              allowClear
-              value={filters.so_thu_tu_dot || undefined}
-              onChange={(value) => handleFilterChange('so_thu_tu_dot', value)}
-              size="small"
-            >
-              <Select.Option value="all">Tất cả</Select.Option>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((dot) => (
-                <Select.Option key={dot} value={dot}>Đợt {dot}</Select.Option>
-              ))}
-            </Select>
-          </Col>
-          {/* Trạng thái */}
-          <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Trạng thái"
-              allowClear
-              value={filters.trang_thai || undefined}
-              onChange={(value) => handleFilterChange('trang_thai', value)}
-              size="small"
-            >
-              <Select.Option value="on_time">Đúng hạn</Select.Option>
-              <Select.Option value="late">Trễ</Select.Option>
-              <Select.Option value="early">Sớm</Select.Option>
-            </Select>
-          </Col>
-          <Col flex="0 0 auto">
-            <Button icon={<ReloadOutlined />} onClick={handleReset} size="small">
-              Đặt lại
-            </Button>
-          </Col>
-        </Row>
-        </Card>
-        )}
-      </div>
+      {historyFilterBar}
 
       {renderHistoryTimeline()}
                 </>

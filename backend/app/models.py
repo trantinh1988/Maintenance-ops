@@ -4993,6 +4993,77 @@ class UserAvatar(models.Model):
         return f'Avatar {self.user_id}'
 
 
+class KpiStaffGroup(models.Model):
+    """Nhóm KPI của nhân viên (tab Thống kê KPI) — bảng riêng, không thêm cột vào users.
+
+    'manager' = Quản lý (vd. Trưởng phòng kỹ thuật): vẫn hiện số việc nhưng không chấm điểm,
+    không xếp loại, không tính vào KPI trung bình. Đọc / ghi qua services/kpi_groups.py.
+    """
+    GROUP_CHOICES = [('manager', 'Quản lý — không chấm KPI')]
+
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, primary_key=True, related_name='kpi_group',
+    )
+    group = models.CharField(max_length=20, choices=GROUP_CHOICES, default='manager')
+    updated_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'kpi_staff_groups'
+
+    def __str__(self):
+        return f'KPI group {self.user_id}: {self.group}'
+
+
+class WorkPlanSettings(models.Model):
+    """Mốc bắt đầu áp kế hoạch gốc (singleton pk=1, ghi bởi migration lúc triển khai).
+
+    Chỉ việc có ngày bắt đầu kế hoạch từ `started_on` trở đi mới chụp kế hoạch gốc; việc cũ / việc
+    đang dở lúc triển khai giữ luật KPI cũ (người dùng chốt 2026-11-14: không đổi dữ liệu trước đó).
+    """
+    started_on = models.DateField()
+
+    class Meta:
+        db_table = 'work_plan_settings'
+
+
+class WorkPlanBaseline(models.Model):
+    """Kế hoạch gốc của một việc — bảng riêng, không thêm cột vào bảng phiếu (services/work_plan.py).
+
+    Chụp tự động khi việc bắt đầu (lần lưu đầu tiên sau ngày bắt đầu kế hoạch / lúc hoàn thành), lấy giờ
+    kế hoạch TRƯỚC lần sửa đó. Sửa kế hoạch về sau không đổi mốc này, trừ khi «Gia hạn» (có lý do).
+    source_type: maintenance (PersonnelTask) · incident · repair · construction · project_task.
+    """
+    DELAY_REASONS = [
+        ('team', 'Do đội'),
+        ('customer', 'Khách hàng / chủ nhà'),
+        ('material', 'Thiếu vật tư'),
+        ('weather', 'Thời tiết'),
+        ('other', 'Khác'),
+    ]
+
+    source_type = models.CharField(max_length=20)
+    source_id = models.PositiveIntegerField()
+    planned_start = models.DateTimeField(null=True, blank=True)
+    planned_end = models.DateTimeField(help_text='Hạn đang áp (gồm gia hạn)')
+    original_end = models.DateTimeField(help_text='Hạn lúc chụp, trước mọi gia hạn')
+    extensions = models.JSONField(default=list, blank=True, help_text='[{at, by, by_name, from, to, reason}]')
+    captured_at = models.DateTimeField(auto_now_add=True)
+    delay_reason = models.CharField(max_length=20, blank=True, default='', choices=DELAY_REASONS)
+    delay_note = models.CharField(max_length=255, blank=True, default='')
+    delay_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    delay_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'work_plan_baselines'
+        unique_together = ('source_type', 'source_id')
+
+    def __str__(self):
+        return f'Plan {self.source_type}#{self.source_id}'
+
+
 class WorkCompletion(models.Model):
     """
     Lần xác nhận hoàn thành của một việc (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ) — 2026-11-13.

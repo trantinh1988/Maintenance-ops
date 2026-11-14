@@ -51,7 +51,14 @@ class WorkCompletionPreviewView(APIView):
             completed_at = wc.parse_completed_at(request.query_params.get('completed_at'))
         except wc.CompletionError as exc:
             return _error(exc)
-        return Response(wc.preview(kind, obj, request.user, completed_at))
+        data = wc.preview(kind, obj, request.user, completed_at)
+        # Kế hoạch gốc (services/work_plan.py): hộp xác nhận hỏi lý do khi xong trễ so mốc gốc
+        from app.services import work_plan
+
+        data['plan'] = work_plan.info(kind, [obj.pk]).get(obj.pk)
+        data['plan_can_edit'] = work_plan.can_edit(request.user, kind)
+        data['delay_reasons'] = [{'value': k, 'label': v} for k, v in work_plan.REASON_LABELS.items()]
+        return Response(data)
 
 
 class WorkCompletionFinalizeView(APIView):

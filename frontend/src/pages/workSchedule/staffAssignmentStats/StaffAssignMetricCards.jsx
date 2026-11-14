@@ -19,7 +19,7 @@ export default function StaffAssignMetricCards({ metrics = {}, loading = false, 
     { key: 'total_assignments', label: 'Tổng việc', tone: 'info', icon: <CalendarOutlined />, hint: 'Cộng các dòng của bảng' },
     { key: 'lead_count', label: 'Việc phụ trách', tone: 'neutral', icon: <CrownOutlined />, role: 'lead', hint: 'Bấm để xem danh sách' },
     { key: 'worker_count', label: 'Việc thực hiện', tone: 'neutral', icon: <TeamOutlined />, role: 'worker', hint: 'Bấm để xem danh sách' },
-    { key: 'distinct_sites', label: 'Site / Công trình', tone: 'neutral', icon: <EnvironmentOutlined /> },
+    { key: 'distinct_sites', label: 'Công trình', tone: 'neutral', icon: <EnvironmentOutlined /> },
     {
       key: 'avg_kpi',
       label: 'KPI trung bình',
@@ -27,7 +27,8 @@ export default function StaffAssignMetricCards({ metrics = {}, loading = false, 
       icon: <RiseOutlined />,
       format: fmtKpi,
       suffix: '/100',
-      hint: gradeHint(metrics.grade_counts),
+      hint: [gradeHint(metrics.grade_counts), metrics.manager_count ? `không tính ${metrics.manager_count} quản lý` : null]
+        .filter(Boolean).join(' · '),
     },
   ]
   return (

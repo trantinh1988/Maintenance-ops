@@ -3486,6 +3486,7 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         queryset = queryset.filter(
             Q(title__icontains=search)
             | Q(building__name__icontains=search)
+            | Q(system_type__name__icontains=search)
             | person_q
         ).distinct()
 
@@ -4177,6 +4178,11 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         repair_location = self.request.query_params.get('repair_location')
         if repair_location:
             queryset = queryset.filter(repair_location=repair_location)
+
+        # Người phụ trách (thanh lọc danh sách) — id hồ sơ nhân viên
+        leader_param = self.request.query_params.get('leader')
+        if leader_param and str(leader_param).isdigit():
+            queryset = queryset.filter(leader_id=int(leader_param))
 
         # Doanh thu: có chi phí, và đã có ngày trả hoặc đã hoàn thành/trả (tính đến hiện tại).
         # Năm / tháng của doanh thu theo ngày ghi nhận doanh thu (không theo ngày nhận phiếu),
@@ -6499,7 +6505,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     pagination_class = PersonnelTaskPagination
     # status xử lý thủ công: in_progress gồm cả legacy `active`
     filterset_fields = ['building', 'work_type', 'leader', 'system_type', 'so_thu_tu_dot', 'incident']
-    search_fields = ['description', 'building__name', 'building__code', 'leader__full_name']
+    search_fields = [
+        'description', 'building__name', 'building__code', 'leader__full_name',
+        # Thanh lọc Điều phối bảo trì thay ô tìm của bảng Theo công trình (công trình, khu vực, hệ thống)
+        'building__parent__name', 'system_type__name',
+    ]
     ordering_fields = ['execution_date', 'end_date', 'created_at', 'so_thu_tu_dot', 'status', 'status_rank', 'id']
     ordering = ['status_rank', '-execution_date', '-created_at']
 
@@ -11198,6 +11208,16 @@ class MaintenanceReportViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(plan_item__plan__schedule__operating_year=year)
             except (TypeError, ValueError):
                 pass
+        # Ô tìm của thanh lọc: công trình, khu vực, hệ thống, tên file
+        search = (self.request.query_params.get('q') or '').strip()
+        if search:
+            from django.db.models import Q
+            qs = qs.filter(
+                Q(plan_item__plan__schedule__building__name__icontains=search)
+                | Q(plan_item__plan__schedule__building__parent__name__icontains=search)
+                | Q(plan_item__plan__schedule__system_type__name__icontains=search)
+                | Q(original_name__icontains=search)
+            )
         return qs
 
     def create(self, request, *args, **kwargs):

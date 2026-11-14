@@ -1,6 +1,7 @@
-import { Alert, Avatar, Button, Empty, Skeleton } from 'antd'
+import { Alert, Button, Empty, Skeleton } from 'antd'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import { BLOCK_TONES, LEAVE_LEGEND } from '../dispatchCalendarModel'
+import { PersonAvatar } from '../../../components/people/PeopleCell'
 import './dispatchCalendar.css'
 
 /**
@@ -67,7 +68,7 @@ const TechWeekCalendar = ({
         ) : rows.map((row) => (
           <div key={row.userId} className="dcal-row">
             <div className="dcal-person">
-              <Avatar size={28} className="wqp-avatar">{row.ini}</Avatar>
+              <PersonAvatar userId={row.userId} name={row.name} size={28} />
               <div className="dcal-person-text">
                 <div className="dcal-person-name">{row.name}</div>
                 <div className="wqp-muted">{row.busyDays} ngày có việc</div>

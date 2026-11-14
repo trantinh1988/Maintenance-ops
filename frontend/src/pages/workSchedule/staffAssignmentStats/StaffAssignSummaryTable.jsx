@@ -2,12 +2,16 @@ import { Badge, Button, Empty, Table, Tooltip, Typography } from 'antd'
 import { HistoryOutlined } from '@ant-design/icons'
 import { StatusTag } from '../../../components/ui'
 import { STAFF_STATS_SOURCES } from './constants'
-import { GRADE_TONE, fmtKpi, kpiBreakdownLines } from './kpiModel'
+import {
+  GRADE_TONE, attendanceFigure, fmtKpi, kpiBreakdownLines, otOverLimitText, progressFigure, rateTone,
+} from './kpiModel'
 
 const { Text } = Typography
 
-// Tô màu tỉ lệ: ≥ 90% xanh lá · ≥ 60% bình thường · < 60% cam
-const rateTone = (pct) => (pct == null ? 'neutral' : pct >= 90 ? 'good' : pct >= 60 ? 'neutral' : 'low')
+const fmtNum = (v) => {
+  const n = Math.round((Number(v) || 0) * 100) / 100
+  return String(n).replace('.', ',')
+}
 
 const SOURCE_COL_SHORT = {
   project: 'Dự án',
@@ -87,48 +91,54 @@ export default function StaffAssignSummaryTable({
       ),
     },
     {
-      title: 'CV Phụ trách',
-      dataIndex: 'lead_count',
-      key: 'lead_count',
-      width: 100,
-      align: 'center',
-      sorter: (a, b) => (a.lead_count || 0) - (b.lead_count || 0),
-      render: (count, row) => (
-        <Badge
-          count={count || 0}
-          showZero
-          overflowCount={9999}
-          style={{
-            backgroundColor: count ? '#d48806' : 'var(--c-bg-d9d9d9)',
-            cursor: count ? 'pointer' : 'default',
-          }}
-          onClick={() => {
-            if (count) onOpenLead?.(row)
-          }}
-        />
-      ),
-    },
-    {
-      title: 'CV Thực hiện',
-      dataIndex: 'worker_count',
-      key: 'worker_count',
-      width: 100,
-      align: 'center',
-      sorter: (a, b) => (a.worker_count || 0) - (b.worker_count || 0),
-      render: (count, row) => (
-        <Badge
-          count={count || 0}
-          showZero
-          overflowCount={9999}
-          style={{
-            backgroundColor: count ? '#237804' : 'var(--c-bg-d9d9d9)',
-            cursor: count ? 'pointer' : 'default',
-          }}
-          onClick={() => {
-            if (count) onOpenWorker?.(row)
-          }}
-        />
-      ),
+      title: 'Số việc',
+      key: 'counts',
+      children: [
+        {
+          title: <Tooltip title="Việc mình là Người phụ trách (chịu trách nhiệm chính). Bấm số để xem">Phụ trách</Tooltip>,
+          dataIndex: 'lead_count',
+          key: 'lead_count',
+          width: 90,
+          align: 'center',
+          sorter: (a, b) => (a.lead_count || 0) - (b.lead_count || 0),
+          render: (count, row) => (
+            <Badge
+              count={count || 0}
+              showZero
+              overflowCount={9999}
+              style={{
+                backgroundColor: count ? '#d48806' : 'var(--c-bg-d9d9d9)',
+                cursor: count ? 'pointer' : 'default',
+              }}
+              onClick={() => {
+                if (count) onOpenLead?.(row)
+              }}
+            />
+          ),
+        },
+        {
+          title: <Tooltip title="Việc mình có tên trên lưới phân công. Bấm số để xem">Thực hiện</Tooltip>,
+          dataIndex: 'worker_count',
+          key: 'worker_count',
+          width: 90,
+          align: 'center',
+          sorter: (a, b) => (a.worker_count || 0) - (b.worker_count || 0),
+          render: (count, row) => (
+            <Badge
+              count={count || 0}
+              showZero
+              overflowCount={9999}
+              style={{
+                backgroundColor: count ? '#237804' : 'var(--c-bg-d9d9d9)',
+                cursor: count ? 'pointer' : 'default',
+              }}
+              onClick={() => {
+                if (count) onOpenWorker?.(row)
+              }}
+            />
+          ),
+        },
+      ],
     },
     {
       title: <SourceColumnsHeader />,
@@ -142,19 +152,37 @@ export default function StaffAssignSummaryTable({
       ),
     },
     {
-      title: <Tooltip title="Ngày có việc trong khoảng lọc — mỗi ngày tối đa 1 (ca sáng / chiều 0,5), nhiều việc cùng ngày không cộng dồn">Ngày PC</Tooltip>,
-      dataIndex: 'assigned_days',
-      key: 'assigned_days',
-      width: 90,
+      title: <Tooltip title="Có mặt / phải có mặt (ngày). Phải có mặt theo bảng công (trừ lễ, nghỉ phép), có mặt theo ca trên lưới phân công. Dòng dưới: ngày vắng hoặc ngày không có việc">Chuyên cần</Tooltip>,
+      key: 'attendance',
+      width: 110,
       align: 'center',
-      sorter: (a, b) => (Number(a.assigned_days) || 0) - (Number(b.assigned_days) || 0),
-      render: (days) => {
-        const value = Number(days) || 0
-        return value ? value.toFixed(1) : '—'
+      sorter: (a, b) => (a.kpi_detail?.attendance ?? -1) - (b.kpi_detail?.attendance ?? -1),
+      render: (_, row) => {
+        const d = row.kpi_detail
+        if (!d) return '—'
+        const absent = Number(d.absent_days) || 0
+        const idle = Number(d.idle_days) || 0
+        const hasDaily = d.attendance_need != null
+        return (
+          <Tooltip title={attendanceFigure(d)}>
+            <span className="sas-cong">
+              <span className={`sas-rate is-${rateTone(d.attendance)}`}>
+                {hasDaily
+                  ? `${fmtNum(d.attendance_present)}/${fmtNum(d.attendance_need)}`
+                  : `${d.attendance ?? '—'}%`}
+              </span>
+              <span className="sas-cong-sub">
+                {absent ? <span className="sas-absent">vắng {fmtNum(absent)}</span> : null}
+                {!absent && idle ? <span className="sas-absent">{fmtNum(idle)} ngày không việc</span> : null}
+                {!absent && !idle ? `${d.attendance ?? '—'}%` : null}
+              </span>
+            </span>
+          </Tooltip>
+        )
       },
     },
     {
-      title: <Tooltip title="Công TH / chuẩn (1 công × ngày công khả dụng), dòng dưới: công PT (điều phối đội). Mỗi việc = số ngày làm (tối thiểu 1 ca = 0,5) × hệ số. Bằng tổng các thẻ trong Chi tiết">Công TH · PT</Tooltip>,
+      title: <Tooltip title="Công làm / chuẩn (1 công mỗi ngày phải đi làm). Dòng dưới: công phụ trách (điều phối đội). Bằng tổng các việc trong Chi tiết KPI">Công làm</Tooltip>,
       key: 'output_points',
       width: 110,
       align: 'center',
@@ -165,24 +193,45 @@ export default function StaffAssignSummaryTable({
         return (
           <span className="sas-cong">
             <span className={`sas-rate is-${rateTone(d.output_rate)}`}>
-              {d.worker_points}<Text type="secondary">/{d.output_target}</Text>
+              {fmtNum(d.worker_points)}<Text type="secondary">/{fmtNum(d.output_target)}</Text>
             </span>
-            {d.lead_points > 0 && <span className="sas-cong-lead">+{d.lead_points} PT</span>}
+            {d.lead_points > 0 && <span className="sas-cong-lead">+{fmtNum(d.lead_points)} phụ trách</span>}
           </span>
         )
       },
     },
     {
-      title: <Tooltip title="Phiếu / Công việc có hạn trong kỳ (tới hôm nay) đã xong / tổng. Dự án tính theo hạn của từng Công việc; điểm dùng tỉ lệ theo ngày công">Hoàn thành</Tooltip>,
+      title: <Tooltip title="Việc đến hạn trong kỳ xong đúng kế hoạch / tổng. Việc có kế hoạch gốc chấm theo mức trễ; rê chuột vào số để xem sớm / trễ">Tiến độ</Tooltip>,
       key: 'completion',
-      width: 100,
+      width: 90,
       align: 'center',
       render: (_, row) => {
         const d = row.kpi_detail
         if (!d || !d.due_total) return <Text type="secondary">—</Text>
         return (
-          <Tooltip title={`${d.completion_rate}% theo ngày công`}>
+          <Tooltip title={progressFigure(d)}>
             <span className={`sas-rate is-${rateTone(d.completion_rate)}`}>{d.due_done}/{d.due_total}</span>
+          </Tooltip>
+        )
+      },
+    },
+    {
+      title: <Tooltip title="Giờ OT đã duyệt trên Bảng OT. OT đột xuất tính 1,5; có kế hoạch tính 1 — điểm cộng tối đa +10">Tăng ca</Tooltip>,
+      key: 'ot',
+      width: 90,
+      align: 'center',
+      sorter: (a, b) => (a.kpi_detail?.ot_hours || 0) - (b.kpi_detail?.ot_hours || 0),
+      render: (_, row) => {
+        const d = row.kpi_detail
+        if (!d || !d.ot_hours) return <Text type="secondary">—</Text>
+        const over = otOverLimitText(d)
+        return (
+          <Tooltip title={over ? `Vượt trần 40 giờ OT/tháng — ${over}` : null}>
+            <span className="sas-cong">
+              <span className={`sas-rate${over ? ' is-low' : ''}`}>{fmtNum(d.ot_hours)} giờ{over ? ' ⚠' : ''}</span>
+              {d.ot_urgent_hours ? <span className="sas-cong-sub">đột xuất {fmtNum(d.ot_urgent_hours)}</span> : null}
+              {d.parts?.ot ? <span className="sas-cong-lead">+{d.parts.ot} điểm</span> : null}
+            </span>
           </Tooltip>
         )
       },
@@ -195,7 +244,11 @@ export default function StaffAssignSummaryTable({
       align: 'center',
       sorter: (a, b) => (a.kpi_score ?? -1) - (b.kpi_score ?? -1),
       defaultSortOrder: 'descend',
-      render: (score, row) => (
+      render: (score, row) => (row.kpi_group === 'manager' ? (
+        <Tooltip title="Quản lý — không chấm điểm, không xếp loại, không tính vào KPI trung bình">
+          <span><StatusTag tone="neutral">Quản lý</StatusTag></span>
+        </Tooltip>
+      ) : (
         <Tooltip
           title={(
             <div className="sas-kpi-tip">
@@ -208,12 +261,12 @@ export default function StaffAssignSummaryTable({
             {row.kpi_grade && <StatusTag tone={GRADE_TONE[row.kpi_grade]}>{row.kpi_grade}</StatusTag>}
           </span>
         </Tooltip>
-      ),
+      )),
     },
     {
       title: 'Thao tác',
       key: 'action',
-      width: isMobile ? 100 : 160,
+      width: 120,
       fixed: isMobile ? undefined : 'right',
       render: (_, row) => (
         <Button
@@ -222,7 +275,7 @@ export default function StaffAssignSummaryTable({
           icon={<HistoryOutlined />}
           onClick={() => onOpenTimeline?.(row)}
         >
-          {isMobile ? 'Nhật ký' : 'Xem chi tiết nhật ký'}
+          Chi tiết KPI
         </Button>
       ),
     },
@@ -232,6 +285,7 @@ export default function StaffAssignSummaryTable({
     <Table
       className="sas-summary-table"
       rowKey="user_id"
+      rowClassName={(row) => (row.kpi_group === 'manager' ? 'sas-row-manager' : '')}
       columns={columns}
       dataSource={employees}
       loading={loading}
@@ -241,7 +295,7 @@ export default function StaffAssignSummaryTable({
         showSizeChanger: true,
         showTotal: (total) => `${total} nhân viên`,
       }}
-      scroll={{ x: isMobile ? 1360 : 1500 }}
+      scroll={{ x: isMobile ? 1400 : 1500 }}
       locale={{
         emptyText: (
           <Empty

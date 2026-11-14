@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
+import DurationDaysField from '../components/workCompletion/DurationDaysField'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Alert,
@@ -15,7 +16,6 @@ import {
   Spin,
   Row,
   Col,
-  Badge,
   Pagination,
   Tooltip,
   Grid,
@@ -27,7 +27,6 @@ import {
   FilePdfOutlined,
   PrinterOutlined,
   TeamOutlined,
-  FilterOutlined,
   ReloadOutlined,
   CheckOutlined,
   DeleteOutlined,
@@ -38,12 +37,13 @@ import { loadLogoHTML, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import AssignmentsActionBar from './assignments/components/AssignmentsActionBar'
 import ExportMenuButton from './Maintenance/components/ExportMenuButton'
-import PeriodicFiltersCard from './assignments/components/PeriodicFiltersCard'
+import FilterBar, { peopleOptions } from '../components/filters/FilterBar'
+import { buildPlaceTreeData, buildZoneTreeData, placePatch, placeValue } from '../components/filters/filterBarModel'
 import { buildAssignmentsColumns } from './assignments/components/assignmentsTableColumns'
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
 import AssignmentDailyStaffingGrid from './assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from './assignments/components/staffingGridParts'
-import { BulkBar, DateTimeField, ExportMenu, FilterButton, FormDrawerFooter, FormSection, ReloadButton } from '../components/ui'
+import { BulkBar, DateTimeField, ExportMenu, FormDrawerFooter, FormSection, ReloadButton } from '../components/ui'
 import { BRAND, TONE } from '../theme'
 import ExportOptionsModal from './assignments/components/ExportOptionsModal'
 import {
@@ -110,7 +110,6 @@ import { canViewModule, isTechnicianRole } from '../utils/permissions'
 import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMobileList'
 import useCompleteWork from '../components/workCompletion/useCompleteWork'
 import MaintenanceSiteBoard from './assignments/components/MaintenanceSiteBoard'
-import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import NeedDispatchPanel from './assignments/components/NeedDispatchPanel'
 import { useDispatchSummary } from './assignments/hooks/useDispatchSummary'
 import { useWorkQueue } from '../components/workQueue/useWorkQueue'
@@ -187,7 +186,6 @@ const Assignments = () => {
   const isMobile = useIsMobile()
   const currentUser = useAuthStore((state) => state.user)
   const lockOwnLeader = isTechnicianRole(currentUser)
-  const [filterOpen, setFilterOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [assignments, setAssignments] = useState([])
   const {
@@ -2405,22 +2403,9 @@ const Assignments = () => {
 
   // Bộ lọc của trang chỉ tác dụng ở Theo công trình và Danh sách (Hàng đợi / Lịch có nguồn riêng)
   const filtersApply = maintenanceView === 'board' || maintenanceView === 'table'
-  // Theo công trình: ẩn ô trùng với danh sách công trình (tìm, nút Đang làm) và ma trận đợt
-  const BOARD_HIDDEN_FILTERS = ['building', 'dot', 'status']
-  const hiddenFilterFields = maintenanceView === 'board' ? BOARD_HIDDEN_FILTERS : []
-  const hiddenActiveFilters = maintenanceView === 'board'
-    ? [
-      filters.building && 'Công trình',
-      filters.dot && 'Đợt',
-      filters.status && 'Trạng thái',
-      filters.search && 'Từ khóa',
-    ].filter(Boolean)
-    : []
-  // Số trên nút Bộ lọc = điều kiện có tác dụng ở chế độ đang xem
-  const viewFilterCount = maintenanceView === 'board'
-    ? activeFilterCount - (filters.building ? 1 : 0) - (filters.dot ? 1 : 0) - (filters.status ? 1 : 0) - (filters.search ? 1 : 0)
-    : activeFilterCount
-  const filterNote = <span className="wqp-muted dispatch-filter-note">Bộ lọc áp dụng cho Theo công trình và Danh sách</span>
+  // Theo công trình: ô Đợt · Trạng thái trùng với ma trận đợt → ẩn (ô tìm của danh sách công trình bỏ, dùng ô tìm của thanh lọc),
+  // nếu còn đặt từ Danh sách thì hiện thành thẻ có nút bỏ trên thanh lọc
+  const isBoardView = maintenanceView === 'board'
 
   // Theo công trình xem cả năm vận hành: khoảng ngày mặc định (±3 ngày, người dùng chưa chọn) được bỏ khi vào tab
   // và trả lại khi rời tab, để Danh sách giữ mặc định cũ. Khoảng ngày người dùng tự chọn thì giữ nguyên.
@@ -2461,9 +2446,6 @@ const Assignments = () => {
         options={operatingYearOptions}
         style={{ minWidth: 110 }}
       />
-      {filtersApply
-        ? <FilterButton active={filterVisible} count={viewFilterCount} onClick={() => setFilterVisible((v) => !v)} />
-        : filterNote}
       <ReloadButton onClick={reloadDispatchPage} />
       <ExportMenu
         items={[
@@ -2480,22 +2462,128 @@ const Assignments = () => {
     </>
   )
 
-  const periodicFilters = (bare) => (
-    <PeriodicFiltersCard
-      bare={bare}
-      hiddenFields={hiddenFilterFields}
-      dateRangePlaceholder={maintenanceView === 'board' ? ['Cả năm', 'vận hành'] : undefined}
-      filters={filters}
-      defaultDateRange={maintenanceView === 'board' || isTechnicianRole(currentUser) ? null : buildDefaultMaintenanceDateRange()}
-      onFiltersChange={patchFilters}
-      getCategories={getCategories}
-      getZones={getZones}
-      getZonesByCategory={getZonesByCategory}
-      getBuildingsByZone={getBuildingsByZone}
-      getBuildingsByCategory={getBuildingsByCategory}
-      allBuildings={allBuildings}
-      effectiveSystemTypes={effectiveSystemTypes}
-      availableDots={availableDots}
+  // Thanh lọc mới (Theo công trình + Danh sách; Hàng đợi / Lịch có nguồn riêng)
+  const placeTree = buildPlaceTreeData(buildingsTree)
+  // Theo công trình chọn công trình ở danh sách bên trái → cây Nơi chỉ tới Khu vực
+  const placeTreeNoBuildings = buildZoneTreeData(buildingsTree)
+  const dispatchAttentionReason = filters.attention
+    ? `Đang xem thẻ «${DISPATCH_ATTENTION_LABELS[filters.attention] || filters.attention}» — tính mọi thời điểm. Bỏ thẻ để lọc theo khoảng ngày / trạng thái.`
+    : null
+  const defaultRange = buildDefaultMaintenanceDateRange()
+  const listUsesDefaultRange = !isTechnicianRole(currentUser)
+  const resetDispatchFilters = () => {
+    handleClearFilters()
+    if (isBoardView) patchFilters({ date_range: null })
+  }
+  const dispatchFilterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.search,
+        options: [],
+        placeholder: 'Công trình / khu vực / hệ thống / người phụ trách',
+        onChange: (v) => patchFilters({ search: v || '' }),
+      }}
+      period={{
+        value: Array.isArray(filters.date_range) && filters.date_range.length === 2
+          ? { start: filters.date_range[0], end: filters.date_range[1] }
+          : null,
+        onChange: (p) => patchFilters({ date_range: p ? [p.start.startOf('day'), p.end.startOf('day')] : null }),
+        emptyLabel: isBoardView ? 'Cả năm vận hành' : 'Mọi ngày (cả năm)',
+        extraPresets: !isBoardView && listUsesDefaultRange
+          ? [{ key: 'default', label: 'Quanh hôm nay (±3 ngày)', start: defaultRange[0], end: defaultRange[1] }]
+          : [],
+        disabled: Boolean(filters.attention),
+        disabledReason: dispatchAttentionReason,
+      }}
+      fields={[
+        {
+          key: 'place',
+          label: 'Nơi',
+          type: 'tree',
+          width: 170,
+          treeData: isBoardView ? placeTreeNoBuildings : placeTree,
+          value: isBoardView
+            ? placeValue({ category: filters.category, zone: filters.zone })
+            : placeValue(filters),
+          onChange: (v) => patchFilters(placePatch(v)),
+        },
+        {
+          key: 'system_type',
+          label: 'Hệ thống',
+          value: filters.system_type,
+          options: (effectiveSystemTypes || []).map((st) => ({ value: st.id, label: st.name })),
+          onChange: (v) => patchFilters({ system_type: v }),
+        },
+        {
+          key: 'dot',
+          label: 'Đợt',
+          hidden: isBoardView,
+          width: 110,
+          value: filters.dot,
+          options: (availableDots || []).map((dot) => ({ value: dot, label: `Đợt ${dot}` })),
+          onChange: (v) => patchFilters({ dot: v }),
+        },
+        {
+          key: 'status',
+          label: 'Trạng thái',
+          hidden: isBoardView,
+          value: filters.status,
+          options: [
+            { value: 'pending', label: 'Chờ thực hiện' },
+            { value: 'in_progress', label: 'Đang làm' },
+            { value: 'completed', label: 'Hoàn thành' },
+          ],
+          onChange: (v) => patchFilters({ status: v }),
+          disabled: Boolean(filters.attention),
+          disabledReason: dispatchAttentionReason,
+        },
+        {
+          key: 'leader',
+          label: 'Phụ trách',
+          more: true,
+          hidden: lockOwnLeader,
+          value: filters.leader,
+          options: peopleOptions(leaderUsers),
+          onChange: (v) => patchFilters({ leader: v }),
+        },
+        {
+          key: 'user',
+          label: 'Nhân viên',
+          more: true,
+          value: filters.user,
+          options: peopleOptions(users),
+          onChange: (v) => patchFilters({ user: v }),
+        },
+      ]}
+      tags={[
+        filters.attention && {
+          key: 'attention',
+          label: `Thẻ: ${DISPATCH_ATTENTION_LABELS[filters.attention] || filters.attention} (mọi thời điểm)`,
+          onClear: () => patchFilters({ attention: null }),
+        },
+        filters.task_id && {
+          key: 'task',
+          label: 'Chỉ việc mở từ liên kết',
+          onClear: () => patchFilters({ task_id: null }),
+        },
+        isBoardView && filters.building && {
+          key: 'building',
+          label: 'Công trình (đặt ở Danh sách)',
+          onClear: () => patchFilters({ building: null }),
+        },
+        isBoardView && filters.dot && {
+          key: 'dot',
+          label: `Đợt ${filters.dot} (đặt ở Danh sách)`,
+          onClear: () => patchFilters({ dot: null }),
+        },
+        isBoardView && filters.status && {
+          key: 'status',
+          label: 'Trạng thái (đặt ở Danh sách)',
+          onClear: () => patchFilters({ status: null }),
+        },
+      ]}
+      onReset={resetDispatchFilters}
     />
   )
 
@@ -2532,13 +2620,6 @@ const Assignments = () => {
                     allowClear
                     style={{ minWidth: 100 }}
                   />
-                  {filtersApply && (
-                    <Badge count={viewFilterCount} size="small" offset={[-4, 4]}>
-                      <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                        Lọc
-                      </Button>
-                    </Badge>
-                  )}
                   <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
                     <Tooltip title="Làm mới">
                       <Button
@@ -2561,33 +2642,6 @@ const Assignments = () => {
             )}
           </PageHeader>
 
-          {isMobile ? (
-            <MaintenanceFilterDrawer
-              open={filterOpen && filtersApply}
-              onClose={() => setFilterOpen(false)}
-              activeCount={viewFilterCount}
-              onClear={() => {
-                handleClearFilters()
-                if (maintenanceView === 'board') patchFilters({ date_range: null })
-              }}
-            >
-              {periodicFilters(true)}
-            </MaintenanceFilterDrawer>
-          ) : filtersApply && filterVisible && periodicFilters(false)}
-
-          {hiddenActiveFilters.length > 0 && (
-            <Alert
-              type="info"
-              showIcon
-              className="dispatch-attention-alert"
-              message={`Đang áp dụng bộ lọc đặt ở Danh sách: ${hiddenActiveFilters.join(', ')}.`}
-              action={(
-                <Button size="small" onClick={() => patchFilters({ building: null, dot: null, status: null, search: '' })}>
-                  Bỏ
-                </Button>
-              )}
-            />
-          )}
 
           <KpiFilterCards
             items={dispatchTiles}
@@ -2598,7 +2652,8 @@ const Assignments = () => {
 
           <SummaryList items={dispatchSummary} activeKey={dispatchKpiKey} onSelect={handleSelectDispatchKpi} />
 
-          {!needState && filters.attention && (
+          {/* Theo công trình / Danh sách: thẻ đang xem hiện trên thanh lọc */}
+          {!needState && filters.attention && !filtersApply && (
             <Alert
               type="info"
               showIcon
@@ -2647,6 +2702,8 @@ const Assignments = () => {
               ) : null}
             />
           )}
+
+          {!needState && filtersApply && dispatchFilterBar}
         </div>
       ) : (
         <Card className="fade-in glass" style={{ marginBottom: 16 }}>
@@ -2718,6 +2775,7 @@ const Assignments = () => {
       ) : isMaintenancePage && maintenanceView === 'board' ? (
         <Spin spinning={loading}>
           <MaintenanceSiteBoard
+            showSearch={false}
             items={sortedAssignments}
             rounds={boardRounds}
             loading={loading}
@@ -3385,6 +3443,7 @@ const Assignments = () => {
                 </Form.Item>
               </Col>
             </Row>
+            {isMaintenancePage ? <DurationDaysField startName="execution_date" endName="end_date" /> : null}
 
             <AssignmentDailyStaffingGrid
               key={editingAssignment?.id ? `edit-${editingAssignment.id}` : `new-${modalVisible}`}

@@ -18,7 +18,6 @@ import {
   Empty,
   Typography,
   Tooltip,
-  Badge,
   Pagination,
   Segmented,
 } from 'antd'
@@ -29,7 +28,6 @@ import {
   DeleteOutlined,
   ReloadOutlined,
   EditOutlined,
-  FilterOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { fetchFromSchedules, getStoredOperatingYear } from '../utils/apiCache'
@@ -43,10 +41,11 @@ import {
   findCategoryForBuilding,
 } from './Maintenance/utils'
 import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
-import { BulkBar, FilterButton, PageToolbar, ReloadButton, RowActions, StatCards } from '../components/ui'
+import { BulkBar, PageToolbar, ReloadButton, RowActions, StatCards } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
-import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
+import FilterBar from '../components/filters/FilterBar'
+import { buildPlaceTreeData, placePatch, placeValue } from '../components/filters/filterBarModel'
 import ReportsMobileList from './MaintenanceReports/components/mobile/ReportsMobileList'
 import MissingReportsPanel from './MaintenanceReports/components/MissingReportsPanel'
 import useReportsCoverage from './MaintenanceReports/useReportsCoverage'
@@ -61,7 +60,6 @@ const MAX_FILE_SIZE_MB = 20
 const MaintenanceReports = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_reports')
   const isMobile = useIsMobile()
-  const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const { buildingsTree, loading: treeLoading, refetch: refetchTree } = useBuildingsTree()
@@ -166,7 +164,6 @@ const MaintenanceReports = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
   const [deletingSelected, setDeletingSelected] = useState(false)
-  const [filterVisible, setFilterVisible] = useState(false)
   // Hệ thống cho filter section (theo logic Maintenance.jsx)
   const [filterBuildingSystemTypes, setFilterBuildingSystemTypes] = useState([])
   const [filterBuildingSystemsLoading, setFilterBuildingSystemsLoading] = useState(false)
@@ -406,6 +403,7 @@ const MaintenanceReports = () => {
     if (filters.building_id) params.building_id = filters.building_id
     if (filters.system_type_id) params.system_type_id = filters.system_type_id
     if (filters.so_thu_tu_dot != null && filters.so_thu_tu_dot !== '') params.so_thu_tu_dot = filters.so_thu_tu_dot
+    if (filters.q?.trim()) params.q = filters.q.trim()
     return params
   }
 
@@ -549,6 +547,7 @@ const MaintenanceReports = () => {
       building_id: null,
       system_type_id: null,
       so_thu_tu_dot: null,
+      q: '',
     })
     setPagination((p) => ({ ...p, current: 1 }))
   }
@@ -1213,13 +1212,53 @@ const MaintenanceReports = () => {
     },
   ]
 
-  const activeReportsFilterCount = [
-    filters.category_id,
-    filters.zone_id,
-    filters.building_id,
-    filters.system_type_id,
-    filters.so_thu_tu_dot,
-  ].filter((v) => v != null && v !== '').length
+  // Thanh lọc chung (thay nút Bộ lọc + khung 5 ô lọc / drawer Lọc cũ); có thêm ô tìm
+  const reportsFilterBar = (
+    <FilterBar
+      isMobile={isMobile}
+      search={{
+        value: filters.q,
+        options: [],
+        placeholder: 'Công trình, khu vực, hệ thống, tên file',
+        onChange: (v) => setFilters((prev) => ({ ...prev, q: v || '' })),
+      }}
+      fields={[
+        {
+          key: 'place',
+          label: 'Nơi',
+          type: 'tree',
+          width: 170,
+          treeData: buildPlaceTreeData(buildingsTree || []),
+          value: placeValue({ category: filters.category_id, zone: filters.zone_id, building: filters.building_id }),
+          onChange: (v) => {
+            const { category, zone, building } = placePatch(v)
+            setFilters((prev) => ({ ...prev, category_id: category, zone_id: zone, building_id: building }))
+            setPagination((pg) => ({ ...pg, current: 1 }))
+          },
+        },
+        {
+          key: 'system_type_id',
+          label: 'Hệ thống',
+          value: filters.system_type_id,
+          options: (filters.building_id && filterBuildingSystemTypes?.length
+            ? filterBuildingSystemTypes
+            : systemTypes || []
+          ).map((st) => ({ value: st.id, label: st.name })),
+          onChange: (v) => handleFilterChange('system_type_id', v),
+        },
+        {
+          key: 'so_thu_tu_dot',
+          label: 'Đợt',
+          width: 110,
+          value: filters.so_thu_tu_dot != null && filters.so_thu_tu_dot !== '' ? Number(filters.so_thu_tu_dot) : null,
+          options: Array.from({ length: 36 }, (_, i) => ({ value: i + 1, label: `Đợt ${i + 1}` })),
+          onChange: (v) => handleFilterChange('so_thu_tu_dot', v),
+        },
+      ]}
+      onReset={handleResetFilters}
+      summary={!reportsLoading ? `${(reportsTotalCount || 0).toLocaleString('vi-VN')} biên bản` : null}
+    />
+  )
 
   // "Tải biên bản" cho một đợt thiếu: mở form tải lên đã chọn sẵn công trình / hệ thống / đợt
   const openUploadForMissing = (row) => {
@@ -1323,11 +1362,6 @@ const MaintenanceReports = () => {
                     />
                   </Tooltip>
                 )}
-                <Badge count={activeReportsFilterCount} size="small" offset={[-4, 4]}>
-                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                    Lọc
-                  </Button>
-                </Badge>
                 <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
                   <Tooltip title="Làm mới">
                     <Button
@@ -1357,75 +1391,7 @@ const MaintenanceReports = () => {
               </BulkBar>
             )}
 
-            <MaintenanceFilterDrawer
-              open={filterOpen}
-              onClose={() => setFilterOpen(false)}
-              activeCount={activeReportsFilterCount}
-              onClear={handleResetFilters}
-            >
-              <div className="mnt-m-filter-field">
-                <label>Danh mục</label>
-                <Select
-                  allowClear
-                  placeholder="Danh mục"
-                  style={{ width: '100%' }}
-                  value={filters.category_id ?? undefined}
-                  onChange={(v) => handleFilterChange('category_id', v)}
-                  options={categories.map((c) => ({ label: c.name, value: c.id }))}
-                  loading={treeLoading}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Khu vực</label>
-                <Select
-                  allowClear
-                  placeholder="Khu vực"
-                  style={{ width: '100%' }}
-                  value={filters.zone_id ?? undefined}
-                  onChange={(v) => handleFilterChange('zone_id', v)}
-                  options={zones.map((z) => ({ label: z.name, value: z.id }))}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Công trình</label>
-                <Select
-                  allowClear
-                  showSearch
-                  placeholder="Công trình"
-                  style={{ width: '100%' }}
-                  value={filters.building_id ?? undefined}
-                  onChange={(v) => handleFilterChange('building_id', v)}
-                  options={buildings.map((b) => ({ label: b.name, value: b.id }))}
-                  filterOption={(input, option) =>
-                    (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                  }
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Hệ thống</label>
-                <Select
-                  allowClear
-                  placeholder="Hệ thống"
-                  style={{ width: '100%' }}
-                  value={filters.system_type_id ?? undefined}
-                  onChange={(v) => handleFilterChange('system_type_id', v)}
-                  options={(filters.building_id && filterBuildingSystemTypes?.length
-                    ? filterBuildingSystemTypes
-                    : systemTypes || []
-                  ).map((s) => ({ label: s.name, value: s.id }))}
-                  loading={filters.building_id ? filterBuildingSystemsLoading : false}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Đợt</label>
-                <Input
-                  placeholder="Đợt (số)"
-                  style={{ width: '100%' }}
-                  value={filters.so_thu_tu_dot ?? undefined}
-                  onChange={(e) => handleFilterChange('so_thu_tu_dot', e.target.value || undefined)}
-                />
-              </div>
-            </MaintenanceFilterDrawer>
+            {reportsFilterBar}
 
             <ReportsMobileList
               items={reports}
@@ -1466,11 +1432,6 @@ const MaintenanceReports = () => {
           }
           right={
             <>
-              <FilterButton
-                active={filterVisible}
-                count={activeReportsFilterCount}
-                onClick={() => setFilterVisible(!filterVisible)}
-              />
               <ReloadButton onClick={() => fetchReports()} loading={reportsLoading} />
             </>
           }
@@ -1491,77 +1452,7 @@ const MaintenanceReports = () => {
           </BulkBar>
         )}
 
-        {filterVisible && (
-          <Card size="small" style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}>
-            <Row gutter={[12, 12]} align="middle" wrap={false}>
-              <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                <Select
-                  allowClear
-                  placeholder="Danh mục"
-                  style={{ width: '100%' }}
-                  size="small"
-                  value={filters.category_id ?? undefined}
-                  onChange={(v) => handleFilterChange('category_id', v)}
-                  options={categories.map((c) => ({ label: c.name, value: c.id }))}
-                  loading={treeLoading}
-                />
-              </Col>
-              <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                <Select
-                  allowClear
-                  placeholder="Khu vực"
-                  style={{ width: '100%' }}
-                  size="small"
-                  value={filters.zone_id ?? undefined}
-                  onChange={(v) => handleFilterChange('zone_id', v)}
-                  options={zones.map((z) => ({ label: z.name, value: z.id }))}
-                />
-              </Col>
-              <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                <Select
-                  allowClear
-                  showSearch
-                  placeholder="Công trình"
-                  style={{ width: '100%' }}
-                  size="small"
-                  value={filters.building_id ?? undefined}
-                  onChange={(v) => handleFilterChange('building_id', v)}
-                  options={buildings.map((b) => ({ label: b.name, value: b.id }))}
-                  filterOption={(input, option) =>
-                    (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                  }
-                />
-              </Col>
-              <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                <Select
-                  allowClear
-                  placeholder="Hệ thống"
-                  style={{ width: '100%' }}
-                  size="small"
-                  value={filters.system_type_id ?? undefined}
-                  onChange={(v) => handleFilterChange('system_type_id', v)}
-                  options={(filters.building_id && filterBuildingSystemTypes?.length ? filterBuildingSystemTypes : systemTypes || []).map((s) => ({ label: s.name, value: s.id }))}
-                  loading={filters.building_id ? filterBuildingSystemsLoading : false}
-                  notFoundContent={filters.building_id && filterBuildingSystemsLoading ? 'Đang tải...' : 'Chưa có hệ thống'}
-                />
-              </Col>
-              <Col flex="1 1 0" style={{ minWidth: 0 }}>
-                <Input
-                  placeholder="Đợt (số)"
-                  style={{ width: '100%' }}
-                  size="small"
-                  value={filters.so_thu_tu_dot ?? undefined}
-                  onChange={(e) => handleFilterChange('so_thu_tu_dot', e.target.value || undefined)}
-                />
-              </Col>
-              <Col flex="0 0 auto">
-                <Button icon={<ReloadOutlined />} onClick={handleResetFilters} size="small">
-                  Đặt lại
-                </Button>
-              </Col>
-            </Row>
-          </Card>
-        )}
+        {reportsFilterBar}
 
         <Table
           rowKey="id"

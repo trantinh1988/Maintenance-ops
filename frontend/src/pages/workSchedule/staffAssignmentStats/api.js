@@ -38,6 +38,16 @@ export async function fetchStaffAssignmentStats(params) {
   return data
 }
 
+export async function fetchKpiGroups() {
+  const { data } = await api.get('/work-schedule/staff-assignment-stats/groups/')
+  return data
+}
+
+export async function saveKpiGroups(managerIds) {
+  const { data } = await api.put('/work-schedule/staff-assignment-stats/groups/', { manager_ids: managerIds })
+  return data
+}
+
 export async function fetchStaffAssignmentDetails(params) {
   const { data } = await api.get('/work-schedule/staff-assignment-stats/details/', { params })
   return data

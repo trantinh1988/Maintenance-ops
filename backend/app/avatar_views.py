@@ -2,6 +2,7 @@
 
 - POST/DELETE /api/users/me/avatar/          tự đổi / gỡ ảnh của mình (mọi tài khoản đăng nhập)
 - GET /api/public/avatar/<user_id>/<version>/  ảnh WEBP, không JWT (thẻ <img>); sai version = 404
+- GET /api/avatars/?ids=1,2,3                 {id: avatar_url} (đã đăng nhập) cho cột người của các danh sách
 """
 from django.http import HttpResponse
 from rest_framework import status
@@ -47,3 +48,21 @@ class PublicAvatarView(APIView):
         # URL chứa mã băm ảnh: đổi ảnh = URL mới → cache lâu được
         response['Cache-Control'] = 'private, max-age=31536000, immutable'
         return response
+
+
+class AvatarLookupView(APIView):
+    """Ảnh đại diện theo danh sách id (người phụ trách / thực hiện trên các danh sách việc)."""
+
+    permission_classes = [IsAuthenticated]
+    MAX_IDS = 500
+
+    def get(self, request):
+        raw = request.query_params.get('ids', '')
+        ids = []
+        for part in raw.split(','):
+            part = part.strip()
+            if part.isdigit():
+                ids.append(int(part))
+        ids = ids[: self.MAX_IDS]
+        urls = ua.urls_for(ids)
+        return Response({'avatars': {str(k): v for k, v in urls.items()}})
