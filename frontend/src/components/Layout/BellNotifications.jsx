@@ -15,7 +15,7 @@ import {
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import useBellNotifications from '../../hooks/useBellNotifications'
-import { describeBellEvent, formatBellTime, groupBellEventsByDay } from '../../utils/bellMessages'
+import { countUnreadBellJobs, describeBellGroup, formatBellTime, groupBellItems } from '../../utils/bellMessages'
 import { CHART_SERIES, TONE } from '../../theme'
 import PushSettingsModal from './PushSettingsModal'
 import { hasPermission } from '../../utils/permissions'
@@ -44,9 +44,9 @@ function KindIcon({ kind }) {
   )
 }
 
-function EventRow({ ev, unread, onOpen }) {
-  const view = describeBellEvent(ev)
-  const meta = [view.actor, formatBellTime(ev.created_at)].filter(Boolean).join(' · ')
+function EventRow({ item, unread, onOpen }) {
+  const view = describeBellGroup(item)
+  const meta = [view.actor, formatBellTime(item.latest.created_at)].filter(Boolean).join(' · ')
   return (
     <button
       type="button"
@@ -57,6 +57,7 @@ function EventRow({ ev, unread, onOpen }) {
       <span className="bell-item-main">
         <span className="bell-item-title">{view.title}</span>
         {view.body && <span className="bell-item-body">{view.body}</span>}
+        {view.steps.length > 1 && <span className="bell-item-steps">{view.steps.join(' → ')}</span>}
         {meta && <span className="bell-item-meta">{meta}</span>}
       </span>
       {unread && <span className="bell-item-dot" aria-label="Chưa đọc" />}
@@ -118,8 +119,8 @@ function MaterialsPanel({ bell, onOpen }) {
 function BellPanel({ bell, openSeenId, onOpen, onPushSettings }) {
   if (bell.isWarehouse) return <MaterialsPanel bell={bell} onOpen={onOpen} />
   const { events, loaded } = bell
-  const groups = groupBellEventsByDay(events)
-  const unreadInPanel = events.filter((ev) => Number(ev.id) > openSeenId).length
+  const groups = groupBellItems(events)
+  const unreadInPanel = countUnreadBellJobs(events, openSeenId)
 
   return (
     <div className="bell-panel">
@@ -139,11 +140,11 @@ function BellPanel({ bell, openSeenId, onOpen, onPushSettings }) {
           groups.map((group) => (
             <section key={group.key} className="bell-group">
               <div className="bell-group-label">{group.label}</div>
-              {group.events.map((ev) => (
+              {group.items.map((item) => (
                 <EventRow
-                  key={ev.id}
-                  ev={ev}
-                  unread={Number(ev.id) > openSeenId}
+                  key={item.key}
+                  item={item}
+                  unread={item.latestId > openSeenId}
                   onOpen={onOpen}
                 />
               ))}

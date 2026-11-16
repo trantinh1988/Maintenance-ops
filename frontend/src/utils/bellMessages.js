@@ -98,7 +98,17 @@ function titleFor(type, ev) {
     const leader = ev.metadata?.leader_name
     return leader ? `Giao ${kindLabel} cho ${leader}` : `Đã giao ${kindLabel}`
   }
+  if (type.action === 'photo') {
+    const count = photoCount(ev)
+    return count > 1 ? `Đã tải ${count} ảnh hiện trường` : WORK_TITLES.photo
+  }
   return WORK_TITLES[type.action] || 'Cập nhật công việc'
+}
+
+/** Ảnh hiện trường gộp ở backend (cùng người + việc + ngày trong 30 phút). */
+function photoCount(ev) {
+  const n = Number(ev?.metadata?.photo_count)
+  return Number.isFinite(n) && n > 0 ? n : 1
 }
 
 function bodyFor(type, ev) {
@@ -165,6 +175,116 @@ function dayLabel(at, now) {
   if (at.isSame(now, 'day')) return 'Hôm nay'
   if (at.isSame(now.subtract(1, 'day'), 'day')) return 'Hôm qua'
   return at.format('dddd, DD/MM')
+}
+
+/** Loại việc của sự kiện (sự kiện người phụ trách lấy theo nguồn việc), null = không rõ. */
+function jobKindOf(ev) {
+  const type = EVENT_TYPES[ev?.event_type]
+  if (!type) return null
+  return type.kind === 'work' ? sourceKind(ev) : type.kind
+}
+
+/**
+ * Khóa gom dòng chuông: cùng phiếu + cùng ngày = một dòng
+ * (vd. Sự cố mới → Giao Hùng → 3 ảnh → Hoàn thành). Sự kiện không rõ phiếu = dòng riêng.
+ */
+export function bellJobKey(ev) {
+  const kind = jobKindOf(ev)
+  const at = dayjs(ev?.created_at)
+  if (!kind || !ev?.entity_id || !at.isValid()) return `ev:${ev?.id}`
+  return `${kind}:${ev.entity_id}:${at.format('YYYY-MM-DD')}`
+}
+
+/** Số dòng chuông (theo phiếu) có sự kiện mới hơn mốc đã xem. */
+export function countUnreadBellJobs(events, seenId) {
+  const keys = new Set()
+  for (const ev of events || []) {
+    if (Number(ev.id) > seenId) keys.add(bellJobKey(ev))
+  }
+  return keys.size
+}
+
+function shortDay(ev) {
+  const label = ev?.metadata?.work_date_label || ''
+  return label.length >= 5 ? label.slice(0, 5) : label
+}
+
+/** Nhãn ngắn của một bước trong chuỗi của dòng gộp. */
+function stepLabel(ev) {
+  const type = EVENT_TYPES[ev?.event_type]
+  if (!type) return ''
+  if (type.kind !== 'work' && isAssignedToMe(type, ev)) return 'Giao bạn'
+  if (type.action === 'created') return 'Mới'
+  if (type.action === 'assigned') {
+    const leader = ev.metadata?.leader_name
+    return leader ? `Giao ${leader}` : 'Giao việc'
+  }
+  if (type.action === 'completed') return type.kind === 'work' ? 'Xác nhận xong' : 'Hoàn thành'
+  if (type.action === 'day_done') return shortDay(ev) ? `Đã làm ${shortDay(ev)}` : 'Đã làm ngày'
+  return ''
+}
+
+/** Chuỗi bước theo thời gian; ảnh cộng dồn thành một bước, bước trùng liền nhau bỏ. */
+export function bellSteps(events) {
+  const steps = []
+  let photoStep = null
+  for (const ev of events) {
+    const type = EVENT_TYPES[ev?.event_type]
+    if (type?.action === 'photo') {
+      if (!photoStep) {
+        photoStep = { count: 0 }
+        steps.push(photoStep)
+      }
+      photoStep.count += photoCount(ev)
+      continue
+    }
+    const label = stepLabel(ev)
+    if (label && steps[steps.length - 1] !== label) steps.push(label)
+  }
+  return steps.map((step) => (typeof step === 'string' ? step : `${step.count} ảnh`))
+}
+
+/**
+ * Nội dung một dòng gộp: theo sự kiện mới nhất; nhấn khi có việc giao cho chính mình;
+ * `steps` chỉ khi dòng có > 1 sự kiện.
+ */
+export function describeBellGroup(item) {
+  const events = item?.events || []
+  const latest = events[events.length - 1]
+  const view = describeBellEvent(latest)
+  const mine = events.some((ev) => {
+    const type = EVENT_TYPES[ev?.event_type]
+    return type && type.kind !== 'work' && isAssignedToMe(type, ev)
+  })
+  return {
+    ...view,
+    highlight: mine,
+    steps: events.length > 1 ? bellSteps(events) : [],
+  }
+}
+
+/**
+ * Mới nhất trước, gom theo ngày rồi theo phiếu:
+ * [{ key, label, items: [{ key, events (cũ → mới), latestId }] }].
+ */
+export function groupBellItems(events, now = dayjs()) {
+  const byKey = new Map()
+  for (const ev of events || []) {
+    const key = bellJobKey(ev)
+    if (!byKey.has(key)) byKey.set(key, [])
+    byKey.get(key).push(ev)
+  }
+  const items = [...byKey.entries()].map(([key, rows]) => {
+    rows.sort((a, b) => dayjs(a.created_at).valueOf() - dayjs(b.created_at).valueOf() || Number(a.id) - Number(b.id))
+    const latest = rows[rows.length - 1]
+    return { key, events: rows, latest, latestId: Math.max(...rows.map((r) => Number(r.id) || 0)) }
+  })
+  const days = groupBellEventsByDay(items.map((item) => ({ ...item.latest, _item: item })), now)
+  return days.map((day) => ({
+    key: day.key,
+    label: day.label,
+    items: day.events.map((ev) => ev._item),
+  }))
 }
 
 /** Mới nhất trước, gom theo ngày: [{ key, label, events }]. */

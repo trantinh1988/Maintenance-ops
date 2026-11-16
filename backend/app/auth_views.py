@@ -159,12 +159,6 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             logger.warning(f'Error recording login history (non-critical): {exc}')
 
         try:
-            from app.services.admin_activity import record_user_login
-            record_user_login(user)
-        except Exception as exc:
-            logger.warning(f'Error recording admin activity login (non-critical): {exc}')
-
-        try:
             from app.models import ActivityLog
             ActivityLog.log(
                 action='login',

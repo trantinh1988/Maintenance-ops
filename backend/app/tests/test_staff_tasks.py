@@ -3,6 +3,7 @@ import io
 import shutil
 import tempfile
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -13,7 +14,6 @@ from rest_framework.test import APIClient
 
 from app.models import (
     ActivityLog,
-    AdminActivityEvent,
     BellEvent,
     Building,
     ConstructionWork,
@@ -37,9 +37,9 @@ from app.services.staff_task_service import (
 )
 
 
-def _jpeg_bytes():
+def _jpeg_bytes(color=(20, 90, 160)):
     buffer = io.BytesIO()
-    Image.new('RGB', (16, 16), (20, 90, 160)).save(buffer, format='JPEG')
+    Image.new('RGB', (16, 16), color).save(buffer, format='JPEG')
     return buffer.getvalue()
 
 
@@ -1073,7 +1073,7 @@ class StaffTaskFlowTests(TransactionTestCase):
         project.refresh_from_db()
         self.assertEqual(project.status, 'planning')
 
-    def test_lead_actions_write_bell_popup_and_log(self):
+    def test_lead_actions_write_bell_and_log(self):
         media_root = tempfile.mkdtemp()
         self.addCleanup(lambda: shutil.rmtree(media_root, ignore_errors=True))
         with override_settings(MEDIA_ROOT=media_root):
@@ -1104,7 +1104,7 @@ class StaffTaskFlowTests(TransactionTestCase):
             self.assertFalse(BellEvent.objects.filter(event_type='work_completed').exists())
 
             set_task_status(task, StaffTask.STATUS_DONE, actor=self.owner)
-            # Chuông «Hoàn thành» do phiếu nguồn phát (một sự kiện), popup + log vẫn là work_completed.
+            # Chuông «Hoàn thành» do phiếu nguồn phát (một sự kiện), log vẫn là work_completed.
             self.assertFalse(BellEvent.objects.filter(event_type='work_completed').exists())
             self._assert_lead_notice(
                 'work_completed', 'Đã xác nhận hoàn thành', bell_type='construction_work_completed',
@@ -1155,14 +1155,53 @@ class StaffTaskFlowTests(TransactionTestCase):
         )
         self.assertEqual(BellEvent.objects.filter(event_type='work_completed').count(), before_complete)
 
+    def test_photo_bells_group_per_person_job_day(self):
+        """Nhiều ảnh cùng người + việc + ngày = một chuông «N ảnh», chỉ ảnh đầu gửi thông báo đẩy."""
+        media_root = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(media_root, ignore_errors=True))
+        with override_settings(MEDIA_ROOT=media_root),                 patch('app.services.web_push.queue_bell_event') as queued:
+            sync_source('construction', self.work.id)
+
+            def upload(index, day):
+                add_work_photo(
+                    self.owner,
+                    source_type='construction',
+                    source_id=self.work.id,
+                    work_date=day,
+                    phase='during',
+                    caption=f'Ảnh {index}',
+                    uploaded=SimpleUploadedFile(
+                        f'p{index}.jpg', _jpeg_bytes((10 * index, 60, 120)), content_type='image/jpeg',
+                    ),
+                )
+
+            for index in range(1, 4):
+                upload(index, date(2026, 10, 10))
+            rows = BellEvent.objects.filter(event_type='work_photo_uploaded', entity_id=self.work.id)
+            self.assertEqual(rows.count(), 1)
+            self.assertEqual(rows.get().metadata.get('photo_count'), 3)
+            self.assertEqual(queued.call_count, 1)
+
+            # Ngày khác = chuông riêng (và một thông báo đẩy mới).
+            upload(4, date(2026, 10, 11))
+            self.assertEqual(rows.count(), 2)
+            self.assertEqual(queued.call_count, 2)
+
+            # Ngoài cửa sổ 30 phút = nhóm mới.
+            BellEvent.objects.filter(event_type='work_photo_uploaded').update(
+                created_at=timezone.now() - timedelta(minutes=31),
+            )
+            upload(5, date(2026, 10, 10))
+            self.assertEqual(rows.count(), 3)
+            self.assertEqual(rows.order_by('-id').first().metadata.get('photo_count'), 1)
+
     def _assert_lead_notice(self, event_type, description, bell_type=None):
         bell = BellEvent.objects.filter(event_type=bell_type or event_type).latest('id')
-        popup = AdminActivityEvent.objects.filter(event_type=event_type).latest('id')
         log = ActivityLog.objects.filter(description=description).latest('id')
         self.assertEqual(bell.actor_id, self.owner.id)
         self.assertEqual(bell.actor_name, 'Người giữ việc')
-        self.assertEqual(popup.actor_id, self.owner.id)
-        self.assertEqual(popup.metadata.get('source_label'), 'Hạng mục nhỏ')
+        if bell_type is None:
+            self.assertEqual(bell.metadata.get('source_label'), 'Hạng mục nhỏ')
         self.assertEqual(log.user_id, self.owner.id)
         self.assertEqual(log.module, 'construction')
         expected = 'Việc nhiều ngày' if event_type == 'work_day_done' else 'Lắp đặt'

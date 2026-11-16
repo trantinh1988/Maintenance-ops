@@ -165,6 +165,16 @@
   word-break: break-word;
 }
 
+/* Chuỗi bước của dòng gộp (cùng phiếu trong ngày): Mới → Giao Hùng → 3 ảnh → Hoàn thành */
+.bell-item-steps {
+  font-size: 12px;
+  color: var(--app-text-65);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .bell-item-meta {
   font-size: 11px;
   color: var(--app-text-secondary);

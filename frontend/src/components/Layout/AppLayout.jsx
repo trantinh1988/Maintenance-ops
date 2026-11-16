@@ -61,7 +61,6 @@ import { filterMenuItems, hasPermission } from '../../utils/permissions'
 import { buildSidebarMenuItems } from '../../utils/navigationConfig'
 import useAutoLogout from '../../hooks/useAutoLogout'
 import useDocumentTitle from '../../hooks/useDocumentTitle'
-import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { resolvePageHeading } from '../../utils/pageTitle'
 import { useCompanyInfo, websiteLabel } from '../../utils/companyInfo'
 import ProfileModal from '../ProfileModal'
@@ -221,7 +220,6 @@ const AppLayout = () => {
   const welcomeDisplayName = user?.full_name || user?.username || 'User'
   useAutoLogout()
   useDocumentTitle()
-  useAdminActivityFeed(user)
   useEffect(() => {
     if (user?.id) resyncPush()
   }, [user?.id])

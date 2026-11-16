@@ -6,10 +6,12 @@ import {
 } from '../utils/incidentRepairQuery'
 import { setVisibleInterval } from '../utils/visibilityPoll'
 import { isWarehouseKeeperRole } from '../utils/permissions'
+import { countUnreadBellJobs } from '../utils/bellMessages'
 
 const FEED_POLL_MS = 15000
 const MATERIALS_POLL_MS = 60 * 1000
-const RECENT_LIMIT = 30
+// Chuông gom theo phiếu nên lấy đủ sự kiện để còn nhiều dòng (backend tối đa 50).
+const RECENT_LIMIT = 50
 const POLL_LIMIT = 20
 const MAX_ITEMS = 50
 const LEGACY_SESSION_KEYS = ['mo_bell_feed_last_id', 'mo_bell_feed_seen_id']
@@ -34,6 +36,28 @@ function writeSeen(userId, id) {
   } catch {
     // ignore
   }
+}
+
+// Ảnh hiện trường gộp ở backend: dòng mới (photo_count lớn hơn) thay dòng cũ đã bị xóa.
+const photoKey = (r) =>
+  r?.event_type === 'work_photo_uploaded'
+    ? `${r.actor_id}:${r.entity_type}:${r.entity_id}:${r.metadata?.work_date || ''}`
+    : null
+const photoCountOf = (r) => Number(r?.metadata?.photo_count) || 1
+
+export function mergeBellRows(prev, rows) {
+  const known = new Set(prev.map((r) => r.id))
+  const fresh = rows.filter((r) => !known.has(r.id))
+  const superseded = new Map()
+  fresh.forEach((r) => {
+    const key = photoKey(r)
+    if (key) superseded.set(key, Math.max(superseded.get(key) || 0, photoCountOf(r)))
+  })
+  const kept = prev.filter((r) => {
+    const key = photoKey(r)
+    return !key || !superseded.has(key) || photoCountOf(r) >= superseded.get(key)
+  })
+  return [...kept, ...fresh].slice(-MAX_ITEMS)
 }
 
 function maxId(rows, start = 0) {
@@ -158,10 +182,7 @@ export default function useBellNotifications(user) {
         cursorRef.current = rows.length < POLL_LIMIT && serverCursor > rowMax ? serverCursor : rowMax
         if (rows.length === 0) return
 
-        setEvents((prev) => {
-          const known = new Set(prev.map((r) => r.id))
-          return [...prev, ...rows.filter((r) => !known.has(r.id))].slice(-MAX_ITEMS)
-        })
+        setEvents((prev) => mergeBellRows(prev, rows))
         if (rows.some((r) => Number(r.id) > seenRef.current)) tryBeep(soundArmedRef)
       } catch (err) {
         const backoff = computeBackoffUntilMs(err)
@@ -220,10 +241,8 @@ export default function useBellNotifications(user) {
     }
   }, [userId, isWarehouse])
 
-  const unreadCount = useMemo(
-    () => events.filter((r) => Number(r.id) > seenId).length,
-    [events, seenId],
-  )
+  // Đếm theo dòng chuông (cùng phiếu + cùng ngày = một dòng), không theo từng sự kiện.
+  const unreadCount = useMemo(() => countUnreadBellJobs(events, seenId), [events, seenId])
 
   const markAllSeen = useCallback(() => {
     soundArmedRef.current = true

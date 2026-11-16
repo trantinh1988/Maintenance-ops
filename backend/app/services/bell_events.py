@@ -133,8 +133,9 @@ def record_bell_event(
     entity_id: Optional[int] = None,
     entity_label: str = '',
     metadata: Optional[dict[str, Any]] = None,
+    push: bool = True,
 ) -> None:
-    """Best-effort insert — never raises to callers."""
+    """Best-effort insert — never raises to callers. `push=False`: không gửi thông báo đẩy."""
     actor = _resolve_actor(actor=actor, instance=instance)
     if actor is None:
         return
@@ -156,6 +157,8 @@ def record_bell_event(
         logger.exception('[bell_events] record failed type=%s', event_type)
         return
 
+    if not push:
+        return
     # Thông báo đẩy tới điện thoại / máy tính (sau commit, luồng nền, không bao giờ raise).
     from app.services.web_push import queue_bell_event
 
