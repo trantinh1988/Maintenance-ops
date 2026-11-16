@@ -276,7 +276,16 @@ api.interceptors.request.use(
     }
     
     // Token mới nhất trong kho phiên (tab khác có thể vừa làm mới token), rồi tới axios defaults.
-    const stored = config.__authRetried ? null : readAuthState()?.token
+    let stored = config.__authRetried ? null : readAuthState()?.token
+    // Access sắp / đã hết hạn → làm mới trước khi gửi, để không loạt request nào nhận 401
+    // (trước đây trang Hôm nay gửi ~10 request cùng lúc, cả loạt 401 rồi mới làm mới).
+    if (stored && !isAuthEndpoint(config.url) && (refreshInFlight || shouldRefreshAhead(stored))) {
+      try {
+        stored = await refreshSession()
+      } catch {
+        // Lỗi mạng / phiên hết: gửi token cũ, interceptor response xử lý như trước.
+      }
+    }
     if (config.__authRetried) {
       // Lần gửi lại sau khi làm mới token: giữ token mới đã gắn.
     } else if (stored) {
@@ -305,6 +314,36 @@ const isAuthEndpoint = (url = '') => AUTH_ENDPOINTS.some((path) => url.includes(
 
 let refreshInFlight = null
 
+// ---- Làm mới trước khi hết hạn ----
+const REFRESH_AHEAD_SECONDS = 60
+const MIN_AHEAD_INTERVAL_MS = 30000
+// Lệch đồng hồ máy người dùng so với máy chủ (giây), đo từ `iat` của token vừa cấp.
+let clockSkew = 0
+let lastAheadAt = 0
+
+const jwtPayload = (token) => {
+  try {
+    const part = String(token).split('.')[1]
+    if (!part) return null
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')))
+  } catch {
+    return null
+  }
+}
+
+const shouldRefreshAhead = (token) => {
+  if (!readAuthState()?.refresh_token) return false
+  const exp = Number(jwtPayload(token)?.exp)
+  if (!exp) return false
+  const serverNow = Date.now() / 1000 - clockSkew
+  if (exp - serverNow > REFRESH_AHEAD_SECONDS) return false
+  // Chặn vòng lặp nếu đồng hồ lệch bất thường: tối đa một lần chủ động / 30 giây.
+  if (Date.now() - lastAheadAt < MIN_AHEAD_INTERVAL_MS) return false
+  lastAheadAt = Date.now()
+  return true
+}
+
 /**
  * Đổi refresh token lấy access mới (một request cho mọi lời gọi đang chờ).
  * Trả access mới; lỗi `sessionEnded = true` = phải đăng nhập lại; lỗi mạng thì giữ phiên.
@@ -321,6 +360,8 @@ export const refreshSession = () => {
       try {
         const response = await axios.post(`${api.defaults.baseURL}/auth/refresh/`, { refresh }, { timeout: 30000 })
         const data = response.data || {}
+        const iat = Number(jwtPayload(data.access)?.iat)
+        if (iat) clockSkew = Date.now() / 1000 - iat
         api.defaults.headers.common['Authorization'] = `Bearer ${data.access}`
         authBridge.onRefreshed?.(data)
         return data.access
