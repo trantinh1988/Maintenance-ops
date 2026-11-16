@@ -10,6 +10,31 @@ def get_current_user():
     return getattr(_thread_locals, 'user', None)
 
 
+# Nguyên nhân rút người khỏi lưới phân công (2026-11-16): FE gửi header X-Staffing-Reason (encodeURIComponent)
+# khi lưu lưới mà có người bị rút; queue_staffing_delta đọc để đưa vào tin Telegram «rút khỏi phân công».
+STAFFING_REASON_HEADER = 'HTTP_X_STAFFING_REASON'
+STAFFING_REASON_MAX = 300
+
+
+def get_staffing_reason():
+    return getattr(_thread_locals, 'staffing_reason', '') or ''
+
+
+def set_staffing_reason(text) -> None:
+    _thread_locals.staffing_reason = ' '.join(str(text or '').split())[:STAFFING_REASON_MAX]
+
+
+def _staffing_reason_from(request):
+    raw = request.META.get(STAFFING_REASON_HEADER) or ''
+    if not raw:
+        return ''
+    from urllib.parse import unquote
+    try:
+        return unquote(raw)
+    except Exception:
+        return ''
+
+
 def set_current_user(user) -> None:
     _thread_locals.user = user
 
@@ -42,6 +67,7 @@ class CurrentUserMiddleware:
         else:
             user = _user_from_bearer(request)
         set_current_user(user)
+        set_staffing_reason(_staffing_reason_from(request))
         try:
             from app.signals_activity_log import reset_request_activity_dedup
             reset_request_activity_dedup()
@@ -51,3 +77,4 @@ class CurrentUserMiddleware:
             return self.get_response(request)
         finally:
             set_current_user(None)
+            set_staffing_reason('')

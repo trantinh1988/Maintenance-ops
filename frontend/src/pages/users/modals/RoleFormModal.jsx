@@ -60,6 +60,15 @@ export const PERM_LABELS = {
   view: 'Xem', view_all: 'Xem tất cả', create: 'Tạo', edit: 'Sửa', delete: 'Xóa', edit_pay: 'Sửa hệ số lương',
 }
 
+// Nhãn riêng của một ô quyền theo module (Bảng công việc không xóa việc — «Xóa» = xóa ảnh hiện trường)
+const MODULE_PERM_LABELS = {
+  'tasks:delete': 'Xóa ảnh',
+}
+
+export function permLabel(module, action) {
+  return MODULE_PERM_LABELS[`${module}:${action}`] || PERM_LABELS[action] || action
+}
+
 export function resolveIcon(iconName) {
   const Icon = ICON_COMPONENTS[iconName] || AppstoreOutlined
   return <Icon />
@@ -262,7 +271,7 @@ const RoleFormModal = ({ open, editingRole, roles, onSave, onClose }) => {
         {(mod.permissions || []).map((perm) => (
           <Col key={`${mod.key}:${perm}`}>
             <Checkbox value={`${mod.key}:${perm}`} style={{ fontSize: 13 }}>
-              {PERM_LABELS[perm] || perm}
+              {permLabel(mod.key, perm)}
             </Checkbox>
           </Col>
         ))}

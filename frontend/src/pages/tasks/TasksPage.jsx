@@ -749,6 +749,7 @@ export default function TasksPage() {
         currentUserId={user?.id}
         canAct={canAct(active)}
         canManage={canManage}
+        canDeletePhotos={hasPermission(user, 'tasks', 'delete')}
         autoComplete={searchParams.get('complete') === '1'}
         onChanged={applyUpdatedTask}
       />

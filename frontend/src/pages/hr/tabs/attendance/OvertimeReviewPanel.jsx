@@ -132,6 +132,8 @@ function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, o
     ? (members.some((row) => row.flags?.includes('missing_start') && !row.ot_minutes) ? 'missing_start'
       : (members.some((row) => row.flags?.includes('missing_end') && !row.ot_minutes) ? 'missing_end' : ''))
     : ''
+  // Phiếu «OT ghi sau»: lập sự cố / sửa chữa sau khi đã làm ngoài giờ — giờ theo phiếu, không có ảnh
+  const retro = members.some((row) => row.flags?.includes('retro'))
   const timeWindow = isPlanned
     ? `Dự kiến ${head.planned_start ? clock(head.planned_start) : 'chưa rõ giờ'}${head.planned_end ? ` → ${clock(head.planned_end, head.work_date)}` : ''}`
     : `${clock(head.session_started_at)} → ${isOpen ? 'đang làm' : clock(head.session_ended_at, head.work_date)}`
@@ -277,9 +279,18 @@ function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, o
         />
       ) : null}
 
+      {retro && !missing && head.summary !== 'cancelled' && head.summary !== 'complete' ? (
+        <Alert
+          type="info"
+          showIcon
+          message="OT ghi sau — phiếu sự cố / sửa chữa lập sau khi đã làm, giờ lấy theo thời gian thực hiện trên phiếu, không có ảnh."
+          description="Xác minh giờ thực tế (hỏi người phụ trách, ảnh / ghi chú của việc). Đúng thì «Duyệt phiếu» — giờ vào Bảng OT; sai giờ thì «Ghi giờ cả phiếu» trước; không làm thì «Hủy phiếu»."
+        />
+      ) : null}
+
       {canReview ? (
         <footer className="ot-review__actions">
-          {missing ? (
+          {missing || (retro && undecided) ? (
             <Button type="primary" icon={<EditOutlined />} disabled={Boolean(busy)} onClick={() => actions.adjustTicket(ticket)}>
               Ghi giờ cả phiếu
             </Button>

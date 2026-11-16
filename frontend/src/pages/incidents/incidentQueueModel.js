@@ -38,10 +38,12 @@ export function toIncidentQueueItem(record, { canEdit, onAssign, onResolve }, no
   }
   if (!leader && group !== 'done') flags.push({ text: 'Chưa phân công', tone: 'danger' })
 
+  // Đã có người phụ trách (Chờ thực hiện / Đang làm) → «Xác nhận hoàn thành» (hộp xác nhận có «Hoàn thành lúc»);
+  // chưa có ai → vẫn phải Phân công trước
   const actions = []
   if (canEdit && group !== 'done') {
-    if (record.status === 'in_progress') {
-      actions.push({ key: 'resolve', label: 'Hoàn thành', onClick: () => onResolve(record) })
+    if (leader) {
+      actions.push({ key: 'resolve', label: 'Xác nhận hoàn thành', type: 'primary', onClick: () => onResolve(record) })
     } else {
       actions.push({ key: 'assign', label: 'Phân công', type: 'primary', onClick: () => onAssign(record) })
     }

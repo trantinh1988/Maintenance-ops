@@ -18,6 +18,8 @@ import { DateTimeField } from '../../../components/ui'
 import { useAuthStore } from '../../../store/authStore'
 import { isTechnicianRole } from '../../../utils/permissions'
 import api from '../../../utils/api'
+import { confirmStaffingRemoval } from '../../../components/staffingReason/askStaffingRemovalReason'
+import { nameLookup } from '../../../components/staffingReason/staffingRemovalModel'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import {
   enumerateTaskDates,
@@ -142,7 +144,16 @@ export default function IncidentTransferModal({
       const rowIds = unionUserIdsFromChecked(dailyStaffingChecked)
       payload.days = gridToDaysPayload(dateCols, rowIds, dailyStaffingChecked)
         .filter((d) => (d.user_ids || []).length > 0)
-      await onSubmit?.(payload)
+      // Người bị rút khỏi lưới (từ hôm nay) → hỏi nguyên nhân, gửi kèm tin Telegram
+      const reasonHeaders = incident?.id
+        ? await confirmStaffingRemoval({
+          loadBefore: async () => (await api.get(`/incidents/${incident.id}/daily-staffing/`))?.data?.days,
+          afterDays: payload.days,
+          nameOf: nameLookup(users, leaderUsers),
+        })
+        : {}
+      if (reasonHeaders === null) return
+      await onSubmit?.(payload, { headers: reasonHeaders })
     } catch (error) {
       if (!error?.errorFields) {
         message.error(getApiErrorMessage(error, 'Lỗi khi phân công'))

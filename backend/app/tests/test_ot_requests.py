@@ -58,6 +58,85 @@ class OvertimeRequestTests(TestCase):
         self.assertIsNone(ot_requests.urgent_ticket('construction', self.work, self.lead))
         self.assertFalse(OvertimeSession.objects.exists())
 
+    def _urgent_with_window(self, start, end):
+        """Giả lập phiếu có khung giờ thực hiện (Sự cố execution_start / execution_end) trên hạng mục test."""
+        from unittest.mock import patch
+        self.work.urgent_s, self.work.urgent_e = start, end
+        with patch.dict(ot_requests.URGENT_WINDOW_FIELDS, {'construction': ('urgent_s', 'urgent_e')}):
+            return ot_requests.urgent_ticket('construction', self.work, self.lead)
+
+    def test_urgent_created_early_but_scheduled_in_business_hours_creates_nothing(self):
+        """2026-11-16: sự cố tạo 06:42, hẹn 08:00–11:30 (trong giờ HC) → không có phiếu OT 06:42."""
+        self.now = _at(6, 42)
+        self.assertIsNone(self._urgent_with_window(_at(8), _at(11, 30)))
+        self.assertFalse(OvertimeSession.objects.exists())
+
+    def test_urgent_ticket_uses_work_window_not_save_time(self):
+        self.now = _at(6, 42)
+        ticket = self._urgent_with_window(_at(16), _at(19))
+        self.assertEqual(ticket.planned_start, _at(16))
+        self.assertEqual(ticket.planned_end, _at(19))
+
+    def test_urgent_ticket_cancelled_when_window_moves_into_business_hours(self):
+        self.now = _at(6, 42)
+        ticket = self._urgent_with_window(_at(16), _at(19))
+        self.assertIsNone(self._urgent_with_window(_at(8), _at(11, 30)))
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, OvertimeSession.STATUS_CANCELLED)
+
+    def test_urgent_ticket_follows_new_window(self):
+        self.now = _at(6, 42)
+        ticket = self._urgent_with_window(_at(16), _at(19))
+        self.assertIsNone(self._urgent_with_window(_at(17), _at(20)))
+        ticket.refresh_from_db()
+        self.assertEqual((ticket.planned_start, ticket.planned_end), (_at(17), _at(20)))
+
+    # ---------------------------------------------------------------- B1 ghi sau
+
+    def _retro(self, start, end):
+        from unittest.mock import patch
+        self.work.urgent_s, self.work.urgent_e = start, end
+        with patch.dict(ot_requests.URGENT_WINDOW_FIELDS, {'construction': ('urgent_s', 'urgent_e')}):
+            return ot_requests.retro_ticket('construction', self.work, self.lead)
+
+    def test_retro_ticket_for_work_done_after_hours(self):
+        """2026-11-16: xử lý xong 18:00–20:00 rồi mới lập phiếu lúc 21:00 → phiếu «OT ghi sau», chờ người duyệt."""
+        self.now = _at(21)
+        ticket = self._retro(_at(18), _at(20))
+        self.assertIsNotNone(ticket)
+        self.assertEqual(ticket.status, OvertimeSession.STATUS_CLOSED)
+        self.assertEqual(ticket.approval, OvertimeSession.APPROVAL_POST)
+        self.assertEqual((ticket.started_at, ticket.ended_at), (_at(18), _at(20)))
+        members = list(ticket.members.all())
+        self.assertTrue(members)
+        for member in members:
+            self.assertIn(ot.FLAG_RETRO, member.flags)
+            self.assertGreater(member.ot_minutes, 0)
+            self.assertEqual(member.review_status, 'pending', 'Không có ảnh → không tự hoàn tất')
+        self.assertIsNone(self._retro(_at(18), _at(20)), 'Không tạo trùng')
+        self.assertEqual(OvertimeSession.objects.count(), 1)
+
+        ot.approve_ticket(self._manager(), ticket.id, approve=True, now=_at(21, 30))
+        for member in ticket.members.all():
+            self.assertEqual(member.review_status, 'approved', 'Duyệt phiếu ghi sau = duyệt giờ từng người')
+
+    def test_retro_ticket_skips_business_hours_and_old_work(self):
+        self.now = _at(21)
+        self.assertIsNone(self._retro(_at(8), _at(11, 30)))
+        self.assertIsNone(self._retro(_at(18) - timedelta(days=5), _at(20) - timedelta(days=5)))
+        self.assertIsNone(self._retro(_at(18), _at(22)), 'Khung chưa qua hết → không ghi sau')
+        self.assertFalse(OvertimeSession.objects.exists())
+
+    def test_retro_ticket_follows_edits_until_reviewed(self):
+        self.now = _at(21)
+        ticket = self._retro(_at(18), _at(20))
+        self.assertIsNone(self._retro(_at(18), _at(20, 30)))
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.ended_at, _at(20, 30))
+        self.assertIsNone(self._retro(_at(9), _at(11)))
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, OvertimeSession.STATUS_CANCELLED)
+
     def test_notify_ticket_sends_start_button_to_lead(self):
         self.now = _at(21)
         ticket = ot_requests.urgent_ticket('construction', self.work, self.lead)

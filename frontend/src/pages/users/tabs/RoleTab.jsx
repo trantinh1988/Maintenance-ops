@@ -12,7 +12,7 @@ import { TONE } from '../../../theme'
 import { isEmployeeTabRole } from '../../../utils/rolePermissions'
 import { SCOPED_ROLES } from '../../../utils/permissions'
 import { PERMISSION_MATRIX_TREE } from '../../../utils/moduleConfig'
-import { PERM_LABELS, resolveIcon } from '../modals/RoleFormModal'
+import { permLabel, resolveIcon } from '../modals/RoleFormModal'
 import {
   filterRoles,
   isSystemRole,
@@ -140,7 +140,7 @@ function PermissionOverview({ role }) {
                           key={action}
                           className={`role-perm-pill${mod.granted.includes(action) ? ' is-on' : ''}`}
                         >
-                          {PERM_LABELS[action] || action}
+                          {permLabel(mod.key, action)}
                         </span>
                       ))}
                     </span>

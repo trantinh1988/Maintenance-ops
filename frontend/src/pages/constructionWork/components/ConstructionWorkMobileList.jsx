@@ -62,6 +62,17 @@ const AdvanceStatusButton = ({ work, onComplete, compact = false }) => {
   const meta = getConstructionStatusAdvanceMeta(work?.status)
   if (!meta) return null
   const icon = work.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />
+  if (meta.opensDialog) {
+    return compact ? (
+      <Tooltip title={meta.tooltip}>
+        <Button type="text" size="small" icon={icon} style={{ color: meta.color }} onClick={() => onComplete?.(work)} />
+      </Tooltip>
+    ) : (
+      <Button type="text" size="small" icon={icon} style={{ color: meta.color, fontWeight: 600 }} onClick={() => onComplete?.(work)}>
+        {meta.okText}
+      </Button>
+    )
+  }
   return (
     <Popconfirm
       title={meta.title}

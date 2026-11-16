@@ -46,7 +46,7 @@ const RepairsMobileList = ({
                     style={{ color: TONE.success.color }}
                     onClick={() => onComplete?.(record)}
                   >
-                    Hoàn thành
+                    Xác nhận hoàn thành
                   </Button>
                 )}
                 {canDelete && (

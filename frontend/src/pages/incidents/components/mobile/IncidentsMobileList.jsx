@@ -46,7 +46,7 @@ const IncidentsMobileList = ({
             onClick={() => onView?.(record)}
             actions={
               <>
-                {canEdit && status === 'in_progress' && (
+                {canEdit && (status === 'in_progress' || (Boolean(record.leader || record.leader_name) && !closed)) && (
                   <Button
                     type="text"
                     size="small"
@@ -54,7 +54,7 @@ const IncidentsMobileList = ({
                     style={{ color: TONE.success.color }}
                     onClick={(e) => { e.stopPropagation(); onQuickResolve?.(record) }}
                   >
-                    Hoàn thành
+                    Xác nhận hoàn thành
                   </Button>
                 )}
                 {canEdit && (

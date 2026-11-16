@@ -219,18 +219,18 @@ const ConstructionWorkList = ({
         },
       },
       {
-        title: 'Thao tác',
+        // Cùng kiểu cột thao tác của Sự cố / Sửa chữa / Điều phối bảo trì: bước kế tiếp · Sửa · Xóa
+        title: '',
         key: 'actions',
-        width: 140,
+        width: 100,
         fixed: 'right',
-        align: 'right',
+        align: 'center',
         render: (_, record) => {
           const advanceMeta = getConstructionStatusAdvanceMeta(record.status)
           const canAdvance = canAdvanceConstructionStatus(record, { canEdit })
           const canMutate = canMutateConstructionWork(record, { canEdit, canDelete, isProjectManager: isPm })
           return (
             <RowActions
-              max={4}
               actions={[
                 {
                   key: 'advance',
@@ -238,17 +238,11 @@ const ConstructionWorkList = ({
                   icon: record.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />,
                   tone: record.status === 'pending' ? 'info' : 'success',
                   hidden: !(canAdvance && advanceMeta),
-                  confirm: advanceMeta?.title,
-                  description: advanceMeta?.description,
+                  // «Xác nhận hoàn thành» mở hộp xác nhận riêng; «Bắt đầu» vẫn hỏi nhanh
+                  confirm: advanceMeta?.opensDialog ? undefined : advanceMeta?.title,
+                  description: advanceMeta?.opensDialog ? undefined : advanceMeta?.description,
                   okText: advanceMeta?.okText,
                   onClick: () => onComplete?.(record),
-                },
-                {
-                  key: 'warranty',
-                  label: 'Chuyển bảo hành',
-                  icon: <SafetyCertificateOutlined />,
-                  hidden: !(canMutate && record.status === 'completed' && !record.converted_to_warranty),
-                  onClick: () => onConvertToWarranty?.(record),
                 },
                 { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canMutate, onClick: () => onEdit(record) },
                 {
@@ -259,6 +253,13 @@ const ConstructionWorkList = ({
                   hidden: !canDelete,
                   confirm: 'Xóa công việc thi công này?',
                   onClick: () => onDelete(record.id),
+                },
+                {
+                  key: 'warranty',
+                  label: 'Chuyển bảo hành',
+                  icon: <SafetyCertificateOutlined />,
+                  hidden: !(canMutate && record.status === 'completed' && !record.converted_to_warranty),
+                  onClick: () => onConvertToWarranty?.(record),
                 },
               ]}
             />

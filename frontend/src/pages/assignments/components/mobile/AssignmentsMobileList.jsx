@@ -3,7 +3,6 @@ import {
   CheckOutlined,
   DeleteOutlined,
   EditOutlined,
-  EyeOutlined,
   HomeOutlined,
   TeamOutlined,
   ToolOutlined,
@@ -55,9 +54,6 @@ const AssignmentsMobileList = ({
             onClick={() => onView?.(record)}
             actions={
               <>
-                <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView?.(record)}>
-                  Chi tiết
-                </Button>
                 {canComplete && (
                   <Button
                     type="text"
@@ -66,7 +62,7 @@ const AssignmentsMobileList = ({
                     style={{ color: 'var(--app-success)' }}
                     onClick={() => onComplete?.(record)}
                   >
-                    Xong
+                    Xác nhận hoàn thành
                   </Button>
                 )}
                 {canEdit && (

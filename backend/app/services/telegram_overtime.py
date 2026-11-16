@@ -1431,6 +1431,36 @@ def _auto_closed_notice(token, session, *, missing_start=False):
     _notify_people(token, _reviewer_chats(), text, session, f'báo quản lý thiếu ảnh xong phiếu #{session.id}')
 
 
+def notify_retro_ticket(session):
+    """Phiếu «OT ghi sau» (lập phiếu sau khi đã làm ngoài giờ): báo người duyệt xác minh + duyệt, báo người phụ trách."""
+    if not enabled():
+        return 0
+    token = _bot()
+    if not token:
+        return 0
+    from app.services.ot_calc import hours_text
+
+    members = list(session.members.select_related('user'))
+    people = ', '.join(f'{_name(m.user)} ({hours_text(m.ot_minutes)})' for m in members)
+    text = (
+        f'🕘 OT ghi sau — {ot.source_label(session)} · {session.work_date:%d/%m}\n'
+        f'Phiếu lập sau khi đã làm, giờ theo thời gian thực hiện trên phiếu: '
+        f'{_hm(session.started_at)} → {_hm(session.ended_at)}\n'
+        f'👥 {people}\n'
+        f'Không có ảnh Bắt đầu / Xong việc — xác minh giờ thực tế rồi duyệt ở Duyệt OT '
+        f'(sai giờ thì «Ghi giờ cả phiếu»).'
+    )
+    member_ids = {m.user_id for m in members} | {session.lead_id}
+    reviewers = [r for r in _reviewer_chats() if not (ot.task_subject_ids(r) & member_ids)]
+    sent = _notify_people(token, reviewers, text, session, f'báo OT ghi sau phiếu #{session.id}')
+    target, chat_id = _chat_of(session.lead)
+    if chat_id:
+        sent += _notify_people(token, [target], text.replace(
+            'xác minh giờ thực tế rồi duyệt ở Duyệt OT (sai giờ thì «Ghi giờ cả phiếu»).',
+            'đã chuyển người duyệt OT xác minh.'), session, f'báo phụ trách OT ghi sau phiếu #{session.id}')
+    return sent
+
+
 def notify_cancelled(session_id, actor=None):
     """Phiếu đã bắt đầu / đã làm bị người duyệt hủy → báo người phụ trách và thành viên (giờ không tính)."""
     if not enabled():

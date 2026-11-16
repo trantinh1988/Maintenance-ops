@@ -52,7 +52,8 @@ MODULE_ACTIONS = {
     'assignments_incidents': ['view', 'create', 'edit', 'delete'],
     'assignments_construction': ['view', 'create', 'edit', 'delete'],
     # view_all = thấy việc của mọi người (không tích: chỉ việc mình phụ trách / thực hiện)
-    'tasks': ['view', 'view_all', 'edit'],
+    # delete = xóa ảnh hiện trường (2026-11-16; mặc định chỉ admin — người tải lên không tự xóa)
+    'tasks': ['view', 'view_all', 'edit', 'delete'],
     # Trợ lý tra cứu (nút trên header): chỉ có Xem — trợ lý không bao giờ ghi dữ liệu
     'data_assistant': ['view'],
     # Thông báo đẩy (chuông → điện thoại / máy tính): Xem = được bật và nhận trên thiết bị của mình
@@ -109,7 +110,7 @@ def project_manager_permissions():
         'edit': True,
         'delete': False,
     }
-    perms['tasks'] = {'view': True, 'view_all': False, 'edit': True}
+    perms['tasks'] = {'view': True, 'view_all': False, 'edit': True, 'delete': False}
     perms['web_push'] = {'view': True}
     for module in ('resources_operation', 'resources_technical', 'resources_system', 'resources_system_config'):
         perms[module] = {
@@ -189,7 +190,7 @@ def hr_permissions():
     perms['ot_settings'] = {'view': True, 'edit': False, 'edit_pay': True}
     perms['ot_review'] = {'view': True, 'edit': True}
     perms['ot_board'] = {'view': True, 'edit': True}
-    perms['tasks'] = {'view': True, 'view_all': True, 'edit': False}
+    perms['tasks'] = {'view': True, 'view_all': True, 'edit': False, 'delete': False}
     perms['web_push'] = {'view': True}
     perms['hr_kpi'] = {
         'view': True,
@@ -204,6 +205,7 @@ def manager_permissions():
     """Quản lý: như admin, trừ hệ số lương OT (Nhân sự / Kế toán sửa)."""
     perms = full_permissions()
     perms['ot_settings'] = {'view': True, 'edit': True, 'edit_pay': False}
+    perms['tasks']['delete'] = False  # xóa ảnh hiện trường: chỉ admin, vai trò khác cấp trên ma trận
     return perms
 
 
@@ -222,6 +224,7 @@ ROLE_DEFAULT_PERMISSIONS = {
 # Vai trò lưu trước khi có quyền tasks.view_all: mặc định thấy việc của mọi người khi đã có tasks.view.
 # Vai trò tùy chỉnh mặc định chỉ thấy việc của mình (nhân viên hiện trường, Đội ngoài).
 TASKS_VIEW_ALL_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr', 'office', 'sale'})
+TASKS_PHOTO_DELETE_DEFAULT_ROLES = frozenset({'admin'})
 # Giống Telegram (migration 0171): admin, manager.
 SYSTEM_SETTINGS_DEFAULT_ROLES = frozenset({'admin', 'manager'})
 # Trợ lý tra cứu (2026-10-29): admin, manager; vai trò khác bật trên tab Vai trò.
@@ -241,6 +244,9 @@ def apply_permission_defaults(role_code, perms):
     tasks = perms.get('tasks') if isinstance(perms, dict) else None
     if isinstance(tasks, dict) and 'view_all' not in tasks:
         tasks['view_all'] = bool(tasks.get('view')) and role_code in TASKS_VIEW_ALL_DEFAULT_ROLES
+    # Xóa ảnh hiện trường (2026-11-16): trước đây người tải lên tự xóa trong ngày → nay chỉ admin mặc định.
+    if isinstance(tasks, dict) and 'delete' not in tasks:
+        tasks['delete'] = role_code in TASKS_PHOTO_DELETE_DEFAULT_ROLES
     # Trang Hệ thống → Cài đặt (2026-10-27): ma trận lưu trước đó chưa có ô này.
     if isinstance(perms, dict) and perms and 'system_settings' not in perms:
         allowed = role_code in SYSTEM_SETTINGS_DEFAULT_ROLES

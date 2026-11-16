@@ -53,7 +53,7 @@ export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onRetu
     if (record.status === 'received') {
       actions.push({ key: 'start', label: 'Bắt đầu sửa', type: 'primary', onClick: () => onStart(record) })
     } else if (record.status === 'in_progress') {
-      actions.push({ key: 'complete', label: 'Hoàn thành', onClick: () => onComplete(record) })
+      actions.push({ key: 'complete', label: 'Xác nhận hoàn thành', onClick: () => onComplete(record) })
     } else if (isNotReturned(record)) {
       actions.push({ key: 'returned', label: 'Đã trả khách', confirm: 'Xác nhận đã trả thiết bị cho khách?', onClick: () => onReturned(record) })
     }

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { confirmStaffingRemoval } from '../../../components/staffingReason/askStaffingRemovalReason'
+import { nameLookup } from '../../../components/staffingReason/staffingRemovalModel'
 import {
   Button,
   Checkbox,
@@ -364,7 +366,14 @@ export default function IncidentFormDrawer({
       payload.days = gridToDaysPayload(dateCols, rowIds, dailyStaffingChecked)
         .filter((d) => (d.user_ids || []).length > 0)
 
-      const result = await saveAssign(currentIncident.id, payload)
+      // Người bị rút khỏi lưới (từ hôm nay) → hỏi nguyên nhân, gửi kèm tin Telegram
+      const reasonHeaders = await confirmStaffingRemoval({
+        loadBefore: async () => (await api.get(`/incidents/${currentIncident.id}/daily-staffing/`))?.data?.days,
+        afterDays: payload.days,
+        nameOf: nameLookup(users, leaderUsers),
+      })
+      if (reasonHeaders === null) return
+      const result = await saveAssign(currentIncident.id, payload, { headers: reasonHeaders })
       const updated = result?.incident || result
       setCurrentIncident(updated)
       onSaved?.(updated)
@@ -752,7 +761,7 @@ export default function IncidentFormDrawer({
                         name="execution_mode"
                         label="Chế độ thực hiện"
                         initialValue="urgent"
-                        extra="Xử lý ngay lúc ngoài giờ hành chính: tự tạo phiếu OT (duyệt sau) và báo người phụ trách qua Telegram."
+                        extra="Xử lý ngay: nếu thời gian thực hiện có phần ngoài giờ hành chính, tự tạo phiếu OT (duyệt sau) theo đúng giờ đó và báo người phụ trách qua Telegram. Nằm gọn trong giờ hành chính = không có OT."
                       >
                         <Radio.Group optionType="button" options={EXECUTION_MODE_OPTIONS} />
                       </Form.Item>

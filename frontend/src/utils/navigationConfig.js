@@ -70,7 +70,8 @@ export const NAVIGATION_TREE = [
         iconName: 'CheckSquareOutlined',
         module: 'tasks',
         // view_all = thấy việc của mọi người; không tích thì chỉ thấy việc của mình
-        actions: ['view', 'view_all', 'edit'],
+        // delete = xóa ảnh hiện trường (mặc định chỉ admin)
+        actions: ['view', 'view_all', 'edit', 'delete'],
         routes: ['/tasks'],
       },
       {

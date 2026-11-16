@@ -76,7 +76,7 @@ const TaskPopover = ({ record, canEdit, canDelete, onView, onEdit, onComplete, o
         <Button size="small" icon={<EyeOutlined />} onClick={run(onView)}>Xem</Button>
         {canEdit && <Button size="small" icon={<EditOutlined />} onClick={run(onEdit)}>Sửa</Button>}
         {canEdit && isTaskActive(record.status) && (
-          <Button size="small" type="primary" icon={<CheckOutlined />} onClick={run(onComplete)}>Hoàn thành</Button>
+          <Button size="small" type="primary" icon={<CheckOutlined />} onClick={run(onComplete)}>Xác nhận hoàn thành</Button>
         )}
         {canDelete && (
           <Popconfirm
@@ -191,12 +191,12 @@ const SiteDetail = ({
                 description={activeRecords.length > 1
                   ? `Đánh dấu hoàn thành ${activeRecords.length} hệ đang bảo trì của công trình này?`
                   : 'Đánh dấu công việc bảo trì này là hoàn thành?'}
-                okText="Hoàn thành"
+                okText="Xác nhận hoàn thành"
                 cancelText="Hủy"
                 onConfirm={() => onComplete?.(activeRecords)}
               >
                 <Button type="primary" icon={<CheckOutlined />}>
-                  {activeRecords.length > 1 ? `Hoàn thành ${activeRecords.length} hệ` : 'Hoàn thành'}
+                  {activeRecords.length > 1 ? `Xác nhận hoàn thành ${activeRecords.length} hệ` : 'Xác nhận hoàn thành'}
                 </Button>
               </Popconfirm>
             )}
@@ -275,12 +275,12 @@ const SiteDetail = ({
               description={activeRecords.length > 1
                 ? `Đánh dấu hoàn thành ${activeRecords.length} hệ đang bảo trì của công trình này?`
                 : 'Đánh dấu công việc bảo trì này là hoàn thành?'}
-              okText="Hoàn thành"
+              okText="Xác nhận hoàn thành"
               cancelText="Hủy"
               onConfirm={() => onComplete?.(activeRecords)}
             >
               <Button type="primary" icon={<CheckOutlined />}>
-                {activeRecords.length > 1 ? `Hoàn thành ${activeRecords.length} hệ` : 'Hoàn thành'}
+                {activeRecords.length > 1 ? `Xác nhận hoàn thành ${activeRecords.length} hệ` : 'Xác nhận hoàn thành'}
               </Button>
             </Popconfirm>
           )}

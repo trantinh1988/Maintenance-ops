@@ -688,7 +688,7 @@ const IncidentsPage = () => {
     }
   }
 
-  const handleTransfer = async (payload) => {
+  const handleTransfer = async (payload, config) => {
     const incidentId = selectedIncident?.id
     if (!incidentId) {
       message.error('Không tìm thấy sự cố để phân công')
@@ -697,7 +697,7 @@ const IncidentsPage = () => {
     const toUser = users.find((u) => u.id === payload.leader_id)
     const fallbackName = toUser?.full_name || toUser?.username || `User #${payload.leader_id}`
     try {
-      const res = await api.post(`/incidents/${incidentId}/assign-work/`, payload)
+      const res = await api.post(`/incidents/${incidentId}/assign-work/`, payload, config)
       const toUserName = res?.data?.leader_name || fallbackName
       const updated = res?.data?.incident
       setTransferOpen(false)
@@ -829,8 +829,9 @@ const IncidentsPage = () => {
       message.error('Không tìm thấy sự cố')
       return
     }
-    if (incident.status !== 'in_progress') {
-      message.warning('Chỉ xác nhận được sự cố đang xử lý')
+    const hasLead = Boolean(incident.leader || incident.leader_id || incident.leader_name)
+    if (!(incident.status === 'in_progress' || (hasLead && !['resolved', 'closed'].includes(incident.status)))) {
+      message.warning('Chỉ xác nhận được sự cố đã có người phụ trách và chưa hoàn thành')
       return
     }
     openComplete({
@@ -867,8 +868,8 @@ const IncidentsPage = () => {
   }
 
   // Bước 2 (Phân công): giao người phụ trách + nhân viên + lịch theo ngày
-  const saveIncidentAssign = async (incidentId, payload) => {
-    const response = await api.post(`/incidents/${incidentId}/assign-work/`, payload)
+  const saveIncidentAssign = async (incidentId, payload, config) => {
+    const response = await api.post(`/incidents/${incidentId}/assign-work/`, payload, config)
     return response.data?.incident || response.data
   }
 
@@ -1125,7 +1126,8 @@ const IncidentsPage = () => {
               label: 'Xác nhận hoàn thành',
               icon: <CheckOutlined />,
               tone: 'success',
-              hidden: !(canEdit && record.status === 'in_progress'),
+              hidden: !(canEdit && (record.status === 'in_progress'
+                || (Boolean(record.leader || record.leader_name) && !['resolved', 'closed'].includes(record.status)))),
               onClick: () => handleQuickResolve(record),
             },
             { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },

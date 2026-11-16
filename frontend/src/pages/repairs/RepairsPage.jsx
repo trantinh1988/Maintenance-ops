@@ -501,17 +501,17 @@ const RepairsPage = () => {
     })
   }
 
-  const saveIntake = async (id, payload) => {
+  const saveIntake = async (id, payload, config) => {
     if (id) {
-      const res = await api.patch(`/repairs/${id}/`, payload)
+      const res = await api.patch(`/repairs/${id}/`, payload, config)
       return res.data
     }
     const res = await api.post('/repairs/', payload)
     return res.data
   }
 
-  const saveExecution = async (id, formData) => {
-    const res = await api.patch(`/repairs/${id}/`, formData)
+  const saveExecution = async (id, formData, config) => {
+    const res = await api.patch(`/repairs/${id}/`, formData, config)
     return res.data
   }
 
@@ -698,7 +698,7 @@ const RepairsPage = () => {
           actions={[
             {
               key: 'complete',
-              label: 'Hoàn thành',
+              label: 'Xác nhận hoàn thành',
               icon: <CheckOutlined />,
               tone: 'success',
               hidden: !(canEdit && record.status === 'in_progress'),

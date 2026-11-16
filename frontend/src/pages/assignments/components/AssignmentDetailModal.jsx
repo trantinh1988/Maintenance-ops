@@ -118,7 +118,7 @@ const AssignmentDetailModal = ({
       </Button>
       {canEdit && onComplete && isActive && (
         // Hộp «Xác nhận hoàn thành» (giờ thực tế) do trang mở — components/workCompletion
-        <Button type="primary" icon={<CheckOutlined />} onClick={() => onComplete(record)}>Hoàn thành</Button>
+        <Button type="primary" icon={<CheckOutlined />} onClick={() => onComplete(record)}>Xác nhận hoàn thành</Button>
       )}
     </FormDrawerFooter>
   )

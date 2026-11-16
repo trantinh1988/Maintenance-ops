@@ -163,15 +163,15 @@ const ConstructionWorkViewModal = ({
             <Button
               type="primary"
               icon={work.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />}
-              onClick={() =>
-                Modal.confirm({
+              onClick={() => (advanceMeta.opensDialog
+                ? onAdvance?.(work)
+                : Modal.confirm({
                   title: advanceMeta.title,
                   content: advanceMeta.description,
                   okText: advanceMeta.okText,
                   cancelText: 'Hủy',
                   onOk: () => onAdvance?.(work),
-                })
-              }
+                }))}
             >
               {advanceMeta.okText === 'Đang làm' ? 'Bắt đầu thực hiện' : 'Xác nhận hoàn thành'}
             </Button>

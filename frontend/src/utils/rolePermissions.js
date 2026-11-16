@@ -94,7 +94,12 @@ export const SYSTEM_ROLE_DEFAULTS = [
     name: 'Quản lý',
     description: 'Quyền quản lý và phân công công việc',
     color: 'orange',
-    permissions: fullPermissions(),
+    // Xóa ảnh hiện trường (tasks.delete) mặc định chỉ admin
+    permissions: (() => {
+      const perms = fullPermissions()
+      if (perms.tasks) perms.tasks.delete = false
+      return perms
+    })(),
   },
   {
     code: 'technician',

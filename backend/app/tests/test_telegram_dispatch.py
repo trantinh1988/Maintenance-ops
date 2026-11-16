@@ -228,6 +228,29 @@ class TelegramDispatchTests(TestCase):
         send_text.assert_not_called()
 
     @patch('app.services.telegram_service.send_text')
+    def test_removal_message_carries_reason(self, send_text):
+        """2026-11-16: người quản lý ghi nguyên nhân khi rút người → tin «rút khỏi phân công» kèm nguyên nhân."""
+        before = {self.worker.id: {self.day.isoformat(): 'full'}}
+        ConstructionWorkDailyStaffing.objects.filter(construction_work=self.work, user=self.worker).delete()
+        notify_staffing_delta('construction', self.work.id, before, self.leader.id, reason='Nghỉ ốm <đột xuất>')
+        text = next(call.args[2] for call in send_text.call_args_list if call.args[1] == self.worker.telegram_chat_id)
+        self.assertIn('Bạn đã được rút khỏi phân công', text)
+        self.assertIn('📝 Nguyên nhân: Nghỉ ốm &lt;đột xuất&gt;', text)
+
+    @patch('app.services.telegram_service.send_text')
+    def test_queue_staffing_delta_reads_request_reason(self, send_text):
+        from app.middleware.current_user import set_staffing_reason
+        from app.services.telegram_service import queue_staffing_delta
+        before = {self.worker.id: {self.day.isoformat(): 'full'}}
+        ConstructionWorkDailyStaffing.objects.filter(construction_work=self.work, user=self.worker).delete()
+        set_staffing_reason('Điều sang việc khác')
+        self.addCleanup(set_staffing_reason, '')
+        with self.captureOnCommitCallbacks(execute=True):
+            queue_staffing_delta('construction', self.work.id, before, self.leader.id)
+        text = next(call.args[2] for call in send_text.call_args_list if call.args[1] == self.worker.telegram_chat_id)
+        self.assertIn('Nguyên nhân: Điều sang việc khác', text)
+
+    @patch('app.services.telegram_service.send_text')
     def test_admin_leader_reaches_linked_profile(self, send_text):
         suffix = uuid4().hex[:8]
         same = User.objects.create_user(

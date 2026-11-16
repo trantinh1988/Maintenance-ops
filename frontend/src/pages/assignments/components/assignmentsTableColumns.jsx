@@ -2,7 +2,7 @@ import React from 'react'
 import { Select, Tag, Tooltip } from 'antd'
 import { RowActions, StatusTag } from '../../../components/ui'
 import { MAINTENANCE_STEPS, maintenanceListRow } from '../maintenanceQueueModel'
-import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined, TeamOutlined } from '@ant-design/icons'
+import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons'
 import PeopleCell from '../../../components/people/PeopleCell'
 import dayjs from 'dayjs'
 
@@ -288,40 +288,45 @@ export const buildAssignmentsColumns = ({
       },
     },
     {
-      title: 'Thao tác',
+      // Cùng kiểu cột thao tác của Sự cố / Sửa chữa / Hạng mục nhỏ: ✓ Xác nhận hoàn thành · Sửa · Xóa
+      // (bấm dòng = Xem chi tiết; xếp người = Sửa)
+      title: '',
       key: 'action',
-      width: 96,
+      width: 100,
       fixed: 'right',
-      align: 'right',
+      align: 'center',
       render: (_, record) => {
         const info = rowInfo(record)
-        const complete = {
-          key: 'complete',
-          label: 'Hoàn thành',
-          icon: <CheckOutlined />,
-          tone: 'success',
-          hidden: !canEdit || !info.canComplete,
-          onClick: () => handleComplete?.(record),
-        }
-        const staff = { key: 'staff', label: 'Xếp người', icon: <TeamOutlined />, tone: 'warning', hidden: !canEdit, onClick: () => handleEdit(record) }
-        const view = { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => handleView(record) }
-        const edit = { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) }
-        const del = {
-          key: 'delete',
-          label: 'Xóa',
-          icon: <DeleteOutlined />,
-          danger: true,
-          hidden: !canDelete,
-          confirm: 'Xóa phân công này?',
-          onClick: () => handleDelete(record.id),
-        }
-        // Nút chính theo bước, còn lại trong "⋯"
-        const actions = info.primary === 'complete' && canEdit
-          ? [complete, view, edit, del]
-          : info.primary === 'staff' && canEdit
-            ? [staff, view, complete, del]
-            : [view, edit, complete, del]
-        return <RowActions max={2} actions={actions} />
+        return (
+          <RowActions
+            actions={[
+              {
+                key: 'complete',
+                label: 'Xác nhận hoàn thành',
+                icon: <CheckOutlined />,
+                tone: 'success',
+                hidden: !canEdit || !info.canComplete,
+                onClick: () => handleComplete?.(record),
+              },
+              {
+                key: 'edit',
+                label: info.primary === 'staff' ? 'Sửa · xếp người' : 'Sửa',
+                icon: <EditOutlined />,
+                hidden: !canEdit,
+                onClick: () => handleEdit(record),
+              },
+              {
+                key: 'delete',
+                label: 'Xóa',
+                icon: <DeleteOutlined />,
+                danger: true,
+                hidden: !canDelete,
+                confirm: 'Xóa phân công này?',
+                onClick: () => handleDelete(record.id),
+              },
+            ]}
+          />
+        )
       },
     },
   ]

@@ -104,7 +104,7 @@ def _names(user_ids):
     }
 
 
-def record_staffing(kind, source_id, before, after, actor_id=None):
+def record_staffing(kind, source_id, before, after, actor_id=None, reason=''):
     """Thêm / rút người trên lưới phân công (gọi sau commit, từ queue_staffing_delta)."""
     before = before or {}
     after = after or {}
@@ -119,6 +119,8 @@ def record_staffing(kind, source_id, before, after, actor_id=None):
         changes.append(['Thêm vào lưới', '', ', '.join(names.get(uid, f'#{uid}') for uid in added)])
     if removed:
         changes.append(['Rút khỏi lưới', '', ', '.join(names.get(uid, f'#{uid}') for uid in removed)])
+    if reason and (removed or shifted):
+        changes.append(['Nguyên nhân', '', reason])
     if shifted:
         changes.append(['Đổi ngày / ca', '', ', '.join(names.get(uid, f'#{uid}') for uid in shifted)])
     from app.models import User

@@ -117,6 +117,11 @@ def user_oversees_tasks(user):
     )
 
 
+def user_can_delete_photos(user):
+    """Xóa ảnh hiện trường: ô «Xóa ảnh» (tasks.delete) trên ma trận vai trò."""
+    return user_has_module_action(user, 'tasks', 'delete')
+
+
 def user_manages_tasks(user):
     """Cập nhật việc của người khác: xem được mọi việc và có quyền Sửa trên Bảng công việc."""
     return user_oversees_tasks(user) and user_can_edit_tasks(user)
@@ -1738,13 +1743,10 @@ def add_work_photo(user, *, source_type, source_id, work_date, phase, caption, u
 def delete_work_photo(photo, user):
     if photo.deleted_at is not None:
         return photo
-    editor = user_manages_tasks(user)
-    if not editor:
-        if photo.uploaded_by_id != user.id:
-            raise StaffTaskError('Chỉ xóa ảnh do mình tải lên.')
-        uploaded_day = timezone.localtime(photo.created_at).date()
-        if uploaded_day != timezone.localdate():
-            raise StaffTaskError('Chỉ xóa ảnh trong ngày đã tải lên.')
+    # 2026-11-16: chỉ vai trò có ô «Xóa ảnh» (tasks.delete, mặc định admin) — người tải lên không tự xóa,
+    # ảnh là bằng chứng hiện trường / OT.
+    if not user_can_delete_photos(user):
+        raise StaffTaskError('Chỉ quản trị viên hoặc vai trò được cấp quyền «Xóa ảnh» ở Bảng công việc mới xóa được ảnh.')
     photo.deleted_at = timezone.now()
     photo.save(update_fields=['deleted_at'])
     return photo

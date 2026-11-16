@@ -8,6 +8,8 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
+import { confirmStaffingRemoval } from '../../../components/staffingReason/askStaffingRemovalReason'
+import { nameLookup } from '../../../components/staffingReason/staffingRemovalModel'
 import { isEmployeeProfile } from '../../../utils/rolePermissions'
 import {
   bulkUpdateTaskDailyStaffing,
@@ -264,11 +266,18 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     try {
       const days = gridToDaysPayload(dateColumns, rowUserIds, checked)
         .filter((day) => (day.assignments || []).length > 0)
+      // Người bị rút khỏi lưới (từ hôm nay) → hỏi nguyên nhân, gửi kèm tin Telegram
+      const reasonHeaders = await confirmStaffingRemoval({
+        loadBefore: async () => (await fetchTaskDailyStaffing(taskId))?.days,
+        afterDays: days,
+        nameOf: nameLookup(Object.values(usersById)),
+      })
+      if (reasonHeaders === null) return
       await bulkUpdateTaskDailyStaffing(taskId, {
         replace_range: true,
         days,
         personnel_ids: rowUserIds,
-      })
+      }, { headers: reasonHeaders })
       message.success('Đã lưu phân công nhân sự')
       setRemovedUserIds([])
       setExtraUserIds([])

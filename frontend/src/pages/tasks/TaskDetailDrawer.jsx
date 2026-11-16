@@ -187,6 +187,7 @@ export default function TaskDetailDrawer({
   currentUserId,
   canAct = false,
   canManage = false,
+  canDeletePhotos = false,
   autoComplete = false,
   onChanged,
 }) {
@@ -536,11 +537,9 @@ export default function TaskDetailDrawer({
     }
   }
 
-  const canDeletePhoto = (photo) => {
-    if (executorView) return false
-    if (canManage) return true
-    return photo.uploaded_by_id === currentUserId && dayjs(photo.created_at).isSame(dayjs(), 'day')
-  }
+  // Xóa ảnh hiện trường: chỉ vai trò có ô «Xóa ảnh» của Bảng công việc (mặc định admin) — người tải lên
+  // (người phụ trách) không tự xóa được, để ảnh làm bằng chứng hiện trường / OT.
+  const canDeletePhoto = () => canDeletePhotos
 
   const ensureViewerUrl = async (index, gen) => {
     const photo = orderedPhotos[index]

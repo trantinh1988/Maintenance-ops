@@ -92,22 +92,25 @@ def queue_staffing_delta(kind, source_id, before, actor_id):
     """Gọi trong transaction lưu lưới. Tin tức thì gửi sau khi commit."""
     if not kind or not source_id:
         return
+    # Nguyên nhân rút người (header X-Staffing-Reason của request lưu lưới) — đọc ngay, trước khi request kết thúc
+    from app.middleware.current_user import get_staffing_reason
+    reason = get_staffing_reason()
     try:
         # Rút người khỏi lưới → bỏ khỏi phiếu OT chưa bắt đầu của việc (không thì «trùng giờ OT» giả)
         from app.services.overtime_sessions import prune_planned_members
         with transaction.atomic():
-            prune_planned_members(kind, source_id)
+            prune_planned_members(kind, source_id, reason=reason)
     except Exception:
         logger.exception('ot prune after staffing failed kind=%s id=%s', kind, source_id)
 
     def _run():
         try:
-            notify_staffing_delta(kind, source_id, before, actor_id)
+            notify_staffing_delta(kind, source_id, before, actor_id, reason=reason)
         except Exception:
             logger.exception('telegram staffing notify failed kind=%s id=%s', kind, source_id)
         try:
             from app.services.telegram_watch import record_staffing
-            record_staffing(kind, source_id, before, _current_snapshot(kind, source_id), actor_id)
+            record_staffing(kind, source_id, before, _current_snapshot(kind, source_id), actor_id, reason=reason)
         except Exception:
             logger.exception('telegram watch staffing failed kind=%s id=%s', kind, source_id)
 
@@ -1269,14 +1272,24 @@ EVENT_CHANGED = '🔄 Lịch phân công đã đổi'
 EVENT_REMOVED = '❌ Bạn đã được rút khỏi phân công'
 
 
-def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=False, people=None):
-    """Thẻ việc của tin tức thì; people = lead_name / team từ _people_fields."""
+def _removed_days(old_map, new_map):
+    """Ngày (từ hôm nay) người này có trên lưới trước khi lưu mà nay không còn → {iso: ca cũ}."""
+    today = timezone.localdate().isoformat()
+    return {iso: shift for iso, shift in (old_map or {}).items() if iso >= today and iso not in (new_map or {})}
+
+
+def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=False, people=None,
+                        removed_days=None, reason=''):
+    """Thẻ việc của tin tức thì; people = lead_name / team từ _people_fields.
+    removed_days + reason: ngày bị rút và nguyên nhân người quản lý ghi khi lưu lưới."""
     people = people or {}
     shift = ''
     dates = ''
     if removed:
         event = EVENT_REMOVED
         role = ''
+        if removed_days:
+            dates = _format_date_ranges(removed_days)
     else:
         event = EVENT_CHANGED if changed else EVENT_NEW
         values = {shift_map[key] for key in shift_map} if shift_map else set()
@@ -1305,7 +1318,17 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
         event=event,
         lead_name=people.get('lead_name') or '',
         team=None if removed else people.get('team'),
-    ))
+    ) + _removal_lines(removed_days if not removed else None, reason if (removed or removed_days) else ''))
+
+
+def _removal_lines(removed_days, reason):
+    """Dòng thêm cho tin đổi lịch có ngày bị rút + nguyên nhân (tin rút hẳn đã ghi ngày ở dòng 🗓️)."""
+    lines = []
+    if removed_days:
+        lines.append(f'➖ Rút khỏi: {_h(_format_date_ranges(removed_days))}')
+    if reason:
+        lines.append(f'📝 Nguyên nhân: {_h(reason)}')
+    return lines
 
 
 def _first_day(shift_map):
@@ -1325,7 +1348,7 @@ def _sends_immediately(row, kind):
     return bool(getattr(row, switch, True)) if switch else True
 
 
-def notify_staffing_delta(kind, source_id, before, actor_id):
+def notify_staffing_delta(kind, source_id, before, actor_id, reason=''):
     row = get_settings()
     if not row.is_active or not bot_token(row) or not _enabled(row, kind):
         return {'sent': 0}
@@ -1386,7 +1409,10 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
         if not new_map:
             if not row.notify_on_change or not row.notify_executor:
                 continue
-            text = _message_for_person(meta, row, role='executor', shift_map={}, removed=True)
+            text = _message_for_person(
+                meta, row, role='executor', shift_map={}, removed=True,
+                removed_days=_removed_days(old_map, new_map), reason=reason,
+            )
             kind_log = TelegramMessageLog.KIND_REMOVAL
         elif row.notify_executor and (
             (kind == 'incident' and row.incident_immediate)
@@ -1400,6 +1426,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
                 shift_map=shown,
                 changed=not _dates_only_added(old_map, new_map),
                 people=people_for(uid, role, shown),
+                removed_days=_removed_days(old_map, new_map), reason=reason,
             )
             kind_log = TelegramMessageLog.KIND_IMMEDIATE if not old_map else TelegramMessageLog.KIND_CHANGE
         elif old_map and row.notify_on_change and row.notify_executor:
@@ -1407,6 +1434,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
             role = role_for(uid, new_map)
             text = _message_for_person(
                 meta, row, role=role, shift_map=shown, changed=True, people=people_for(uid, role, shown),
+                removed_days=_removed_days(old_map, new_map), reason=reason,
             )
             kind_log = TelegramMessageLog.KIND_CHANGE
         else:

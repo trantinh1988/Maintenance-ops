@@ -2,6 +2,9 @@ import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Form, message } from 'antd'
 import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
+import useCompleteWork from '../../../components/workCompletion/useCompleteWork'
+import { confirmStaffingRemoval } from '../../../components/staffingReason/askStaffingRemovalReason'
+import { nameLookup } from '../../../components/staffingReason/staffingRemovalModel'
 import api, {
   getApiErrorMessage,
   getResponseData,
@@ -156,6 +159,7 @@ function normalizeDateForForm(dateValue, defaultHour) {
 }
 
 export function useConstructionWork() {
+  const { openComplete, completeModal } = useCompleteWork()
   const user = useAuthStore((s) => s.user)
   const isProjectManager = isProjectManagerRole(user)
   const lockOwnLeader = isProjectManager || isTechnicianRole(user)
@@ -513,6 +517,20 @@ export function useConstructionWork() {
     if (!record?.id) return
     const meta = getConstructionStatusAdvanceMeta(record.status)
     if (!meta?.nextStatus) return
+    if (meta.nextStatus === 'completed') {
+      // Cùng hộp «Xác nhận hoàn thành» với Sự cố / Sửa chữa / Bảo trì: giờ hoàn thành thực tế, lý do trễ
+      openComplete({
+        kind: 'construction',
+        id: record.id,
+        title: [record.name, record.building_name].filter(Boolean).join(' · '),
+        submit: (completedAt) => api.patch(`/construction-works/${record.id}/`, {
+          status: 'completed',
+          ...(completedAt ? { end_date: completedAt } : {}),
+        }),
+        onDone: () => refreshAfterMutation(),
+      })
+      return
+    }
     try {
       await api.patch(`/construction-works/${record.id}/`, { status: meta.nextStatus })
       message.success(meta.successMessage)
@@ -751,9 +769,16 @@ export function useConstructionWork() {
 
       if (editingWork) {
         const updateData = { ...baseData }
+        // Người bị rút khỏi lưới (từ hôm nay) → hỏi nguyên nhân, gửi kèm tin Telegram
+        const reasonHeaders = await confirmStaffingRemoval({
+          loadBefore: async () => (await api.get(`/construction-works/${editingWork.id}/daily-staffing/`))?.data?.days,
+          afterDays: staffingDays,
+          nameOf: nameLookup(users, leaderUsers),
+        })
+        if (reasonHeaders === null) return
 
         try {
-          await api.put(`/construction-works/${editingWork.id}/`, updateData)
+          await api.put(`/construction-works/${editingWork.id}/`, updateData, { headers: reasonHeaders })
           if (filesToDelete.length) {
             await deleteConstructionWorkFiles(filesToDelete)
           }
@@ -967,6 +992,7 @@ export function useConstructionWork() {
     handleDelete,
     handleComplete,
     handleAdvanceStatus,
+    completeModal,
     openWarrantyModal,
     handleConvertToWarranty,
     closeWarrantyModal,

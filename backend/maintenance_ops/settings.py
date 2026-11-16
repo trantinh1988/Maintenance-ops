@@ -344,6 +344,7 @@ CORS_ALLOW_HEADERS = [
     'user-agent',
     'x-csrftoken',
     'x-requested-with',
+    'x-staffing-reason',  # nguyên nhân rút người khỏi lưới phân công
 ]
 
 # Logging Configuration

@@ -3814,6 +3814,9 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
         _bump_incidents_cache_version()
         incident.refresh_from_db()
+        # Việc đã làm xong ngoài giờ mà chưa có phiếu OT → phiếu «OT ghi sau» (không đụng phiếu B1 Chưa bắt đầu)
+        from app.services.ot_requests import queue_urgent_ticket
+        queue_urgent_ticket('incident', incident.id, request.user, None)
         return Response(
             IncidentSerializer(incident, context={'request': request}).data,
             status=http_status.HTTP_200_OK,
@@ -4467,9 +4470,11 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             validated['leader'] = self.request.user
         repair = serializer.save()
         new_status = repair.status
-        if new_status not in ('completed', 'returned', 'cancelled'):
+        if new_status != 'cancelled':
+            # Đang mở: B1 theo chế độ thực hiện; đã xong: chỉ «OT ghi sau» (việc làm xong ngoài giờ chưa có phiếu OT)
             from app.services.ot_requests import queue_urgent_ticket
-            queue_urgent_ticket('repair', repair.id, self.request.user, request_data.get('execution_mode'))
+            mode = request_data.get('execution_mode') if new_status not in ('completed', 'returned') else None
+            queue_urgent_ticket('repair', repair.id, self.request.user, mode)
         # Phiếu chuyển sang hoàn thành / trả mà chưa nhập ngày trả: signal work_completion đã đặt «Hoàn thành lúc»
         # = giờ sớm hơn giữa bây giờ và ngày hẹn trả (xác nhận trễ không kéo dài lưới). Còn trống (vd. Đã trả
         # từ trạng thái xong cũ chưa có ngày) → ghi nhận đến thời điểm hiện tại như trước.

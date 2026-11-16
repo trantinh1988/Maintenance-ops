@@ -132,7 +132,11 @@ export default function IncidentDetailDrawer({
   )
 
   const step = incidentStep(incident?.status)
-  const canResolve = canEdit && incident && onResolve && incident.status === 'in_progress'
+  // Cùng luật hàng đợi: đã có người phụ trách và chưa xong → Xác nhận hoàn thành (kể cả Chờ thực hiện)
+  const canResolve = canEdit && incident && onResolve && (
+    incident.status === 'in_progress'
+    || (Boolean(incident.leader || incident.leader_name) && !['resolved', 'closed'].includes(incident.status))
+  )
 
   const extra = incident ? (
     <Space wrap size={6}>
@@ -157,11 +161,11 @@ export default function IncidentDetailDrawer({
     </Space>
   ) : null
 
-  // Nút chính theo bước: Đang làm → Hoàn thành; chưa xong → Phân công (cùng handler với hàng đợi)
+  // Nút chính theo bước: có người phụ trách → Xác nhận hoàn thành; chưa xong → Phân công (cùng handler với hàng đợi)
   const footer = canResolve || canAssign ? (
     <>
       {canResolve && (
-        <Button type="primary" icon={<CheckOutlined />} onClick={() => onResolve(incident)}>Hoàn thành</Button>
+        <Button type="primary" icon={<CheckOutlined />} onClick={() => onResolve(incident)}>Xác nhận hoàn thành</Button>
       )}
       {canAssign && (
         <Tooltip title="Phân công người phụ trách và lịch theo ngày">

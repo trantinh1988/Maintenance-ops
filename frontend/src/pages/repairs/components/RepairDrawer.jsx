@@ -40,7 +40,10 @@ import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
 import DurationDaysField from '../../../components/workCompletion/DurationDaysField'
+import api from '../../../utils/api'
 import { useRepairImages } from '../hooks/useRepairImages'
+import { confirmStaffingRemoval } from '../../../components/staffingReason/askStaffingRemovalReason'
+import { nameLookup } from '../../../components/staffingReason/staffingRemovalModel'
 import {
   NEXT_STATUS,
   NEXT_STATUS_LABEL,
@@ -373,10 +376,17 @@ export default function RepairDrawer({
 
       // Phiếu đã tạo: luôn lưu cả khối Giao người & thực hiện (người phụ trách, lưới) — kể cả khi Chờ thực hiện.
       // Cập nhật master (JSON) rồi execution/ảnh (FormData)
-      await saveIntake(currentRepair.id, buildIntakePayload(values))
       const { formData, beforeFilesToSend, afterFilesToSend } =
         buildExecutionFormData(values, nextStatus)
-      const updated = await saveExecution(currentRepair.id, formData)
+      // Người bị rút khỏi lưới (từ hôm nay) → hỏi nguyên nhân, gửi kèm tin Telegram
+      const reasonHeaders = await confirmStaffingRemoval({
+        loadBefore: async () => (await api.get(`/repairs/${currentRepair.id}/`))?.data?.daily_staffing?.days,
+        afterDays: JSON.parse(formData.get('days') || '[]'),
+        nameOf: nameLookup(users, leaderUsers),
+      })
+      if (reasonHeaders === null) return
+      await saveIntake(currentRepair.id, buildIntakePayload(values), { headers: reasonHeaders })
+      const updated = await saveExecution(currentRepair.id, formData, { headers: reasonHeaders })
       images.revokeLocalPreviews(beforeFilesToSend, afterFilesToSend)
       images.clearLocalImageFiles()
       setCurrentRepair(updated)
@@ -764,7 +774,7 @@ export default function RepairDrawer({
                   name="execution_mode"
                   label="Chế độ thực hiện"
                   initialValue="scheduled"
-                  extra="Xử lý ngay lúc ngoài giờ hành chính: tự tạo phiếu OT (duyệt sau) và báo người phụ trách qua Telegram."
+                  extra="Xử lý ngay: nếu thời gian thực hiện có phần ngoài giờ hành chính, tự tạo phiếu OT (duyệt sau) theo đúng giờ đó và báo người phụ trách qua Telegram. Nằm gọn trong giờ hành chính = không có OT."
                 >
                   <Radio.Group
                     optionType="button"

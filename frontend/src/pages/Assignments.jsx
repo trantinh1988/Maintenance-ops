@@ -1,4 +1,6 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
+import { confirmStaffingRemoval } from '../components/staffingReason/askStaffingRemovalReason'
+import { nameLookup } from '../components/staffingReason/staffingRemovalModel'
 import DurationDaysField from '../components/workCompletion/DurationDaysField'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -1948,8 +1950,16 @@ const Assignments = () => {
 
       console.log('Submitting payload (edit):', payload)
       
+      // Người bị rút khỏi lưới (từ hôm nay) → hỏi nguyên nhân, gửi kèm tin Telegram
+      const reasonHeaders = await confirmStaffingRemoval({
+        loadBefore: async () => (await api.get(`/personnel/tasks/${editingTaskId}/daily-staffing/`))?.data?.days,
+        afterDays: staffingDays,
+        nameOf: nameLookup(users, leaderUsers),
+      })
+      if (reasonHeaders === null) return
+
       try {
-        const response = await api.patch(`/personnel/tasks/${editingTaskId}/`, payload)
+        const response = await api.patch(`/personnel/tasks/${editingTaskId}/`, payload, { headers: reasonHeaders })
         message.success('Cập nhật phân công thành công')
         
         if (response.data?.warning) {

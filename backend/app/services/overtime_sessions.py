@@ -81,6 +81,8 @@ FLAG_OPEN_END = 'open_end'
 FLAG_NO_CONFIRM = 'no_confirm'
 FLAG_OFF_PLAN = 'off_plan'
 FLAG_REJECTED_STARTED = 'rejected_after_start'
+FLAG_RETRO = 'retro'
+RETRO_MARK = 'OT ghi sau'
 FLAG_LABELS = {
     FLAG_DISPUTED: 'Nhân viên báo không đúng',
     FLAG_AUTO_CLOSED: 'Quên kết thúc — tự đóng',
@@ -96,6 +98,7 @@ FLAG_LABELS = {
     FLAG_NO_CONFIRM: 'Chưa liên kết Telegram — nhân viên chưa xác nhận giờ',
     FLAG_OFF_PLAN: 'Lệch giờ dự kiến',
     FLAG_REJECTED_STARTED: 'Bị từ chối khi đã bắt đầu',
+    FLAG_RETRO: 'OT ghi sau — lập phiếu sau khi đã làm, không có ảnh: xác minh giờ',
 }
 
 RECORD_SOURCE = {
@@ -731,7 +734,7 @@ def cancel_session(user, session_id, *, reason, now=None):
             return session
         session.status = OvertimeSession.STATUS_CANCELLED
         session.ended_at = session.ended_at or now
-        session.cancel_reason = reason[:255]
+        session.cancel_reason = reason[:120]
         session.save(update_fields=['status', 'ended_at', 'cancel_reason', 'updated_at'])
         members = list(session.members.all())
         for member in members:
@@ -744,7 +747,7 @@ def cancel_session(user, session_id, *, reason, now=None):
     return session
 
 
-def prune_planned_members(kind, source_id, actor=None, now=None):
+def prune_planned_members(kind, source_id, actor=None, now=None, reason=''):
     """Sau khi lưu lưới phân công: người không còn trên lưới ngày đó (và không có ô Tăng ca) bị bỏ khỏi phiếu OT
     Chưa bắt đầu của việc; phiếu không còn ai → hủy. Báo Telegram người liên quan. kind/source_id như queue_staffing_delta
     (dự án: source_id = id Công việc)."""
@@ -767,11 +770,11 @@ def prune_planned_members(kind, source_id, actor=None, now=None):
         ticket.members.filter(user_id__in=gone).delete()
         if ticket.members.exists():
             _event(ticket, OvertimeSessionEvent.KIND_REPLAN, actor=actor, at=now, removed=gone,
-                   reason='Rút khỏi lưới phân công')
+                   reason='Rút khỏi lưới phân công' + (f': {reason}' if reason else ''))
             changed.append((ticket.id, 'change'))
         else:
             ticket.status = OvertimeSession.STATUS_CANCELLED
-            ticket.cancel_reason = 'không còn ai trên lưới phân công'
+            ticket.cancel_reason = ('không còn ai trên lưới phân công' + (f' — {reason}' if reason else ''))[:120]
             ticket.save(update_fields=['status', 'cancel_reason', 'updated_at'])
             _event(ticket, OvertimeSessionEvent.KIND_CANCEL, actor=actor, at=now, reason=ticket.cancel_reason)
             changed.append((ticket.id, 'cancel'))
@@ -794,7 +797,7 @@ def _cancel_planned(user, session, reason, now):
     from app.models import OvertimePlanCell
 
     session.status = OvertimeSession.STATUS_CANCELLED
-    session.cancel_reason = reason[:255]
+    session.cancel_reason = reason[:120]
     session.save(update_fields=['status', 'cancel_reason', 'updated_at'])
     # Phiếu A: bỏ luôn ô Tăng ca trên lưới (không thì lưu lưới lần sau lại tạo phiếu mới)
     OvertimePlanCell.objects.filter(ticket=session).delete()
@@ -1119,7 +1122,7 @@ def approve_ticket(user, session_id, *, approve, note='', now=None):
             from app.models import OvertimePlanCell
 
             session.status = OvertimeSession.STATUS_CANCELLED
-            session.cancel_reason = f'Từ chối: {note}'[:255]
+            session.cancel_reason = f'Từ chối: {note}'[:120]
             session.save(update_fields=['status', 'cancel_reason', 'updated_at'])
             OvertimePlanCell.objects.filter(ticket=session).delete()
         elif not approve and session.status in CLOSED_STATUSES:
@@ -1133,6 +1136,14 @@ def approve_ticket(user, session_id, *, approve, note='', now=None):
         if approve:
             for member in members:
                 _settle_member(member, now)
+            if session.status == OvertimeSession.STATUS_CLOSED and (session.reason or '').startswith(RETRO_MARK):
+                # Phiếu ghi sau: người duyệt bấm Duyệt phiếu = đã xác minh → duyệt luôn giờ từng người (cờ «OT ghi sau»
+                # chỉ để chặn tự hoàn tất). Dòng của chính người duyệt để người duyệt khác xử lý.
+                for member in members:
+                    member.refresh_from_db()
+                    if member.review_status == OvertimeSessionMember.REVIEW_PENDING and member.ot_minutes \
+                            and not is_own_member(user, member):
+                        review(user, member.id, approve=True, note='Duyệt phiếu ghi sau', now=now)
     return session
 
 

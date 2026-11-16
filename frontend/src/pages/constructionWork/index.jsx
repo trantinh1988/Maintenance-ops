@@ -93,6 +93,7 @@ const ConstructionWorkPage = () => {
     handleExportExcel,
     handleExportPDF,
     openSingleExport,
+    completeModal,
   } = useConstructionWork()
 
   // ?create=1 (nút Tạo nhanh trên header) → mở form thêm, rồi bỏ tham số khỏi URL
@@ -238,6 +239,8 @@ const ConstructionWorkPage = () => {
   )
 
   return (
+    <>
+    {completeModal}
     <div className={`construction-work-page${isMobile ? ' construction-work-page-mobile construction-work-page-mobile--compact' : ''}`}>
       <ConstructionWorkStatsBar
         statusCounts={statusCounts}
@@ -310,6 +313,12 @@ const ConstructionWorkPage = () => {
           handleEdit(work)
         }}
         onAdvance={async (work) => {
+          if (work.status === 'in_progress') {
+            // Hộp «Xác nhận hoàn thành» thay cho cửa sổ chi tiết
+            closeViewModal()
+            handleComplete(work)
+            return
+          }
           await handleComplete(work)
           handleView(work)
         }}
@@ -348,6 +357,7 @@ const ConstructionWorkPage = () => {
         onConfirm={handleConfirmExportOptions}
       />
     </div>
+    </>
   )
 }
 

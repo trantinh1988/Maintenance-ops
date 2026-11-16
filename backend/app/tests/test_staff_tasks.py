@@ -923,6 +923,16 @@ class StaffTaskFlowTests(TransactionTestCase):
         body = b''.join(image.streaming_content)
         self.assertTrue(body.startswith(b'\xff\xd8'))
 
+        # 2026-11-16: người tải lên không tự xóa ảnh — chỉ vai trò có ô «Xóa ảnh» (tasks.delete)
+        gone = self.client.delete(f'/api/staff-tasks/photos/{photo.id}/')
+        self.assertEqual(gone.status_code, 400, getattr(gone, 'data', None))
+        self.assertTrue(WorkPhoto.objects.filter(pk=photo.pk, deleted_at__isnull=True).exists())
+        from unittest.mock import patch as _patch
+        with _patch('app.services.staff_task_service.user_can_delete_photos', return_value=True):
+            gone = self.client.delete(f'/api/staff-tasks/photos/{photo.id}/')
+        self.assertEqual(gone.status_code, 204)
+        self.assertFalse(WorkPhoto.objects.filter(pk=photo.pk, deleted_at__isnull=True).exists())
+
     def test_daily_note_stays_on_its_day(self):
         sync_source('construction', self.work.id)
         self.client.force_authenticate(self.owner)

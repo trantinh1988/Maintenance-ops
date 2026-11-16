@@ -325,8 +325,10 @@ export function getConstructionStatusAdvanceMeta(status) {
       nextStatus: 'completed',
       title: 'Xác nhận hoàn thành',
       description: 'Đánh dấu công việc thi công này là hoàn thành?',
-      okText: 'Hoàn thành',
-      tooltip: 'Hoàn thành',
+      okText: 'Xác nhận hoàn thành',
+      tooltip: 'Xác nhận hoàn thành',
+      // Mở hộp «Xác nhận hoàn thành» (Hoàn thành lúc, lý do trễ) như Sự cố / Sửa chữa / Bảo trì — không Popconfirm
+      opensDialog: true,
       successMessage: 'Đã xác nhận hoàn thành công việc thi công',
       color: 'var(--c-tx-52c41a)',
     }

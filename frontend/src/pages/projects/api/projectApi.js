@@ -119,8 +119,8 @@ export const patchProjectTaskOvertime = async (taskId, { overtime_dates, overtim
   return getResponseObject(res)
 }
 
-export const bulkUpdateTaskDailyStaffing = async (taskId, payload) => {
-  const res = await api.put(`/project-tasks/${taskId}/daily-staffing/`, payload)
+export const bulkUpdateTaskDailyStaffing = async (taskId, payload, config) => {
+  const res = await api.put(`/project-tasks/${taskId}/daily-staffing/`, payload, config)
   return getResponseObject(res)
 }
 
