@@ -252,6 +252,8 @@ REPAIR_LIST_DEFER_FIELDS = (
     'technical_report', 'technician_notes', 'evaluation',
 )
 
+REPAIR_RETURNED_LOG = 'Đã trả thiết bị cho khách'
+
 REPAIR_IMAGE_FIELDS = frozenset({
     'before_image', 'before_image_2', 'before_image_3',
     'after_image', 'after_image_2', 'after_image_3',
@@ -4497,6 +4499,109 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 logger.warning('[repair] sync warehouse asset skipped: %s', exc)
 
         self._apply_staffing_from_request(repair)
+        if old_status != 'returned' and new_status == 'returned':
+            # Giờ trả khách không có cột riêng (người dùng chốt 2026-11-19: chỉ ghi nhật ký)
+            try:
+                ActivityLog.log(
+                    action='update', module='repair', object_id=repair.pk,
+                    object_name=repair.equipment_name or f'Phiếu sửa chữa #{repair.pk}',
+                    description=REPAIR_RETURNED_LOG,
+                )
+            except Exception:
+                logger.exception('log repair returned')
+
+    # ─── Ảnh phiếu = WorkPhoto chung với Bảng công việc (services/repair_photos.py) ───
+
+    module_action_map = {'photos': 'edit', 'delete_photo': 'edit', 'photo_file': 'view', 'returned_info': 'view'}
+
+    def _photo_payload(self, request, repair, photo):
+        from app.services.repair_photos import PHASE_GROUP, can_delete
+        from app.staff_task_views import _serialize_photo
+        data = _serialize_photo(photo)
+        data['group'] = PHASE_GROUP.get(photo.phase, 'during')
+        data['can_delete'] = can_delete(request.user, photo, repair)
+        return data
+
+    @action(detail=True, methods=['get', 'post'], url_path='photos')
+    def photos(self, request, pk=None):
+        """GET = ảnh của phiếu (mọi nguồn: phiếu, Bảng công việc, Telegram); POST {phase, file} = thêm ảnh."""
+        from app.services import repair_photos
+        from app.services.staff_task_service import StaffTaskError
+        repair = self.get_object()
+        if request.method == 'POST':
+            uploaded = request.FILES.get('file')
+            if uploaded is None:
+                return Response({'detail': 'Chọn một ảnh.'}, status=http_status.HTTP_400_BAD_REQUEST)
+            try:
+                photo = repair_photos.add_photo(
+                    request.user, repair,
+                    phase=(request.data.get('phase') or 'during').strip(),
+                    uploaded=uploaded,
+                    caption=request.data.get('caption') or '',
+                )
+            except StaffTaskError as exc:
+                return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+            return Response(self._photo_payload(request, repair, photo), status=http_status.HTTP_201_CREATED)
+        rows = [self._photo_payload(request, repair, p) for p in repair_photos.list_photos(repair)]
+        # Ảnh cột cũ chưa chuyển (migrate_repair_photos) — chỉ xem, tải qua image/<field>/
+        for field, phase in repair_photos.LEGACY_FIELDS:
+            image = getattr(repair, field, None)
+            if image and getattr(image, 'name', None):
+                rows.append({
+                    'id': f'legacy-{field}', 'legacy': True, 'field': field, 'phase': phase,
+                    'group': repair_photos.PHASE_GROUP[phase], 'caption': 'Ảnh phiếu (bản cũ)',
+                    'uploaded_by_name': getattr(repair.created_by, 'full_name', '') or '',
+                    'taken_at': None, 'work_date': None, 'can_delete': False,
+                })
+        return Response(rows)
+
+    @action(detail=True, methods=['delete'], url_path=r'photos/(?P<photo_id>[0-9]+)')
+    def delete_photo(self, request, pk=None, photo_id=None):
+        from app.services import repair_photos
+        from app.services.staff_task_service import StaffTaskError
+        repair = self.get_object()
+        photo = repair_photos.list_photos(repair).filter(pk=photo_id).first()
+        if photo is None:
+            return Response({'detail': 'Không có ảnh.'}, status=http_status.HTTP_404_NOT_FOUND)
+        try:
+            repair_photos.delete_photo(request.user, photo, repair)
+        except StaffTaskError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_403_FORBIDDEN)
+        return Response(status=http_status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['get'], url_path=r'photos/(?P<photo_id>[0-9]+)/file')
+    def photo_file(self, request, pk=None, photo_id=None):
+        from django.http import FileResponse
+        from app.services import repair_photos
+        repair = self.get_object()
+        photo = repair_photos.list_photos(repair).filter(pk=photo_id).first()
+        image = None
+        if photo is not None:
+            image = photo.thumb if request.query_params.get('variant') == 'thumb' and photo.thumb else photo.file
+        try:
+            path = image.path if image else None
+        except Exception:
+            path = None
+        if not path or not os.path.isfile(path):
+            raise Http404('Không có ảnh')
+        response = FileResponse(open(path, 'rb'), content_type='image/jpeg')
+        response['Cache-Control'] = 'private, max-age=3600'
+        return response
+
+    @action(detail=True, methods=['get'], url_path='returned-info')
+    def returned_info(self, request, pk=None):
+        """Lần ghi nhận «Đã trả khách» gần nhất (nhật ký, giữ 90 ngày)."""
+        repair = self.get_object()
+        row = (
+            ActivityLog.objects.filter(module='repair', object_id=str(repair.pk), description=REPAIR_RETURNED_LOG)
+            .order_by('-timestamp').first()
+        )
+        if row is None:
+            return Response({'returned_at': None, 'by': ''})
+        return Response({
+            'returned_at': timezone.localtime(row.timestamp).isoformat(),
+            'by': row.user_display or '',
+        })
 
     @action(detail=True, methods=['get'], url_path=r'image/(?P<field>[^/.]+)')
     def serve_image(self, request, pk=None, field=None):

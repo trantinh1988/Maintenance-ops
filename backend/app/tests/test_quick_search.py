@@ -113,7 +113,7 @@ class QuickSearchTests(TestCase):
         self.assertEqual(res.data['counts']['incident'], {'open': 1, 'year': 2})
         events = {(e['kind'], e['event']) for e in res.data['timeline']}
         self.assertIn(('incident', 'Xử lý xong'), events)
-        self.assertIn(('repair', 'Nhận sửa chữa'), events)
+        self.assertIn(('repair', 'Bắt đầu sửa chữa'), events)
         days = [e['at'] for e in res.data['timeline']]
         self.assertEqual(days, sorted(days, reverse=True))
 

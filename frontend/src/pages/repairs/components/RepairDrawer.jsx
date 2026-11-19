@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Drawer,
   Form,
@@ -17,6 +17,8 @@ import {
   message,
   Spin,
   Popconfirm,
+  Dropdown,
+  Modal,
 } from 'antd'
 import {
   SaveOutlined,
@@ -25,6 +27,8 @@ import {
   PrinterOutlined,
   FileExcelOutlined,
   EditOutlined,
+  MoreOutlined,
+  CheckOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
@@ -35,22 +39,20 @@ import {
   labelRepairStatus,
 } from '../../../constants/incidentRepairLabels'
 import NameSuggestField from './NameSuggestField'
-import RepairImagesSection from './RepairImagesSection'
+import RepairPhotos from './RepairPhotos'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
 import DurationDaysField, { plannedDaysPayload } from '../../../components/workCompletion/DurationDaysField'
 import api from '../../../utils/api'
-import { useRepairImages } from '../hooks/useRepairImages'
+import { useRepairPhotos } from '../hooks/useRepairPhotos'
 import { confirmStaffingRemoval } from '../../../components/staffingReason/askStaffingRemovalReason'
 import { nameLookup } from '../../../components/staffingReason/staffingRemovalModel'
 import {
-  NEXT_STATUS,
-  NEXT_STATUS_LABEL,
   REPAIR_LOCATION_OPTIONS,
-  STATUS_STEP,
   WARRANTY_OPTIONS,
   joinRepairDescription,
+  labelRepairLocation,
   parseCost,
   splitRepairDescription,
 } from '../utils'
@@ -58,7 +60,7 @@ import {
   exportRepairDetailExcel,
   printRepairDetail,
 } from '../exportHelpers'
-import { REPAIR_STEPS, repairStep } from '../repairQueueModel'
+import { REPAIR_STEPS, repairFlow } from '../repairQueueModel'
 import {
   mergeAssigneeSelectOptions,
   nameHintsFromIdsAndNames,
@@ -78,9 +80,23 @@ import {
 
 const { TextArea } = Input
 
-function statusToStep(status) {
-  return STATUS_STEP[status] ?? 0
-}
+/**
+ * Drawer Thêm / Sửa phiếu Sửa chữa — quy trình 5 bước một nguồn `repairFlow` (repairQueueModel.js):
+ * Tiếp nhận → Đã giao người → Đang sửa → Xong – chờ trả khách (sửa tại công ty) → Đã trả khách / Xong tại công trình.
+ * Khối: Tiếp nhận (thu gọn thành tóm tắt khi đã qua) · Phân công · Thực hiện & kết quả (từ Đang sửa).
+ * Chân Drawer: Lưu + MỘT nút chính theo bước của dữ liệu đang nhập; «Xác nhận hoàn thành» lưu rồi mở hộp
+ * Xác nhận hoàn thành của trang (`onRequestComplete`, mục 3.16 CLAUDE.md). Hủy phiếu nằm trong «⋯».
+ * Ảnh = WorkPhoto chung với Bảng công việc / Telegram, lưu ngay (useRepairPhotos).
+ */
+
+const FIELD_INTAKE = new Set([
+  'title', 'building_name', 'system_type_name', 'equipment_name', 'receive_date', 'expected_return_date',
+  'repair_location', 'warranty_status', 'phone', 'address', 'is_chargeable', 'estimated_cost', 'model',
+  'serial_number', 'description', 'planned_days',
+])
+
+const fmt = (v) => (v && dayjs(v).isValid() ? dayjs(v).format('DD/MM/YYYY HH:mm') : null)
+const money = (v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
 function hydrateRepairDailyStaffing(source, setChecked) {
   const start = source?.receive_date ? dayjs(source.receive_date) : null
@@ -106,7 +122,6 @@ function hydrateRepairDailyStaffing(source, setChecked) {
 
 export default function RepairDrawer({
   open,
-  mode = 'create', // create | edit
   repair,
   loadingDetail = false,
   buildingOptions = [],
@@ -120,42 +135,37 @@ export default function RepairDrawer({
   onSaved,
   saveIntake,
   saveExecution,
+  /** (record, onDone) → mở hộp Xác nhận hoàn thành của trang */
+  onRequestComplete,
 }) {
   const isMobile = useIsMobile()
   const currentUser = useAuthStore((state) => state.user)
   const lockOwnLeader = isTechnicianRole(currentUser)
   const [form] = Form.useForm()
   const isChargeable = Form.useWatch('is_chargeable', form)
-  const repairLocation = Form.useWatch('repair_location', form)
   const receiveDate = Form.useWatch('receive_date', form)
   const expectedReturnDate = Form.useWatch('expected_return_date', form)
   const actualReturnDate = Form.useWatch('actual_return_date', form)
+  const leaderWatch = Form.useWatch('leader_id', form)
   const [saving, setSaving] = useState(false)
   const [currentRepair, setCurrentRepair] = useState(null)
   const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   // Cho phép mở khóa để sửa phiếu đã trả (status = returned) khi có sai sót
   const [editingReturned, setEditingReturned] = useState(false)
-  const beforeInputRef = useRef(null)
-  const afterInputRef = useRef(null)
-  const images = useRepairImages()
+  const [intakeOpen, setIntakeOpen] = useState(false)
+  const [returnedInfo, setReturnedInfo] = useState(null)
+  const photos = useRepairPhotos(currentRepair?.id || null)
 
-  // Sau khi tạo phiếu lần đầu, chuyển sang quy trình chỉnh sửa theo status
   const isCreate = !currentRepair?.id
   const status = currentRepair?.status || 'received'
   const isCancelled = status === 'cancelled'
   const isReturned = status === 'returned'
-  // Phiếu đã trả: chỉ mở khóa form khi người dùng bấm "Chỉnh sửa"
+  const isDone = status === 'completed' || isReturned
   const readOnly = !canEdit || isCancelled || (isReturned && !editingReturned)
-  const workflowStep = isCreate ? 0 : statusToStep(status)
-
   const staffingEndDate = actualReturnDate || expectedReturnDate || receiveDate
 
   const leaderSelectedId =
-    currentRepair?.leader ??
-    currentRepair?.leader_id ??
-    repair?.leader ??
-    repair?.leader_id ??
-    null
+    currentRepair?.leader ?? currentRepair?.leader_id ?? repair?.leader ?? repair?.leader_id ?? null
   const leaderSelectedName = currentRepair?.leader_name || repair?.leader_name || ''
 
   const formUsers = useMemo(() => {
@@ -192,18 +202,15 @@ export default function RepairDrawer({
       warranty_status: source.warranty_status || 'unknown',
       is_chargeable: Boolean(source.is_chargeable),
       repair_location: source.repair_location || undefined,
-      estimated_cost:
-        source.estimated_cost != null ? parseFloat(source.estimated_cost) : null,
+      estimated_cost: source.estimated_cost != null ? parseFloat(source.estimated_cost) : null,
       receive_date: source.receive_date ? dayjs(source.receive_date) : null,
-      expected_return_date: source.expected_return_date
-        ? dayjs(source.expected_return_date)
-        : null,
+      expected_return_date: source.expected_return_date ? dayjs(source.expected_return_date) : null,
       leader_id: lockOwnLeader ? currentUser.id : source.leader || source.leader_id || undefined,
       technical_report: source.technical_report || '',
-      actual_return_date: source.actual_return_date
-        ? dayjs(source.actual_return_date)
-        : null,
+      actual_return_date: source.actual_return_date ? dayjs(source.actual_return_date) : null,
       actual_cost: source.actual_cost != null ? parseFloat(source.actual_cost) : null,
+      // Không điền sẵn chế độ: chỉ gửi khi người dùng chọn (trước đây mặc định «Lên lịch» → mỗi lần Lưu hủy phiếu OT B1)
+      execution_mode: undefined,
     })
     hydrateRepairDailyStaffing(source, setDailyStaffingChecked)
   }
@@ -216,16 +223,12 @@ export default function RepairDrawer({
   useEffect(() => {
     if (!open) return
     setEditingReturned(false)
-    images.clearImages()
+    setIntakeOpen(false)
     if (!repair) {
       setCurrentRepair(null)
       setDailyStaffingChecked(new Map())
       form.resetFields()
-      form.setFieldsValue({
-        warranty_status: 'unknown',
-        is_chargeable: false,
-        receive_date: dayjs(),
-      })
+      form.setFieldsValue({ warranty_status: 'unknown', is_chargeable: false, receive_date: dayjs() })
       return
     }
     setCurrentRepair(repair)
@@ -233,9 +236,21 @@ export default function RepairDrawer({
     if (presetLeaderId && !lockOwnLeader && !(repair.leader || repair.leader_id)) {
       form.setFieldsValue({ leader_id: presetLeaderId })
     }
-    if (repair.id) images.loadServerImages(repair)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, repair])
+
+  // Giờ trả khách = nhật ký (không có cột riêng)
+  useEffect(() => {
+    if (!open || !currentRepair?.id || currentRepair.status !== 'returned') {
+      setReturnedInfo(null)
+      return undefined
+    }
+    let alive = true
+    api.get(`/repairs/${currentRepair.id}/returned-info/`)
+      .then((res) => { if (alive) setReturnedInfo(res.data) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [open, currentRepair?.id, currentRepair?.status])
 
   // Đổi khoảng ngày → giữ tick trong giao khoảng mới
   useEffect(() => {
@@ -245,13 +260,23 @@ export default function RepairDrawer({
     setDailyStaffingChecked((prev) => pruneCheckedToDates(prev, cols))
   }, [open, isCreate, receiveDate, staffingEndDate])
 
-  // Thanh bước = cùng 5 bước với hàng đợi (repairStep: trạng thái + người được giao), chỉ để xem
-  const displayStep = currentRepair ? repairStep(currentRepair) : 0
+  // Bước đã lưu và bước theo dữ liệu đang nhập (người phụ trách / lưới) — cùng hàm với hàng đợi
+  const savedFlow = repairFlow(currentRepair || { status: 'received' })
+  const draftFlow = useMemo(() => {
+    const ids = unionUserIdsFromChecked(dailyStaffingChecked)
+    return repairFlow({
+      ...(currentRepair || {}),
+      status,
+      leader: leaderWatch || null,
+      leader_id: null,
+      assigned_to_ids: ids,
+      assigned_to_names: [],
+    })
+  }, [currentRepair, status, leaderWatch, dailyStaffingChecked])
   const stepItems = useMemo(() => REPAIR_STEPS.map((title) => ({ title })), [])
+  const intakeCollapsed = !isCreate && savedFlow.step >= 1 && !intakeOpen
 
   const buildIntakePayload = (values, { status: statusOverride } = {}) => {
-    const estimatedCost =
-      values.is_chargeable ? parseCost(values.estimated_cost) : null
     const payload = {
       equipment: null,
       building_name: values.building_name || '',
@@ -264,123 +289,95 @@ export default function RepairDrawer({
       warranty_status: values.warranty_status || 'unknown',
       is_chargeable: Boolean(values.is_chargeable),
       repair_location: values.repair_location || null,
-      estimated_cost: estimatedCost,
-      receive_date: values.receive_date
-        ? values.receive_date.format('YYYY-MM-DDTHH:mm:ss')
-        : null,
+      estimated_cost: values.is_chargeable ? parseCost(values.estimated_cost) : null,
+      receive_date: values.receive_date ? values.receive_date.format('YYYY-MM-DDTHH:mm:ss') : null,
       expected_return_date: values.expected_return_date
         ? values.expected_return_date.format('YYYY-MM-DDTHH:mm:ss')
         : null,
       description: joinRepairDescription(values.title, values.description),
     }
     if (statusOverride) payload.status = statusOverride
-    // «Số ngày thực hiện» (lưu riêng, thước đo KPI) — '' = bỏ (FormData không gửi null)
+    // «Số ngày thực hiện» (lưu riêng, thước đo KPI) — '' = bỏ
     const days = plannedDaysPayload(values)
     if ('planned_days' in days) payload.planned_days = days.planned_days ?? ''
     return payload
   }
 
-  /** JSON → FormData (kèm ảnh tiếp nhận) khi tạo/cập nhật có file. */
-  const buildIntakeFormData = (values, { status: statusOverride } = {}) => {
-    const payload = buildIntakePayload(values, { status: statusOverride })
-    const formData = new FormData()
-    Object.entries(payload).forEach(([key, value]) => {
-      if (value === null || value === undefined) return
-      if (typeof value === 'boolean') {
-        formData.append(key, value ? 'true' : 'false')
-        return
-      }
-      formData.append(key, String(value))
-    })
-    const { beforeFilesToSend, afterFilesToSend } = images.appendImagesToFormData(
-      formData,
-      currentRepair,
-    )
-    return { formData, beforeFilesToSend, afterFilesToSend }
-  }
-
-  const buildExecutionFormData = (values, nextStatus) => {
-    const formData = new FormData()
-    if (values.actual_return_date) {
-      formData.append(
-        'actual_return_date',
-        values.actual_return_date.format('YYYY-MM-DDTHH:mm:ss'),
-      )
+  /** Một PATCH multipart cho cả tiếp nhận + phân công + kết quả ('' = null với trường cho phép null). */
+  const buildUpdateFormData = (values, nextStatus) => {
+    const fd = new FormData()
+    const put = (key, value) => {
+      if (value === undefined) return
+      if (value === null) fd.append(key, '')
+      else if (typeof value === 'boolean') fd.append(key, value ? 'true' : 'false')
+      else fd.append(key, String(value))
     }
-    const leaderId = values.leader_id
-    formData.append('leader', leaderId != null && leaderId !== '' ? String(leaderId) : '')
-    if (values.execution_mode) formData.append('execution_mode', values.execution_mode)
+    Object.entries(buildIntakePayload(values)).forEach(([k, v]) => put(k, v))
+
+    if (values.actual_return_date && isDone) {
+      put('actual_return_date', values.actual_return_date.format('YYYY-MM-DDTHH:mm:ss'))
+    }
+    put('leader', values.leader_id != null && values.leader_id !== '' ? values.leader_id : '')
+    if (values.execution_mode) put('execution_mode', values.execution_mode)
 
     const staffingStart = values.receive_date || receiveDate
-    const staffingEnd =
-      values.actual_return_date || values.expected_return_date || staffingEndDate || staffingStart
+    const staffingEnd = values.actual_return_date || values.expected_return_date || staffingEndDate || staffingStart
     const dateCols = enumerateTaskDates(staffingStart, staffingEnd || staffingStart)
     const staffingUserIds = unionUserIdsFromChecked(dailyStaffingChecked)
     const staffingDays = gridToDaysPayload(dateCols, staffingUserIds, dailyStaffingChecked)
       .filter((day) => (day.user_ids || []).length > 0)
+    put('assigned_to_ids', JSON.stringify(staffingUserIds))
+    put('days', JSON.stringify(staffingDays))
 
-    formData.append('assigned_to_ids', JSON.stringify(staffingUserIds))
-    formData.append('days', JSON.stringify(staffingDays))
-
-    if (currentRepair?.is_chargeable || values.is_chargeable) {
+    if (values.is_chargeable) {
       const actualCost = parseCost(values.actual_cost)
-      if (actualCost != null) formData.append('actual_cost', String(actualCost))
+      if (actualCost != null) put('actual_cost', actualCost)
     }
-    if (values.technical_report !== undefined) {
-      formData.append('technical_report', values.technical_report || '')
-    }
-    if (nextStatus) formData.append('status', nextStatus)
-    else if (currentRepair?.status) formData.append('status', currentRepair.status)
-
-    const { beforeFilesToSend, afterFilesToSend } = images.appendImagesToFormData(
-      formData,
-      currentRepair,
-    )
-    return { formData, beforeFilesToSend, afterFilesToSend }
+    if (values.technical_report !== undefined) put('technical_report', values.technical_report || '')
+    put('status', nextStatus || currentRepair?.status)
+    return fd
   }
 
-  const runSave = async ({ advance = false, cancel = false } = {}) => {
-    try {
-      const values = await form.validateFields()
-      setSaving(true)
+  const errorText = (error) => error.response?.data?.detail
+    || error.response?.data?.message
+    || (error.response?.data && Object.values(error.response.data).flat().join(', '))
+    || 'Có lỗi xảy ra'
 
+  const reloadCurrent = async (id) => {
+    const fresh = (await api.get(`/repairs/${id}/`))?.data
+    if (!fresh) return null
+    setCurrentRepair(fresh)
+    fillFormFromRepair(fresh)
+    onSaved?.(fresh)
+    return fresh
+  }
+
+  /**
+   * then: null = chỉ lưu · 'keep' (tạo phiếu, giữ Drawer để phân công) · 'complete' (lưu rồi mở hộp hoàn thành)
+   * next: trạng thái mới (in_progress | returned | cancelled)
+   */
+  const runSave = async ({ next = null, then = null } = {}) => {
+    let values
+    try {
+      values = await form.validateFields()
+    } catch (error) {
+      if ((error?.errorFields || []).some((f) => FIELD_INTAKE.has(f.name?.[0]))) setIntakeOpen(true)
+      return
+    }
+    setSaving(true)
+    try {
       if (isCreate) {
-        // Tạo phiếu ở bước Đã tiếp nhận — không nhảy thẳng sang Đang sửa chữa
-        let created
-        if (images.hasPendingImageChanges()) {
-          const { formData, beforeFilesToSend, afterFilesToSend } = buildIntakeFormData(
-            values,
-            { status: 'received' },
-          )
-          created = await saveIntake(null, formData)
-          images.revokeLocalPreviews(beforeFilesToSend, afterFilesToSend)
-          images.clearLocalImageFiles()
-        } else {
-          created = await saveIntake(
-            null,
-            buildIntakePayload(values, { status: 'received' }),
-          )
-        }
-        const ticket = created?.status
-          ? created
-          : { ...created, status: 'received' }
-        message.success('Đã tạo phiếu — Chờ thực hiện')
+        const created = await saveIntake(null, buildIntakePayload(values, { status: 'received' }))
+        const ticket = created?.status ? created : { ...created, status: 'received' }
+        if (ticket?.id) await photos.flushPending(ticket.id)
+        message.success('Đã tạo phiếu — bước Tiếp nhận')
         setCurrentRepair(ticket)
-        if (ticket?.id) await images.loadServerImages(ticket)
         onSaved?.(ticket)
-        // Lưu thường: đóng drawer; Lưu & giao người: giữ mở để giao người / bắt đầu SC
-        if (!advance) onClose?.()
+        if (then !== 'keep') onClose?.()
         return
       }
 
-      let nextStatus = null
-      if (cancel) nextStatus = 'cancelled'
-      else if (advance) nextStatus = NEXT_STATUS[status] || null
-
-      // Phiếu đã tạo: luôn lưu cả khối Giao người & thực hiện (người phụ trách, lưới) — kể cả khi Chờ thực hiện.
-      // Cập nhật master (JSON) rồi execution/ảnh (FormData)
-      const { formData, beforeFilesToSend, afterFilesToSend } =
-        buildExecutionFormData(values, nextStatus)
+      const formData = buildUpdateFormData(values, next)
       // Người bị rút khỏi lưới (từ hôm nay) → hỏi nguyên nhân, gửi kèm tin Telegram
       const reasonHeaders = await confirmStaffingRemoval({
         loadBefore: async () => (await api.get(`/repairs/${currentRepair.id}/`))?.data?.daily_staffing?.days,
@@ -388,102 +385,80 @@ export default function RepairDrawer({
         nameOf: nameLookup(users, leaderUsers),
       })
       if (reasonHeaders === null) return
-      await saveIntake(currentRepair.id, buildIntakePayload(values), { headers: reasonHeaders })
       const updated = await saveExecution(currentRepair.id, formData, { headers: reasonHeaders })
-      images.revokeLocalPreviews(beforeFilesToSend, afterFilesToSend)
-      images.clearLocalImageFiles()
       setCurrentRepair(updated)
-      if (updated) {
-        hydrateRepairDailyStaffing(updated, setDailyStaffingChecked)
-        await images.loadServerImages(updated)
-      }
-      if (nextStatus) {
-        message.success(
-          cancel
-            ? 'Đã hủy phiếu sửa chữa'
-            : `Đã chuyển sang: ${labelRepairStatus(nextStatus)}`,
-        )
-      } else {
-        message.success('Đã lưu thông tin')
-        setEditingReturned(false)
-      }
+      if (updated) fillFormFromRepair(updated)
       onSaved?.(updated)
-      if (cancel || nextStatus === 'returned') {
+
+      if (next === 'cancelled') {
+        message.success('Đã hủy phiếu sửa chữa')
         onClose?.()
+        return
       }
+      if (next) {
+        message.success(`Đã chuyển sang: ${labelRepairStatus(next)}`)
+        if (next === 'returned') onClose?.()
+        return
+      }
+      setEditingReturned(false)
+      if (then === 'complete' && updated?.status === 'in_progress') {
+        onRequestComplete?.(updated, () => reloadCurrent(updated.id))
+        return
+      }
+      message.success('Đã lưu thông tin')
     } catch (error) {
-      if (error?.errorFields) return
       console.error('[RepairDrawer] save:', error)
-      const errorMessage =
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        (error.response?.data &&
-          Object.values(error.response.data).flat().join(', ')) ||
-        'Có lỗi xảy ra'
-      message.error(errorMessage)
+      message.error(errorText(error))
     } finally {
       setSaving(false)
     }
   }
 
+  const confirmCancel = () => Modal.confirm({
+    title: 'Hủy phiếu sửa chữa này?',
+    content: 'Phiếu chuyển sang Đã hủy và không xử lý tiếp.',
+    okText: 'Hủy phiếu',
+    okButtonProps: { danger: true },
+    cancelText: 'Không',
+    onOk: () => runSave({ next: 'cancelled' }),
+  })
+
+  const titleText = Form.useWatch('title', form)
   const titleNode = (
-    <Space wrap>
+    <Space wrap size={6}>
       <span>{isCreate ? 'Thêm sửa chữa' : `Sửa chữa #${currentRepair?.id}`}</span>
-      {isCancelled && (
-        <Tag color={colorRepairStatus(status)}>{labelRepairStatus(status)}</Tag>
-      )}
+      {!isCreate && titleText ? <span className="wqp-muted">· {titleText}</span> : null}
+      {!isCreate && <Tag color={colorRepairStatus(status)}>{labelRepairStatus(status)}</Tag>}
     </Space>
   )
 
-  const showStep2Fields = !isCreate
-  const showStep3Fields = !isCreate && workflowStep >= 2
-  const atCompany = repairLocation === 'at_company'
-
-  const imageSectionSharedProps = {
-    loading: images.repairImagesLoading,
-    disabled: readOnly,
-    serverImageBlobUrls: images.serverImageBlobUrls,
-    beforeImageFiles: images.beforeImageFiles,
-    afterImageFiles: images.afterImageFiles,
-    beforeImageRemovedSlots: images.beforeImageRemovedSlots,
-    afterImageRemovedSlots: images.afterImageRemovedSlots,
-    beforeImageDeleted: images.beforeImageDeleted,
-    afterImageDeleted: images.afterImageDeleted,
-    beforeInputRef,
-    afterInputRef,
-    onBeforeInputChange: images.handleBeforeImageInputChange,
-    onAfterInputChange: images.handleAfterImageInputChange,
-    onBeforeRemoveServer: (slot) => {
-      const next = [...(images.beforeImageRemovedSlots || [])]
-      next[slot] = true
-      images.setBeforeImageRemovedSlots(next)
-    },
-    onAfterRemoveServer: (slot) => {
-      const next = [...(images.afterImageRemovedSlots || [])]
-      next[slot] = true
-      images.setAfterImageRemovedSlots(next)
-    },
-    onBeforeRemoveLocal: (idx) => {
-      const next = [...images.beforeImageFilesRef.current]
-      const [removed] = next.splice(idx, 1)
-      if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
-      images.beforeImageFilesRef.current = next
-      images.setBeforeImageFiles(next)
-    },
-    onAfterRemoveLocal: (idx) => {
-      const next = [...images.afterImageFilesRef.current]
-      const [removed] = next.splice(idx, 1)
-      if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
-      images.afterImageFilesRef.current = next
-      images.setAfterImageFiles(next)
-    },
-    onBeforeClearAll: () => images.setBeforeImageDeleted(true),
-    onAfterClearAll: () => images.setAfterImageDeleted(true),
-  }
+  // Nút chính theo bước của dữ liệu đang nhập
+  const primary = isCreate ? { key: 'create', label: 'Lưu & phân công' } : draftFlow.primary
+  const primaryButton = (() => {
+    if (!primary || primary.key === 'assign') return null
+    const props = { type: 'primary', loading: saving }
+    if (primary.key === 'create') {
+      return <Button {...props} icon={<ArrowRightOutlined />} onClick={() => runSave({ then: 'keep' })}>{primary.label}</Button>
+    }
+    if (primary.key === 'start') {
+      return <Button {...props} icon={<ArrowRightOutlined />} onClick={() => runSave({ next: 'in_progress' })}>{primary.label}</Button>
+    }
+    if (primary.key === 'complete') {
+      return <Button {...props} icon={<CheckOutlined />} onClick={() => runSave({ then: 'complete' })}>{primary.label}</Button>
+    }
+    if (primary.key === 'returned') {
+      return (
+        <Popconfirm title={primary.confirm} okText="Xác nhận" cancelText="Không" onConfirm={() => runSave({ next: 'returned' })}>
+          <Button {...props} icon={<CheckOutlined />}>{primary.label}</Button>
+        </Popconfirm>
+      )
+    }
+    return null
+  })()
 
   const footer = (
     <FormDrawerFooter
-      summary={showStep2Fields ? (
+      summary={!isCreate ? (
         <StaffingFooterSummary
           checked={dailyStaffingChecked}
           startDate={receiveDate}
@@ -491,62 +466,35 @@ export default function RepairDrawer({
         />
       ) : null}
     >
-      {/* Mobile: đóng bằng × ở đầu Drawer — chừa chỗ cho nút thao tác */}
       {!isMobile && <Button onClick={onClose}>Đóng</Button>}
       {canEdit && !isCancelled && !isReturned && (
         <>
+          {!isCreate && (
+            <Dropdown
+              trigger={['click']}
+              menu={{ items: [{ key: 'cancel', danger: true, icon: <StopOutlined />, label: 'Hủy phiếu' }], onClick: confirmCancel }}
+            >
+              <Button icon={<MoreOutlined />} aria-label="Thao tác khác" />
+            </Dropdown>
+          )}
           <Button
+            type={primaryButton ? 'default' : 'primary'}
             icon={<SaveOutlined />}
             loading={saving}
-            onClick={() => runSave({ advance: false })}
+            onClick={() => runSave()}
           >
             Lưu
           </Button>
-          {(isCreate || NEXT_STATUS[status]) && (
-            <Button
-              type="primary"
-              icon={<ArrowRightOutlined />}
-              loading={saving}
-              onClick={() => runSave({ advance: true })}
-            >
-              {isCreate ? 'Lưu & giao người' : NEXT_STATUS_LABEL[status]}
-            </Button>
-          )}
-          {!isCreate && (
-            <Popconfirm
-              title="Hủy phiếu sửa chữa này?"
-              description="Phiếu chuyển sang Đã hủy và không xử lý tiếp."
-              okText="Hủy phiếu"
-              okButtonProps={{ danger: true }}
-              cancelText="Không"
-              onConfirm={() => runSave({ cancel: true })}
-            >
-              <Button danger icon={<StopOutlined />} loading={saving}>
-                Hủy phiếu
-              </Button>
-            </Popconfirm>
-          )}
+          {primaryButton}
         </>
       )}
       {canEdit && isReturned && !editingReturned && (
-        <Button
-          icon={<EditOutlined />}
-          onClick={() => setEditingReturned(true)}
-        >
-          Chỉnh sửa
-        </Button>
+        <Button icon={<EditOutlined />} onClick={() => setEditingReturned(true)}>Chỉnh sửa</Button>
       )}
       {canEdit && isReturned && editingReturned && (
         <>
-          <Button disabled={saving} onClick={cancelEditingReturned}>
-            Hủy chỉnh sửa
-          </Button>
-          <Button
-            type="primary"
-            icon={<SaveOutlined />}
-            loading={saving}
-            onClick={() => runSave({ advance: false })}
-          >
+          <Button disabled={saving} onClick={cancelEditingReturned}>Hủy chỉnh sửa</Button>
+          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => runSave()}>
             Lưu chỉnh sửa
           </Button>
         </>
@@ -554,30 +502,64 @@ export default function RepairDrawer({
     </FormDrawerFooter>
   )
 
+  // Dải bước: hiện tại + việc tiếp theo; «Khi lưu» khi người phụ trách / lưới đổi bước
+  const banner = (() => {
+    if (isCreate) {
+      return (
+        <div className="repair-flow-banner">
+          <b>Bước 1/5 · Tiếp nhận</b>
+          <span className="repair-flow-next">Nhập thông tin thiết bị rồi «Lưu & phân công» để giao người ngay trong phiếu.</span>
+        </div>
+      )
+    }
+    if (isCancelled) return null
+    const changed = draftFlow.step !== savedFlow.step
+    return (
+      <div className="repair-flow-banner">
+        <b>{changed ? `Khi lưu: ${REPAIR_STEPS[draftFlow.step]}` : `Hiện tại: ${REPAIR_STEPS[savedFlow.step]}`}</b>
+        <span className="repair-flow-next">{draftFlow.hint}</span>
+      </div>
+    )
+  })()
+
+  // Tóm tắt khối Tiếp nhận khi đã qua bước 1
+  const v = form.getFieldsValue(true)
+  const intakeSummary = (
+    <div className="repair-intake-summary">
+      <div className="repair-intake-main">
+        {[v.equipment_name, v.model, v.serial_number].filter(Boolean).join(' · ') || '—'}
+      </div>
+      <div className="repair-intake-line">
+        {[v.building_name, v.system_type_name, v.repair_location ? labelRepairLocation(v.repair_location) : null]
+          .filter(Boolean).join(' · ')}
+      </div>
+      <div className="repair-intake-line">
+        Bắt đầu {fmt(v.receive_date) || '—'} → kết thúc dự kiến {fmt(v.expected_return_date) || 'chưa hẹn'}
+        {v.is_chargeable ? ` · Thu phí${v.estimated_cost ? ` ~${money(v.estimated_cost)} đ` : ''}` : ''}
+      </div>
+      {(v.phone || v.address) && (
+        <div className="repair-intake-line">Khách: {[v.phone, v.address].filter(Boolean).join(' · ')}</div>
+      )}
+    </div>
+  )
+
+  const showResult = !isCreate && ['in_progress', 'completed', 'returned'].includes(status)
+  const photoCanUpload = canEdit && !isCancelled && !(isReturned && !editingReturned)
+
   return (
     <Drawer
       title={titleNode}
       open={open}
       onClose={onClose}
-      width={formDrawerWidth(isMobile, showStep2Fields)}
+      width={formDrawerWidth(isMobile, !isCreate)}
       destroyOnClose
       className="mnt-form-drawer"
       footer={footer}
       extra={
         !isCreate && currentRepair ? (
           <Space>
-            <Button
-              size="small"
-              icon={<PrinterOutlined />}
-              onClick={() => printRepairDetail(currentRepair)}
-            >
-              In
-            </Button>
-            <Button
-              size="small"
-              icon={<FileExcelOutlined />}
-              onClick={() => exportRepairDetailExcel(currentRepair)}
-            >
+            <Button size="small" icon={<PrinterOutlined />} onClick={() => printRepairDetail(currentRepair)}>In</Button>
+            <Button size="small" icon={<FileExcelOutlined />} onClick={() => exportRepairDetailExcel(currentRepair)}>
               Excel
             </Button>
           </Space>
@@ -585,34 +567,38 @@ export default function RepairDrawer({
       }
     >
       <Spin spinning={loadingDetail || saving}>
-        {!isCreate && currentRepair?.id ? (
-          <SourceTaskStrip sourceType="repair" sourceId={currentRepair.id} />
-        ) : null}
-        {!isCreate && currentRepair?.id ? <PlanBaselineInfo kind="repair" id={currentRepair.id} /> : null}
-        {!isCreate && ['completed', 'returned'].includes(currentRepair?.status) ? (
-          <CompletionInfo kind="repair" id={currentRepair.id} />
-        ) : null}
-        {!isCreate && !isCancelled && (
+        {!isCreate && currentRepair?.id ? <SourceTaskStrip sourceType="repair" sourceId={currentRepair.id} /> : null}
+        {!isCancelled && (
           <Steps
             size="small"
-            current={displayStep}
-            status={displayStep === REPAIR_STEPS.length - 1 ? 'finish' : 'process'}
+            current={isCreate ? 0 : Math.max(savedFlow.step, 0)}
+            status={savedFlow.step === REPAIR_STEPS.length - 1 ? 'finish' : 'process'}
             items={stepItems}
             responsive={false}
             labelPlacement="vertical"
             className="repair-drawer-steps"
           />
         )}
+        {banner}
+        {!isCreate && currentRepair?.id ? <PlanBaselineInfo kind="repair" id={currentRepair.id} /> : null}
+        {!isCreate && isDone ? <CompletionInfo kind="repair" id={currentRepair.id} /> : null}
 
         <Form form={form} layout="vertical" disabled={readOnly}>
-          {(
-            <FormSection className="repair-drawer-section" step={1} title="Tiếp nhận">
-
-              <Form.Item
-                name="title"
-                label="Tiêu đề"
-                rules={[{ required: true, message: 'Nhập tiêu đề' }]}
-              >
+          <FormSection
+            className="repair-drawer-section"
+            title="Tiếp nhận"
+            description={isCreate
+              ? 'Ngày nhận = lúc lưu phiếu'
+              : `Nhận ${fmt(currentRepair?.created_at) || '—'}${currentRepair?.created_by_name ? ` · ${currentRepair.created_by_name}` : ''}`}
+            extra={!isCreate && savedFlow.step >= 1 ? (
+              <Button size="small" type="link" disabled={false} onClick={() => setIntakeOpen((o) => !o)}>
+                {intakeOpen ? 'Thu gọn' : readOnly ? 'Xem đầy đủ' : 'Sửa thông tin'}
+              </Button>
+            ) : null}
+          >
+            {intakeCollapsed && intakeSummary}
+            <div style={intakeCollapsed ? { display: 'none' } : undefined}>
+              <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Nhập tiêu đề' }]}>
                 <Input placeholder="VD: Sửa bơm tăng áp tầng hầm" />
               </Form.Item>
 
@@ -647,44 +633,37 @@ export default function RepairDrawer({
                 </Col>
               </Row>
 
-              <Form.Item
-                name="equipment_name"
-                label="Thiết bị"
-                rules={[{ required: true, message: 'Nhập tên thiết bị' }]}
-              >
-                <Input placeholder="Tên thiết bị" />
-              </Form.Item>
-
               <Row gutter={12}>
                 <Col xs={24} sm={12}>
-                  <Form.Item
-                    name="receive_date"
-                    label="Ngày nhận"
-                    rules={[{ required: true, message: 'Chọn ngày nhận' }]}
-                  >
-                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                  <Form.Item name="equipment_name" label="Thiết bị" rules={[{ required: true, message: 'Nhập tên thiết bị' }]}>
+                    <Input placeholder="Tên thiết bị" />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12}>
-                  <Form.Item name="expected_return_date" label="Ngày dự kiến xong">
-                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
-                  </Form.Item>
-                </Col>
-              </Row>
-              <DurationDaysField startName="receive_date" endName="expected_return_date" kind="repair" sourceId={currentRepair?.id} />
-
-              <Row gutter={12}>
                 <Col xs={24} sm={12}>
                   <Form.Item name="repair_location" label="Nơi sửa chữa">
                     <Select allowClear options={REPAIR_LOCATION_OPTIONS} placeholder="Chọn nơi SC" />
                   </Form.Item>
                 </Col>
+              </Row>
+
+              <Row gutter={12}>
                 <Col xs={24} sm={12}>
-                  <Form.Item name="warranty_status" label="Bảo hành" initialValue="unknown">
-                    <Select options={WARRANTY_OPTIONS} />
+                  <Form.Item
+                    name="receive_date"
+                    label="Bắt đầu"
+                    rules={[{ required: true, message: 'Chọn ngày bắt đầu' }]}
+                    extra="Lúc bắt tay vào sửa — lưới phân công, Lịch công tác và KPI tính từ đây."
+                  >
+                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="expected_return_date" label="Kết thúc dự kiến">
+                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
                   </Form.Item>
                 </Col>
               </Row>
+              <DurationDaysField startName="receive_date" endName="expected_return_date" kind="repair" sourceId={currentRepair?.id} />
 
               <Row gutter={12}>
                 <Col xs={24} sm={12}>
@@ -700,12 +679,17 @@ export default function RepairDrawer({
               </Row>
 
               <Row gutter={12} align="middle">
-                <Col span={8}>
+                <Col xs={12} sm={6}>
+                  <Form.Item name="warranty_status" label="Bảo hành" initialValue="unknown">
+                    <Select options={WARRANTY_OPTIONS} />
+                  </Form.Item>
+                </Col>
+                <Col xs={12} sm={6}>
                   <Form.Item name="is_chargeable" label="Tính phí" valuePropName="checked">
                     <Switch checkedChildren="Có" unCheckedChildren="Không" />
                   </Form.Item>
                 </Col>
-                <Col span={16}>
+                <Col xs={24} sm={12}>
                   {isChargeable && (
                     <Form.Item
                       name="estimated_cost"
@@ -715,8 +699,8 @@ export default function RepairDrawer({
                       <InputNumber
                         style={{ width: '100%' }}
                         min={0}
-                        formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                        parser={(v) => v.replace(/,/g, '')}
+                        formatter={money}
+                        parser={(x) => x.replace(/,/g, '')}
                         placeholder="VNĐ"
                       />
                     </Form.Item>
@@ -734,14 +718,10 @@ export default function RepairDrawer({
                       <>
                         <Row gutter={12}>
                           <Col xs={24} sm={12}>
-                            <Form.Item name="model" label="Model">
-                              <Input />
-                            </Form.Item>
+                            <Form.Item name="model" label="Model"><Input /></Form.Item>
                           </Col>
                           <Col xs={24} sm={12}>
-                            <Form.Item name="serial_number" label="Serial">
-                              <Input />
-                            </Form.Item>
+                            <Form.Item name="serial_number" label="Serial"><Input /></Form.Item>
                           </Col>
                         </Row>
                         <Form.Item name="description" label="Mô tả chi tiết">
@@ -752,33 +732,31 @@ export default function RepairDrawer({
                   },
                 ]}
               />
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <RepairPhotos
+                repairId={currentRepair?.id}
+                photos={photos}
+                groups={['before']}
+                canUpload={photoCanUpload}
+                compact={intakeCollapsed}
+              />
+            </div>
+          </FormSection>
 
-              <div style={{ marginTop: 16 }}>
-                <RepairImagesSection
-                  {...imageSectionSharedProps}
-                  showBefore
-                  showAfter={false}
-                  beforeLabel="Ảnh tiếp nhận – trước sửa (tối đa 3)"
-                />
-              </div>
-            </FormSection>
-          )}
-
-          {showStep2Fields && (
+          {!isCreate && (
             <FormSection
               className="repair-drawer-section"
-              step={2}
-              title="Giao người & thực hiện"
+              title="Phân công"
               description={receiveDate
-                ? `Phân công ${dayjs(receiveDate).format('DD/MM')} → ${dayjs(staffingEndDate || receiveDate).format('DD/MM/YYYY')}`
-                : 'Nhập Ngày nhận ở bước 1 để lập phân công theo ngày'}
+                ? `${dayjs(receiveDate).format('DD/MM')} → ${dayjs(staffingEndDate || receiveDate).format('DD/MM/YYYY')}`
+                : 'Nhập ngày Bắt đầu ở khối Tiếp nhận để lập phân công theo ngày'}
             >
-              {!['completed', 'returned', 'cancelled'].includes(status) ? (
+              {!isDone && !isCancelled ? (
                 <Form.Item
                   name="execution_mode"
                   label="Chế độ thực hiện"
-                  initialValue="scheduled"
-                  extra="Xử lý ngay: nếu thời gian thực hiện có phần ngoài giờ hành chính, tự tạo phiếu OT (duyệt sau) theo đúng giờ đó và báo người phụ trách qua Telegram. Nằm gọn trong giờ hành chính = không có OT."
+                  extra="Xử lý ngay: khung giờ thực hiện có phần ngoài giờ hành chính → tự tạo phiếu OT (duyệt sau). Lên lịch: hủy phiếu OT đó. Không chọn = giữ nguyên."
                 >
                   <Radio.Group
                     optionType="button"
@@ -795,7 +773,7 @@ export default function RepairDrawer({
                   showSearch
                   disabled={lockOwnLeader}
                   optionFilterProp="label"
-                  placeholder="Chọn người phụ trách (tuỳ chọn)"
+                  placeholder="Chọn người phụ trách"
                   options={mergeAssigneeSelectOptions(
                     lockOwnLeader
                       ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
@@ -810,55 +788,67 @@ export default function RepairDrawer({
               </Form.Item>
 
               <AssignmentDailyStaffingGrid
-                key={currentRepair?.id ? `repair-${currentRepair.id}` : 'repair-new'}
+                key={`repair-${currentRepair.id}`}
                 startDate={receiveDate}
                 endDate={staffingEndDate || receiveDate}
                 users={formUsers}
                 checked={dailyStaffingChecked}
                 onChange={setDailyStaffingChecked}
                 canEdit={!readOnly}
-                otSource={currentRepair?.id ? { sourceType: 'repair', sourceId: currentRepair.id } : null}
-                busyCheck={readOnly ? null : { exclude: currentRepair?.id ? { kind: 'repair', id: currentRepair.id } : null }}
-              />
-
-              <Form.Item name="technical_report" label="Báo cáo kỹ thuật" style={{ marginTop: 16 }}>
-                <TextArea rows={4} placeholder="Nguyên nhân / cách xử lý" />
-              </Form.Item>
-              <RepairImagesSection
-                {...imageSectionSharedProps}
-                showBefore={false}
-                showAfter
-                afterLabel="Ảnh sau sửa chữa (tối đa 3)"
+                otSource={{ sourceType: 'repair', sourceId: currentRepair.id }}
+                busyCheck={readOnly ? null : { exclude: { kind: 'repair', id: currentRepair.id } }}
               />
             </FormSection>
           )}
 
-          {showStep3Fields && (
+          {showResult && (
             <FormSection
               className="repair-drawer-section"
-              step={3}
-              title={atCompany ? 'Hoàn tất / Trả thiết bị' : 'Hoàn tất'}
+              title={isDone ? 'Kết quả' : 'Thực hiện'}
+              description={isDone ? null : 'Báo cáo và ảnh lưu cùng Bảng công việc — kỹ thuật gửi ảnh qua Telegram cũng hiện ở đây.'}
             >
-              <Row gutter={12}>
-                <Col xs={24} sm={12}>
-                  <Form.Item name="actual_return_date" label={atCompany ? 'Ngày xong / trả khách' : 'Ngày hoàn thành'}>
-                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
-                  </Form.Item>
-                </Col>
-                <Col xs={24} sm={12}>
-                  {(currentRepair?.is_chargeable || isChargeable) && (
-                    <Form.Item name="actual_cost" label="Chi phí thực tế">
-                      <InputNumber
-                        style={{ width: '100%' }}
-                        min={0}
-                        formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                        parser={(v) => v.replace(/,/g, '')}
-                        placeholder="VNĐ"
-                      />
+              {isDone && (
+                <Row gutter={12}>
+                  <Col xs={24} sm={12}>
+                    <Form.Item
+                      name="actual_return_date"
+                      label="Hoàn thành lúc"
+                      extra="Giờ thực tế đã xác nhận — chỉ sửa khi nhập sai."
+                    >
+                      <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
                     </Form.Item>
-                  )}
-                </Col>
-              </Row>
+                  </Col>
+                  <Col xs={24} sm={12}>
+                    {isReturned && returnedInfo?.returned_at ? (
+                      <Form.Item label="Đã trả khách">
+                        <div>
+                          {fmt(returnedInfo.returned_at)}{returnedInfo.by ? ` · ${returnedInfo.by}` : ''}
+                        </div>
+                      </Form.Item>
+                    ) : null}
+                  </Col>
+                </Row>
+              )}
+              {isChargeable && (
+                <Form.Item name="actual_cost" label="Chi phí thực tế">
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    formatter={money}
+                    parser={(x) => x.replace(/,/g, '')}
+                    placeholder="VNĐ"
+                  />
+                </Form.Item>
+              )}
+              <Form.Item name="technical_report" label="Báo cáo kỹ thuật">
+                <TextArea rows={3} placeholder="Nguyên nhân / cách xử lý" />
+              </Form.Item>
+              <RepairPhotos
+                repairId={currentRepair.id}
+                photos={photos}
+                groups={['during', 'after']}
+                canUpload={photoCanUpload}
+              />
             </FormSection>
           )}
         </Form>

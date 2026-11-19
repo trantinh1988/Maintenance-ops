@@ -73,7 +73,7 @@ const RepairsMobileList = ({
                 <ToolOutlined /> {record.equipment_name || record.equipment?.name || '—'}
               </span>
               <span>
-                {record.receive_date ? dayjs(record.receive_date).format('DD/MM/YYYY HH:mm') : '—'}
+                {record.receive_date ? `Bắt đầu ${dayjs(record.receive_date).format('DD/MM/YYYY HH:mm')}` : '—'}
                 {record.repair_location === 'at_company'
                   ? ' · Công ty'
                   : record.repair_location === 'at_site'

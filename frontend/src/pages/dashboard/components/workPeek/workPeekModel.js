@@ -138,8 +138,9 @@ function fromRepair(d) {
     staff: staffWithoutLeader(assignees, leaderName || assignees[0]),
     facts: [
       fact('equipment', 'Thiết bị', repairEquipmentText(d)),
-      fact('receive', 'Ngày nhận', fmtDate(d.receive_date)),
-      fact('expected', 'Hẹn xong', fmtDateTime(d.expected_return_date)),
+      fact('received', 'Ngày nhận', fmtDate(d.created_at)),
+      fact('receive', 'Bắt đầu', fmtDateTime(d.receive_date)),
+      fact('expected', 'Kết thúc dự kiến', fmtDateTime(d.expected_return_date)),
       fact('actual', 'Hoàn thành lúc', fmtDateTime(d.actual_return_date)),
       fact('charge', 'Thu phí', chargeable
         ? (Number(d.actual_cost) > 0

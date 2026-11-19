@@ -1,26 +1,32 @@
-import { Button, Popconfirm } from 'antd'
+import { useEffect, useState } from 'react'
+import { Button, Popconfirm, Spin } from 'antd'
 import { EditOutlined, FormOutlined, PhoneOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import DetailPanel from '../../../components/workQueue/DetailPanel'
 import { StatusTag } from '../../../components/ui'
+import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
+import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
+import api from '../../../utils/api'
 import { formatVndCompact } from '../../repairRevenue/utils'
 import { isChargeableRepair } from '../utils'
+import { useRepairPhotos } from '../hooks/useRepairPhotos'
+import RepairPhotos from './RepairPhotos'
 import {
   REPAIR_STEPS,
   repairEquipmentText,
+  repairFlow,
   repairLocationText,
-  repairStep,
-  repairStepCaption,
+  repairPeopleDays,
 } from '../repairQueueModel'
 
 /**
- * Khung chi tiết phiếu sửa chữa nằm cạnh hàng đợi (≥ 1200px). Chỉ hiển thị dữ liệu của dòng hàng đợi
- * (`item` = toRepairStepItem) — không gọi API; sửa / nhập kết quả qua "Mở phiếu đầy đủ" (RepairDrawer).
- * Nút chính = đúng nút trên dòng hàng đợi (`item.actions`).
- * `inline={false}` (mobile, 2026-11-19) = Drawer cùng kiểu chi tiết Sự cố: «Sửa» ở góc trên, chân chỉ một nút chính
- * lớn (Phân công / Bắt đầu sửa / Xác nhận hoàn thành / Đã trả khách); gọi khách bằng số điện thoại trong phần Liên hệ.
+ * Khung «Chi tiết sửa chữa» (chỉ xem): nằm cạnh hàng đợi (≥ 1200px) hoặc Drawer trên mobile (`inline={false}`).
+ * Hiện ngay dữ liệu dòng hàng đợi (`item` = toRepairStepItem), rồi tải chi tiết phiếu để thêm: việc tiếp theo,
+ * người × ngày trên lưới, báo cáo kỹ thuật, kế hoạch gốc / xác nhận hoàn thành, ảnh (WorkPhoto chung Bảng công việc).
+ * Nút chính = đúng nút trên dòng hàng đợi (`item.actions`, theo `repairFlow`); sửa qua «Mở phiếu đầy đủ» / «Sửa».
  */
 const fmtDate = (v) => (v && dayjs(v).isValid() ? dayjs(v).format('DD/MM/YYYY') : '—')
+const fmtDay = (iso) => dayjs(iso).format('DD/MM')
 
 function costLabel(record) {
   if (!isChargeableRepair(record)) return 'Không thu phí'
@@ -38,29 +44,47 @@ const Field = ({ label, children }) => (
   </div>
 )
 
+function useRepairDetail(id) {
+  const [detail, setDetail] = useState(null)
+  const [loading, setLoading] = useState(false)
+  useEffect(() => {
+    if (!id) return undefined
+    let alive = true
+    setLoading(true)
+    api.get(`/repairs/${id}/`)
+      .then((res) => { if (alive) setDetail(res.data) })
+      .catch(() => { if (alive) setDetail(null) })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [id])
+  return { detail, loading }
+}
+
 const RepairDetailPanel = ({ item, onClose, onOpenFull, inline = true, open = true }) => {
-  const r = item?.record
-  if (!r) return null
-  const step = repairStep(r)
-  const names = Array.isArray(r.assigned_to_names) ? r.assigned_to_names.filter(Boolean) : []
+  const base = item?.record
+  const { detail, loading } = useRepairDetail(base?.id)
+  const photos = useRepairPhotos(base?.id || null)
+  if (!base) return null
+  // Dòng hàng đợi mới hơn (vừa bấm nút) thì giữ trạng thái của dòng; chi tiết bổ sung phần còn lại
+  const r = detail && detail.id === base.id ? { ...detail, status: base.status, leader_name: base.leader_name } : base
+  const flow = repairFlow(r)
+  const step = flow.step
   const action = item.actions?.[0]
+  const people = repairPeopleDays(detail)
+  const leaderName = r.leader_name || null
+  const done = ['completed', 'returned'].includes(r.status)
 
   const bigButton = { type: 'primary', block: true, size: 'large' }
-  const footer = !inline ? (action ? (action.confirm ? (
+  const renderAction = (props) => (action.confirm ? (
     <Popconfirm title={action.confirm} okText="Xác nhận" cancelText="Hủy" onConfirm={action.onClick}>
-      <Button {...bigButton}>{action.label}</Button>
+      <Button {...props}>{action.label}</Button>
     </Popconfirm>
   ) : (
-    <Button {...bigButton} onClick={action.onClick}>{action.label}</Button>
-  )) : null) : (
+    <Button {...props} onClick={action.onClick}>{action.label}</Button>
+  ))
+  const footer = !inline ? (action ? renderAction(bigButton) : null) : (
     <>
-      {action && (action.confirm ? (
-        <Popconfirm title={action.confirm} okText="Xác nhận" cancelText="Hủy" onConfirm={action.onClick}>
-          <Button type="primary">{action.label}</Button>
-        </Popconfirm>
-      ) : (
-        <Button type="primary" onClick={action.onClick}>{action.label}</Button>
-      ))}
+      {action && renderAction({ type: 'primary' })}
       {r.phone && <Button icon={<PhoneOutlined />} href={`tel:${r.phone}`}>Gọi khách</Button>}
       <Button icon={<FormOutlined />} onClick={() => onOpenFull(r)}>Mở phiếu đầy đủ</Button>
     </>
@@ -84,27 +108,24 @@ const RepairDetailPanel = ({ item, onClose, onOpenFull, inline = true, open = tr
 
       <div className="repair-detail-tags">
         {item.due && <StatusTag tone={item.due.tone} title={item.due.title}>{item.due.text}</StatusTag>}
-        <StatusTag tone={step < 0 ? 'neutral' : 'info'}>{repairStepCaption(r)}</StatusTag>
+        <StatusTag tone={step < 0 ? 'neutral' : 'info'}>{flow.caption}</StatusTag>
         {(item.tags || []).map((t) => <StatusTag key={t.text} tone={t.tone}>{t.text}</StatusTag>)}
       </div>
 
+      {step >= 0 && step < REPAIR_STEPS.length - 1 && (
+        <div className="repair-flow-banner"><b>Tiếp theo:</b><span className="repair-flow-next">{flow.hint}</span></div>
+      )}
+
       <div className="repair-detail-grid">
-        <Field label="Kỹ thuật viên">
-          {r.leader_name || names[0]}
-          {names.filter((n) => n !== (r.leader_name || names[0])).length > 0 && (
-            <div className="wqp-muted">
-              Cùng làm: {names.filter((n) => n !== (r.leader_name || names[0])).join(', ')}
-            </div>
-          )}
-        </Field>
+        <Field label="Thiết bị">{repairEquipmentText(r)}</Field>
         <Field label="Nơi sửa">{repairLocationText(r)}</Field>
-        <Field label="Ngày nhận">{fmtDate(r.receive_date)}</Field>
-        <Field label="Chi phí">{costLabel(r)}</Field>
-        <Field label="Hẹn xong">{fmtDate(r.expected_return_date)}</Field>
-        <Field label="Ngày trả / xong">{fmtDate(r.actual_return_date)}</Field>
+        <Field label="Ngày nhận">{fmtDate(r.created_at)}</Field>
+        <Field label="Bắt đầu">{fmtDate(r.receive_date)}</Field>
+        <Field label="Kết thúc dự kiến">{fmtDate(r.expected_return_date)}</Field>
+        <Field label={done ? 'Hoàn thành' : 'Chi phí'}>{done ? fmtDate(r.actual_return_date) : costLabel(r)}</Field>
+        {done && <Field label="Chi phí">{costLabel(r)}</Field>}
       </div>
 
-      <Field label="Thiết bị">{repairEquipmentText(r)}</Field>
       {(r.phone || r.address) && (
         <Field label="Liên hệ">
           {r.phone && <a href={`tel:${r.phone}`}><PhoneOutlined /> {r.phone}</a>}
@@ -113,27 +134,48 @@ const RepairDetailPanel = ({ item, onClose, onOpenFull, inline = true, open = tr
         </Field>
       )}
 
-      {step >= 0 && (
+      <Spin spinning={loading}>
         <div className="repair-detail-progress">
-          <div className="wqp-section-title">Tiến trình</div>
-          <ol className="wqp-timeline">
-            {REPAIR_STEPS.map((label, i) => {
-              const state = i < step || step === REPAIR_STEPS.length - 1 ? 'done' : i === step ? 'current' : ''
-              return (
-                <li key={label} className={`wqp-timeline-item${state ? ` is-${state}` : ''}`}>
-                  <span className="wqp-timeline-dot" />
-                  <div>
-                    <div className="wqp-timeline-label">{label}</div>
-                    <div className="wqp-muted">
-                      {state === 'done' ? 'Đã xong' : state === 'current' ? 'Bước hiện tại' : 'Chưa tới'}
-                    </div>
-                  </div>
+          <div className="wqp-section-title">Người làm</div>
+          {leaderName && <div><b>Phụ trách:</b> {leaderName}</div>}
+          {people.length ? (
+            <ul className="repair-people">
+              {people.map((p) => (
+                <li key={p.id}>
+                  <span className="repair-people-name">{p.name}</span>
+                  <span className="wqp-muted">
+                    {p.days.map((d) => `${fmtDay(d.date)}${d.code !== 'N' ? ` ${d.code}` : ''}`).join(', ')}
+                    {` · ${String(p.total).replace('.', ',')} công`}
+                  </span>
                 </li>
-              )
-            })}
-          </ol>
+              ))}
+            </ul>
+          ) : (
+            <div className="wqp-muted">{detail ? 'Chưa xếp người trên lưới' : '—'}</div>
+          )}
         </div>
-      )}
+
+        {r.technical_report && (
+          <div className="repair-detail-progress">
+            <div className="wqp-section-title">Báo cáo kỹ thuật</div>
+            <div className="repair-detail-report">{r.technical_report}</div>
+          </div>
+        )}
+
+        <div className="repair-detail-progress">
+          <PlanBaselineInfo kind="repair" id={r.id} />
+          {done && <CompletionInfo kind="repair" id={r.id} />}
+        </div>
+
+        <div className="repair-detail-progress">
+          <div className="wqp-section-title">Ảnh</div>
+          {photos.rows.length ? (
+            <RepairPhotos repairId={r.id} photos={photos} groups={['before', 'during', 'after']} canUpload={false} compact />
+          ) : (
+            <div className="wqp-muted">{photos.loading ? 'Đang tải…' : 'Chưa có ảnh'}</div>
+          )}
+        </div>
+      </Spin>
     </DetailPanel>
   )
 }

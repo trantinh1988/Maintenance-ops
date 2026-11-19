@@ -11,7 +11,7 @@ export const REPAIR_REPORT_TITLE = 'DANH SÁCH SỬA CHỮA'
 
 export const REPAIR_EXPORT_COLUMNS = [
   { key: 'stt', label: 'STT', width: 5, align: 'center', print: true, excel: true },
-  { key: 'receiveDate', label: 'Ngày nhận', width: 12, align: 'center', print: true, excel: true },
+  { key: 'receiveDate', label: 'Bắt đầu', width: 12, align: 'center', print: true, excel: true },
   { key: 'title', label: 'Phiếu / Tiêu đề', width: 24, print: true, excel: true },
   { key: 'building_name', label: 'Công trình', width: 18, print: true, excel: true },
   { key: 'system_type_name', label: 'Hệ thống', width: 14, print: false, excel: true },

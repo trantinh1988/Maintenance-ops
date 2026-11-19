@@ -1,7 +1,7 @@
 import { message } from 'antd'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
-import { normalizeMediaUrl, fetchRepairImageAsDataUrl } from '../../utils/media'
+import { fetchRepairPhotos, photoUrl } from './hooks/useRepairPhotos'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../../utils/reportLogo'
 import {
   labelRepairStatus,
@@ -127,22 +127,29 @@ export async function exportRepairsListPdf(repairs = [], options = {}) {
   return runRepairsListPrint(repairs, { ...options, mode: 'pdf' })
 }
 
+async function photoDataUrl(repairId, photo) {
+  try {
+    const res = await api.get(photoUrl(repairId, photo, 'full'), { responseType: 'blob', skipConcurrencyQueue: true })
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onloadend = () => resolve(reader.result)
+      reader.onerror = reject
+      reader.readAsDataURL(res.data)
+    })
+  } catch {
+    return null
+  }
+}
+
 export async function printRepairDetail(selectedRepair) {
   if (!selectedRepair) return
-  const beforeFields = ['before_image', 'before_image_2', 'before_image_3']
-  const afterFields = ['after_image', 'after_image_2', 'after_image_3']
   message.loading({ content: 'Đang tải ảnh...', key: 'printDetail' })
+  // Ảnh = WorkPhoto chung Bảng công việc; in tối đa 6 ảnh mỗi nhóm (Trước · Đang sửa + Sau)
+  const photos = await fetchRepairPhotos(selectedRepair.id).catch(() => [])
+  const toDataUrls = (rows) => Promise.all(rows.slice(0, 6).map((p) => photoDataUrl(selectedRepair.id, p)))
   const [beforeUrls, afterUrls] = await Promise.all([
-    Promise.all(
-      beforeFields
-        .filter((field) => selectedRepair[field])
-        .map((field) => fetchRepairImageAsDataUrl(selectedRepair.id, field)),
-    ),
-    Promise.all(
-      afterFields
-        .filter((field) => selectedRepair[field])
-        .map((field) => fetchRepairImageAsDataUrl(selectedRepair.id, field)),
-    ),
+    toDataUrls(photos.filter((p) => p.group === 'before')),
+    toDataUrls(photos.filter((p) => p.group !== 'before')),
   ])
   message.destroy('printDetail')
   const beforeLoaded = beforeUrls.filter(Boolean)
@@ -198,6 +205,9 @@ export async function printRepairDetail(selectedRepair) {
               <span class="status-pill">${escapeHtml(labelRepairStatus(selectedRepair.status))}</span>
             </div>
             <div class="meta-chip"><strong>Ngày nhận:</strong>
+              ${selectedRepair.created_at ? dayjs(selectedRepair.created_at).format('DD/MM/YYYY HH:mm') : '-'}
+            </div>
+            <div class="meta-chip"><strong>Bắt đầu:</strong>
               ${selectedRepair.receive_date ? dayjs(selectedRepair.receive_date).format('DD/MM/YYYY HH:mm') : '-'}
             </div>
             <div class="meta-chip"><strong>Hoàn thành:</strong>
@@ -266,7 +276,7 @@ export async function printRepairDetail(selectedRepair) {
                   <td>${escapeHtml((selectedRepair.assigned_to_names || []).join(', ') || '-')}</td>
                 </tr>
                 <tr>
-                  <th>Ngày dự kiến xong</th>
+                  <th>Kết thúc dự kiến</th>
                   <td>${selectedRepair.expected_return_date ? dayjs(selectedRepair.expected_return_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
                 </tr>
               </table>
@@ -288,7 +298,7 @@ export async function printRepairDetail(selectedRepair) {
                 <div class="section-head">Hình ảnh hiện trường</div>
                 <div class="section-body">
                   ${beforeLoaded.length ? `<div style="margin-bottom:8px;font-weight:600">Trước sửa chữa</div><div class="photo-grid">${photoBlock(beforeLoaded, 'Trước')}</div>` : ''}
-                  ${afterLoaded.length ? `<div style="margin:12px 0 8px;font-weight:600">Sau sửa chữa</div><div class="photo-grid">${photoBlock(afterLoaded, 'Sau')}</div>` : ''}
+                  ${afterLoaded.length ? `<div style="margin:12px 0 8px;font-weight:600">Đang sửa / sau sửa chữa</div><div class="photo-grid">${photoBlock(afterLoaded, 'Sau')}</div>` : ''}
                 </div>
               </div>`
             : ''}
@@ -324,23 +334,16 @@ export async function exportRepairDetailExcel(selectedRepair) {
     selectedRepair.equipment_system_type_name_display || selectedRepair.system_type_name || ''
   const equipmentName =
     selectedRepair.equipment_name_display || selectedRepair.equipment_name || ''
-  const beforeImageUrl = [
-    normalizeMediaUrl(selectedRepair.before_image, selectedRepair.before_image_url),
-    normalizeMediaUrl(selectedRepair.before_image_2, selectedRepair.before_image_2_url),
-    normalizeMediaUrl(selectedRepair.before_image_3, selectedRepair.before_image_3_url),
-  ]
-    .filter(Boolean)
-    .join('; ')
-  const afterImageUrl = [
-    normalizeMediaUrl(selectedRepair.after_image, selectedRepair.after_image_url),
-    normalizeMediaUrl(selectedRepair.after_image_2, selectedRepair.after_image_2_url),
-    normalizeMediaUrl(selectedRepair.after_image_3, selectedRepair.after_image_3_url),
-  ]
-    .filter(Boolean)
-    .join('; ')
+  const photos = await fetchRepairPhotos(selectedRepair.id).catch(() => [])
+  const countOf = (pred) => {
+    const n = photos.filter(pred).length
+    return n ? `${n} ảnh` : ''
+  }
+  const beforeImageUrl = countOf((p) => p.group === 'before')
+  const afterImageUrl = countOf((p) => p.group !== 'before')
   const headers = [
     'Mã', 'Mô tả', 'Công trình', 'Hệ thống', 'Thiết bị', 'Nơi SC', 'Trạng thái',
-    'Bảo hành', 'Chi phí thực tế', 'Ngày nhận', 'Ngày hoàn thành', 'Người xử lý',
+    'Bảo hành', 'Chi phí thực tế', 'Ngày nhận', 'Bắt đầu', 'Ngày hoàn thành', 'Người xử lý',
     'Báo cáo KT', 'Ảnh trước', 'Ảnh sau',
   ]
   const row = [
@@ -353,6 +356,7 @@ export async function exportRepairDetailExcel(selectedRepair) {
     labelRepairStatus(selectedRepair.status),
     labelRepairWarranty(selectedRepair.warranty_status),
     selectedRepair.actual_cost ?? '',
+    selectedRepair.created_at ? dayjs(selectedRepair.created_at).format('DD/MM/YYYY HH:mm') : '',
     selectedRepair.receive_date ? dayjs(selectedRepair.receive_date).format('DD/MM/YYYY HH:mm') : '',
     selectedRepair.actual_return_date
       ? dayjs(selectedRepair.actual_return_date).format('DD/MM/YYYY HH:mm')

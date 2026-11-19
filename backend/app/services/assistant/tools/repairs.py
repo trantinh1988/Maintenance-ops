@@ -154,7 +154,7 @@ def query_repairs(user, args):
     columns = [
         {'key': 'building', 'label': 'Công trình / khách hàng'},
         {'key': 'equipment', 'label': 'Thiết bị'},
-        {'key': 'receive_date', 'label': 'Ngày nhận'},
+        {'key': 'receive_date', 'label': 'Bắt đầu'},
         {'key': 'location', 'label': 'Nơi sửa', 'hide_if_uniform': True},
         {'key': 'status', 'label': 'Trạng thái', 'hide_if_uniform': True},
         {'key': 'leader', 'label': 'Phụ trách'},

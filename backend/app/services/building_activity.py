@@ -187,7 +187,7 @@ _DATE_FIELD = {
 # Sự kiện dòng thời gian: (trường ngày, nhãn) theo loại việc
 _EVENTS = {
     'incident': (('reported_at', 'Báo sự cố'), ('resolved_at', 'Xử lý xong')),
-    'repair': (('receive_date', 'Nhận sửa chữa'), ('actual_return_date', 'Trả khách')),
+    'repair': (('receive_date', 'Bắt đầu sửa chữa'), ('actual_return_date', 'Trả khách')),
     'maintenance': (('execution_date', 'Làm bảo trì'),),
     'construction': (('start_date', 'Bắt đầu hạng mục'), ('end_date', 'Kết thúc hạng mục')),
     'project': (('start_date', 'Bắt đầu dự án'), ('acceptance_date', 'Nghiệm thu'), ('closed_date', 'Đóng dự án')),

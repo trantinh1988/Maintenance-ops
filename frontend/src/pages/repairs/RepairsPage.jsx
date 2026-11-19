@@ -486,7 +486,7 @@ const RepairsPage = () => {
   }
 
   /** Hoàn thành qua hộp «Xác nhận hoàn thành» (components/workCompletion): giờ thực tế = ngày trả thực tế. */
-  const handleComplete = (record) => {
+  const handleComplete = (record, afterDone) => {
     const id = record?.id
     if (!id || record.status !== 'in_progress') return
     openComplete({
@@ -501,6 +501,7 @@ const RepairsPage = () => {
         fetchRepairs(true, pagination.current, pagination.pageSize, true)
         refreshKpi()
         reloadQueue()
+        afterDone?.()
       },
     })
   }
@@ -586,12 +587,24 @@ const RepairsPage = () => {
         (pagination.current - 1) * pagination.pageSize + index + 1,
     },
     {
-      title: 'Ngày nhận',
+      title: 'Bắt đầu',
       dataIndex: 'receive_date',
       key: 'receive_date',
       width: 112,
       className: 'col-date',
-      render: (d) => (d ? dayjs(d).format('DD/MM/YY HH:mm') : '-'),
+      // Bắt đầu = receive_date (lưới, KPI); Ngày nhận = giờ tạo phiếu, chỉ hiện khi khác ngày
+      render: (d, record) => {
+        if (!d) return '-'
+        const created = record.created_at ? dayjs(record.created_at) : null
+        return (
+          <>
+            {dayjs(d).format('DD/MM/YY HH:mm')}
+            {created && !created.isSame(dayjs(d), 'day') ? (
+              <div className="wqp-muted" style={{ fontSize: 12 }}>Nhận {created.format('DD/MM')}</div>
+            ) : null}
+          </>
+        )
+      },
     },
     {
       title: 'Phiếu sửa chữa',
@@ -1151,7 +1164,6 @@ const RepairsPage = () => {
       )}
       <RepairDrawer
         open={drawerOpen}
-        mode={drawerMode}
         repair={selectedRepair}
         loadingDetail={detailLoading}
         buildingOptions={buildingSuggestOptions}
@@ -1178,6 +1190,7 @@ const RepairsPage = () => {
         }}
         saveIntake={saveIntake}
         saveExecution={saveExecution}
+        onRequestComplete={handleComplete}
       />
     </div>
   )

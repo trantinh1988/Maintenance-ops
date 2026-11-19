@@ -45,7 +45,7 @@ function queueRows(incidents, repairs) {
     place: r.building_name || '—',
     meta: [
       r.repair_location === 'at_company' ? 'Tại công ty' : r.repair_location === 'at_site' ? 'Tại công trình' : null,
-      r.receive_date ? `Nhận ${dayjs(r.receive_date).format('DD/MM')}` : null,
+      r.receive_date ? `Bắt đầu ${dayjs(r.receive_date).format('DD/MM')}` : null,
     ].filter(Boolean),
     person: null,
     status: r.status,
