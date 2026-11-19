@@ -1182,7 +1182,9 @@ const Assignments = () => {
           status: null,
         }))
         setPagination((p) => ({ ...p, current: 1 }))
-        handleView(data)
+        // &assign=1 (Dashboard «Phân công»): mở form Sửa để xếp người vào lưới
+        if (searchParams.get('assign') === '1' && canEdit) handleEdit(data)
+        else handleView(data)
       } catch (err) {
         console.warn('[Assignments] deep-link task failed:', err)
         message.error('Không tải được chi tiết công việc')
@@ -1190,6 +1192,7 @@ const Assignments = () => {
         if (!cancelled) {
           const next = new URLSearchParams(searchParams)
           next.delete('id')
+          next.delete('assign')
           next.delete('incident_id')
           // giữ search trên URL không cần — đã gắn vào filters
           next.delete('search')

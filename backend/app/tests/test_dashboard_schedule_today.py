@@ -177,3 +177,59 @@ class DashboardScheduleTodayTests(TestCase):
         payload = build_dashboard_schedule_today(user=self.admin, day=self.day)
         row = next(i for i in payload['items'] if i.get('work_type') == 'maintenance')
         self.assertTrue(row['field']['day_done'])
+
+    def test_task_refs_carry_label(self):
+        """Mỗi phiếu trong dòng có nhãn — «Xem nhanh việc» liệt kê từng phiếu khi dòng gom nhiều phiếu."""
+        start = timezone.make_aware(datetime(2026, 7, 23, 8, 0, 0))
+        end = timezone.make_aware(datetime(2026, 7, 23, 17, 0, 0))
+        self.task.so_thu_tu_dot = 2
+        self.task.save(update_fields=['so_thu_tu_dot'])
+        for name in ('HM label A', 'HM label B'):
+            work = ConstructionWork.objects.create(
+                name=name,
+                building_name=self.building.name,
+                status='in_progress',
+                start_date=start,
+                end_date=end,
+                employee_ids=[self.worker.id],
+                leader=self.admin,
+            )
+            ConstructionWorkDailyStaffing.objects.create(
+                construction_work=work, user=self.worker, work_date=self.day, shift='full',
+            )
+
+        payload = build_dashboard_schedule_today(user=self.admin, day=self.day)
+        construction = next(i for i in payload['items'] if i.get('work_type') == 'construction')
+        self.assertEqual(
+            sorted(ref['label'] for ref in construction['task_refs']),
+            ['HM label A', 'HM label B'],
+        )
+        maint = next(i for i in payload['items'] if i.get('work_type') == 'maintenance')
+        self.assertEqual(maint['task_refs'][0]['label'], 'Đợt 2')
+
+
+class IncidentDetailDeadlineTests(TestCase):
+    def test_detail_returns_deadline(self):
+        from datetime import timedelta
+        from app.models import Incident, SystemType
+
+        suffix = uuid4().hex[:8]
+        org = Organization.objects.create(name=f'Org DL {suffix}', code=f'ORG-DL-{suffix}')
+        building = Building.objects.create(
+            organization=org, name=f'B DL {suffix}', code=f'BDL-{suffix}', building_type='building',
+        )
+        admin = User.objects.create_user(
+            username=f'dl_admin_{suffix}', email=f'dl_{suffix}@test.com', password='test',
+            full_name='DL Admin', role=UserRole.ADMIN,
+        )
+        reported = timezone.now() - timedelta(hours=1)
+        system = SystemType.objects.create(code=f'dl-{suffix}', name=f'Camera DL {suffix}')
+        incident = Incident.objects.create(
+            building=building, system_type=system, title=f'DL-{suffix}', error_description='x',
+            priority='urgent', status='open', reported_at=reported,
+        )
+        client = APIClient()
+        client.force_authenticate(admin)
+        res = client.get(f'/api/incidents/{incident.id}/')
+        self.assertEqual(res.status_code, 200)
+        self.assertIsNotNone(res.data.get('deadline'))

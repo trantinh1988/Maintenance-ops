@@ -18,9 +18,7 @@ import ScheduleTodayCard from './components/ScheduleTodayCard'
 import TeamTodayCard from './components/TeamTodayCard'
 import TeamTimelineCard from './components/TeamTimelineCard'
 import WorkQueueCard from './components/WorkQueueCard'
-import ScheduleDetailModal from './components/ScheduleDetailModal'
-import IncidentDetailModal from './components/IncidentDetailModal'
-import RepairDetailModal from './components/RepairDetailModal'
+import WorkPeekDrawer from './components/workPeek/WorkPeekDrawer'
 import { greeting, schedulePeopleCount, todayLabel, workGroups } from './dashboardModel'
 import '../constructionOverview/overviewBoard.css'
 import '../incidentsRepairsOverview/irOverview.css'
@@ -57,9 +55,8 @@ const Dashboard = () => {
   const { data, loading, error, updatedAt, schedule, scheduleLoading, refresh, refreshing } =
     useDashboardOverview()
 
-  const [scheduleRecord, setScheduleRecord] = useState(null)
-  const [incidentId, setIncidentId] = useState(null)
-  const [repairId, setRepairId] = useState(null)
+  // «Xem nhanh việc»: { record } (dòng Việc hôm nay) | { kind, id } (Hàng đợi sự cố & sửa chữa)
+  const [peek, setPeek] = useState(null)
 
   const go = (path) => navigate(path)
   const inc = data?.incidents
@@ -151,7 +148,7 @@ const Dashboard = () => {
           <ScheduleTodayCard
             items={schedule}
             loading={scheduleLoading}
-            onItemClick={setScheduleRecord}
+            onItemClick={(record) => setPeek({ record })}
             onSeeAll={() => go('/reports/employee')}
           />
         </div>
@@ -161,8 +158,8 @@ const Dashboard = () => {
               incidents={inc}
               repairs={rep}
               loading={firstLoad}
-              onOpenIncident={setIncidentId}
-              onOpenRepair={setRepairId}
+              onOpenIncident={(id) => setPeek({ kind: 'incident', id })}
+              onOpenRepair={(id) => setPeek({ kind: 'repair', id })}
               onGo={go}
             />
           </div>
@@ -189,20 +186,11 @@ const Dashboard = () => {
         </div>
       )}
 
-      <ScheduleDetailModal
-        open={scheduleRecord != null}
-        record={scheduleRecord}
-        onClose={() => setScheduleRecord(null)}
-      />
-      <IncidentDetailModal
-        open={incidentId != null}
-        incidentId={incidentId}
-        onClose={() => setIncidentId(null)}
-      />
-      <RepairDetailModal
-        open={repairId != null}
-        repairId={repairId}
-        onClose={() => setRepairId(null)}
+      <WorkPeekDrawer
+        open={peek != null}
+        target={peek}
+        onClose={() => setPeek(null)}
+        onChanged={reloadAll}
       />
     </div>
   )

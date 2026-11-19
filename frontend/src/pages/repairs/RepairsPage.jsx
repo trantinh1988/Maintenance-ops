@@ -464,9 +464,11 @@ const RepairsPage = () => {
       filterRange: null,
       status: null,
     }))
+    // Drawer sửa chữa có sẵn khối «Giao người & thực hiện» — &assign=1 (Dashboard) không cần xử lý riêng
     openRepair({ id })
     const next = new URLSearchParams(searchParams)
     next.delete('id')
+    next.delete('assign')
     setSearchParams(next, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])

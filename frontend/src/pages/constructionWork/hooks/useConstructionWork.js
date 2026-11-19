@@ -710,9 +710,12 @@ export function useConstructionWork() {
       converted_to_warranty: null,
       due: null,
     }))
-    handleView({ id })
+    // &assign=1 (Dashboard «Phân công»): mở form Sửa để xếp người vào lưới
+    if (searchParams.get('assign') === '1' && hasPermission(user, 'assignments_construction', 'edit')) handleEdit({ id })
+    else handleView({ id })
     const next = new URLSearchParams(searchParams)
     next.delete('id')
+    next.delete('assign')
     setSearchParams(next, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])

@@ -17,6 +17,7 @@ import {
 } from '../../../constants/incidentRepairLabels'
 import { getRepairTitle } from '../../repairs/utils'
 import { formatDeadline, toneColor } from '../../incidentsRepairsOverview/overviewModel'
+import { sourcePagePath } from '../../../utils/workLinks'
 
 /** Gộp danh sách rút gọn của backend (mỗi loại tối đa 8 phiếu) thành dòng cùng một khuôn */
 function queueRows(incidents, repairs) {
@@ -34,7 +35,7 @@ function queueRows(incidents, repairs) {
     due: formatDeadline(r.deadline),
     overdue: Boolean(r.overdue),
     unassigned: !r.leader_name,
-    assignPath: `/incidents?id=${r.id}`,
+    assignPath: sourcePagePath({ kind: 'incident', id: r.id }, { action: 'assign' }),
   }))
   const rep = (repairs?.open_list || []).map((r) => ({
     key: `repair:${r.id}`,
@@ -53,7 +54,7 @@ function queueRows(incidents, repairs) {
     due: formatDeadline(r.expected_return_date),
     overdue: Boolean(r.overdue),
     unassigned: Boolean(r.unassigned),
-    assignPath: `/repairs?id=${r.id}`,
+    assignPath: sourcePagePath({ kind: 'repair', id: r.id }, { action: 'assign' }),
   }))
   return [...inc, ...rep]
 }
@@ -135,7 +136,7 @@ const QueueRow = ({ row, onOpen, onAssign }) => (
  *   [icon] Mã / tên phiếu ............... Hạn
  *          Công trình ................... Trạng thái
  *          Loại · hệ thống · mức độ · người  [Giao]
- * Bấm dòng mở chi tiết ngay trên trang; "Giao" mở phiếu ở trang nguồn (`?id=`) để phân công.
+ * Bấm dòng mở «Xem nhanh việc» (WorkPeekDrawer); "Giao" mở thẳng bước Phân công ở trang nguồn (`?id=&assign=1`).
  * Số tổng lấy từ `attention.open` (cùng số thẻ của trang nguồn); danh sách là phần rút gọn.
  */
 const WorkQueueCard = ({ incidents, repairs, loading, onOpenIncident, onOpenRepair, onGo }) => {

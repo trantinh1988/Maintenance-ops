@@ -484,6 +484,8 @@ const IncidentsPage = () => {
     deepLinkHandledRef.current = id
 
     const searchQ = (searchParams.get('search') || '').trim()
+    // &assign=1 (Dashboard «Phân công»): mở thẳng form Phân công thay vì chi tiết
+    const wantAssign = searchParams.get('assign') === '1'
     let cancelled = false
 
     ;(async () => {
@@ -506,6 +508,10 @@ const IncidentsPage = () => {
             search: hint,
           })
         }
+        if (wantAssign && data && canEdit) {
+          openTransfer(data)
+          return
+        }
         setSelectedIncident(data || { id })
         setDetailOpen(true)
         setDetailLoading(false)
@@ -519,6 +525,7 @@ const IncidentsPage = () => {
         if (!cancelled) {
           const next = new URLSearchParams(searchParams)
           next.delete('id')
+          next.delete('assign')
           // search đã gắn vào filters — bỏ khỏi URL
           next.delete('search')
           setSearchParams(next, { replace: true })

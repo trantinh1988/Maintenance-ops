@@ -252,6 +252,9 @@ def _collect_personnel_items(day: date) -> List[dict]:
                 'source': 'personnel_task',
                 'task_id': task.id,
                 'work_type': task.work_type,
+                'label': ' · '.join(
+                    x for x in (system_name, f'Đợt {task.so_thu_tu_dot}' if task.so_thu_tu_dot else None) if x
+                ) or None,
                 'building_name': building_name,
                 'status': task.status,
             }],
@@ -396,6 +399,7 @@ def _collect_incident_ticket_items(day: date) -> List[dict]:
             'task_refs': [{
                 'source': 'incident',
                 'task_id': inc.id,
+                'label': inc.title or None,
                 'incident_id': inc.id,
                 'personnel_task_id': task.id if task else None,
                 'work_type': 'incident',
@@ -520,6 +524,7 @@ def _collect_construction_items(day: date) -> List[dict]:
             'task_refs': [{
                 'source': 'construction_work',
                 'source_id': w.id,
+                'label': w.name or None,
                 'work_type': 'construction',
                 'building_name': building_name,
                 'status': w.status,
@@ -659,6 +664,7 @@ def _collect_repair_items(day: date) -> List[dict]:
             'task_refs': [{
                 'source': 'repair',
                 'source_id': r.id,
+                'label': (((r.description or '').strip().splitlines() or [''])[0].strip()[:80]) or None,
                 'work_type': 'repair',
                 'building_name': building_name,
                 'status': r.status,
@@ -739,6 +745,7 @@ def _collect_project_items(day: date, user) -> List[dict]:
                 'building_name': building_name,
                 'status': entry.get('status'),
                 'task_name': task_name,
+                'label': task_name or None,
             }],
         })
     return items

@@ -1151,6 +1151,13 @@ class IncidentSerializer(serializers.ModelSerializer):
     assignee_names = serializers.SerializerMethodField()
     customer_confirmation_pdf_url = serializers.SerializerMethodField()
     customer_confirmation_pdf_name = serializers.SerializerMethodField()
+    # Hạn xử lý (giờ kết thúc đã hẹn, không thì báo + SLA) — cùng luật thẻ Quá hạn, như IncidentListSerializer
+    deadline = serializers.SerializerMethodField()
+
+    def get_deadline(self, obj):
+        from app.services.incidents_repairs_kpi import incident_deadline
+        value = incident_deadline(obj)
+        return value.isoformat() if value else None
 
     def get_urgent_work_status(self, obj):
         # Trạng thái từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
