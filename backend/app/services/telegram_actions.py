@@ -49,7 +49,8 @@ ACT_DAY = 'w'
 # ph = phiên gửi ảnh / ghi chú (ph:x = Xong). Thao tác p / g trên st / pt = mở phiên ảnh / ghi chú
 # (telegram_photos); w trên st = Đã làm hôm nay. ot = phiên làm ngoài giờ (telegram_overtime).
 # Chữ hoa chỉ dùng cho ot: (hết chữ thường) — ot:E, ot:C, ot:A.
-CALLBACK_RE = re.compile(r'^(st|pt|pw|pj|ph|ot):([a-zA-Z]):(\d{1,10}):(\d{1,3})$')
+# tv = phiếu di chuyển (telegram_travel, lệnh /dichuyen) — xử lý trước luồng ảnh nên không vướng chữ p / g.
+CALLBACK_RE = re.compile(r'^(st|pt|pw|pj|ph|ot|tv):([a-zA-Z]):(\d{1,10}):(\d{1,3})$')
 # Thao tác có thể ghi dữ liệu (ghi nhật ký kind=action).
 WRITE_ACTIONS = {'s', 'c', 'h', 't', 'w'}
 
@@ -201,6 +202,9 @@ def handle_update(row, update):
                 handled = handle_overtime_text(row, update['message'])
                 if handled is not None:
                     return handled
+            from app.services.telegram_travel import handle_command as handle_travel_command, is_command
+            if is_command(update['message'].get('text')):
+                return handle_travel_command(row, update['message'])
             if is_note_message(update['message']):
                 return handle_note_message(row, update['message'])
             return handle_start_message(row, update['message'])
@@ -618,6 +622,10 @@ def handle_callback(row, callback):
 
     from app.services.telegram_project_actions import HANDLERS
 
+    if prefix == 'tv':
+        from app.services.telegram_travel import handle_callback as handle_travel
+        handle_travel(token, callback_id, user, chat, message, action, obj_id)
+        return
     if action in (ACT_PHOTO, ACT_NOTE) or prefix == 'ph':
         _photo_callback(token, callback_id, user, chat, message, prefix, obj_id, action)
         return

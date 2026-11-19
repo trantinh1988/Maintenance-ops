@@ -124,7 +124,9 @@ def cells_for(source_type, source_id, project_task_id=None, date_from=None, date
     tickets = OvertimeSession.objects.filter(
         source_type=source_type, source_id=source_id,
         status__in=(OvertimeSession.STATUS_PLANNED, OvertimeSession.STATUS_OPEN),
-    ).exclude(ot_source=OvertimeSession.SOURCE_PLANNED).exclude(approval=OvertimeSession.APPROVAL_REJECTED)
+    ).exclude(ot_source=OvertimeSession.SOURCE_PLANNED).exclude(approval=OvertimeSession.APPROVAL_REJECTED).exclude(
+        ot_source__in=(OvertimeSession.SOURCE_TRAVEL_OUT, OvertimeSession.SOURCE_TRAVEL_BACK),
+    )
     if source_type == StaffTask.SOURCE_PROJECT and project_task_id:
         rows = rows.filter(project_task_id=project_task_id)
         tickets = tickets.filter(project_task_id=project_task_id)
@@ -408,7 +410,10 @@ def due_plan_reminders(now=None, *, last_call=False):
         status=OvertimeSession.STATUS_PLANNED,
         work_date__in=(day, day - timedelta(days=1)), planned_start__isnull=False,
         planned_start__gt=now - timedelta(hours=2), planned_start__lte=now + timedelta(hours=3),
-    ).exclude(ot_source=OvertimeSession.SOURCE_URGENT).select_related('lead', 'staff_task', 'project_task')
+    ).exclude(ot_source=OvertimeSession.SOURCE_URGENT).exclude(
+        # Phiếu di chuyển nhắc riêng (ot_travel.due_reminders)
+        ot_source__in=(OvertimeSession.SOURCE_TRAVEL_OUT, OvertimeSession.SOURCE_TRAVEL_BACK),
+    ).select_related('lead', 'staff_task', 'project_task')
     result = []
     for ticket in tickets:
         planned = ticket.ot_source == OvertimeSession.SOURCE_PLANNED

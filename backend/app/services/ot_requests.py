@@ -44,7 +44,7 @@ def _enabled():
 def _today_ticket(source_type, source_id, day):
     return OvertimeSession.objects.filter(
         source_type=source_type, source_id=source_id, work_date=day, status__in=LIVE,
-    ).exclude(approval=OvertimeSession.APPROVAL_REJECTED).first()
+    ).exclude(approval=OvertimeSession.APPROVAL_REJECTED).exclude(ot_source__in=ot.TRAVEL_SOURCES).first()
 
 
 def outside_business(now=None):
@@ -540,7 +540,7 @@ def planned_for(user, source_type, source_id, day):
     return OvertimeSession.objects.filter(
         source_type=source_type, source_id=source_id, work_date=day, status=OvertimeSession.STATUS_PLANNED,
         lead_id__in=task_subject_ids(user),
-    ).exclude(approval=OvertimeSession.APPROVAL_REJECTED).order_by('id').first()
+    ).exclude(approval=OvertimeSession.APPROVAL_REJECTED).exclude(ot_source__in=ot.TRAVEL_SOURCES).order_by('id').first()
 
 
 __all__ = [

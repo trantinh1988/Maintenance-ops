@@ -99,14 +99,34 @@ export const fetchOvertime = async (sourceType, sourceId, projectTaskId) => {
   return data
 }
 
-export const startOvertime = async ({ sourceType, sourceId, projectTaskId, memberIds, photo }) => {
+/** ticketId = bắt đầu đúng phiếu đã lập (phiếu di chuyển — người đi theo phiếu). */
+export const startOvertime = async ({ sourceType, sourceId, projectTaskId, memberIds, photo, ticketId }) => {
   const body = new FormData()
   body.append('source_type', sourceType)
   body.append('source_id', String(sourceId))
   if (projectTaskId) body.append('project_task_id', String(projectTaskId))
-  body.append('member_ids', memberIds.join(','))
+  if (ticketId) body.append('ticket_id', String(ticketId))
+  body.append('member_ids', (memberIds || []).join(','))
   body.append('photo', photo)
   const { data } = await api.post('/staff-tasks/overtime/start/', body)
+  return data
+}
+
+/**
+ * Phiếu di chuyển (đi / về công trình, hệ số 1): có photo = người phụ trách khởi hành ngay;
+ * không có = lập trước với giờ khởi hành dự kiến.
+ */
+export const createTravel = async ({ sourceType, sourceId, direction, memberIds, plannedStart, plannedEnd, note, photo }) => {
+  const body = new FormData()
+  body.append('source_type', sourceType)
+  body.append('source_id', String(sourceId))
+  body.append('direction', direction)
+  body.append('member_ids', (memberIds || []).join(','))
+  if (plannedStart) body.append('planned_start', plannedStart)
+  if (plannedEnd) body.append('planned_end', plannedEnd)
+  if (note) body.append('note', note)
+  if (photo) body.append('photo', photo)
+  const { data } = await api.post('/staff-tasks/overtime/travel/', body)
   return data
 }
 

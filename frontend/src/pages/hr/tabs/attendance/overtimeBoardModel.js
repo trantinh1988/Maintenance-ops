@@ -25,7 +25,14 @@ export const ORIGIN = {
   schedule: { label: 'Lịch công tác', tone: 'neutral', hint: 'Tự tính từ Lịch công tác (người / việc chưa dùng phiên OT)' },
   manual: { label: 'Chỉnh tay', tone: 'accent', hint: 'Đã chỉnh tay — đồng bộ không ghi đè' },
   pending: { label: 'Chờ duyệt', tone: 'warning', hint: 'Phiếu OT chưa duyệt hoặc chờ nhân viên xác nhận — chưa cộng vào tổng' },
+  travel: { label: 'Di chuyển', tone: 'info', hint: 'Phiếu di chuyển đã duyệt — hệ số 1, chỉ phần ngoài giờ hành chính, không cộng vào Tổng giờ OT, không quy đổi nghỉ bù' },
 }
+
+/** Giờ của dòng: dòng di chuyển dùng travel_minutes (cột riêng), dòng OT dùng ot_minutes. */
+export const rowMinutes = (row) => (row.is_travel ? row.travel_minutes : row.ot_minutes)
+
+/** "Di chuyển đi ×1" cho cột Cách tính của dòng di chuyển. */
+export const travelNote = (row) => `${row.travel_label || 'Di chuyển'} × ${row.travel_rate || 1} — chỉ phần ngoài giờ hành chính, không quy đổi nghỉ bù`
 
 export const WORK_TYPE_LABEL = {
   maintenance: 'Bảo trì',
@@ -55,13 +62,15 @@ export function viewBoard(board, employeeId) {
   const totals = {
     ot: 0, weekday: 0, rest_day: 0, holiday: 0, night: 0, bonus: 0, count: 0,
     comp_days: 0, comp_used: 0, left_weekday: 0, left_rest_day: 0, left_holiday: 0,
+    travel: 0, travel_count: 0,
   }
-  const pending = { ot: 0, count: 0, confirm: 0 }
+  const pending = { ot: 0, count: 0, confirm: 0, travel: 0 }
   employees.forEach((item) => {
     Object.keys(totals).forEach((key) => { totals[key] += item.totals[key] || 0 })
     pending.ot += item.pending.ot || 0
     pending.count += item.pending.count || 0
     pending.confirm += item.pending.confirm || 0
+    pending.travel += item.pending.travel || 0
   })
   return { employees, totals, pending }
 }

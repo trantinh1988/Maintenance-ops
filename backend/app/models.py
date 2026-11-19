@@ -3972,11 +3972,17 @@ class OvertimeSession(models.Model):
     SOURCE_URGENT = 'B1'
     SOURCE_OVERRUN = 'B2'
     SOURCE_REQUESTED = 'B3'
+    # Phiếu di chuyển (2026-11-19): giờ đi tới / về từ công trình, hệ số 1, chỉ phần ngoài giờ hành chính
+    # (services/ot_travel.py). Không ghi OvertimeRecord, không quy đổi nghỉ bù, không tính KPI.
+    SOURCE_TRAVEL_OUT = 'T1'
+    SOURCE_TRAVEL_BACK = 'T2'
     SOURCE_CHOICES_OT = [
         (SOURCE_PLANNED, 'Có kế hoạch'),
         (SOURCE_URGENT, 'Xử lý ngay ngoài giờ'),
         (SOURCE_OVERRUN, 'Làm ngoài giờ'),
         (SOURCE_REQUESTED, 'Quản lý yêu cầu'),
+        (SOURCE_TRAVEL_OUT, 'Di chuyển đi'),
+        (SOURCE_TRAVEL_BACK, 'Di chuyển về'),
     ]
     # Trạng thái duyệt của phiếu (đặc tả 10.1).
     APPROVAL_PRE = 'pre_approved'

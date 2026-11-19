@@ -109,12 +109,19 @@ RECORD_SOURCE = {
     StaffTask.SOURCE_PROJECT: (OvertimeRecord.SourceType.PROJECT_TASK, 'TASK', 'project'),
 }
 CLOSED_STATUSES = (OvertimeSession.STATUS_CLOSED, OvertimeSession.STATUS_AUTO_CLOSED)
+TRAVEL_SOURCES = (OvertimeSession.SOURCE_TRAVEL_OUT, OvertimeSession.SOURCE_TRAVEL_BACK)
+TRAVEL_NONE_REASON = 'Di chuyển trong giờ hành chính — không tính giờ di chuyển'
 DONE_APPROVALS = (OvertimeSession.APPROVAL_PRE, OvertimeSession.APPROVAL_APPROVED)
 AGREED = (OvertimeSessionMember.CONFIRM_AGREED, OvertimeSessionMember.CONFIRM_AUTO)
 
 
 class OvertimeError(StaffTaskError):
     pass
+
+
+def is_travel(session):
+    """Phiếu di chuyển (services/ot_travel.py): giờ đi / về công trình, hệ số 1, không phải OT."""
+    return getattr(session, 'ot_source', '') in TRAVEL_SOURCES
 
 
 # ---------------------------------------------------------------- tiện ích
@@ -276,6 +283,13 @@ def source_label(session_or_task, project_task=None):
     return label
 
 
+def photo_label(session):
+    label = source_label(session)
+    if is_travel(session):
+        return f'{session.get_ot_source_display()} · {label}'
+    return label
+
+
 # ---------------------------------------------------------------- mở phiên
 
 def _lead_task(user, source_type, source_id):
@@ -338,6 +352,8 @@ def default_approval(source_type, ot_source):
     B2 loại khác chờ duyệt."""
     if ot_source in (OvertimeSession.SOURCE_PLANNED, OvertimeSession.SOURCE_REQUESTED):
         return OvertimeSession.APPROVAL_PRE
+    if ot_source in TRAVEL_SOURCES:
+        return OvertimeSession.APPROVAL_POST  # đi ngay, duyệt sau (người dùng chốt 2026-11-19)
     if ot_source == OvertimeSession.SOURCE_URGENT or source_type == StaffTask.SOURCE_INCIDENT:
         return OvertimeSession.APPROVAL_POST
     return OvertimeSession.APPROVAL_PENDING
@@ -380,6 +396,9 @@ def start_block_for_ticket(ticket, now):
     không bắt đầu trong giờ hành chính, không sớm hơn giờ dự kiến − dung sai."""
     if ticket.approval == OvertimeSession.APPROVAL_REJECTED:
         return 'Quản lý đã từ chối phiếu OT này.'
+    if is_travel(ticket):
+        # Khởi hành lúc nào cũng được (kể cả trong giờ hành chính — phần đó không tính); lệch giờ dự kiến = cờ off_plan
+        return ''
     earliest = earliest_start(ticket, now)
     if earliest is not None and now < earliest:
         if earliest == early_start_at(ticket):
@@ -468,7 +487,7 @@ def _planned_ticket(user, source_type, source_id, project_task_id, day):
     return OvertimeSession.objects.filter(
         source_type=source_type, source_id=source_id, project_task_id=project_task_id, work_date=day,
         status=OvertimeSession.STATUS_PLANNED, lead_id__in=task_subject_ids(user),
-    ).exclude(approval=OvertimeSession.APPROVAL_REJECTED).order_by('id').first()
+    ).exclude(approval=OvertimeSession.APPROVAL_REJECTED).exclude(ot_source__in=TRAVEL_SOURCES).order_by('id').first()
 
 
 def _set_ticket_members(user, ticket, member_ids, now):
@@ -566,7 +585,7 @@ def _start_ticket(user, ticket_id, *, photo, channel, now):
         saved, phash = overtime_photo.save_ot_photo(
             user, source_type=ticket.source_type, source_id=ticket.source_id, staff_task=ticket.staff_task,
             work_date=ticket.work_date, phase=WorkPhoto.PHASE_OT_START, uploaded=photo,
-            label=source_label(ticket), at=now,
+            label=photo_label(ticket), at=now,
         )
         ticket.status = OvertimeSession.STATUS_OPEN
         ticket.started_at = now
@@ -678,7 +697,7 @@ def close_session(user, session_id, *, photo, now=None):
         saved, phash = overtime_photo.save_ot_photo(
             user, source_type=session.source_type, source_id=session.source_id,
             staff_task=session.staff_task, work_date=session.work_date,
-            phase=WorkPhoto.PHASE_OT_END, uploaded=photo, label=source_label(session), at=now,
+            phase=WorkPhoto.PHASE_OT_END, uploaded=photo, label=photo_label(session), at=now,
         )
         session.end_photo = saved
         session.end_photo_hash = phash
@@ -690,7 +709,7 @@ def close_session(user, session_id, *, photo, now=None):
         session.save()
         reason = ''
         if _no_overtime_minutes(session):
-            reason = NO_OT_REASON
+            reason = TRAVEL_NONE_REASON if is_travel(session) else NO_OT_REASON
         elif _below_b2_threshold(session):
             reason = 'Dưới ngưỡng tối thiểu (làm ngoài giờ)'
         if reason:
@@ -839,7 +858,8 @@ def _no_overtime_minutes(session):
         return False
     policy = _policy_of(session)
     holidays = ot_policy.holidays_between(_local(session.started_at).date(), _local(session.ended_at).date())
-    return ot_calc.split_minutes(session.started_at, session.ended_at, policy, holidays).total <= 0
+    split = ot_calc.travel_split if is_travel(session) else ot_calc.split_minutes
+    return split(session.started_at, session.ended_at, policy, holidays).total <= 0
 
 
 def _below_b2_threshold(session):
@@ -900,7 +920,11 @@ def compute_member(member, settings=None, *, rounding=True):
         return member
     policy = _policy_of(session)
     holidays = ot_policy.holidays_between(_local(member.started_at).date(), _local(end).date())
-    split = shift_break(ot_calc.split_minutes(member.started_at, end, policy, holidays), policy)
+    if is_travel(session):
+        # Di chuyển: chỉ phần ngoài giờ hành chính, không nghỉ giữa ca, không phút đêm (hệ số 1 mọi loại ngày)
+        split = ot_calc.travel_split(member.started_at, end, policy, holidays)
+    else:
+        split = shift_break(ot_calc.split_minutes(member.started_at, end, policy, holidays), policy)
     member.gross_minutes = max(0, int((end - member.started_at).total_seconds() // 60))
     member.break_minutes = max(0, member.gross_minutes - split.total)
     member.ot_weekday_minutes = split.normal
@@ -1292,8 +1316,12 @@ def _record_key(member):
 
 
 def _sync_record(member):
-    """Gộp mọi phiên đã duyệt của cùng người + việc + ngày thành một dòng OvertimeRecord."""
+    """Gộp mọi phiên đã duyệt của cùng người + việc + ngày thành một dòng OvertimeRecord.
+    Phiếu di chuyển không ghi OvertimeRecord (không phải OT: không quy đổi nghỉ bù, không tính KPI) — Bảng OT đọc
+    thẳng từ phiếu (overtime_board)."""
     session = member.session
+    if is_travel(session):
+        return None
     record_type, prefix, work_type, source_id = _record_key(member)
     lookup = {
         'employee_id': member.user_id, 'source_type': record_type,
@@ -1304,7 +1332,7 @@ def _sync_record(member):
         session__source_type=session.source_type, session__source_id=session.source_id,
         session__project_task_id=session.project_task_id, session__work_date=session.work_date,
         session__status__in=CLOSED_STATUSES,
-    ).select_related('session')
+    ).exclude(session__ot_source__in=TRAVEL_SOURCES).select_related('session')
     rows = [row for row in same if row.ot_minutes > 0]
     if not rows:
         OvertimeRecord.objects.filter(**lookup, note__startswith=RECORD_MARK).delete()

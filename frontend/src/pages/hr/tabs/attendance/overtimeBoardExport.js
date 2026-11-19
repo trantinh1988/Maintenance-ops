@@ -11,19 +11,21 @@ import {
   hoursText,
   payLegend,
   periodText,
+  travelNote,
 } from './overtimeBoardModel'
 
 const SUMMARY_HEADERS = [
   'STT', 'Nhân viên', 'Mã NV', 'OT thực hiện ngày thường (giờ)', 'OT thực hiện ngày nghỉ (giờ)', 'OT thực hiện ngày lễ (giờ)',
   'Giờ bù tối thiểu', 'Tổng giờ OT thực hiện', 'Trong đó đêm', 'Công nghỉ bù', 'Ngày nghỉ bù (← ngày OT)', 'Giờ OT dùng cho nghỉ bù',
-  'OT còn lại ngày thường', 'OT còn lại ngày nghỉ', 'OT còn lại ngày lễ', 'Số lượt', 'Chờ duyệt (chưa tính)',
+  'OT còn lại ngày thường', 'OT còn lại ngày nghỉ', 'OT còn lại ngày lễ', 'Số lượt', 'Giờ di chuyển (×1)',
+  'Chờ duyệt (chưa tính)',
 ]
 const DETAIL_HEADERS = [
   'STT', 'Nhân viên', 'Ngày', 'Loại ngày', 'Việc', 'Công trình / việc', 'Khoản giờ', 'Nghỉ',
-  'Giờ OT thực hiện', 'Đêm', 'Bù tối thiểu', 'Công nghỉ bù', 'Nghỉ bù cho ngày (giờ dùng)', 'Giờ dùng nghỉ bù', 'OT còn lại', 'Cách tính (hệ số / quy đổi)', 'Nguồn', 'Ghi chú',
+  'Giờ OT thực hiện', 'Đêm', 'Bù tối thiểu', 'Giờ di chuyển (×1)', 'Công nghỉ bù', 'Nghỉ bù cho ngày (giờ dùng)', 'Giờ dùng nghỉ bù', 'OT còn lại', 'Cách tính (hệ số / quy đổi)', 'Nguồn', 'Ghi chú',
 ]
-const SUMMARY_NUMERIC = [3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16]
-const DETAIL_NUMERIC = [8, 9, 10, 11, 13, 14]
+const SUMMARY_NUMERIC = [3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17]
+const DETAIL_NUMERIC = [8, 9, 10, 11, 12, 14, 15]
 
 const num = (minutes) => (minutes ? Math.round((minutes / 60) * 100) / 100 : 0)
 
@@ -45,6 +47,7 @@ function summaryRows(employees) {
     num(item.totals.left_rest_day),
     num(item.totals.left_holiday),
     item.totals.count,
+    item.totals.travel ? num(item.totals.travel) : '',
     item.pending.ot ? num(item.pending.ot) : '',
   ])
 }
@@ -59,14 +62,15 @@ function detailRows(employees) {
     row.building_name || '',
     periodText(row),
     breakText(row.break_minutes),
-    num(row.ot_minutes),
+    row.is_travel ? '' : num(row.ot_minutes),
     row.night_minutes ? num(row.night_minutes) : '',
     row.bonus_minutes ? num(row.bonus_minutes) : '',
+    row.is_travel ? num(row.travel_minutes) : '',
     row.conversion?.comp_days || '',
     compOffText(row.comp_off),
     row.conversion?.comp_used ? num(row.conversion.comp_used) : '',
     row.conversion ? num(row.conversion.left.weekday + row.conversion.left.rest_day + row.conversion.left.holiday) : '',
-    row.conversion?.note || '',
+    row.is_travel ? travelNote(row) : (row.conversion?.note || ''),
     row.origin === 'pending' ? 'Chờ duyệt — chưa tính' : (ORIGIN[row.origin]?.label || ''),
     row.note || '',
   ])
@@ -82,6 +86,7 @@ function methodLines(payRates) {
     'Công thức giờ OT dùng cho nghỉ bù = số công nghỉ bù × 7,5h (hệ số 1) ÷ hệ số ngày thường. Ví dụ OT 3,5h × hệ số 1,5, nghỉ bù BS (0,5 công): 0,5 × 7,5h = 3,75h ÷ 1,5 = 2,5h OT → còn lại 3,5h − 2,5h = 1h × hệ số 1,5. Nghỉ bù B (1 công): 1 × 7,5h ÷ 1,5 = 5h OT.',
     'Tổng giờ OT thực hiện = Giờ dùng cho nghỉ bù + OT còn lại (thường + nghỉ + lễ).',
     'Trong đó đêm (22:00–06:00) là một phần của giờ thực hiện, không cộng thêm. Dòng «Chờ duyệt» chỉ để đối chiếu, chưa tính.',
+    'Giờ di chuyển (đi tới / về từ công trình): từ ảnh khởi hành tới ảnh đến nơi, chỉ phần ngoài giờ hành chính (ngày nghỉ / lễ tính cả khoảng), hệ số 1 mọi loại ngày, không phụ cấp đêm. Cột riêng — không nằm trong Tổng giờ OT, không quy đổi nghỉ bù.',
   ]
 }
 
@@ -127,6 +132,7 @@ const subtitle = (totals, pending) => [
   `trong đó đêm ${hoursText(totals.night, '0')}`,
   totals.comp_days ? `${totals.comp_days} công nghỉ bù` : '',
   `OT còn lại ${hoursText(totals.left_weekday + totals.left_rest_day + totals.left_holiday, '0')} giờ`,
+  totals.travel ? `di chuyển ${hoursText(totals.travel)} giờ (×1, ngoài tổng OT)` : '',
   pending.count ? `chờ duyệt ${hoursText(pending.ot, '0')} giờ (${pending.count} lượt, chưa cộng)` : '',
 ].filter(Boolean).join(' · ')
 
@@ -145,7 +151,7 @@ export async function exportBoardExcel({ employees, totals, pending, monthLabel,
   const ws2 = XLSX.utils.aoa_to_sheet([[`CHI TIẾT NGOÀI GIỜ (OT) THÁNG ${monthLabel}`], [sub], DETAIL_HEADERS, ...detail])
   styleSheet(XLSX, ws2, DETAIL_HEADERS, detail.length, DETAIL_NUMERIC)
   ws2['!cols'] = [{ wch: 5 }, { wch: 22 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 30 }, { wch: 12 }, { wch: 7 },
-    { wch: 9 }, { wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 22 }, { wch: 10 }, { wch: 10 }, { wch: 52 }, { wch: 16 }, { wch: 30 }]
+    { wch: 9 }, { wch: 7 }, { wch: 9 }, { wch: 9 }, { wch: 8 }, { wch: 22 }, { wch: 10 }, { wch: 10 }, { wch: 52 }, { wch: 16 }, { wch: 30 }]
   XLSX.utils.book_append_sheet(wb, ws2, 'Chi tiết')
 
   if (withMethod) {

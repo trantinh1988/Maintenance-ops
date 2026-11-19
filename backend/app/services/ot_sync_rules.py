@@ -213,7 +213,7 @@ class SyncRules:
 
         rows = OvertimeSessionMember.objects.exclude(session__status=OvertimeSession.STATUS_CANCELLED).exclude(
             review_status=OvertimeSessionMember.REVIEW_REJECTED,
-        )
+        ).exclude(session__ot_source__in=(OvertimeSession.SOURCE_TRAVEL_OUT, OvertimeSession.SOURCE_TRAVEL_BACK))
         if self.first:
             rows = rows.filter(session__work_date__gte=self.first, session__work_date__lte=self.last)
         return set(rows.values_list('user_id', 'session__work_date'))

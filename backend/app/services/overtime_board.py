@@ -12,6 +12,8 @@ Bất biến của các cột (test_overtime_api.py): Tổng giờ OT = Ngày th
 Tổng giờ OT = giờ đổi ra công bù (comp_used) + còn lại thường / nghỉ / lễ (left_*);
 Trong đó đêm ⊂ (Thường + Nghỉ + Lễ); Lượt = số lần OT (dòng gộp nhiều phiếu tính đủ số phiếu);
 Chờ duyệt = phiếu đã kết thúc, người còn chờ duyệt / chờ xác nhận — không cộng vào Tổng.
+Giờ di chuyển (phiếu T1 / T2, services/ot_travel.py) = cột riêng travel (hệ số 1), KHÔNG nằm trong Tổng giờ OT,
+không quy đổi nghỉ bù; dòng origin = travel đọc thẳng từ phiếu đã duyệt (phiếu di chuyển không ghi OvertimeRecord).
 """
 from __future__ import annotations
 
@@ -37,7 +39,8 @@ def _empty():
     # Quy đổi (services/ot_convert.py): comp_days = công bù, comp_used = phút thực làm ngày thường đã đổi ra công,
     # left_* = phút OT còn lại theo loại ngày (giữ hệ số của loại đó) — kế toán tính tiền theo các cột left_*.
     return {'ot': 0, 'weekday': 0, 'rest_day': 0, 'holiday': 0, 'night': 0, 'bonus': 0, 'count': 0,
-            'comp_days': 0, 'comp_used': 0, 'left_weekday': 0, 'left_rest_day': 0, 'left_holiday': 0}
+            'comp_days': 0, 'comp_used': 0, 'left_weekday': 0, 'left_rest_day': 0, 'left_holiday': 0,
+            'travel': 0, 'travel_count': 0}
 
 
 def _add(totals, row):
@@ -358,6 +361,21 @@ def _ot_scope(year, month):
     }
 
 
+def _travel_fields(session, member):
+    """Dòng di chuyển: giờ ở travel_minutes (hệ số 1), không cộng vào cột OT / loại ngày / quy đổi."""
+    return {
+        'is_travel': True,
+        'travel_direction': session.ot_source,
+        'travel_label': session.get_ot_source_display(),
+        'travel_minutes': member.ot_minutes,
+        'travel_rate': ot_calc.TRAVEL_RATE,
+        'ot_minutes': 0,
+        'night_minutes': 0,
+        'bonus_minutes': 0,
+        'split': {'weekday': 0, 'rest_day': 0, 'holiday': 0},
+    }
+
+
 def build_board(year, month):
     first = datetime(year, month, 1).date()
     last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
@@ -389,7 +407,7 @@ def build_board(year, month):
                 'name': (user.full_name or user.username or '').strip(),
                 'employee_code': user.employee_code or '',
                 'totals': _empty(),
-                'pending': {'ot': 0, 'count': 0, 'confirm': 0},
+                'pending': {'ot': 0, 'count': 0, 'confirm': 0, 'travel': 0},
                 'rows': [],
             }
         return people[user.id]
@@ -448,7 +466,11 @@ def build_board(year, month):
         session = member.session
         end = member.left_at or session.ended_at
         entry = person(member.user)
-        entry['pending']['ot'] += member.ot_minutes
+        travel = ot.is_travel(session)
+        if travel:
+            entry['pending']['travel'] += member.ot_minutes
+        else:
+            entry['pending']['ot'] += member.ot_minutes
         entry['pending']['count'] += 1
         if ot.summary_status(session, member) == 'awaiting_confirm':
             entry['pending']['confirm'] += 1
@@ -478,6 +500,41 @@ def build_board(year, month):
                 'rest_day': member.ot_rest_day_minutes,
                 'holiday': member.ot_holiday_minutes,
             },
+            **(_travel_fields(session, member) if travel else {}),
+        })
+
+    approved_travel = (
+        OvertimeSessionMember.objects.filter(
+            session__work_date__gte=first, session__work_date__lte=last,
+            session__ot_source__in=ot.TRAVEL_SOURCES, session__status__in=ot.CLOSED_STATUSES,
+            review_status__in=ot.APPROVED,
+        )
+        .select_related('user', 'session', 'session__staff_task', 'session__project_task')
+    )
+    for member in approved_travel:
+        if not member.ot_minutes:
+            continue
+        session = member.session
+        entry = person(member.user)
+        entry['rows'].append({
+            'id': f't{member.id}',
+            'member_id': member.id,
+            'work_date': session.work_date.isoformat(),
+            'day_kind': day_kind(session.work_date),
+            'work_type': ot.RECORD_SOURCE[session.source_type][2],
+            'work_type_display': '',
+            'building_name': ot.source_label(session),
+            'start': _local_hhmm(member.started_at),
+            'end': _local_hhmm(member.left_at or session.ended_at),
+            'break_minutes': 0,
+            'night_minutes': 0,
+            'bonus_minutes': 0,
+            'note': ', '.join(ot.FLAG_LABELS.get(flag, flag) for flag in member.flags or []),
+            'manual_override': False,
+            'origin': 'travel',
+            'review_status': 'approved',
+            'session_ids': [session.id],
+            **_travel_fields(session, member),
         })
 
     # Ô nghỉ bù lấy OT của tháng này = ô có ngày liền trước nằm trong tháng (gồm ô đầu tháng sau;
@@ -491,16 +548,22 @@ def build_board(year, month):
                 comp_cells[emp_id].append(cell)
     month_pay = _month_pay(first, last)
     for entry in people.values():
-        entry['comp'] = _allocate_comp(entry['rows'], comp_cells.get(entry['employee_id'], []), month_pay, comp_hol)
+        ot_rows = [row for row in entry['rows'] if not row.get('is_travel')]
+        entry['comp'] = _allocate_comp(ot_rows, comp_cells.get(entry['employee_id'], []), month_pay, comp_hol)
         entry['totals']['comp_days'] = entry['comp']['granted']
         for row in entry['rows']:
-            if row['origin'] == 'pending':  # dòng chờ duyệt: xem trước quy đổi riêng, chưa cộng vào tổng
+            if row.get('is_travel'):
+                row['conversion'] = None
+                if row['origin'] == 'travel':
+                    entry['totals']['travel'] += row['travel_minutes']
+                    entry['totals']['travel_count'] += 1
+            elif row['origin'] == 'pending':  # dòng chờ duyệt: xem trước quy đổi riêng, chưa cộng vào tổng
                 row['conversion'] = _conversion(row, date.fromisoformat(row['work_date']))
             else:
                 _add(entry['totals'], row)
     employees = sorted(people.values(), key=lambda item: item['name'].casefold())
     grand = _empty()
-    pending_total = {'ot': 0, 'count': 0, 'confirm': 0}
+    pending_total = {'ot': 0, 'count': 0, 'confirm': 0, 'travel': 0}
     for entry in employees:
         entry['rows'].sort(key=lambda row: (row['work_date'], row['start']))
         for key in grand:
@@ -508,6 +571,7 @@ def build_board(year, month):
         pending_total['ot'] += entry['pending']['ot']
         pending_total['count'] += entry['pending']['count']
         pending_total['confirm'] += entry['pending']['confirm']
+        pending_total['travel'] += entry['pending']['travel']
     return {
         'year': year,
         'month': month,

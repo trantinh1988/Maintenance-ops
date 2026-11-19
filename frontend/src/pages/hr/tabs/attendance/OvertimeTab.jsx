@@ -39,6 +39,8 @@ import {
   hoursText,
   payLegend,
   periodText,
+  rowMinutes,
+  travelNote,
   viewBoard,
 } from './overtimeBoardModel'
 import { exportBoardExcel, printBoard } from './overtimeBoardExport'
@@ -70,7 +72,9 @@ function DetailRows({ rows, actions, isMobile }) {
               <b>{dayText(row.work_date)}</b>
               <StatusTag tone={DAY_KIND[row.day_kind]?.tone}>{DAY_KIND[row.day_kind]?.short}</StatusTag>
               <OriginTag row={row} />
-              <span className="ot-board__row-hours">{hoursText(row.ot_minutes, '0')} giờ</span>
+              <span className="ot-board__row-hours">
+                {row.is_travel ? '🚐 ' : ''}{hoursText(rowMinutes(row), '0')} giờ{row.is_travel ? ' di chuyển' : ''}
+              </span>
             </div>
             <div className="cov-muted">
               {WORK_TYPE_LABEL[row.work_type] || row.work_type_display} · {row.building_name || '—'}
@@ -82,6 +86,7 @@ function DetailRows({ rows, actions, isMobile }) {
             </div>
             {row.comp_off?.length ? <div className="cov-muted">Nghỉ bù cho: {compOffText(row.comp_off)}</div> : null}
             {row.conversion?.note ? <div className="cov-muted">Quy đổi: {row.conversion.note}</div> : null}
+            {row.is_travel ? <div className="cov-muted">{travelNote(row)}</div> : null}
             {row.note ? <div className="cov-muted">{row.note}</div> : null}
             {actions(row)}
           </li>
@@ -110,7 +115,13 @@ function DetailRows({ rows, actions, isMobile }) {
     { title: 'Nghỉ', key: 'break', width: 64, align: 'center', render: (_, row) => breakText(row.break_minutes) },
     {
       title: 'Giờ OT', key: 'ot', width: 72, align: 'right',
-      render: (_, row) => <b className={row.origin === 'pending' ? 'cov-muted' : ''}>{hoursText(row.ot_minutes, '0')}</b>,
+      render: (_, row) => (row.is_travel ? '–' : <b className={row.origin === 'pending' ? 'cov-muted' : ''}>{hoursText(row.ot_minutes, '0')}</b>),
+    },
+    {
+      title: <span title="Giờ di chuyển đi / về công trình — hệ số 1, chỉ phần ngoài giờ hành chính, không cộng vào Giờ OT">Di chuyển</span>,
+      key: 'travel', width: 80, align: 'right',
+      render: (_, row) => (row.is_travel
+        ? <b className={row.origin === 'pending' ? 'cov-muted' : ''}>{hoursText(row.travel_minutes, '0')}</b> : '–'),
     },
     { title: 'Đêm', key: 'night', width: 60, align: 'right', render: (_, row) => hoursText(row.night_minutes) },
     {
@@ -134,6 +145,7 @@ function DetailRows({ rows, actions, isMobile }) {
       key: 'paid', width: 120, align: 'right',
       render: (_, row) => {
         const conv = row.conversion
+        if (row.is_travel) return <span className="cov-muted">×1, không quy đổi</span>
         const left = conv ? conv.left.weekday + conv.left.rest_day + conv.left.holiday : 0
         return (
           <Tooltip title={conv?.note}>
@@ -145,7 +157,13 @@ function DetailRows({ rows, actions, isMobile }) {
         )
       },
     },
-    { title: 'Cách tính', key: 'conv', width: 260, ellipsis: true, render: (_, row) => <Tooltip title={row.conversion?.note}>{row.conversion?.note || '–'}</Tooltip> },
+    {
+      title: 'Cách tính', key: 'conv', width: 260, ellipsis: true,
+      render: (_, row) => {
+        const note = row.is_travel ? travelNote(row) : row.conversion?.note
+        return <Tooltip title={note}>{note || '–'}</Tooltip>
+      },
+    },
     { title: 'Nguồn', key: 'origin', width: 110, render: (_, row) => <OriginTag row={row} /> },
     { title: 'Ghi chú', dataIndex: 'note', key: 'note', ellipsis: true, render: (text) => text || '–' },
     { title: '', key: 'actions', width: 72, align: 'center', render: (_, row) => actions(row) },
@@ -393,7 +411,14 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
       hint: `thường ${hoursText(totals.left_weekday, '0')} · nghỉ ${hoursText(totals.left_rest_day, '0')} · lễ ${hoursText(totals.left_holiday, '0')}`,
     },
     { key: 'night', label: 'Trong đó đêm', value: hoursText(totals.night, '0'), suffix: 'giờ', tone: 'accent', hint: '22:00–06:00' },
-    { key: 'pending', label: 'Chờ duyệt', value: hoursText(pending.ot, '0'), suffix: 'giờ', tone: 'warning', hint: `${pending.count} lượt · chưa cộng` },
+    {
+      key: 'travel', label: 'Giờ di chuyển', value: hoursText(totals.travel, '0'), suffix: 'giờ', tone: 'neutral',
+      hint: `× 1 · ${totals.travel_count} lượt · không cộng vào Tổng giờ OT`,
+    },
+    {
+      key: 'pending', label: 'Chờ duyệt', value: hoursText(pending.ot, '0'), suffix: 'giờ', tone: 'warning',
+      hint: `${pending.count} lượt · chưa cộng${pending.travel ? ` · di chuyển ${hoursText(pending.travel)}h` : ''}`,
+    },
   ]
 
   // Hệ số hiện ở tiêu đề cột lấy theo bản đầu tháng (đổi giữa tháng: xem dòng Cách tính / ghi chú từng dòng)
@@ -449,6 +474,10 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
     },
     { title: 'Trong đó đêm', key: 'night', width: 104, align: 'right', render: (_, item) => hoursText(item.totals.night) },
     {
+      title: <span title="Giờ di chuyển đi / về công trình đã duyệt — hệ số 1, chỉ phần ngoài giờ hành chính; không nằm trong Tổng giờ OT, không quy đổi nghỉ bù">Di chuyển ×1</span>,
+      key: 'travel', width: 100, align: 'right', render: (_, item) => <b>{hoursText(item.totals.travel)}</b>,
+    },
+    {
       title: <span title="Giờ bù lên mức tối thiểu gọi ra — đã gồm trong Tổng giờ OT">Giờ bù tối thiểu</span>,
       key: 'bonus', width: 120, align: 'right', render: (_, item) => hoursText(item.totals.bonus),
     },
@@ -461,7 +490,9 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
       key: 'pending', width: 100, align: 'right',
       render: (_, item) => (item.pending.count ? (
         <Tooltip title={item.pending.confirm ? `${item.pending.confirm} lượt chờ nhân viên xác nhận, ${item.pending.count - item.pending.confirm} lượt chờ quản lý duyệt` : 'Chờ quản lý duyệt'}>
-          <StatusTag tone="warning">{hoursText(item.pending.ot, '0')} giờ</StatusTag>
+          <StatusTag tone="warning">
+            {hoursText(item.pending.ot, '0')} giờ{item.pending.travel ? ` · DC ${hoursText(item.pending.travel)}` : ''}
+          </StatusTag>
         </Tooltip>
       ) : '–'),
     },

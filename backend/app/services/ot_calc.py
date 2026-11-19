@@ -30,6 +30,10 @@ SOURCE_PLANNED = 'A'
 SOURCE_URGENT = 'B1'
 SOURCE_OVERRUN = 'B2'
 SOURCE_REQUESTED = 'B3'
+SOURCE_TRAVEL_OUT = 'T1'
+SOURCE_TRAVEL_BACK = 'T2'
+TRAVEL_SOURCES = (SOURCE_TRAVEL_OUT, SOURCE_TRAVEL_BACK)
+TRAVEL_RATE = 1  # quy định công ty: giờ di chuyển nhân hệ số 1 mọi loại ngày (người dùng chốt 2026-11-19)
 
 
 def hm(value):
@@ -133,6 +137,33 @@ def split_minutes(start, end, policy, holidays=frozenset()):
     return result
 
 
+def travel_split(start, end, policy, holidays=frozenset()):
+    """Phút di chuyển (người dùng chốt 2026-11-19): ngày làm việc chỉ tính phần TRƯỚC giờ vào ca sáng và SAU giờ hết
+    ca chiều (khoảng giữa — gồm nghỉ trưa — là giờ làm bình thường); ngày nghỉ hằng tuần / lễ tính cả khoảng.
+    Không tách phút đêm (không phụ cấp đêm), không trừ nghỉ trưa / nghỉ giữa ca. Chưa làm tròn.
+    Phút ghi theo loại ngày chỉ để hiển thị — mọi loại đều hệ số TRAVEL_RATE."""
+    start, end = _local(start), _local(end)
+    result = Split()
+    if end <= start:
+        return result
+    day = start.date()
+    while day <= end.date():
+        day_start = datetime.combine(day, time.min, tzinfo=start.tzinfo)
+        a = max(0, int((start - day_start).total_seconds() // 60))
+        b = min(DAY_MINUTES, int((end - day_start).total_seconds() // 60))
+        if a < b:
+            kind = day_type(day, policy, holidays)
+            parts = [(a, b)]
+            windows = business_windows(day, policy) if kind == NORMAL else []
+            if windows:
+                parts = _cut(parts, windows[0][0], windows[-1][1])
+            counted = sum(pb - pa for pa, pb in parts)
+            setattr(result, kind, getattr(result, kind) + counted)
+            result.days.append({'date': day, 'type': kind, 'minutes': counted, 'night': 0})
+        day += timedelta(days=1)
+    return result
+
+
 def cluster_bonus(actual_minutes, minimum):
     """Phần bù cho cả cụm gọi ra (ghi ở phiếu cuối cụm)."""
     return max(0, int(minimum) - sum(int(m) for m in actual_minutes))
@@ -226,7 +257,8 @@ def hours_text(minutes):
 
 __all__ = [
     'DAY_TYPE_LABEL', 'HOLIDAY', 'NORMAL', 'REST', 'Result', 'Split',
-    'SOURCE_OVERRUN', 'SOURCE_PLANNED', 'SOURCE_REQUESTED', 'SOURCE_URGENT',
+    'SOURCE_OVERRUN', 'SOURCE_PLANNED', 'SOURCE_REQUESTED', 'SOURCE_TRAVEL_BACK', 'SOURCE_TRAVEL_OUT', 'SOURCE_URGENT',
+    'TRAVEL_RATE', 'TRAVEL_SOURCES', 'travel_split',
     'applies_callout_minimum', 'business_end', 'business_windows', 'cluster_bonus', 'compute', 'day_type',
     'hm', 'hours_text', 'is_business_time', 'split_minutes',
 ]

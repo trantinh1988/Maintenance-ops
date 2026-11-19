@@ -170,8 +170,8 @@ function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, o
       title: 'Giờ OT', key: 'ot', width: 220,
       render: (_, row) => (isPlanned || isOpen ? '—' : (
         <span>
-          <b>{otHours(row.ot_minutes)} giờ</b>
-          {breakdown(row) ? <span className="cov-muted"> · {breakdown(row)}</span> : null}
+          <b>{otHours(row.ot_minutes)} giờ{row.is_travel ? ' di chuyển (×1)' : ''}</b>
+          {!row.is_travel && breakdown(row) ? <span className="cov-muted"> · {breakdown(row)}</span> : null}
           {row.break_minutes ? (
             <Tooltip title="Phút trong giờ hành chính / nghỉ trưa — không tính OT">
               <div className="cov-muted">không tính {row.break_minutes} phút</div>
@@ -195,7 +195,7 @@ function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, o
             <span>{head.label || source.label}</span>
           </div>
           <div className="cov-muted">
-            {head.ot_source_label} · Phụ trách: {head.lead_name || '—'} · {head.channel === 'web' ? 'nhập trên web' : 'qua Telegram'}
+            {head.is_travel ? '🚐 ' : ''}{head.ot_source_label} · Phụ trách: {head.lead_name || '—'} · {head.channel === 'web' ? 'nhập trên web' : 'qua Telegram'}
           </div>
           {head.reason ? <div className="cov-muted">Lý do: {head.reason}</div> : null}
         </div>
@@ -206,7 +206,7 @@ function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, o
           </div>
           <div className="ot-review__window">
             {timeWindow}
-            {!isPlanned && !isOpen ? <b> · {otHours(ticket.otMinutes)} giờ</b> : null}
+            {!isPlanned && !isOpen ? <b> · {otHours(ticket.otMinutes)} giờ{head.is_travel ? ' di chuyển' : ''}</b> : null}
           </div>
         </div>
       </header>
@@ -220,7 +220,7 @@ function TicketCard({ ticket, canReview, busy, isMobile, selectable, selected, o
                   <Checkbox checked={selected.includes(row.id)} onChange={(event) => onSelect(row.id, event.target.checked)} />
                 ) : null}
                 <b>{row.name}</b>
-                {!isPlanned && !isOpen ? <span className="ot-review__hours">{otHours(row.ot_minutes)} giờ</span> : null}
+                {!isPlanned && !isOpen ? <span className="ot-review__hours">{otHours(row.ot_minutes)} giờ{row.is_travel ? ' DC' : ''}</span> : null}
               </div>
               <div className="cov-muted">{memberTime(row)}{breakdown(row) ? ` · ${breakdown(row)}` : ''}</div>
               <MemberStatus row={row} />

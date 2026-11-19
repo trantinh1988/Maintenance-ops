@@ -26,8 +26,21 @@ STEP_LABELS = {
     'wait': '⏳ Chờ duyệt OT',
     'end': '🏁 Xong việc – gửi ảnh',
     'confirm': '✅ Xác nhận giờ OT',
+    # Phiếu di chuyển Chưa bắt đầu hôm nay (services/ot_travel.py)
+    'travel': '🚐 Bắt đầu di chuyển',
+}
+# Phiếu di chuyển đang chạy / đã xong dùng chung bước end / confirm, chỉ khác nhãn
+TRAVEL_LABELS = {
+    'end': '📍 Đã đến nơi – gửi ảnh',
+    'confirm': '✅ Xác nhận giờ di chuyển',
 }
 CONFIRM_DAYS = 3
+
+
+def _label(step, session):
+    if session is not None and _ot().is_travel(session) and step in TRAVEL_LABELS:
+        return TRAVEL_LABELS[step]
+    return STEP_LABELS[step]
 
 
 def _ot():
@@ -54,7 +67,7 @@ def next_step(user, source_type, source_id, *, project_task_id=None, task=None, 
     running = live.filter(status=OvertimeSession.STATUS_OPEN).order_by('-id').first()
     if running is not None:
         if running.lead_id in subjects:
-            return {'step': 'end', 'label': STEP_LABELS['end'], 'session': running}
+            return {'step': 'end', 'label': _label('end', running), 'session': running}
         return None
 
     member = OvertimeSessionMember.objects.filter(
@@ -62,10 +75,16 @@ def next_step(user, source_type, source_id, *, project_task_id=None, task=None, 
         session__in=live.filter(status=OvertimeSession.STATUS_CLOSED, work_date__gte=day - timedelta(days=CONFIRM_DAYS)),
     ).select_related('session').order_by('-session__work_date', '-id').first()
     if member is not None:
-        return {'step': 'confirm', 'label': STEP_LABELS['confirm'], 'member': member, 'session': member.session}
+        return {'step': 'confirm', 'label': _label('confirm', member.session), 'member': member,
+                'session': member.session}
 
-    ticket = live.filter(status=OvertimeSession.STATUS_PLANNED, work_date=day, lead_id__in=subjects) \
-        .exclude(approval=OvertimeSession.APPROVAL_REJECTED).order_by('planned_start', 'id').first()
+    planned_today = live.filter(status=OvertimeSession.STATUS_PLANNED, work_date=day, lead_id__in=subjects) \
+        .exclude(approval=OvertimeSession.APPROVAL_REJECTED).order_by('planned_start', 'id')
+    ticket = planned_today.exclude(ot_source__in=ot.TRAVEL_SOURCES).first()
+    if ticket is None:
+        trip = planned_today.filter(ot_source__in=ot.TRAVEL_SOURCES).first()
+        if trip is not None:
+            return {'step': 'travel', 'label': STEP_LABELS['travel'], 'ticket': trip, 'block': ''}
     if ticket is not None:
         block = ot.start_block_for_ticket(ticket, now)
         earliest = ot.earliest_start(ticket, now)
@@ -93,9 +112,10 @@ def progress_line(session):
     def hm(moment):
         return timezone.localtime(moment).strftime('%H:%M') if moment else '—'
 
+    word = '🚐 Di chuyển' if _ot().is_travel(session) else 'OT'
     if session.status == OvertimeSession.STATUS_PLANNED:
-        return f'OT · dự kiến {hm(session.planned_start)}' if session.planned_start else 'OT · chưa rõ giờ'
-    return f'OT · {hm(session.started_at)} → {hm(session.ended_at)}'
+        return f'{word} · dự kiến {hm(session.planned_start)}' if session.planned_start else f'{word} · chưa rõ giờ'
+    return f'{word} · {hm(session.started_at)} → {hm(session.ended_at)}'
 
 
 def card_badges(source_keys, now=None):

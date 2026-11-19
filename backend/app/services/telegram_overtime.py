@@ -152,6 +152,8 @@ def _step_button(step, n, *, start_data):
         data = f'ot:C:{step["member"].id}:{n}'
     elif kind == 'stay':
         data = f'ot:s:{step["task"].id}:{n}'
+    elif kind == 'travel':
+        data = f'tv:s:{step["ticket"].id}:{n}'
     else:  # start / wait: danh sách chọn người (phiếu chờ duyệt thì trả lời lý do chờ)
         data = start_data
     return {'text': step['label'], 'callback_data': data}
@@ -303,6 +305,8 @@ def _picker_action(token, user, chat_id, message, action, obj_id):
 
 def _member_line(member, *, closed):
     name = _name(member.user)
+    if closed and ot.is_travel(member.session):
+        return f'• {name}: {_hours(member.ot_minutes)} giờ di chuyển (×1)'
     if closed:
         night = f', đêm {_hours(member.night_minutes)}' if member.night_minutes else ''
         return f'• {name}: {_hours(member.ot_minutes)} giờ OT{night}'
@@ -314,6 +318,8 @@ def _member_line(member, *, closed):
 def _panel(session, *, leaving=False, joining=False):
     members = list(session.members.select_related('user').order_by('id'))
     label = ot.source_label(session)
+    if ot.is_travel(session):
+        return _travel_panel(session, members, label)
     if session.status == OvertimeSession.STATUS_CANCELLED:
         return f'✖️ Đã hủy phiên OT — {label}', {'inline_keyboard': []}
     if session.status in ot.CLOSED_STATUSES:
@@ -355,8 +361,41 @@ def _panel(session, *, leaving=False, joining=False):
     return '\n'.join(lines), {'inline_keyboard': rows}
 
 
+def _travel_panel(session, members, label):
+    """Bảng phiên của phiếu di chuyển: không có Có người về / đến; một nút 📍 Đã đến nơi."""
+    head = f'🚐 {session.get_ot_source_display()} — {label}'
+    if session.status == OvertimeSession.STATUS_CANCELLED:
+        why = f' ({session.cancel_reason})' if session.cancel_reason else ''
+        return f'✖️ Đã hủy phiếu di chuyển{why} — {label}', {'inline_keyboard': []}
+    if session.status in ot.CLOSED_STATUSES:
+        auto = ' (tự đóng — thiếu ảnh đến nơi)' if session.status == OvertimeSession.STATUS_AUTO_CLOSED else ''
+        lines = [
+            f'✅ Đã đến nơi{auto} — {head}',
+            f'{_hm(session.started_at)} → {_hm(session.ended_at)} · ngày {session.work_date:%d/%m}',
+            *[_member_line(m, closed=True) for m in members],
+            '',
+            'Chỉ tính phần ngoài giờ hành chính, hệ số 1. Mỗi người nhận tin xác nhận giờ.',
+        ]
+        return '\n'.join(lines), {'inline_keyboard': []}
+    lines = [
+        head,
+        f'Khởi hành {_hm(session.started_at)} · {len(members)} người',
+        *[f'• {_name(m.user)}' for m in members],
+        '',
+        'Tới nơi bấm 📍 Đã đến nơi và gửi ảnh tại nơi đến.',
+    ]
+    rows = [[{'text': '📍 Đã đến nơi – gửi ảnh', 'callback_data': f'ot:e:{session.id}:0'}]]
+    if session.started_at and timezone.now() - session.started_at <= timedelta(minutes=ot.CANCEL_MINUTES):
+        rows.append([{'text': '✖️ Hủy (bấm nhầm)', 'callback_data': f'ot:c:{session.id}:0'}])
+    return '\n'.join(lines), {'inline_keyboard': rows}
+
+
 def _awaiting_end(session):
     text, _markup = _panel(session)
+    if ot.is_travel(session):
+        text += (f'\n\n📷 Gửi 1 ảnh tại nơi đến trong {PICK_TTL // 60} phút để kết thúc di chuyển.\n'
+                 'Giờ đến = lúc hệ thống nhận ảnh.')
+        return text, {'inline_keyboard': [[{'text': '↩️ Chưa tới nơi', 'callback_data': f'ot:r:{session.id}:0'}]]}
     text += (
         f'\n\n📷 Gửi 1 ảnh tại hiện trường trong {PICK_TTL // 60} phút để kết thúc OT.\n'
         'Giờ kết thúc = lúc hệ thống nhận ảnh.'
@@ -378,6 +417,8 @@ def _session_action(token, user, chat_id, message, action, session_id):
     if session.status != OvertimeSession.STATUS_OPEN:
         _edit(token, chat_id, message_id, *_panel(session))
         return 'Phiên OT đã kết thúc.', True
+    if action in ('l', 'J') and ot.is_travel(session):
+        return 'Phiếu di chuyển không có Có người về / đến.', True
     if action == 'l':
         _edit(token, chat_id, message_id, *_panel(session, leaving=True))
         return 'Chọn người về.', False
@@ -438,6 +479,14 @@ def _confirm_text(member):
 
     session = member.session
     end = member.left_at or session.ended_at
+    if ot.is_travel(session):
+        return (
+            f'🚐 {session.get_ot_source_display()} — {ot.source_label(session)} · {session.work_date:%d/%m}\n'
+            f'🕐 {_hm(member.started_at)} → {_hm(end)}\n'
+            f'⏱ Ghi nhận: {hours_text(member.ot_minutes)} di chuyển (hệ số 1, phần ngoài giờ hành chính)\n\n'
+            f'Đúng thì bấm 👍. Sai thì bấm ✋ để quản lý kiểm tra.\n'
+            f'Không trả lời trong {ot._policy_of(session).staff_auto_agree_hours} giờ = đồng ý.'
+        )
     night = f', trong đó đêm {hours_text(member.night_minutes)}' if member.night_minutes else ''
     bonus = ' (áp dụng mức tối thiểu gọi ra)' if member.bonus_minutes else ''
     return (
@@ -1044,11 +1093,18 @@ def notify_started(token, session):
         target, chat_id = _chat_of(member.user)
         if not chat_id:
             continue
-        text = (
-            f'🌙 Bắt đầu OT — {ot.source_label(session)}\n'
-            f'Bắt đầu {_hm(session.started_at)} (ảnh của {_name(session.lead)}).\n'
-            'Bấm 👍 Có mặt để xác nhận bạn đang làm tại công trình.'
-        )
+        if ot.is_travel(session):
+            text = (
+                f'🚐 Bắt đầu {session.get_ot_source_display().lower()} — {ot.source_label(session)}\n'
+                f'Khởi hành {_hm(session.started_at)} (ảnh của {_name(session.lead)}).\n'
+                'Bấm 👍 Có mặt để xác nhận bạn đi cùng đoàn.'
+            )
+        else:
+            text = (
+                f'🌙 Bắt đầu OT — {ot.source_label(session)}\n'
+                f'Bắt đầu {_hm(session.started_at)} (ảnh của {_name(session.lead)}).\n'
+                'Bấm 👍 Có mặt để xác nhận bạn đang làm tại công trình.'
+            )
         try:
             _send(token, chat_id, text, {'inline_keyboard': [[
                 {'text': '👍 Có mặt', 'callback_data': f'ot:i:{member.id}:0'},
@@ -1070,15 +1126,18 @@ def notify_reviewers_photo(token, session, *, ended=False):
         return 0
     head = f'{ot.source_label(session)} · {session.work_date:%d/%m}'
     lead = f'Phụ trách: {_name(session.lead)}'
+    travel = ot.is_travel(session)
+    word = session.get_ot_source_display() if travel else 'OT'
     if not ended:
         names = ', '.join(_name(m.user) for m in members if not m.left_at)
-        text = (f'🟢 Bắt đầu OT — {head}\n'
+        text = (f'{"🚐" if travel else "🟢"} Bắt đầu {word} — {head}\n'
                 f'Giờ bắt đầu (ảnh): {_hm(session.started_at)} · {lead}\n'
                 f'Người làm ({len(members)}): {names or "—"}')
         detail = f'báo người duyệt bắt đầu phiếu #{session.id}'
     else:
-        lines = [f'🏁 Kết thúc OT — {head}',
-                 f'{_hm(session.started_at)} → {_hm(session.ended_at)} (ảnh xong việc) · {lead}']
+        title = f'📍 Đã đến nơi — {word} · {head}' if travel else f'🏁 Kết thúc OT — {head}'
+        photo = 'ảnh đến nơi' if travel else 'ảnh xong việc'
+        lines = [title, f'{_hm(session.started_at)} → {_hm(session.ended_at)} ({photo}) · {lead}']
         if session.status == OvertimeSession.STATUS_CANCELLED:
             lines.append(f'Phiếu hủy: {session.cancel_reason or "không có giờ OT"}.')
         else:
@@ -1139,10 +1198,15 @@ def _end_photo_reminders(token, now):
         target, chat_id = _chat_of(session.lead)
         if not chat_id or not cache.add(f'tg:ot:endrem:{session.id}', 1, PANEL_TTL):
             continue
-        text = f'⏰ Việc {ot.source_label(session)} chưa có ảnh Xong việc (dự kiến xong {_hm(session.planned_end)}).'
+        if ot.is_travel(session):
+            text = f'⏰ Đã quá giờ đến dự kiến ({_hm(session.planned_end)}) — {ot.source_label(session)}. Tới nơi chưa?'
+            button = '📍 Đã đến nơi – gửi ảnh'
+        else:
+            text = f'⏰ Việc {ot.source_label(session)} chưa có ảnh Xong việc (dự kiến xong {_hm(session.planned_end)}).'
+            button = '🏁 Xong việc – gửi ảnh'
         try:
             _send(token, chat_id, text, {'inline_keyboard': [[
-                {'text': '🏁 Xong việc – gửi ảnh', 'callback_data': f'ot:E:{session.id}:0'},
+                {'text': button, 'callback_data': f'ot:E:{session.id}:0'},
             ]]})
             sent += 1
             _log(target, f'nhắc thiếu ảnh Xong việc #{session.id}', session=session)
@@ -1308,7 +1372,7 @@ def handle_photo_message(row, message):
     if chat.get('type') != 'private' or chat_id != (message.get('from') or {}).get('id'):
         return None
     state = _state(chat_id)
-    if not state or state.get('mode') not in ('start_photo', 'end_photo'):
+    if not state or state.get('mode') not in ('start_photo', 'end_photo', 'travel_photo'):
         return None
     token = bot_token(row)
     user = _active_user(chat_id)
@@ -1326,7 +1390,11 @@ def handle_photo_message(row, message):
             raise StaffTaskError('Ảnh vượt 8 MB.')
         info = _api(token, 'getFile', {'file_id': file_id}).get('result') or {}
         photo = ContentFile(download_file(token, info.get('file_path') or ''), name='telegram.jpg')
-        if state['mode'] == 'start_photo':
+        if state['mode'] == 'travel_photo':
+            from app.services.telegram_travel import start_from_photo
+            session = start_from_photo(user, state, photo, received)
+            _log(user, f'bắt đầu di chuyển phiếu #{session.id} lúc {_hm(received)}', session=session)
+        elif state['mode'] == 'start_photo':
             session = ot.open_session(
                 user, source_type=state['source_type'], source_id=state['source_id'],
                 member_ids=state['selected'], photo=photo, project_task_id=state.get('project_task_id'),
@@ -1348,7 +1416,7 @@ def handle_photo_message(row, message):
     session.refresh_from_db()
     _edit(token, chat_id, state.get('message_id'), *_panel(session))
     remember_panel(session.id, chat_id, state.get('message_id'))
-    if state['mode'] == 'start_photo':
+    if state['mode'] in ('start_photo', 'travel_photo'):
         notify_started(token, session)
     try:
         notify_reviewers_photo(token, session, ended=state['mode'] == 'end_photo')
@@ -1519,5 +1587,10 @@ def run_due_and_notify(now=None):
     result['plan_reminded'] = _plan_reminders(token, now)
     result['plan_asked'] = _unknown_prompts(token, now)
     result['end_photo_reminded'] = _end_photo_reminders(token, now)
+    try:
+        from app.services.telegram_travel import run_reminders
+        result['travel_reminded'] = run_reminders(token, now)
+    except Exception:
+        logger.warning('telegram travel reminders failed', exc_info=True)
     result['morning_summary'] = _morning_summary(token, now)
     return result

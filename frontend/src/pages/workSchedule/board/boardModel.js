@@ -87,7 +87,8 @@ export function sessionMemberState(s, member) {
 export function attachSessions(board, sessions) {
   if (!board || !Array.isArray(sessions) || !sessions.length) return board
   const byKey = new Map()
-  sessions.forEach((s) => {
+  // Phiếu di chuyển (đi / về công trình) không phải OT — không gắn nhãn OT lên người trên lịch
+  sessions.filter((s) => !s.is_travel).forEach((s) => {
     const kind = s.kind === 'project_task' ? 'project_task' : s.kind
     const key = `${kind}:${s.id}:${s.work_date}`
     if (!byKey.has(key)) byKey.set(key, [])

@@ -7,6 +7,10 @@ Gắn vào StaffTaskViewSet (staff_task_views.py) qua OvertimeActionsMixin:
     POST staff-tasks/overtime/<id>/end/   multipart: photo
     POST staff-tasks/overtime/<id>/cancel/ {reason}
     POST staff-tasks/overtime/members/<id>/confirm/ {agreed, note}
+    POST staff-tasks/overtime/travel/     multipart: source_type, source_id, direction (out|back), member_ids,
+                                          planned_start, planned_end, note[, project_task_id][, photo = đi ngay]
+    POST staff-tasks/overtime/<id>/travel-members/ {member_ids}   sửa người đi (phiếu di chuyển Chưa bắt đầu)
+    POST staff-tasks/overtime/start/ kèm ticket_id = bắt đầu đúng phiếu đó (phiếu di chuyển)
 Giờ = lúc máy chủ nhận yêu cầu; web không gửi giờ. Bật / tắt ở Cài đặt OT (services.overtime_settings).
 
 OvertimeReviewViewSet (hr/overtime-review/) = quản lý duyệt / từ chối / chỉnh giờ; chạy cả khi công tắc tắt
@@ -54,6 +58,8 @@ OVERTIME_ACTIONS = {
     'overtime_end': 'view',
     'overtime_cancel': 'view',
     'overtime_confirm': 'view',
+    'overtime_travel': 'view',
+    'overtime_travel_members': 'view',
 }
 
 
@@ -89,6 +95,7 @@ def serialize_member(member):
         'review_status': member.review_status,
         'flags': list(member.flags or []),
         'flag_labels': [ot.FLAG_LABELS.get(flag, flag) for flag in member.flags or []],
+        'is_travel': ot.is_travel(member.session),
     }
 
 
@@ -107,6 +114,7 @@ def ticket_fields(session):
         'reason': session.reason,
         'must_travel': session.must_travel,
         'cancel_reason': session.cancel_reason,
+        'is_travel': ot.is_travel(session),
     }
 
 
@@ -209,6 +217,7 @@ class OvertimeActionsMixin:
             'next_step': _next_step_payload(user, source_type, source_id, request, now),
             'stay_reasons': ot_requests.STAY_REASONS,
             'quick_hours': ot_policy.policy_for(timezone.localdate()).quick_hours or [],
+            'travel': self._travel_payload(user, source_type, source_id, lead_task),
         }
         if not payload['is_lead'] and not payload['can_request']:
             return Response(payload)
@@ -226,6 +235,76 @@ class OvertimeActionsMixin:
         payload['candidates'] = [{'id': p.id, 'name': (p.full_name or p.username or '').strip()} for p in people]
         return Response(payload)
 
+    def _travel_payload(self, user, source_type, source_id, lead_task):
+        """Khối «Di chuyển» của chi tiết việc: ai lập / đi được, có chiều đi chưa, người chọn sẵn mỗi chiều."""
+        from app.services import ot_travel
+
+        is_lead = lead_task is not None and lead_allowed(user)
+        can_plan = ot_travel.can_plan(user, source_type, source_id)
+        out = {'can_start': is_lead, 'can_plan': can_plan, 'has_outbound': False, 'candidates': [], 'defaults': {}}
+        if not (is_lead or can_plan):
+            return out
+        lead = lead_task.assignee if lead_task is not None else ot_requests.lead_for_source(source_type, source_id)
+        if lead is None:
+            return out
+        people = ot_travel.candidates(source_type, source_id, lead)
+        out['has_outbound'] = ot_travel.has_outbound(source_type, source_id)
+        out['candidates'] = [{'id': p.id, 'name': (p.full_name or p.username or '').strip()} for p in people]
+        out['defaults'] = {
+            key: ot_travel.default_members(source_type, source_id, direction, lead, people=people)
+            for key, direction in (('out', ot_travel.OUT), ('back', ot_travel.BACK))
+        }
+        return out
+
+    @action(detail=False, methods=['post'], url_path='overtime/travel')
+    def overtime_travel(self, request):
+        """Lập phiếu di chuyển (services/ot_travel.py). Có ảnh = người phụ trách bắt đầu đi ngay."""
+        from app.services import ot_travel
+
+        if not enabled():
+            return _bad('Ghi nhận OT chưa bật.')
+        source_type, source_id, error = _source(request)
+        if error:
+            return error
+        data = request.data
+        raw = data.get('member_ids') or []
+        if isinstance(raw, str):
+            raw = raw.split(',')
+        photo = request.FILES.get('photo')
+        try:
+            ticket = ot_travel.create_trip(
+                request.user, source_type=source_type, source_id=source_id, direction=data.get('direction'),
+                member_ids=[_int(part) for part in raw if _int(part)],
+                planned_start=_parse_moment(data.get('planned_start')),
+                planned_end=_parse_moment(data.get('planned_end')),
+                note=(data.get('note') or '').strip()[:500], project_task_id=_int(data.get('project_task_id')),
+                start_now=photo is not None, photo=photo, channel=OvertimeSession.CHANNEL_WEB,
+            )
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        if ticket.status == OvertimeSession.STATUS_OPEN:
+            _telegram_after(ticket, started=True)
+        else:
+            try:
+                from app.services.telegram_travel import notify_trip
+                notify_trip(ticket)
+            except Exception:
+                logger.warning('notify travel ticket failed', exc_info=True)
+        return Response(serialize_session(ticket, viewer=request.user), status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/travel-members')
+    def overtime_travel_members(self, request, session_id=None):
+        from app.services import ot_travel
+
+        raw = request.data.get('member_ids') or []
+        if isinstance(raw, str):
+            raw = raw.split(',')
+        try:
+            ticket = ot_travel.set_members(request.user, int(session_id), [_int(part) for part in raw if _int(part)])
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        return Response(serialize_session(ticket, viewer=request.user))
+
     @action(detail=False, methods=['post'], url_path='overtime/start')
     def overtime_start(self, request):
         if not enabled():
@@ -242,6 +321,7 @@ class OvertimeActionsMixin:
             session = ot.open_session(
                 request.user, source_type=source_type, source_id=source_id, member_ids=member_ids, photo=photo,
                 project_task_id=_int(request.data.get('project_task_id')), channel=OvertimeSession.CHANNEL_WEB,
+                ticket_id=_int(request.data.get('ticket_id')),
             )
         except StaffTaskError as exc:
             return _bad(exc.message)
@@ -766,6 +846,7 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
                 'status_label': session.get_status_display(),
                 # approval: pre_approved / approved = phiếu đã được đồng ý; pending / post = còn chờ duyệt phiếu
                 'approval': session.approval,
+                'is_travel': ot.is_travel(session),
                 'planned_start': _iso(session.planned_start),
                 'planned_end': _iso(session.planned_end),
                 'started_at': _iso(session.started_at),

@@ -49,6 +49,14 @@ OT_STATE_LABEL = {
     'planned': 'OT kế hoạch',
     'done': 'Đã OT',
 }
+# Phiếu di chuyển (services/ot_travel.py) hiện cùng khối Tăng ca, nhãn riêng; đang di chuyển = Ngoài CT
+TRAVEL_OT_SOURCES = ('T1', 'T2')
+TRAVEL_STATE_LABEL = {
+    'running': 'Đang di chuyển',
+    'pending': 'Di chuyển chờ duyệt',
+    'planned': 'Di chuyển kế hoạch',
+    'done': 'Đã di chuyển',
+}
 
 # Đã xong trong ngày → không còn tính Ngoài CT (về Văn phòng chiều)
 COMPLETED_SITE_STATUSES = frozenset({
@@ -995,6 +1003,7 @@ class HROverviewService:
                     'building': site,
                     'state': state,
                     'session_id': session.id,
+                    'travel': session.ot_source in TRAVEL_OT_SOURCES,
                     'start': _hm(start),
                     'end': _hm(end),
                 })
@@ -1013,7 +1022,8 @@ class HROverviewService:
                 'user_id': uid,
                 'full_name': roster[uid]['full_name'],
                 'state': best['state'],
-                'state_label': OT_STATE_LABEL.get(best['state'], ''),
+                'state_label': (TRAVEL_STATE_LABEL if best.get('travel') else OT_STATE_LABEL).get(best['state'], ''),
+                'travel': bool(best.get('travel')),
                 'building': ', '.join(buildings),
                 'start': best.get('start'),
                 'end': best.get('end'),

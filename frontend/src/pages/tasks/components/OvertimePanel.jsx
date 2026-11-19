@@ -4,9 +4,11 @@ import { CameraOutlined, ClockCircleOutlined, MoonOutlined, StopOutlined } from 
 import dayjs from 'dayjs'
 import StatusTag from '../../../components/ui/StatusTag'
 import DateTimeField from '../../../components/ui/DateTimeField'
+import TravelModal from './TravelModal'
 import {
   cancelOvertime,
   confirmOvertime,
+  createTravel,
   endOvertime,
   fetchOvertime,
   overtimeJoin,
@@ -41,11 +43,13 @@ function MemberRow({ member, session, closed }) {
       {closed ? (
         <span className="task-ot__hours">
           {clock(member.started_at, session.work_date)} → {clock(member.ended_at, session.work_date)}
-          {' · '}<b>{otHours(member.ot_minutes)} giờ</b>
+          {' · '}<b>{otHours(member.ot_minutes)} giờ{session.is_travel ? ' di chuyển' : ''}</b>
           {member.night_minutes ? ` (đêm ${otHours(member.night_minutes)})` : ''}
         </span>
       ) : (
-        <span className="task-ot__hours">{member.left_at ? `Về lúc ${clock(member.left_at, session.work_date)}` : 'Đang làm'}</span>
+        <span className="task-ot__hours">
+          {member.left_at ? `Về lúc ${clock(member.left_at, session.work_date)}` : (session.is_travel ? 'Đang đi' : 'Đang làm')}
+        </span>
       )}
       {closed ? (
         <span className="task-ot__tags">
@@ -80,8 +84,9 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
     <div className={`task-ot__session${closed ? '' : ' is-open'}`}>
       <div className="task-ot__session-head">
         <strong>
+          {session.is_travel ? `🚐 ${session.ot_source_label} · ` : ''}
           {closed ? `${dayjs(session.work_date).format('DD/MM')} · ` : ''}
-          {clock(session.started_at)} → {closed ? clock(session.ended_at, session.work_date) : 'đang làm'}
+          {clock(session.started_at)} → {closed ? clock(session.ended_at, session.work_date) : (session.is_travel ? 'đang đi' : 'đang làm')}
         </strong>
         <StatusTag tone={closed ? (session.status === 'cancelled' ? 'neutral' : 'success') : 'info'}>
           {session.status_label}
@@ -89,7 +94,8 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
       </div>
       <div className="task-ot__sub">
         Người phụ trách: {session.lead_name}
-        {!closed ? ` · ${present.length}/${session.members.length} người còn làm` : ''}
+        {!closed && !session.is_travel ? ` · ${present.length}/${session.members.length} người còn làm` : ''}
+        {session.is_travel ? ' · hệ số 1, chỉ phần ngoài giờ hành chính' : ''}
       </div>
       <ul className="task-ot__members">
         {session.members.map((member) => (
@@ -98,7 +104,7 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
       </ul>
       {!closed && session.is_lead && canAct ? (
         <div className="task-ot__actions">
-          {present.length > 1 ? (
+          {present.length > 1 && !session.is_travel ? (
             <span className="task-ot__leave">
               <Select
                 size="middle"
@@ -117,7 +123,7 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
               </Button>
             </span>
           ) : null}
-          {session.join_options?.length ? (
+          {session.join_options?.length && !session.is_travel ? (
             <span className="task-ot__leave">
               <Select
                 size="middle"
@@ -144,7 +150,7 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
             disabled={Boolean(busy)}
             onClick={() => onEnd(session)}
           >
-            🏁 Xong việc – gửi ảnh
+            {session.is_travel ? '📍 Đã đến nơi – gửi ảnh' : '🏁 Xong việc – gửi ảnh'}
           </Button>
           {session.can_cancel ? (
             <Button type="text" disabled={Boolean(busy)} onClick={() => onCancel(session)}>Hủy (bấm nhầm)</Button>
@@ -156,13 +162,14 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
 }
 
 /** Phiếu OT đã tạo trước, chưa bắt đầu (B1 / B2 / B3): giờ dự kiến, người, trạng thái duyệt. */
-function PlannedCard({ session, onCancel }) {
+function PlannedCard({ session, onCancel, onStartTravel, canAct, busy }) {
   const tone = session.approval === 'pending' ? 'warning' : 'info'
+  const startTravel = session.is_travel && session.is_lead && canAct && onStartTravel
   return (
     <div className="task-ot__session">
       <div className="task-ot__session-head">
         <strong>
-          {session.ot_source_label} · {dayjs(session.work_date).format('DD/MM')}{' '}
+          {session.is_travel ? '🚐 ' : ''}{session.ot_source_label} · {dayjs(session.work_date).format('DD/MM')}{' '}
           {session.planned_start ? clock(session.planned_start) : ''}
           {session.planned_end ? ` → ${clock(session.planned_end)}` : ''}
         </strong>
@@ -170,15 +177,28 @@ function PlannedCard({ session, onCancel }) {
       </div>
       <div className="task-ot__sub">
         Người phụ trách: {session.lead_name}
-        {' · Người làm: '}{session.members.map((member) => member.name).join(', ') || '—'}
+        {session.is_travel ? ' · Người đi: ' : ' · Người làm: '}{session.members.map((member) => member.name).join(', ') || '—'}
         {session.must_travel ? ' · Phải đến công trình khác' : ''}
       </div>
       {session.reason ? <div className="task-muted">{session.reason}</div> : null}
-      {session.can_cancel_plan ? (
+      {startTravel || session.can_cancel_plan ? (
         <div className="task-ot__actions">
-          <Button size="small" type="text" danger icon={<StopOutlined />} onClick={() => onCancel(session)}>
-            Hủy phiếu
-          </Button>
+          {startTravel ? (
+            <Button
+              type="primary"
+              icon={<CameraOutlined />}
+              loading={busy === `ticket:${session.id}`}
+              disabled={Boolean(busy)}
+              onClick={() => onStartTravel(session)}
+            >
+              🚐 Bắt đầu di chuyển – gửi ảnh
+            </Button>
+          ) : null}
+          {session.can_cancel_plan ? (
+            <Button size="small" type="text" danger icon={<StopOutlined />} onClick={() => onCancel(session)}>
+              Hủy phiếu
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -366,6 +386,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
   const [disputeNote, setDisputeNote] = useState('')
   const [requesting, setRequesting] = useState(false)
   const [staying, setStaying] = useState(false)
+  const [traveling, setTraveling] = useState(false)
   const fileRef = useRef(null)
   const shot = useRef(null)
   const recent = state?.recent
@@ -412,8 +433,8 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
     onPhotosChanged?.()
   }
 
-  const takePhoto = (kind, sessionId) => {
-    shot.current = { kind, sessionId }
+  const takePhoto = (kind, sessionId, extra = null) => {
+    shot.current = { kind, sessionId, extra }
     fileRef.current?.click()
   }
 
@@ -423,6 +444,33 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
     const pending = shot.current
     shot.current = null
     if (!file || !pending) return
+    if (pending.kind === 'travel') {
+      setBusy('travel')
+      try {
+        await createTravel({ sourceType, sourceId, ...pending.extra, photo: file })
+        message.success('Đã bắt đầu di chuyển. Tới nơi bấm 📍 Đã đến nơi và gửi ảnh.')
+        setTraveling(false)
+        await afterChange()
+      } catch (err) {
+        message.error(errorText(err, 'Không bắt đầu được di chuyển'))
+      } finally {
+        setBusy('')
+      }
+      return
+    }
+    if (pending.kind === 'ticket') {
+      setBusy(`ticket:${pending.sessionId}`)
+      try {
+        await startOvertime({ sourceType, sourceId, ticketId: pending.sessionId, photo: file })
+        message.success('Đã bắt đầu di chuyển. Giờ khởi hành là lúc hệ thống nhận ảnh.')
+        await afterChange()
+      } catch (err) {
+        message.error(errorText(err, 'Không bắt đầu được di chuyển'))
+      } finally {
+        setBusy('')
+      }
+      return
+    }
     if (pending.kind === 'start') {
       setBusy('start')
       try {
@@ -439,8 +487,10 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
     }
     setBusy(`end:${pending.sessionId}`)
     try {
-      await endOvertime(pending.sessionId, file)
-      message.success('Đã kết thúc OT. Mỗi người sẽ nhận tin xác nhận giờ.')
+      const ended = await endOvertime(pending.sessionId, file)
+      message.success(ended?.is_travel
+        ? 'Đã ghi giờ đến nơi. Mỗi người sẽ nhận tin xác nhận giờ di chuyển.'
+        : 'Đã kết thúc OT. Mỗi người sẽ nhận tin xác nhận giờ.')
       await afterChange()
     } catch (err) {
       message.error(errorText(err, 'Không kết thúc được OT'))
@@ -569,6 +619,25 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
     }
   }
 
+  const submitTravel = async ({ now, ...body }) => {
+    if (now) {
+      // Khởi hành ngay: chụp ảnh trước, gửi kèm ảnh (giờ đi = lúc máy chủ nhận ảnh)
+      takePhoto('travel', null, body)
+      return
+    }
+    setBusy('travel')
+    try {
+      await createTravel({ sourceType, sourceId, ...body })
+      message.success('Đã lập phiếu di chuyển và báo người phụ trách qua Telegram')
+      setTraveling(false)
+      await load()
+    } catch (err) {
+      message.error(errorText(err, 'Không lập được phiếu di chuyển'))
+    } finally {
+      setBusy('')
+    }
+  }
+
   const pickProjectTask = (value) => {
     setProjectTaskId(value)
     load(value)
@@ -589,10 +658,10 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
       {(state.my_pending || []).map((member) => (
         <div key={member.id} className="task-ot__confirm">
           <div>
-            <b>Xác nhận giờ OT của bạn</b>
+            <b>{member.is_travel ? 'Xác nhận giờ di chuyển của bạn' : 'Xác nhận giờ OT của bạn'}</b>
             <span>
               {dayjs(member.started_at).format('DD/MM')}: {clock(member.started_at)} → {clock(member.ended_at, dayjs(member.started_at).format('YYYY-MM-DD'))}
-              {' = '}<b>{otHours(member.ot_minutes)} giờ</b>
+              {' = '}<b>{otHours(member.ot_minutes)} giờ{member.is_travel ? ' di chuyển' : ''}</b>
               {member.night_minutes ? ` (đêm ${otHours(member.night_minutes)})` : ''}
             </span>
           </div>
@@ -619,8 +688,21 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
       ))}
 
       {(state.planned || []).map((session) => (
-        <PlannedCard key={session.id} session={session} onCancel={cancelPlanned} />
+        <PlannedCard
+          key={session.id}
+          session={session}
+          onCancel={cancelPlanned}
+          canAct={canAct}
+          busy={busy}
+          onStartTravel={(item) => takePhoto('ticket', item.id)}
+        />
       ))}
+
+      {(state.travel?.can_start && canAct) || state.travel?.can_plan ? (
+        <Button onClick={() => setTraveling(true)} disabled={Boolean(busy)} loading={busy === 'travel'}>
+          🚐 Di chuyển đi / về công trình
+        </Button>
+      ) : null}
 
       {state.can_request || (state.can_ask && canAct) ? (
         <Button icon={<MoonOutlined />} onClick={() => setRequesting(true)}>
@@ -704,6 +786,14 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
         && !(state.my_pending || []).length && !canStart && !state.can_request && !state.can_ask ? (
         <div className="task-muted">Chưa có phiên OT nào trên phiếu này.</div>
       ) : null}
+
+      <TravelModal
+        open={traveling}
+        travel={state.travel ? { ...state.travel, can_start: Boolean(state.travel.can_start && canAct) } : null}
+        busy={busy === 'travel'}
+        onClose={() => setTraveling(false)}
+        onSubmit={submitTravel}
+      />
 
       <StayModal
         open={staying}
