@@ -54,10 +54,12 @@ export function toMaintenanceQueueItem(record, { canEdit, onComplete, onEdit }, 
   const names = (record.assignments || []).map((a) => a.user_name).filter(Boolean)
   const start = day(record.execution_date)
   const end = day(record.end_date)
+  // Cùng kiểu Sự cố: chưa có nhân sự trên lưới → «Phân công» (mở form xếp lưới); có người → theo bước
   const actions = []
   if (canEdit && group !== 'done') {
-    if (group === 'waiting') actions.push({ key: 'edit', label: 'Sửa lịch', onClick: () => onEdit(record) })
-    else actions.push({ key: 'complete', label: 'Xác nhận hoàn thành', onClick: () => onComplete(record) })
+    if (staffNames(record).length === 0) actions.push({ key: 'assign', label: 'Phân công', type: 'primary', onClick: () => onEdit(record) })
+    else if (group === 'waiting') actions.push({ key: 'edit', label: 'Sửa lịch', onClick: () => onEdit(record) })
+    else actions.push({ key: 'complete', label: 'Xác nhận hoàn thành', type: 'primary', onClick: () => onComplete(record) })
   }
   return {
     key: record.id,

@@ -168,6 +168,8 @@ const RepairsPage = () => {
   const [queueKeyword, setQueueKeyword] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(['done']))
   const [selectedQueueId, setSelectedQueueId] = useState(null)
+  // Mobile: chạm phiếu = khung chi tiết kiểu Sự cố (giữ bản ghi lúc mở, đọc lại bản mới nhất theo id khi danh sách đổi)
+  const [mobileDetail, setMobileDetail] = useState(null)
 
   const [activeOperatingYear, setActiveOperatingYear] = useState(() =>
     parseOperatingYearFromSearchParams(searchParams, getStoredOperatingYear()),
@@ -765,12 +767,27 @@ const RepairsPage = () => {
     reloadQueue()
   }
 
-  const queueItems = queueRecords.map((r) => toRepairStepItem(toRepairQueueItem(r, {
+  const queueHandlers = {
     canEdit,
     onStart: (rec) => patchRepairStatus(rec, 'in_progress', 'Đã chuyển sang Đang sửa'),
     onComplete: handleComplete,
     onReturned: (rec) => patchRepairStatus(rec, 'returned', 'Đã ghi nhận trả thiết bị'),
-  })))
+    onAssign: openRepair,
+  }
+  const queueItems = queueRecords.map((r) => toRepairStepItem(toRepairQueueItem(r, queueHandlers)))
+
+  const mobileDetailItem = (() => {
+    if (!isMobile || !mobileDetail) return null
+    const latest = queueRecords.find((r) => r.id === mobileDetail.id)
+      || repairs.find((r) => r.id === mobileDetail.id)
+      || mobileDetail
+    const item = toRepairStepItem(toRepairQueueItem(latest, queueHandlers))
+    // Nút chính đóng khung chi tiết rồi mới chạy (mở form / hộp xác nhận nằm trên cùng)
+    return {
+      ...item,
+      actions: (item.actions || []).map((a) => ({ ...a, onClick: () => { setMobileDetail(null); a.onClick() } })),
+    }
+  })()
 
   // ≥ 1200px ở Hàng đợi: bấm phiếu mở khung chi tiết bên cạnh; còn lại mở thẳng phiếu (RepairDrawer) như cũ
   const inlineDetail = Boolean(screens.xl) && repairView === 'queue'
@@ -779,6 +796,7 @@ const RepairsPage = () => {
     : null
   const openFromQueue = (record) => {
     if (inlineDetail) setSelectedQueueId(record.id)
+    else if (isMobile) setMobileDetail(record)
     else openRepair(record)
   }
 
@@ -1040,7 +1058,7 @@ const RepairsPage = () => {
           canEdit={canEdit}
           canDelete={canDelete}
           getTitle={getRepairTitle}
-          onOpen={openRepair}
+          onOpen={(record) => setMobileDetail(record)}
           onComplete={handleComplete}
           onDelete={(record) => handleDelete(record?.id ?? record)}
         />
@@ -1120,6 +1138,15 @@ const RepairsPage = () => {
 
       {repairView === 'queue' ? queueView : listView}
 
+      {mobileDetailItem && (
+        <RepairDetailPanel
+          inline={false}
+          open
+          item={mobileDetailItem}
+          onClose={() => setMobileDetail(null)}
+          onOpenFull={(record) => { setMobileDetail(null); openRepair(record) }}
+        />
+      )}
       <RepairDrawer
         open={drawerOpen}
         mode={drawerMode}

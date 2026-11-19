@@ -33,7 +33,7 @@ function groupOf(record, now) {
   return due && due.isSame(now, 'day') ? 'today' : 'active'
 }
 
-export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onReturned }, now = dayjs()) {
+export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onReturned, onAssign }, now = dayjs()) {
   const group = groupOf(record, now)
   const names = Array.isArray(record.assigned_to_names) ? record.assigned_to_names.filter(Boolean) : []
   const flags = []
@@ -48,12 +48,16 @@ export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onRetu
     )
   }
 
+  // Cùng kiểu Sự cố: phiếu đang mở chưa có người → «Phân công» (mở phiếu, khối Giao người); có người → theo bước
   const actions = []
-  if (canEdit) {
+  const unassigned = group !== 'done' && !record.leader && !names.length
+  if (canEdit && unassigned && onAssign && ['received', 'in_progress'].includes(record.status)) {
+    actions.push({ key: 'assign', label: 'Phân công', type: 'primary', onClick: () => onAssign(record) })
+  } else if (canEdit) {
     if (record.status === 'received') {
       actions.push({ key: 'start', label: 'Bắt đầu sửa', type: 'primary', onClick: () => onStart(record) })
     } else if (record.status === 'in_progress') {
-      actions.push({ key: 'complete', label: 'Xác nhận hoàn thành', onClick: () => onComplete(record) })
+      actions.push({ key: 'complete', label: 'Xác nhận hoàn thành', type: 'primary', onClick: () => onComplete(record) })
     } else if (isNotReturned(record)) {
       actions.push({ key: 'returned', label: 'Đã trả khách', confirm: 'Xác nhận đã trả thiết bị cho khách?', onClick: () => onReturned(record) })
     }

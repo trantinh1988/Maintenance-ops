@@ -425,20 +425,35 @@
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Nút chính một hàng riêng ở trên, nút phụ chia đôi — không ép một hàng (chữ dài bị đè) */
   .mnt-form-drawer .ant-drawer-footer .ant-space {
     width: 100%;
     display: flex !important;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 
   .mnt-form-drawer .ant-drawer-footer .ant-space-item {
-    flex: 1;
+    flex: 1 1 calc(50% - 8px);
+    min-width: 0;
+  }
+
+  .mnt-form-drawer .ant-drawer-footer .ant-space-item:has(> .ant-btn-primary) {
+    flex-basis: 100%;
+    order: -1;
   }
 
   .mnt-form-drawer .ant-drawer-footer .ant-btn {
     width: 100%;
+    max-width: 100%;
     min-height: 40px;
     font-weight: 600;
+  }
+
+  .mnt-form-drawer .ant-drawer-footer .ant-btn > span:not(.ant-btn-icon) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .mnt-form-drawer .ant-form-item {

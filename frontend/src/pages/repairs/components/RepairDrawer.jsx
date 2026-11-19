@@ -488,7 +488,8 @@ export default function RepairDrawer({
         />
       ) : null}
     >
-      <Button onClick={onClose}>Đóng</Button>
+      {/* Mobile: đóng bằng × ở đầu Drawer — chừa chỗ cho nút thao tác */}
+      {!isMobile && <Button onClick={onClose}>Đóng</Button>}
       {canEdit && !isCancelled && !isReturned && (
         <>
           <Button

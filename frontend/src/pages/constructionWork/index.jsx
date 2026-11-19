@@ -307,6 +307,7 @@ const ConstructionWorkPage = () => {
         files={viewFiles}
         filesLoading={viewFilesLoading}
         isProjectManager={isProjectManager}
+        isMobile={isMobile}
         onClose={closeViewModal}
         onEdit={(work) => {
           closeViewModal()

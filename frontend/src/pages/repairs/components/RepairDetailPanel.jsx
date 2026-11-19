@@ -1,5 +1,5 @@
 import { Button, Popconfirm } from 'antd'
-import { FormOutlined, PhoneOutlined } from '@ant-design/icons'
+import { EditOutlined, FormOutlined, PhoneOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import DetailPanel from '../../../components/workQueue/DetailPanel'
 import { StatusTag } from '../../../components/ui'
@@ -17,6 +17,8 @@ import {
  * Khung chi tiết phiếu sửa chữa nằm cạnh hàng đợi (≥ 1200px). Chỉ hiển thị dữ liệu của dòng hàng đợi
  * (`item` = toRepairStepItem) — không gọi API; sửa / nhập kết quả qua "Mở phiếu đầy đủ" (RepairDrawer).
  * Nút chính = đúng nút trên dòng hàng đợi (`item.actions`).
+ * `inline={false}` (mobile, 2026-11-19) = Drawer cùng kiểu chi tiết Sự cố: «Sửa» ở góc trên, chân chỉ một nút chính
+ * lớn (Phân công / Bắt đầu sửa / Xác nhận hoàn thành / Đã trả khách); gọi khách bằng số điện thoại trong phần Liên hệ.
  */
 const fmtDate = (v) => (v && dayjs(v).isValid() ? dayjs(v).format('DD/MM/YYYY') : '—')
 
@@ -36,14 +38,21 @@ const Field = ({ label, children }) => (
   </div>
 )
 
-const RepairDetailPanel = ({ item, onClose, onOpenFull }) => {
+const RepairDetailPanel = ({ item, onClose, onOpenFull, inline = true, open = true }) => {
   const r = item?.record
   if (!r) return null
   const step = repairStep(r)
   const names = Array.isArray(r.assigned_to_names) ? r.assigned_to_names.filter(Boolean) : []
   const action = item.actions?.[0]
 
-  const footer = (
+  const bigButton = { type: 'primary', block: true, size: 'large' }
+  const footer = !inline ? (action ? (action.confirm ? (
+    <Popconfirm title={action.confirm} okText="Xác nhận" cancelText="Hủy" onConfirm={action.onClick}>
+      <Button {...bigButton}>{action.label}</Button>
+    </Popconfirm>
+  ) : (
+    <Button {...bigButton} onClick={action.onClick}>{action.label}</Button>
+  )) : null) : (
     <>
       {action && (action.confirm ? (
         <Popconfirm title={action.confirm} okText="Xác nhận" cancelText="Hủy" onConfirm={action.onClick}>
@@ -58,7 +67,16 @@ const RepairDetailPanel = ({ item, onClose, onOpenFull }) => {
   )
 
   return (
-    <DetailPanel inline open title={`Phiếu #${r.id}`} onClose={onClose} footer={footer}>
+    <DetailPanel
+      inline={inline}
+      open={open}
+      title={`Phiếu #${r.id}`}
+      onClose={onClose}
+      footer={footer}
+      extra={inline ? null : (
+        <Button size="small" icon={<EditOutlined />} onClick={() => onOpenFull(r)}>Sửa</Button>
+      )}
+    >
       <div>
         <div className="repair-detail-title">{item.title}</div>
         <div className="wqp-muted">{[r.building_name, r.system_type_name].filter(Boolean).join(' · ') || '—'}</div>
@@ -88,7 +106,11 @@ const RepairDetailPanel = ({ item, onClose, onOpenFull }) => {
 
       <Field label="Thiết bị">{repairEquipmentText(r)}</Field>
       {(r.phone || r.address) && (
-        <Field label="Liên hệ">{[r.phone, r.address].filter(Boolean).join(' · ')}</Field>
+        <Field label="Liên hệ">
+          {r.phone && <a href={`tel:${r.phone}`}><PhoneOutlined /> {r.phone}</a>}
+          {r.phone && r.address ? ' · ' : null}
+          {r.address}
+        </Field>
       )}
 
       {step >= 0 && (

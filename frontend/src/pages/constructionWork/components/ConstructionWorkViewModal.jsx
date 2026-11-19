@@ -7,6 +7,7 @@ import {
   LinkOutlined,
   PlayCircleOutlined,
   SafetyCertificateOutlined,
+  TeamOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
@@ -127,6 +128,41 @@ const ConstructionWorkViewModal = ({
     warnings.push({ type: 'warning', text: 'Chưa phân công nhân sự theo ngày — sẽ không hiện ở Lịch công tác, Bảng công việc, Telegram.' })
   }
 
+  const runAdvance = () => (advanceMeta?.opensDialog
+    ? onAdvance?.(work)
+    : Modal.confirm({
+      title: advanceMeta.title,
+      content: advanceMeta.description,
+      okText: advanceMeta.okText,
+      cancelText: 'Hủy',
+      onOk: () => onAdvance?.(work),
+    }))
+  const advanceLabel = advanceMeta?.okText === 'Đang làm' ? 'Bắt đầu thực hiện' : 'Xác nhận hoàn thành'
+  const exportMenu = (
+    <ExportMenu
+      items={[
+        { key: 'excel', label: 'Xuất Excel', onClick: onExportExcel },
+        { key: 'pdf', label: 'Xuất PDF', onClick: onExportPDF },
+        { key: 'print', label: 'In', onClick: onPrint },
+      ]}
+    />
+  )
+  // Mobile = cùng kiểu chi tiết Sự cố (2026-11-19): «Sửa» + «Xuất» ở góc trên, chân chỉ một nút chính theo bước —
+  // chưa có người trên lưới → Phân công (mở form), có người → Bắt đầu / Xác nhận hoàn thành, đã xong → Chuyển BH.
+  const needsStaff = canShowEdit && isOpenWork && getAssignedStaffingDates(work?.daily_staffing).length === 0
+  const bigButton = { type: 'primary', block: true, size: 'large' }
+  const mobileFooter = !work ? null : needsStaff ? (
+    <Button {...bigButton} icon={<TeamOutlined />} onClick={() => onEdit?.(work)}>Phân công</Button>
+  ) : canAdvance ? (
+    <Button {...bigButton} icon={work.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />} onClick={runAdvance}>
+      {advanceLabel}
+    </Button>
+  ) : canWarranty ? (
+    <Button {...bigButton} icon={<SafetyCertificateOutlined />} onClick={() => onConvertToWarranty?.(work)}>
+      Chuyển bảo hành
+    </Button>
+  ) : null
+
   return (
     <Drawer
       className={`construction-work-detail-drawer${isMobile ? ' project-mobile-form-drawer' : ''}`}
@@ -137,47 +173,36 @@ const ConstructionWorkViewModal = ({
       placement={isMobile ? 'bottom' : 'right'}
       height={isMobile ? '94%' : undefined}
       width={isMobile ? '100%' : 'min(760px, 96vw)'}
-      extra={
-        canShowEdit && work ? (
-          <Button size={isMobile ? 'small' : 'middle'} icon={<EditOutlined />} onClick={() => onEdit?.(work)}>
-            {isMobile ? '' : 'Sửa'}
-          </Button>
+      extra={isMobile ? (
+        work ? (
+          <Space size={6}>
+            {canShowEdit && (
+              <Button size="small" icon={<EditOutlined />} onClick={() => onEdit?.(work)}>Sửa</Button>
+            )}
+            {exportMenu}
+          </Space>
         ) : null
-      }
-      footer={
+      ) : (
+        canShowEdit && work ? (
+          <Button icon={<EditOutlined />} onClick={() => onEdit?.(work)}>Sửa</Button>
+        ) : null
+      )}
+      footer={isMobile ? mobileFooter : (
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onClose}>Đóng</Button>
-          <ExportMenu
-            items={[
-              { key: 'excel', label: 'Xuất Excel', onClick: onExportExcel },
-              { key: 'pdf', label: 'Xuất PDF', onClick: onExportPDF },
-              { key: 'print', label: 'In', onClick: onPrint },
-            ]}
-          />
+          {exportMenu}
           {canWarranty && (
             <Button icon={<SafetyCertificateOutlined />} onClick={() => onConvertToWarranty?.(work)}>
               Chuyển bảo hành
             </Button>
           )}
           {canAdvance && (
-            <Button
-              type="primary"
-              icon={work.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />}
-              onClick={() => (advanceMeta.opensDialog
-                ? onAdvance?.(work)
-                : Modal.confirm({
-                  title: advanceMeta.title,
-                  content: advanceMeta.description,
-                  okText: advanceMeta.okText,
-                  cancelText: 'Hủy',
-                  onOk: () => onAdvance?.(work),
-                }))}
-            >
-              {advanceMeta.okText === 'Đang làm' ? 'Bắt đầu thực hiện' : 'Xác nhận hoàn thành'}
+            <Button type="primary" icon={work.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />} onClick={runAdvance}>
+              {advanceLabel}
             </Button>
           )}
         </Space>
-      }
+      )}
     >
       {work && (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>

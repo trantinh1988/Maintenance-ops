@@ -1,5 +1,5 @@
 import { Button, Drawer, Form, Image, Input, Space, Tag, Typography } from 'antd'
-import { CheckOutlined, EditOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons'
+import { CheckOutlined, EditOutlined, PlusOutlined, SaveOutlined, TeamOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { formatStaffingLaborStats } from '../staffingUtils'
 import { MAINTENANCE_STEPS, describeMaintenanceDue, maintenanceStep } from '../maintenanceQueueModel'
@@ -101,7 +101,21 @@ const AssignmentDetailModal = ({
     ? [record.category_name, resolveZoneName(), isMaintenance ? null : getWorkTypeLabel(record.work_type)].filter(Boolean).join(' · ')
     : ''
 
-  const footer = (
+  // Mobile = cùng kiểu chi tiết Sự cố (2026-11-19): «Sửa» ở góc trên, chân chỉ một nút chính theo bước —
+  // chưa có nhân sự → Phân công (mở form để xếp lưới), đang làm có người → Xác nhận hoàn thành.
+  // «Lưu đề xuất» nằm ngay dưới ô Đề xuất; đóng bằng nút × của Drawer.
+  const needsStaff = canEdit && onEdit && isActive && isMaintenance && staff.length === 0
+  const mobileFooter = needsStaff ? (
+    <Button type="primary" block size="large" icon={<TeamOutlined />} onClick={() => onEdit(record)}>
+      Phân công
+    </Button>
+  ) : canEdit && onComplete && isActive ? (
+    <Button type="primary" block size="large" icon={<CheckOutlined />} onClick={() => onComplete(record)}>
+      Xác nhận hoàn thành
+    </Button>
+  ) : null
+
+  const footer = isMobile ? mobileFooter : (
     <FormDrawerFooter
       summary={record?.created_at ? (
         <Text type="secondary" style={{ fontSize: 12 }}>
@@ -133,13 +147,18 @@ const AssignmentDetailModal = ({
         </div>
       )}
       extra={record ? (
-        <ExportMenu
-          items={[
-            { key: 'excel', label: 'Xuất Excel', onClick: onExportExcel },
-            { key: 'pdf', label: 'Xuất PDF', onClick: onExportPDF },
-            { key: 'print', label: 'In', onClick: onPrint },
-          ]}
-        />
+        <Space size={6}>
+          {isMobile && canEdit && onEdit && (
+            <Button size="small" icon={<EditOutlined />} onClick={() => onEdit(record)}>Sửa</Button>
+          )}
+          <ExportMenu
+            items={[
+              { key: 'excel', label: 'Xuất Excel', onClick: onExportExcel },
+              { key: 'pdf', label: 'Xuất PDF', onClick: onExportPDF },
+              { key: 'print', label: 'In', onClick: onPrint },
+            ]}
+          />
+        </Space>
       ) : null}
       open={open}
       onClose={onClose}
@@ -329,6 +348,11 @@ const AssignmentDetailModal = ({
                   </div>
                 </div>
               </Form.Item>
+            )}
+            {isMobile && (
+              <Button icon={<SaveOutlined />} block style={{ marginTop: 10 }} onClick={onSave}>
+                {isMaintenance ? 'Lưu đề xuất' : 'Lưu'}
+              </Button>
             )}
           </FormSection>
         </Form>
