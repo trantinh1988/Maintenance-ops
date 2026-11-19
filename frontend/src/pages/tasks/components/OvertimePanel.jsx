@@ -58,7 +58,7 @@ function MemberRow({ member, session, closed }) {
   )
 }
 
-function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onCancel }) {
+export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onCancel }) {
   const closed = session.status !== 'open'
   const present = session.members.filter((member) => !member.left_at)
   const [leaver, setLeaver] = useState(null)
@@ -356,7 +356,7 @@ function StayModal({ open, state, busy, onClose, onSubmit }) {
  * (giờ = lúc máy chủ nhận ảnh), ghi người về sớm; người được ghi OT tự xác nhận Đúng / Không đúng.
  * Ẩn hẳn khi máy chủ chưa bật tính năng.
  */
-export default function OvertimePanel({ task, open, canAct, onPhotosChanged }) {
+export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onRecentChange }) {
   const [state, setState] = useState(null)
   const [busy, setBusy] = useState('')
   const [picking, setPicking] = useState(false)
@@ -368,6 +368,10 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged }) {
   const [staying, setStaying] = useState(false)
   const fileRef = useRef(null)
   const shot = useRef(null)
+  const recent = state?.recent
+  useEffect(() => {
+    onRecentChange?.(Array.isArray(recent) ? recent : [])
+  }, [recent, onRecentChange])
 
   const sourceType = task?.source_type
   const sourceId = task?.source_id
@@ -686,7 +690,8 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged }) {
         </div>
       ) : null}
 
-      {(state.recent || []).length ? (
+      {/* Có onRecentChange: phiên đã xong hiện theo ngày ở khối «Theo ngày» của chi tiết việc */}
+      {!onRecentChange && (state.recent || []).length ? (
         <div className="task-ot__recent">
           <div className="task-muted">Các phiên gần đây</div>
           {state.recent.map((session) => (

@@ -2051,3 +2051,49 @@
   font-size: 12px;
   color: var(--app-ot);
 }
+
+/* ---------- 2026-11-19: phiên OT theo ngày + chống tràn trên mobile ---------- */
+.task-day__ot {
+  margin-top: 10px;
+}
+
+.task-ot__session,
+.task-ot__member,
+.task-ot__member > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.task-ot__session {
+  overflow-wrap: anywhere;
+}
+
+/* Cờ dài («Duyệt trước nhưng không có giờ dự kiến xong…») xuống dòng thay vì tràn khỏi màn hình */
+.task-ot__tags .ant-tag {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  line-height: 1.4;
+  margin-inline-end: 0;
+}
+
+/* ---------- Trình xem ảnh (mobile): nút × đỏ sát góc trên ảnh ---------- */
+.task-photo-preview__frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100vw;
+  line-height: 0;
+}
+
+.task-photo-preview__frame > img {
+  max-width: 100vw;
+  max-height: 70vh;
+}
+
+.task-photo-preview__close.ant-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  pointer-events: auto;
+}

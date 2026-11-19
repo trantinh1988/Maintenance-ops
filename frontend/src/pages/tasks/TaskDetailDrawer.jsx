@@ -18,6 +18,7 @@ import { Link } from 'react-router-dom'
 import {
   CameraOutlined,
   CheckCircleFilled,
+  CloseOutlined,
   DeleteOutlined,
   DownloadOutlined,
   ExportOutlined,
@@ -36,7 +37,7 @@ import {
   updateStaffTaskStatus,
   uploadWorkPhoto,
 } from './api'
-import OvertimePanel from './components/OvertimePanel'
+import OvertimePanel, { SessionCard } from './components/OvertimePanel'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
@@ -210,6 +211,8 @@ export default function TaskDetailDrawer({
   const [reason, setReason] = useState('')
   const [handoverNote, setHandoverNote] = useState('')
   const [viewer, setViewer] = useState(null)
+  // Phiên OT đã xong / đã hủy của phiếu (OvertimePanel tải) — hiện theo ngày đang chọn ở «Theo ngày»
+  const [otRecent, setOtRecent] = useState([])
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
   const uploadChain = useRef(Promise.resolve())
@@ -321,6 +324,7 @@ export default function TaskDetailDrawer({
     : openTask || task.status === 'done')
   const canWriteNote = canAct && (openTask || canManage)
   const canUpload = canAct && (openTask || canManage)
+  const dayOtSessions = otRecent.filter((session) => String(session.work_date || '').slice(0, 10) === selectedDay)
   const canMarkDay = canAct && openTask && selectedDay <= today && (!dates.length || scheduled.has(selectedDay))
   const info = scheduleInfo(task, today)
 
@@ -684,6 +688,7 @@ export default function TaskDetailDrawer({
             open={open}
             canAct={canAct && !executorView}
             onPhotosChanged={() => reloadPhotos().catch(() => {})}
+            onRecentChange={setOtRecent}
           />
 
           <section className="task-drawer__section">
@@ -716,6 +721,16 @@ export default function TaskDetailDrawer({
               <div className="task-day__crew">
                 Người làm: {crew.length ? crew.join(', ') : <span className="task-muted">Chưa phân công theo ngày</span>}
               </div>
+
+              {/* Phiên OT của đúng ngày đang chọn (2026-11-19: trước đây mọi phiên gần đây dồn chung một chỗ) */}
+              {dayOtSessions.length ? (
+                <div className="task-ot__recent task-day__ot">
+                  <div className="task-muted">Phiên OT ngày {dayjs(selectedDay).format('DD/MM')}</div>
+                  {dayOtSessions.map((session) => (
+                    <SessionCard key={session.id} session={session} canAct={false} busy="" />
+                  ))}
+                </div>
+              ) : null}
 
               {canWriteNote ? (
                 <div className="task-day__note">
@@ -879,6 +894,28 @@ export default function TaskDetailDrawer({
           onVisibleChange: (visible) => {
             if (!visible) closeViewer()
           },
+          // Mobile: nút × đỏ đặt sát góc trên bên phải của ảnh (nút mặc định ở góc màn hình — xa, khó thấy)
+          ...(isMobile ? {
+            closeIcon: null,
+            imageRender: (node) => (
+              <div className="task-photo-preview__frame">
+                {node}
+                <Button
+                  type="primary"
+                  danger
+                  shape="circle"
+                  size="large"
+                  className="task-photo-preview__close"
+                  aria-label="Đóng ảnh"
+                  icon={<CloseOutlined />}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    closeViewer()
+                  }}
+                />
+              </div>
+            ),
+          } : {}),
           countRender: (current, total) => {
             const photo = orderedPhotos[current - 1]
             return (

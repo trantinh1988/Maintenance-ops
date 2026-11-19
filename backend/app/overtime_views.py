@@ -44,7 +44,7 @@ from app.services.telegram_overtime import enabled
 logger = logging.getLogger(__name__)
 
 RECENT_DAYS = 14
-RECENT_LIMIT = 10
+RECENT_LIMIT = 60  # chi tiết việc hiện phiên theo từng ngày (Theo ngày) — đủ cho việc kéo dài nhiều tuần
 OVERTIME_ACTIONS = {
     'overtime': 'view',
     'overtime_start': 'view',
