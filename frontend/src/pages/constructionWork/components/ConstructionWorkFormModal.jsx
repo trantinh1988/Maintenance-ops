@@ -489,7 +489,7 @@ const ConstructionWorkFormModal = ({
               </Form.Item>
             </Col>
           </Row>
-          <DurationDaysField startName="start_date" endName="end_date" />
+          <DurationDaysField startName="start_date" endName="end_date" kind="construction" sourceId={editingWork?.id} />
 
           {watchedStartDate && (
             <div className="cw-form-schedule">

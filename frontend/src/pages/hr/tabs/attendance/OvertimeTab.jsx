@@ -63,7 +63,7 @@ function OriginTag({ row }) {
   )
 }
 
-function DetailRows({ rows, actions, isMobile }) {
+function DetailRows({ rows, actions, isMobile, show = {} }) {
   if (isMobile) {
     return (
       <ul className="ot-board__rows">
@@ -83,7 +83,7 @@ function DetailRows({ rows, actions, isMobile }) {
             <div className="cov-muted">
               {periodText(row)}
               {row.break_minutes ? ` · nghỉ ${breakText(row.break_minutes)}` : ''}
-              {row.night_minutes ? ` · đêm ${hoursText(row.night_minutes)}` : ''}
+              {show.night && row.night_minutes ? ` · đêm ${hoursText(row.night_minutes)}` : ''}
             </div>
             {row.comp_off?.length ? <div className="cov-muted">Nghỉ bù cho: {compOffText(row.comp_off)}</div> : null}
             {row.conversion?.note ? <div className="cov-muted">Quy đổi: {row.conversion.note}</div> : null}
@@ -119,16 +119,22 @@ function DetailRows({ rows, actions, isMobile }) {
       render: (_, row) => (row.is_travel ? '–' : <b className={row.origin === 'pending' ? 'cov-muted' : ''}>{hoursText(row.ot_minutes, '0')}</b>),
     },
     {
-      title: <span title="Giờ di chuyển đi / về công trình — hệ số 1, chỉ phần ngoài giờ hành chính, không cộng vào Giờ OT">Di chuyển</span>,
-      key: 'travel', width: 80, align: 'right',
-      render: (_, row) => (row.is_travel
-        ? <b className={row.origin === 'pending' ? 'cov-muted' : ''}>{hoursText(row.travel_minutes, '0')}</b> : '–'),
+      title: <span title="Giờ di chuyển đi / về công trình (hệ số 1) quy về hệ số ngày thường — số lớn = giờ quy đổi, số nhỏ = giờ đi thực tế">Di chuyển (quy đổi)</span>,
+      key: 'travel', width: 110, align: 'right',
+      render: (_, row) => (row.is_travel ? (
+        <Tooltip title={travelNote(row)}>
+          <span className={row.origin === 'pending' ? 'cov-muted' : ''}>
+            <b>{hoursText(row.travel_equiv_minutes, '0')}</b>
+            <span className="cov-muted"> ← {hoursText(row.travel_minutes, '0')}h</span>
+          </span>
+        </Tooltip>
+      ) : '–'),
     },
-    { title: 'Đêm', key: 'night', width: 60, align: 'right', render: (_, row) => hoursText(row.night_minutes) },
-    {
+    show.night ? { title: 'Đêm', key: 'night', width: 60, align: 'right', render: (_, row) => hoursText(row.night_minutes) } : null,
+    show.bonus ? {
       title: <span title="Giờ bù lên mức tối thiểu gọi ra (B1, B3 phải đến công trình khác) — đã gồm trong Giờ OT">Bù tối thiểu</span>,
       key: 'bonus', width: 64, align: 'right', render: (_, row) => hoursText(row.bonus_minutes),
-    },
+    } : null,
     {
       title: <span title="Giờ OT của dòng này đã dùng cho ô nghỉ bù nào trên bảng chấm công (B / BS / BC)">Nghỉ bù cho ngày</span>,
       key: 'comp_off', width: 150,
@@ -146,7 +152,7 @@ function DetailRows({ rows, actions, isMobile }) {
       key: 'paid', width: 120, align: 'right',
       render: (_, row) => {
         const conv = row.conversion
-        if (row.is_travel) return <span className="cov-muted">×1, không quy đổi</span>
+        if (row.is_travel) return <span className="cov-muted">×1 → {hoursText(row.travel_equiv_minutes, '0')}h tính lương</span>
         const left = conv ? conv.left.weekday + conv.left.rest_day + conv.left.holiday : 0
         return (
           <Tooltip title={conv?.note}>
@@ -168,7 +174,7 @@ function DetailRows({ rows, actions, isMobile }) {
     { title: 'Nguồn', key: 'origin', width: 110, render: (_, row) => <OriginTag row={row} /> },
     { title: 'Ghi chú', dataIndex: 'note', key: 'note', ellipsis: true, render: (text) => text || '–' },
     { title: '', key: 'actions', width: 72, align: 'center', render: (_, row) => actions(row) },
-  ]
+  ].filter(Boolean)
   return (
     <Table
       rowKey="id"
@@ -384,10 +390,11 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
     )
   }
 
+  const boardShow = { night: Boolean(board?.show_night), bonus: Boolean(board?.show_bonus) }
   const exportExcel = async (withMethod = true) => {
     try {
       await exportBoardExcel({
-        ...visible, monthLabel, payRates: board?.pay_rates, withMethod, fileName: `NgoaiGio_OT_T${monthPad}_${year}.xlsx`,
+        ...visible, monthLabel, payRates: board?.pay_rates, withMethod, show: boardShow, fileName: `NgoaiGio_OT_T${monthPad}_${year}.xlsx`,
       })
       message.success('Đã xuất Excel')
     } catch (err) {
@@ -397,7 +404,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
   }
 
   const exportPdf = (withMethod = true) => {
-    if (!printBoard({ ...visible, monthLabel, payRates: board?.pay_rates, withMethod })) message.error('Trình duyệt chặn cửa sổ in')
+    if (!printBoard({ ...visible, monthLabel, payRates: board?.pay_rates, withMethod, show: boardShow })) message.error('Trình duyệt chặn cửa sổ in')
   }
 
   const toReview = reviewCounts ? ['decide', 'review', 'ready'].reduce((sum, key) => sum + (reviewCounts[key] || 0), 0) : 0
@@ -426,6 +433,15 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
   }
 
   const { employees, totals, pending } = visible
+  // Cột chỉ hiện khi có tác dụng (backend): đêm = tháng có bản đặt Phụ cấp giờ đêm; bù tối thiểu = có phút bù
+  const show = boardShow
+  // Hệ số hiện ở tiêu đề cột lấy theo bản đầu tháng (đổi giữa tháng: xem dòng Cách tính / ghi chú từng dòng)
+  const rateLabel = (key) => {
+    const pay = board?.pay_rates?.[0]
+    const value = pay?.[key] ?? (key === 'holiday_rate' ? pay?.rest_day_rate : null)
+    return value == null ? '?' : String(value).replace('.', ',')
+  }
+
   const cards = [
     { key: 'ot', label: 'Tổng giờ OT', value: hoursText(totals.ot, '0'), suffix: 'giờ', tone: 'info', hint: `${employees.filter((e) => e.totals.ot).length} người · ${totals.count} lượt` },
     { key: 'weekday', label: 'Ngày thường', value: hoursText(totals.weekday, '0'), suffix: 'giờ', tone: 'neutral' },
@@ -437,23 +453,23 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
       value: hoursText(totals.left_weekday + totals.left_rest_day + totals.left_holiday, '0'),
       hint: `thường ${hoursText(totals.left_weekday, '0')} · nghỉ ${hoursText(totals.left_rest_day, '0')} · lễ ${hoursText(totals.left_holiday, '0')}`,
     },
-    { key: 'night', label: 'Trong đó đêm', value: hoursText(totals.night, '0'), suffix: 'giờ', tone: 'accent', hint: '22:00–06:00' },
+    show.night ? { key: 'night', label: 'Trong đó đêm', value: hoursText(totals.night, '0'), suffix: 'giờ', tone: 'accent', hint: 'Giờ trong khung đêm — tính phụ cấp đêm' } : null,
     {
       key: 'travel', label: 'Giờ di chuyển', value: hoursText(totals.travel, '0'), suffix: 'giờ', tone: 'neutral',
-      hint: `× 1 · ${totals.travel_count} lượt · không cộng vào Tổng giờ OT`,
+      hint: totals.travel
+        ? `${totals.travel_count} lượt · quy đổi ${hoursText(totals.travel_equiv, '0')}h ×${rateLabel('weekday_rate')}`
+        : 'hệ số 1 · không cộng vào Tổng giờ OT',
+    },
+    {
+      key: 'paid', label: `Tổng tính lương ×${rateLabel('weekday_rate')}`, value: hoursText(totals.paid_weekday, '0'), suffix: 'giờ', tone: 'success',
+      hint: `OT còn lại thường ${hoursText(totals.left_weekday, '0')} + di chuyển quy đổi ${hoursText(totals.travel_equiv, '0')}`,
     },
     {
       key: 'pending', label: 'Chờ duyệt', value: hoursText(pending.ot, '0'), suffix: 'giờ', tone: 'warning',
       hint: `${pending.count} lượt · chưa cộng${pending.travel ? ` · di chuyển ${hoursText(pending.travel)}h` : ''}`,
     },
-  ]
+  ].filter(Boolean)
 
-  // Hệ số hiện ở tiêu đề cột lấy theo bản đầu tháng (đổi giữa tháng: xem dòng Cách tính / ghi chú từng dòng)
-  const rateLabel = (key) => {
-    const pay = board?.pay_rates?.[0]
-    const value = pay?.[key] ?? (key === 'holiday_rate' ? pay?.rest_day_rate : null)
-    return value == null ? '?' : String(value).replace('.', ',')
-  }
 
   const columns = [
     {
@@ -499,15 +515,33 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
         { title: `Lễ ×${rateLabel('holiday_rate')}`, key: 'lh', width: 76, align: 'right', render: (_, item) => <b>{hoursText(item.totals.left_holiday)}</b> },
       ],
     },
-    { title: 'Trong đó đêm', key: 'night', width: 104, align: 'right', render: (_, item) => hoursText(item.totals.night) },
+    show.night ? { title: 'Trong đó đêm', key: 'night', width: 104, align: 'right', render: (_, item) => hoursText(item.totals.night) } : null,
     {
-      title: <span title="Giờ di chuyển đi / về công trình đã duyệt — hệ số 1, chỉ phần ngoài giờ hành chính; không nằm trong Tổng giờ OT, không quy đổi nghỉ bù">Di chuyển ×1</span>,
-      key: 'travel', width: 100, align: 'right', render: (_, item) => <b>{hoursText(item.totals.travel)}</b>,
+      title: (
+        <span title={`Giờ di chuyển đi / về công trình đã duyệt (hệ số 1) quy về hệ số ngày thường: giờ ÷ ${rateLabel('weekday_rate')} (6h → 4h). Số nhỏ = giờ đi thực tế. Không nằm trong Tổng giờ OT, không quy đổi nghỉ bù`}>
+          Di chuyển (quy ×{rateLabel('weekday_rate')})
+        </span>
+      ),
+      key: 'travel', width: 130, align: 'right',
+      render: (_, item) => (item.totals.travel ? (
+        <span>
+          <b>{hoursText(item.totals.travel_equiv, '0')}</b>
+          <span className="cov-muted"> ← {hoursText(item.totals.travel)}h</span>
+        </span>
+      ) : '–'),
     },
     {
+      title: (
+        <span title="Số giờ trả theo hệ số ngày thường = OT còn lại ngày thường + Di chuyển quy đổi. Giờ ngày nghỉ / lễ vẫn ở cột riêng (khác hệ số)">
+          Tổng tính lương ×{rateLabel('weekday_rate')}
+        </span>
+      ),
+      key: 'paid', width: 130, align: 'right', render: (_, item) => <b>{hoursText(item.totals.paid_weekday, '0')}</b>,
+    },
+    show.bonus ? {
       title: <span title="Giờ bù lên mức tối thiểu gọi ra — đã gồm trong Tổng giờ OT">Giờ bù tối thiểu</span>,
       key: 'bonus', width: 120, align: 'right', render: (_, item) => hoursText(item.totals.bonus),
-    },
+    } : null,
     {
       title: <span title="Số lần OT đã tính (mỗi phiếu OT / mỗi dòng từ Lịch công tác là một lượt)">Lượt</span>,
       key: 'count', width: 64, align: 'right', render: (_, item) => item.totals.count || '–',
@@ -523,7 +557,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
         </Tooltip>
       ) : '–'),
     },
-  ]
+  ].filter(Boolean)
 
   return (
     <>
@@ -612,12 +646,14 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
                   </button>
                   <div className="cov-muted">
                     Thường {hoursText(item.totals.weekday, '0')} · Nghỉ {hoursText(item.totals.rest_day, '0')} · Lễ {hoursText(item.totals.holiday, '0')}
-                    {item.totals.night ? ` · Đêm ${hoursText(item.totals.night)}` : ''}
+                    {show.night && item.totals.night ? ` · Đêm ${hoursText(item.totals.night)}` : ''}
+                    {item.totals.travel ? ` · Di chuyển ${hoursText(item.totals.travel)}h → ${hoursText(item.totals.travel_equiv)}h` : ''}
                     {item.totals.comp_days ? ` · ${item.totals.comp_days} công bù` : ''}
                     {` · Còn ${hoursText(item.totals.left_weekday + item.totals.left_rest_day + item.totals.left_holiday, '0')} giờ OT`}
+                    {` · Tính lương ×${rateLabel('weekday_rate')}: ${hoursText(item.totals.paid_weekday, '0')} giờ`}
                     {item.pending.count ? ` · Chờ duyệt ${hoursText(item.pending.ot)}` : ''}
                   </div>
-                  {open ? <DetailRows rows={item.rows} actions={rowActions} isMobile /> : null}
+                  {open ? <DetailRows rows={item.rows} actions={rowActions} isMobile show={show} /> : null}
                 </article>
               )
             })}
@@ -636,7 +672,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
           expandable={{
             expandedRowKeys: expanded,
             onExpandedRowsChange: (keys) => setExpanded(keys),
-            expandedRowRender: (item) => <DetailRows rows={item.rows} actions={rowActions} isMobile={false} />,
+            expandedRowRender: (item) => <DetailRows rows={item.rows} actions={rowActions} isMobile={false} show={show} />,
             expandRowByClick: true,
           }}
           scroll={{ x: 1320 }}

@@ -38,6 +38,19 @@ def at(day, hh, mm=0):
     return timezone.make_aware(datetime(day.year, day.month, day.day, hh, mm), timezone.get_current_timezone())
 
 
+class TravelEquivalentTests(TestCase):
+    """Ví dụ người dùng: HCM → Cà Mau 6h hệ số 1 = 4h hệ số 1,5 (theo hệ số ngày thường của Cài đặt OT)."""
+
+    def setUp(self):
+        ot_policy.clear_cache()
+        self.addCleanup(ot_policy.clear_cache)
+
+    def test_six_hours_become_four_at_weekday_rate(self):
+        from app.services.overtime_board import travel_equivalent
+        self.assertEqual(travel_equivalent(360, EVE), (240, 1.5))
+        self.assertEqual(travel_equivalent(300, EVE)[0], 200)  # 5h ÷ 1,5 = 3h20
+
+
 class TravelSplitTests(TestCase):
     def setUp(self):
         ot_policy.clear_cache()
@@ -135,6 +148,12 @@ class TravelTicketTests(TestCase):
         travel_row = lead_entry['rows'][0]
         self.assertEqual((travel_row['origin'], travel_row['travel_minutes'], travel_row['ot_minutes']),
                          ('travel', 480, 0))
+        # Quy về hệ số ngày thường 1,5: 8h ÷ 1,5 = 5h20; Tổng tính lương = OT còn lại thường (0) + quy đổi
+        self.assertEqual(travel_row['travel_equiv_minutes'], 320)
+        self.assertEqual(lead_entry['totals']['travel_equiv'], 320)
+        self.assertEqual(lead_entry['totals']['paid_weekday'], 320)
+        self.assertEqual(board['totals']['paid_weekday'], 640)
+        self.assertFalse(board['show_bonus'])
 
     def test_pending_travel_not_counted_as_ot(self):
         trip = self._go_now(at(EVE, 22, 0))

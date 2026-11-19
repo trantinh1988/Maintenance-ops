@@ -62,6 +62,32 @@ class EvaluateTests(SimpleTestCase):
         fast = wp.evaluate(ten, True, _dt(date(2026, 11, 9)), self.until, set())
         self.assertEqual((fast['status'], fast['early_days'], fast['factor']), ('early', 3, 1.25))
 
+    def test_half_days_follow_shift_bounds(self):
+        # 18/11 13:00 (chỉ ca chiều) → 26/11 17:00, bỏ CN 22/11 và lễ 24/11 = 6,5 ngày
+        hol = {date(2026, 11, 24)}
+        start, end = _dt(date(2026, 11, 18), 13), _dt(date(2026, 11, 26))
+        self.assertEqual(wp.plan_days(start, end, hol), 6.5)
+        # Thứ 7 vẫn là ngày làm việc
+        self.assertEqual(wp.plan_days(_dt(date(2026, 11, 21), 8), _dt(date(2026, 11, 21), 16), set()), 1)
+        # Gọn một buổi = 0,5
+        self.assertEqual(wp.plan_days(_dt(date(2026, 11, 19), 8), _dt(date(2026, 11, 19), 11), set()), 0.5)
+        self.assertEqual(wp.plan_days(_dt(date(2026, 11, 19), 13), _dt(date(2026, 11, 19), 17), set()), 0.5)
+        # Chiều ngược: 6,5 ngày từ 18/11 13:00 → 26/11 hết giờ HC
+        self.assertEqual(wp.end_for_days(start, 6.5, hol), datetime(2026, 11, 26, 17, 0))
+        # 1 ngày từ 13:00 → hết ca sáng hôm sau
+        self.assertEqual(wp.end_for_days(start, 1, hol), datetime(2026, 11, 19, 11, 30))
+        # 0,5 ngày từ 08:00 → 11:30; ngày kết thúc rơi vào T7 → 16:00
+        self.assertEqual(wp.end_for_days(_dt(date(2026, 11, 19), 8), 0.5, set()), datetime(2026, 11, 19, 11, 30))
+        self.assertEqual(wp.end_for_days(_dt(date(2026, 11, 19), 8), 3, set()), datetime(2026, 11, 21, 16, 0))
+
+    def test_half_day_actual(self):
+        row = _row('repair', date(2026, 11, 19), date(2026, 11, 20))  # 2 ngày
+        res = wp.evaluate(row, True, _dt(date(2026, 11, 20), 11), self.until, set())
+        self.assertEqual(res['actual_days'], 1.5)
+        self.assertEqual(res['early_days'], 0.5)
+        half = wp.evaluate(row, True, _dt(date(2026, 11, 20)), self.until, set(), date(2026, 11, 19), True)
+        self.assertEqual(half['actual_days'], 1.5)
+
     def test_add_workdays(self):
         self.assertEqual(wp.add_workdays(date(2026, 11, 2), 10, set()), date(2026, 11, 12))
         self.assertEqual(wp.add_workdays(date(2026, 11, 2), 10, {date(2026, 11, 5)}), date(2026, 11, 13))
@@ -120,6 +146,59 @@ class CaptureAndKpiTests(TestCase):
         self.assertGreater(timezone.localtime(base.planned_end).date(), today + timedelta(days=40))
         self.assertEqual(timezone.localtime(base.original_end).date(), today + timedelta(days=5))
         self.assertEqual(len(base.extensions), 2)
+
+    def test_planned_days_saved_without_dates_then_locked_at_start(self):
+        """«Số ngày thực hiện» lưu riêng (2026-11-19): lưu được khi chưa có ngày, chốt khi việc bắt đầu,
+        KPI dùng số đã chốt chứ không theo ngày trên phiếu."""
+        from app.models import WorkPlanTarget
+        from app.serializers import ConstructionWorkSerializer
+
+        ser = ConstructionWorkSerializer(data={
+            'name': 'HM chưa có ngày', 'building_name': 'Site', 'status': 'pending', 'planned_days': '6,5',
+        })
+        self.assertTrue(ser.is_valid(), ser.errors)
+        cw = ser.save()
+        self.assertEqual(float(WorkPlanTarget.objects.get(source_type='construction', source_id=cw.id).planned_days), 6.5)
+        info = wp.days_info('construction', cw.id)
+        self.assertEqual(info['planned_days'], 6.5)
+        self.assertFalse(info['locked'])
+
+        # Thêm ngày (đã bắt đầu) → lần lưu đó chụp kế hoạch nhưng giờ cũ trống → lần lưu sau chụp + chốt 6,5
+        today = timezone.localdate()
+        upd = ConstructionWorkSerializer(cw, data={'start_date': _dt(today, 8), 'end_date': _dt(today + timedelta(days=20)),
+                                                   'planned_days': '6,5'}, partial=True)
+        self.assertTrue(upd.is_valid(), upd.errors)
+        upd.save()
+        cw.refresh_from_db()
+        cw.save()
+        target = WorkPlanTarget.objects.get(source_type='construction', source_id=cw.id)
+        self.assertEqual(float(target.baseline_days), 6.5)
+        # Sửa số trên phiếu sau khi bắt đầu không đổi số đã chốt
+        upd = ConstructionWorkSerializer(cw, data={'planned_days': '12'}, partial=True)
+        self.assertTrue(upd.is_valid(), upd.errors)
+        upd.save()
+        target.refresh_from_db()
+        self.assertEqual(float(target.baseline_days), 6.5)
+        res = wp.outcomes([('construction', cw.id)], today + timedelta(days=60))
+        self.assertEqual(res[('construction', cw.id)]['planned_days'], 6.5)
+        # Gia hạn theo số ngày đổi số đã chốt
+        wp.extend('construction', cw.id, self.lead, None, 'Khách thêm việc', planned_days='8')
+        self.assertEqual(wp.days_info('construction', cw.id)['locked_days'], 8)
+
+    def test_create_started_work_locks_days_immediately(self):
+        from app.models import WorkPlanTarget
+        from app.serializers import ConstructionWorkSerializer
+
+        today = timezone.localdate()
+        ser = ConstructionWorkSerializer(data={
+            'name': 'HM bắt đầu ngay', 'building_name': 'Site', 'status': 'pending', 'planned_days': 3,
+            'start_date': _dt(today, 8), 'end_date': _dt(today + timedelta(days=2)),
+        })
+        self.assertTrue(ser.is_valid(), ser.errors)
+        cw = ser.save()
+        self.assertEqual(float(WorkPlanTarget.objects.get(source_type='construction', source_id=cw.id).baseline_days), 3)
+        bad = ConstructionWorkSerializer(data={'name': 'x', 'building_name': 'S', 'status': 'pending', 'planned_days': 'abc'})
+        self.assertFalse(bad.is_valid())
 
     def test_no_capture_before_cutoff_or_before_start(self):
         old = ConstructionWork.objects.create(

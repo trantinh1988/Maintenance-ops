@@ -107,7 +107,9 @@ from .work_schedule_staff_stats_views import (
     StaffAssignmentStatsDetailsView,
 )
 from .work_schedule_board_views import WorkScheduleBoardView
-from .work_plan_views import WorkPlanDelayView, WorkPlanExtendView, WorkPlanHolidaysView, WorkPlanInfoView
+from .work_plan_views import (
+    WorkPlanDaysView, WorkPlanDelayView, WorkPlanExtendView, WorkPlanHolidaysView, WorkPlanInfoView,
+)
 from .hr_views import (
     TimesheetViewSet, LeaveRequestViewSet,
     EmployeeKPIViewSet, LeaveBalanceViewSet, OvertimeRecordViewSet,
@@ -332,6 +334,7 @@ urlpatterns = [
     ),
     path('work-plan/info/', WorkPlanInfoView.as_view(), name='work-plan-info'),
     path('work-plan/holidays/', WorkPlanHolidaysView.as_view(), name='work-plan-holidays'),
+    path('work-plan/days/', WorkPlanDaysView.as_view(), name='work-plan-days'),
     path('work-plan/<str:kind>/<int:source_id>/extend/', WorkPlanExtendView.as_view(), name='work-plan-extend'),
     path('work-plan/<str:kind>/<int:source_id>/delay/', WorkPlanDelayView.as_view(), name='work-plan-delay'),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),

@@ -20,6 +20,8 @@ export const WORK_STATUS_TONE = {
   returned: 'neutral',
   // Chung
   in_progress: 'info',
+  // Việc Dự án trong ngày (services/project_day_display.py)
+  pending_acceptance: 'warning',
   done: 'success',
   closed: 'neutral',
   cancelled: 'neutral',

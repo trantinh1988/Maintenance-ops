@@ -27,6 +27,24 @@ class WorkPlanInfoView(APIView):
         })
 
 
+class WorkPlanDaysView(APIView):
+    """GET /api/work-plan/days/?kind=&id= → «Số ngày thực hiện» đã lưu của phiếu + đã chốt chưa (form Sửa)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        kind = (request.query_params.get('kind') or '').strip()
+        if kind not in work_plan.KIND_MODULES:
+            return Response({'detail': 'Loại việc không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not work_plan.can_view(request.user, kind):
+            return Response({'detail': 'Không có quyền xem.'}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            source_id = int(request.query_params.get('id') or 0)
+        except ValueError:
+            source_id = 0
+        return Response(work_plan.days_info(kind, source_id))
+
+
 class _WorkPlanAction(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -68,7 +86,8 @@ class WorkPlanDelayView(_WorkPlanAction):
 
 
 class WorkPlanHolidaysView(APIView):
-    """GET /api/work-plan/holidays/?from=&to= — ngày lễ để ô «Số ngày thực hiện» đếm như máy chủ (chỉ đọc)."""
+    """GET /api/work-plan/holidays/?from=&to= — ngày lễ + giờ ca theo Cài đặt OT để ô «Số ngày thực hiện»
+    và lưới phân công đếm / ràng buộc ca như máy chủ (chỉ đọc)."""
 
     permission_classes = [IsAuthenticated]
 
@@ -82,4 +101,4 @@ class WorkPlanHolidaysView(APIView):
             return Response({'detail': 'from / to phải dạng YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
         if d1 < d0 or (d1 - d0) > timedelta(days=800):
             return Response({'detail': 'Khoảng ngày không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({'holidays': work_plan.holidays_list(d0, d1)})
+        return Response(work_plan.work_calendar(d0, d1))

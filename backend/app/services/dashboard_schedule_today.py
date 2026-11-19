@@ -688,8 +688,11 @@ def _collect_project_items(day: date, user) -> List[dict]:
     except Exception:
         return []
 
+    from app.services.project_day_display import project_day_status, project_display, shift_window
+
     day_str = day.isoformat()
     items: List[dict] = []
+    project_meta = project_display({e.get('project_id') for e in rows or []})
     for entry in rows or []:
         if (entry.get('status') or '') == 'paused':
             continue
@@ -717,18 +720,27 @@ def _collect_project_items(day: date, user) -> List[dict]:
         building_name = (entry.get('building_name') or '').strip()
         building_id = entry.get('building_id') or entry.get('building')
         task_name = entry.get('task_name')
+        meta = project_meta.get(entry.get('project_id')) or {}
+        # Giờ = ca trên lưới + giờ hành chính của Cài đặt OT hôm đó (project_day_display.shift_window)
+        window = shift_window([u.get('shift') for u in users], day)
+        start_iso = f'{day_str}T{window[0] // 60:02d}:{window[0] % 60:02d}:00' if window else None
+        end_iso = f'{day_str}T{window[1] // 60:02d}:{window[1] % 60:02d}:00' if window else None
+        code = meta.get('code') or (entry.get('project_code') or '').strip()
         items.append({
             'id': f'{day_str}|{_building_key(building_id, building_name)}|project|{entry.get("id")}',
             'execution_date': day_str,
             'end_date': day_str,
-            'incident_execution_datetime': entry.get('incident_execution_datetime'),
-            'incident_end_datetime': entry.get('incident_end_datetime'),
+            'incident_execution_datetime': start_iso,
+            'incident_end_datetime': end_iso,
             'building_name': building_name,
             'building_id': building_id,
             'work_type': 'project',
-            'status': entry.get('project_status') or entry.get('status'),
+            # Trạng thái việc Dự án trong ngày = theo dự án, cùng Lịch công tác (project_day_display)
+            'status': meta.get('status') or project_day_status(entry.get('project_status')),
+            'project_status': entry.get('project_status'),
+            'project_code': code or None,
             'so_thu_tu_dot': None,
-            'system_type_names': [],
+            'system_type_names': list(meta.get('systems') or []),
             'task_name': task_name,
             'task_names': [task_name] if task_name else [],
             'user_names': users,
@@ -745,7 +757,7 @@ def _collect_project_items(day: date, user) -> List[dict]:
                 'building_name': building_name,
                 'status': entry.get('status'),
                 'task_name': task_name,
-                'label': task_name or None,
+                'label': (f'{code} · {task_name}' if code and task_name else (task_name or code)) or None,
             }],
         })
     return items

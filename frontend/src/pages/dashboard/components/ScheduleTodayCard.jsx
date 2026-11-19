@@ -163,7 +163,7 @@ const ScheduleTodayCard = ({ items = [], loading, onItemClick, onSeeAll }) => {
                         className={`dash-schedule-row is-${b}${conflictIds.has(item.id) ? ' is-conflict' : ''}`}
                         onClick={() => onItemClick(item)}
                       >
-                        <span className="dash-schedule-time">{time || 'Cả ngày'}</span>
+                        <span className="dash-schedule-time">{time || item.time_label || 'Cả ngày'}</span>
                         <span className="dash-schedule-type">
                           <Tag bordered={false} icon={WORK_TYPE_ICON[item.work_type]} className="dash-type-tag">
                             {WORK_TYPE_LABELS[item.work_type] || item.work_type}

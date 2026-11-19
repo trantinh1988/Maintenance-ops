@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { confirmStaffingRemoval } from '../components/staffingReason/askStaffingRemovalReason'
 import { nameLookup } from '../components/staffingReason/staffingRemovalModel'
-import DurationDaysField from '../components/workCompletion/DurationDaysField'
+import DurationDaysField, { plannedDaysPayload } from '../components/workCompletion/DurationDaysField'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Alert,
@@ -1949,6 +1949,7 @@ const Assignments = () => {
         system_type: systemTypeIdsArray[0] || null,
         description: values.description || null,
         status: values.status || 'active',
+        ...(isMaintenancePage ? plannedDaysPayload(values) : {}),
       }
 
       console.log('Submitting payload (edit):', payload)
@@ -2041,6 +2042,7 @@ const Assignments = () => {
             system_type: systemTypeId,
             description: values.description || null,
             status: values.status || 'active',
+            ...(isMaintenancePage ? plannedDaysPayload(values) : {}),
           }
           
           console.log(`[handleSubmit] Creating task ${createdTasks.length + 1}/${systemTypeIdsArray.length} for system_type ${systemTypeId}:`, payload)
@@ -2115,6 +2117,7 @@ const Assignments = () => {
       system_type: systemTypeIdsArray[0] || null,
       description: values.description || null,
       status: values.status || 'active',
+      ...(isMaintenancePage ? plannedDaysPayload(values) : {}),
     }
 
     console.log('Submitting payload:', payload)
@@ -3442,7 +3445,7 @@ const Assignments = () => {
                 </Form.Item>
               </Col>
             </Row>
-            {isMaintenancePage ? <DurationDaysField startName="execution_date" endName="end_date" /> : null}
+            {isMaintenancePage ? <DurationDaysField startName="execution_date" endName="end_date" kind="maintenance" sourceId={editingAssignment?.id} /> : null}
 
             <AssignmentDailyStaffingGrid
               key={editingAssignment?.id ? `edit-${editingAssignment.id}` : `new-${modalVisible}`}

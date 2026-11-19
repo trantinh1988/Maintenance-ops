@@ -42,6 +42,7 @@ import {
 } from '../../../utils/sundayOvertimeUtils'
 import '../../assignments/components/assignmentDailyStaffing.css'
 import useOtGrid from '../../../components/otPlan/useOtGrid'
+import { useWorkCalendar } from '../../../utils/workCalendar'
 import './projectStaffing.css'
 import { ConflictTooltip } from './StaffingConflicts'
 import {
@@ -86,6 +87,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     [startDate, finishDate],
   )
   const today = useMemo(todayKey, [])
+  useWorkCalendar(dateColumns[0]) // tô ngày lễ trên tiêu đề cột
   const { wrapRef, hasToday, scrollToToday } = useScrollToToday(dateColumns, today, !loading)
 
   const watchRange = Form.useWatch('overtimeTimeRange', otForm)

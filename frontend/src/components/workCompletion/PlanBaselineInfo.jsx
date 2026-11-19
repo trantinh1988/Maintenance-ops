@@ -4,7 +4,7 @@ import { FieldTimeOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
 import StatusTag from '../ui/StatusTag'
-import { PLAN_KINDS, planStatusLine, planTone } from './planModel'
+import { PLAN_KINDS, formatDays, planStatusLine, planTone } from './planModel'
 import './completeWork.css'
 
 const { Text } = Typography
@@ -87,7 +87,7 @@ export default function PlanBaselineInfo({ kind, id, refreshKey }) {
         </Text>
       ) : (
         <Text>
-          Dự kiến <Text strong>{outcome.planned_days} ngày</Text>
+          Dự kiến <Text strong>{formatDays(outcome.planned_days)} ngày</Text>
           <Text type="secondary">
             {' '}({dayjs(record.planned_start || record.planned_end).format('DD/MM')} → {dayjs(record.planned_end).format('DD/MM/YYYY')})
           </Text>
@@ -97,7 +97,7 @@ export default function PlanBaselineInfo({ kind, id, refreshKey }) {
         <Text type="secondary">· bắt đầu thực tế {dayjs(outcome.actual_start).format('DD/MM')}</Text>
       ) : null}
       {outcome.actual_days ? (
-        <Text type="secondary">· thực tế {outcome.actual_days} ngày (xong {dayjs(outcome.actual_end).format('DD/MM')})</Text>
+        <Text type="secondary">· thực tế {formatDays(outcome.actual_days)} ngày (xong {dayjs(outcome.actual_end).format('DD/MM')})</Text>
       ) : null}
       {(record.extensions || []).length ? (
         <Text type="secondary" title={(record.extensions || []).map((e) => `${dayjs(e.at).format('DD/MM')} ${e.by_name}: ${e.reason}`).join('\n')}>
@@ -142,15 +142,16 @@ export default function PlanBaselineInfo({ kind, id, refreshKey }) {
         destroyOnClose
       >
         <p>
-          Hiện dự kiến <b>{outcome.planned_days} ngày</b>. Số ngày dự kiến được chốt khi việc bắt đầu và dùng để chấm
+          Hiện dự kiến <b>{formatDays(outcome.planned_days)} ngày</b>. Số ngày dự kiến được chốt khi việc bắt đầu và dùng để chấm
           Tiến độ KPI; sửa ngày trên phiếu không tự đổi số này — muốn đổi thì gia hạn kèm lý do.
         </p>
         <Space direction="vertical" style={{ width: '100%' }}>
           <InputNumber
             style={{ width: 200 }}
-            min={(outcome.planned_days || 0) + 1}
+            min={(outcome.planned_days || 0) + 0.5}
             max={366}
-            precision={0}
+            step={0.5}
+            precision={1}
             value={newDays}
             onChange={setNewDays}
             addonAfter="ngày"

@@ -7592,6 +7592,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             'phuong_an_khac_phuc', 'inspection_image', 'inspection_image_2', 'inspection_image_3',
             'building', 'incident', 'work_type', 'system_type', 'execution_date', 'end_date',
             'so_thu_tu_dot', 'leader', 'description', 'status',
+            # «Số ngày thực hiện» (PlannedDaysMixin → WorkPlanTarget)
+            'planned_days',
             # Trạng thái dropdown của trang "Kế hoạch thực hiện"
             'execution_plan_status',
             # Ngày tạm ngưng (cho Lịch công tác - trạng thái Đang tạm ngừng)

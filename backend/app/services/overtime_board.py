@@ -14,6 +14,10 @@ Trong đó đêm ⊂ (Thường + Nghỉ + Lễ); Lượt = số lần OT (dòng
 Chờ duyệt = phiếu đã kết thúc, người còn chờ duyệt / chờ xác nhận — không cộng vào Tổng.
 Giờ di chuyển (phiếu T1 / T2, services/ot_travel.py) = cột riêng travel (hệ số 1), KHÔNG nằm trong Tổng giờ OT,
 không quy đổi nghỉ bù; dòng origin = travel đọc thẳng từ phiếu đã duyệt (phiếu di chuyển không ghi OvertimeRecord).
+Quy đổi di chuyển về hệ số ngày thường (người dùng chốt 2026-11-19): travel_equiv = travel × TRAVEL_RATE ÷ hệ số ngày
+thường của bản Cài đặt OT ngày đi (6h × 1 ÷ 1,5 = 4h); Tổng tính lương (×hệ số thường) paid_weekday = OT còn lại
+ngày thường + travel_equiv — giờ ngày nghỉ / lễ vẫn ở cột riêng (không trộn hệ số).
+Cột Trong đó đêm chỉ hiện khi tháng có bản đặt Phụ cấp giờ đêm (show_night); Giờ bù tối thiểu chỉ khi > 0 (show_bonus).
 """
 from __future__ import annotations
 
@@ -40,7 +44,7 @@ def _empty():
     # left_* = phút OT còn lại theo loại ngày (giữ hệ số của loại đó) — kế toán tính tiền theo các cột left_*.
     return {'ot': 0, 'weekday': 0, 'rest_day': 0, 'holiday': 0, 'night': 0, 'bonus': 0, 'count': 0,
             'comp_days': 0, 'comp_used': 0, 'left_weekday': 0, 'left_rest_day': 0, 'left_holiday': 0,
-            'travel': 0, 'travel_count': 0}
+            'travel': 0, 'travel_count': 0, 'travel_equiv': 0, 'paid_weekday': 0}
 
 
 def _add(totals, row):
@@ -361,9 +365,21 @@ def _ot_scope(year, month):
     }
 
 
+def travel_equivalent(minutes, day):
+    """Giờ di chuyển (hệ số TRAVEL_RATE) quy về hệ số ngày thường của bản Cài đặt OT ngày `day`, làm tròn phút.
+    Trả (phút quy đổi, hệ số ngày thường)."""
+    rates, _ = ot_convert.rates_of(ot_policy.pay_rate_for(day))
+    weekday = float(rates['weekday']) or 1
+    return round((minutes or 0) * ot_calc.TRAVEL_RATE / weekday), weekday
+
+
 def _travel_fields(session, member):
-    """Dòng di chuyển: giờ ở travel_minutes (hệ số 1), không cộng vào cột OT / loại ngày / quy đổi."""
+    """Dòng di chuyển: giờ ở travel_minutes (hệ số 1), không cộng vào cột OT / loại ngày / quy đổi nghỉ bù;
+    travel_equiv_minutes = quy về hệ số ngày thường (cộng vào Tổng tính lương)."""
+    equiv, weekday_rate = travel_equivalent(member.ot_minutes, session.work_date)
     return {
+        'travel_equiv_minutes': equiv,
+        'travel_equiv_rate': weekday_rate,
         'is_travel': True,
         'travel_direction': session.ot_source,
         'travel_label': session.get_ot_source_display(),
@@ -556,11 +572,13 @@ def build_board(year, month):
                 row['conversion'] = None
                 if row['origin'] == 'travel':
                     entry['totals']['travel'] += row['travel_minutes']
+                    entry['totals']['travel_equiv'] += row['travel_equiv_minutes']
                     entry['totals']['travel_count'] += 1
             elif row['origin'] == 'pending':  # dòng chờ duyệt: xem trước quy đổi riêng, chưa cộng vào tổng
                 row['conversion'] = _conversion(row, date.fromisoformat(row['work_date']))
             else:
                 _add(entry['totals'], row)
+        entry['totals']['paid_weekday'] = entry['totals']['left_weekday'] + entry['totals']['travel_equiv']
     employees = sorted(people.values(), key=lambda item: item['name'].casefold())
     grand = _empty()
     pending_total = {'ot': 0, 'count': 0, 'confirm': 0, 'travel': 0}
@@ -572,12 +590,16 @@ def build_board(year, month):
         pending_total['count'] += entry['pending']['count']
         pending_total['confirm'] += entry['pending']['confirm']
         pending_total['travel'] += entry['pending']['travel']
+    pay_rates = _pay_versions(first, last)
     return {
         'year': year,
         'month': month,
         'totals': grand,
+        # Cột chỉ hiện khi có tác dụng: đêm = tháng có bản đặt Phụ cấp giờ đêm; bù tối thiểu = có phút bù
+        'show_night': any(item['night_allowance_percent'] is not None for item in pay_rates),
+        'show_bonus': grand['bonus'] > 0,
         'pending': pending_total,
-        'pay_rates': _pay_versions(first, last),
+        'pay_rates': pay_rates,
         'lock': _lock_status(year, month),
         'ot_scope': _ot_scope(year, month),
         'employees': employees,

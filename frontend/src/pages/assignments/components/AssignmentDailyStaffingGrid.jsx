@@ -18,6 +18,7 @@ import {
   dayColClass, DayLabel, dayInfo, dayTitle, ShiftLegend, todayKey, useScrollToToday,
 } from './staffingGridParts'
 import useOtGrid from '../../../components/otPlan/useOtGrid'
+import { useWorkCalendar } from '../../../utils/workCalendar'
 
 const BUSY_SHIFT_LABEL = { full: 'cả ngày', am: 'sáng', pm: 'chiều' }
 
@@ -67,7 +68,9 @@ const AssignmentDailyStaffingGrid = ({
 
   // Ca phải nằm trong khung giờ của việc (ngày đầu / cuối) — staffingUtils.allowedShiftsForWorkDate
   const rangeEnd = endDate || startDate
-  const windowKey = `${startDate ? dayjs(startDate).valueOf() : ''}|${rangeEnd ? dayjs(rangeEnd).valueOf() : ''}`
+  // Mốc ca S / C + ngày lễ theo Cài đặt OT (utils/workCalendar) — tải xong thì tính lại
+  const calendarVersion = useWorkCalendar(startDate)
+  const windowKey = `${startDate ? dayjs(startDate).valueOf() : ''}|${rangeEnd ? dayjs(rangeEnd).valueOf() : ''}|${calendarVersion}`
   const limitHints = useMemo(
     () => Object.fromEntries(
       dateColumns

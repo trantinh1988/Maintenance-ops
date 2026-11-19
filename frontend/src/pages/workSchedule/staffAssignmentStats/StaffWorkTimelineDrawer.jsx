@@ -9,7 +9,7 @@ import ExportMenuButton from '../../Maintenance/components/ExportMenuButton'
 import { buildStatsQueryParams, fetchStaffAssignmentDetails } from './api'
 import { STAFF_STATS_SOURCE_LABELS } from './constants'
 import { GRADE_LABEL, GRADE_TONE, fmtKpi, kpiPartRows, rateTone, summarizeBySource } from './kpiModel'
-import { planStatusLine } from '../../../components/workCompletion/planModel'
+import { formatDays, planStatusLine } from '../../../components/workCompletion/planModel'
 import {
   printStaffTimelineReport,
   exportStaffTimelineExcel,
@@ -28,8 +28,8 @@ function planCardLine(plan) {
     const names = { early: 'vượt tiến độ', on_time: 'đúng số ngày', late: 'chậm', overdue: 'quá số ngày', excused: 'chậm khách quan', open: 'đang làm' }
     return `Kế hoạch: ${plan.count} phần · ${Object.entries(c).map(([k, n]) => `${n} ${names[k] || k}`).join(' · ')}`
   }
-  const bits = [`Dự kiến ${plan.planned_days} ngày`]
-  if (plan.actual_days) bits.push(`thực tế ${plan.actual_days}`)
+  const bits = [`Dự kiến ${formatDays(plan.planned_days)} ngày`]
+  if (plan.actual_days) bits.push(`thực tế ${formatDays(plan.actual_days)}`)
   const status = planStatusLine(plan)
   if (status) bits.push(status)
   if (plan.extended) bits.push(`gia hạn ${plan.extended} lần`)

@@ -319,9 +319,8 @@ export default function TaskDetailDrawer({
   const executorView = task.viewer_role === 'executor'
   const statusActions = projectTask ? PROJECT_STATUS_ACTIONS : STATUS_ACTIONS
   const currentStatus = projectTask ? task.source_status : task.status
-  const canChangeStatus = canAct && (projectTask
-    ? statusActions.some((item) => item.value === task.source_status)
-    : openTask || task.status === 'done')
+  // Dự án: trạng thái của CẢ dự án chỉ xem ở đây — đổi trên trang dự án (tránh bấm nhầm từ bảng việc hằng ngày)
+  const canChangeStatus = canAct && !projectTask && (openTask || task.status === 'done')
   const canWriteNote = canAct && (openTask || canManage)
   const canUpload = canAct && (openTask || canManage)
   const dayOtSessions = otRecent.filter((session) => String(session.work_date || '').slice(0, 10) === selectedDay)
@@ -637,9 +636,6 @@ export default function TaskDetailDrawer({
             {executorView ? (
               <Alert type="info" showIcon message="Bạn là người thực hiện ngày này. Người phụ trách cập nhật trạng thái, ghi chú và ảnh." />
             ) : null}
-            {projectTask ? (
-              <Alert type="info" showIcon message="Dự án giữ trạng thái riêng. Nghiệm thu và đóng dự án làm trên trang dự án." />
-            ) : null}
             {task.status === 'done' && task.source_type !== 'incident' && task.source_open_count === 0 ? (
               <Alert type="success" showIcon message="Mọi phần việc trên phiếu đã xong." />
             ) : null}
@@ -649,11 +645,30 @@ export default function TaskDetailDrawer({
             ) : null}
           </section>
 
+          {projectTask ? (
+            <section className="task-drawer__section">
+              <div className="task-drawer__label">Trạng thái dự án</div>
+              <div className="task-drawer__project-steps">
+                {PROJECT_STATUS_ACTIONS.map((item, index) => {
+                  const at = PROJECT_STATUS_ACTIONS.findIndex((x) => x.value === task.source_status)
+                  const state = at < 0 ? (['accepted', 'closed'].includes(task.source_status) ? 'is-done' : '') : index < at ? 'is-done' : index === at ? 'is-current' : ''
+                  return <span key={item.value} className={`task-drawer__project-step ${state}`}>{item.label}</span>
+                })}
+              </div>
+              <div className="task-drawer__project-hint">
+                Chỉ xem. Đổi trạng thái, nghiệm thu, đóng dự án trên trang dự án.
+                {task.source_id ? (
+                  <Link to={`/projects/${task.source_id}`}> Mở dự án</Link>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
           {canChangeStatus ? (
             <section className="task-drawer__section">
               <div className="task-drawer__label">Trạng thái</div>
-              {/* Nhóm nút đều nhau: desktop một hàng, mobile lưới 2 × 2 (dự án không có Chuyển giao) */}
-              <div className={`task-drawer__status${projectTask ? ' is-three' : ''}`}>
+              {/* Nhóm nút đều nhau: desktop một hàng, mobile lưới 2 × 2 */}
+              <div className="task-drawer__status">
                 {statusActions.map((item) => {
                   const active = item.value === currentStatus
                   return (

@@ -39,7 +39,7 @@ import RepairImagesSection from './RepairImagesSection'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
-import DurationDaysField from '../../../components/workCompletion/DurationDaysField'
+import DurationDaysField, { plannedDaysPayload } from '../../../components/workCompletion/DurationDaysField'
 import api from '../../../utils/api'
 import { useRepairImages } from '../hooks/useRepairImages'
 import { confirmStaffingRemoval } from '../../../components/staffingReason/askStaffingRemovalReason'
@@ -274,6 +274,9 @@ export default function RepairDrawer({
       description: joinRepairDescription(values.title, values.description),
     }
     if (statusOverride) payload.status = statusOverride
+    // «Số ngày thực hiện» (lưu riêng, thước đo KPI) — '' = bỏ (FormData không gửi null)
+    const days = plannedDaysPayload(values)
+    if ('planned_days' in days) payload.planned_days = days.planned_days ?? ''
     return payload
   }
 
@@ -668,7 +671,7 @@ export default function RepairDrawer({
                   </Form.Item>
                 </Col>
               </Row>
-              <DurationDaysField startName="receive_date" endName="expected_return_date" />
+              <DurationDaysField startName="receive_date" endName="expected_return_date" kind="repair" sourceId={currentRepair?.id} />
 
               <Row gutter={12}>
                 <Col xs={24} sm={12}>

@@ -173,7 +173,9 @@ function TodayBlock({ record }) {
     <section className="wpk-section">
       <div className="wpk-section-title">Hôm nay</div>
       <div className="wpk-today-line">
-        {start && <span className="wpk-strong">{end && end !== start ? `${start}–${end}` : start}</span>}
+        {start
+          ? <span className="wpk-strong">{end && end !== start ? `${start}–${end}` : start}</span>
+          : record.time_label ? <span className="wpk-strong">{record.time_label}</span> : null}
         {field.photos > 0 ? (
           <span title={field.first_photo_at ? `Ảnh đầu lúc ${field.first_photo_at}` : undefined}>
             <CameraOutlined /> {field.photos} ảnh

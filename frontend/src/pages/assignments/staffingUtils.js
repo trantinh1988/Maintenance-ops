@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { lunchBounds } from '../../utils/workCalendar'
 
 export const SHIFT_AM = 'am'
 export const SHIFT_PM = 'pm'
@@ -70,12 +71,12 @@ export const enumerateTaskDates = (startDate, finishDate) => {
 
 /**
  * Ca phải nằm trong khung giờ của việc (chốt 2026-10-30, mirror backend services/shift_day_weight.py):
- * chỉ ràng buộc ngày đầu / cuối — ca Sáng = việc bắt đầu trước 12:00, ca Chiều = kết thúc sau 13:00,
+ * chỉ ràng buộc ngày đầu / cuối — ca Sáng = việc bắt đầu trước giờ nghỉ trưa, ca Chiều = kết thúc sau hết
+ * nghỉ trưa (mốc theo Cài đặt OT của ngày đó — utils/workCalendar.lunchBounds, 2026-11-19),
  * chạm cả hai buổi = N; nằm gọn giờ nghỉ trưa = S hoặc C. Giờ 00:00 = không ghi giờ (không ràng buộc);
  * giờ kết thúc không sau giờ bắt đầu = không ràng buộc.
  */
-export const MORNING_BEFORE_MINUTES = 12 * 60
-export const AFTERNOON_AFTER_MINUTES = 13 * 60
+// Mốc ca theo Cài đặt OT (nghỉ trưa) — xem utils/workCalendar.js
 
 const minutesOf = (d) => d.hour() * 60 + d.minute()
 const hasClock = (d) => d.hour() !== 0 || d.minute() !== 0 || d.second() !== 0
@@ -95,8 +96,10 @@ export const dayTimeBounds = (workDateStr, rangeStart, rangeEnd) => {
 /** Set các ca hợp lệ của một ngày theo khung giờ của việc. */
 export const allowedShiftsForWorkDate = (workDateStr, rangeStart, rangeEnd) => {
   const { startMin, endMin } = dayTimeBounds(workDateStr, rangeStart, rangeEnd)
-  const morning = startMin == null || startMin < MORNING_BEFORE_MINUTES
-  const afternoon = endMin == null || endMin > AFTERNOON_AFTER_MINUTES
+  if (startMin == null && endMin == null) return new Set([SHIFT_FULL, SHIFT_AM, SHIFT_PM])
+  const [morningBefore, afternoonAfter] = lunchBounds(workDateStr)
+  const morning = startMin == null || startMin < morningBefore
+  const afternoon = endMin == null || endMin > afternoonAfter
   if (!morning && !afternoon) return new Set([SHIFT_AM, SHIFT_PM])
   const allowed = new Set()
   if (morning) allowed.add(SHIFT_AM)
@@ -119,8 +122,9 @@ export const shiftWindowHint = (workDateStr, rangeStart, rangeEnd) => {
   const { startMin, endMin } = dayTimeBounds(workDateStr, rangeStart, rangeEnd)
   const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
   const parts = []
-  if (startMin != null && startMin >= MORNING_BEFORE_MINUTES) parts.push(`bắt đầu ${fmt(startMin)}`)
-  if (endMin != null && endMin <= AFTERNOON_AFTER_MINUTES) parts.push(`kết thúc ${fmt(endMin)}`)
+  const [morningBefore, afternoonAfter] = lunchBounds(workDateStr)
+  if (startMin != null && startMin >= morningBefore) parts.push(`bắt đầu ${fmt(startMin)}`)
+  if (endMin != null && endMin <= afternoonAfter) parts.push(`kết thúc ${fmt(endMin)}`)
   const only = [SHIFT_FULL, SHIFT_AM, SHIFT_PM].filter((x) => allowed.has(x)).map((x) => SHIFT_LABEL_FULL[x])
   return `Việc ${parts.join(', ')} — chỉ ca ${only.join(' / ')}`
 }

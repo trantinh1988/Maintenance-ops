@@ -360,6 +360,34 @@ def build_board(
             if k == key:
                 add_person(job, row, iso, with_shift=False)
 
+    # Dự án: trạng thái theo dự án (không theo Công việc đầu tiên), tiêu đề = mã, hệ thống —
+    # cùng luật Dashboard / Bảng công việc (services/project_day_display.py)
+    from app.services.project_day_display import project_display, project_title, shift_label
+
+    project_meta = project_display(
+        {job['project_id'] for job in jobs.values() if job['source'] == 'project' and job.get('project_id')}
+    )
+    for (j_iso, _k), job in jobs.items():
+        meta = project_meta.get(job.get('project_id')) if job['source'] == 'project' else None
+        if not meta:
+            continue
+        job['title'] = project_title(meta['code'], meta['name'], job.get('site_name') or meta['site_name'])
+        job['project_code'] = meta['code']
+        job['project_name'] = meta['name']
+        job['system_type_name'] = ', '.join(meta['systems']) or None
+        job['status'] = meta['status']
+        job['status_label'] = meta['status_label']
+        job['status_bucket'] = 'completed' if meta['status'] == 'completed' else 'in_progress'
+        # Giờ theo ca trên lưới + giờ hành chính của Cài đặt OT ngày đó
+        job['shift_label'] = shift_label(
+            (p['shift'] for p in job['people'].values() if p.get('shift')), date.fromisoformat(j_iso),
+        )
+        # time_label dạng «08:00–11:30» → thanh timeline Dashboard vẽ đúng giờ Cài đặt OT
+        # (chỉ khi mọi người cùng ca — ca khác nhau thì timeline vẽ theo ca từng người)
+        same_shift = len({p['shift'] for p in job['people'].values() if p.get('shift')}) <= 1
+        if same_shift and ':' in job['shift_label'] and not job.get('time_label'):
+            job['time_label'] = job['shift_label']
+
     # ── OT của Chấm công ──
     project_of_task = {}
     task_ids = {r['source_id'] for r in ot_records if r['source_type'] == 'PROJECT_TASK'}

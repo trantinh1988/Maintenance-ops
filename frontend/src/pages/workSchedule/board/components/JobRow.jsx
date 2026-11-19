@@ -27,8 +27,8 @@ export default function JobRow({ job, showOt, onOpen }) {
     >
       <div className="wsb-job__kind">
         <span className="wsb-kind-tag">{SOURCE_ICON[job.source]}{job.source_label}</span>
-        {job.time_label ? (
-          <span className="wsb-job__time"><ClockCircleOutlined /> {job.time_label}</span>
+        {job.time_label || job.shift_label ? (
+          <span className="wsb-job__time"><ClockCircleOutlined /> {job.time_label || job.shift_label}</span>
         ) : null}
       </div>
       <div className="wsb-job__main">

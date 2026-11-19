@@ -485,3 +485,27 @@ def unlink_telegram_when_inactive(sender, instance, **kwargs):
             logger.warning('telegram unlink on termination failed user=%s', user_id, exc_info=True)
 
     transaction.on_commit(_run)
+
+
+@receiver(post_save, sender='app.WorkPhoto')
+@receiver(post_save, sender='app.WorkDailyNote')
+def project_task_field_started(sender, instance, **kwargs):
+    """Ảnh hiện trường / «Đã làm hôm nay» của dự án → Công việc 0% có lịch ngày đó = Đang thực hiện
+    (services/project_field_start.py). Lỗi không làm hỏng việc lưu ảnh / ghi chú."""
+    if getattr(instance, 'source_type', None) != 'project':
+        return
+    if sender.__name__ == 'WorkDailyNote' and not instance.done_at:
+        return
+    if sender.__name__ == 'WorkPhoto' and instance.deleted_at:
+        return
+    project_id, work_date = instance.source_id, instance.work_date
+
+    def _run():
+        try:
+            from app.services.project_field_start import mark_field_started
+
+            mark_field_started(project_id, work_date)
+        except Exception:
+            logger.warning('project field-start failed project=%s', project_id, exc_info=True)
+
+    transaction.on_commit(_run)

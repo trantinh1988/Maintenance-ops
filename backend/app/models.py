@@ -5070,6 +5070,30 @@ class WorkPlanBaseline(models.Model):
         return f'Plan {self.source_type}#{self.source_id}'
 
 
+class WorkPlanTarget(models.Model):
+    """«Số ngày thực hiện» của một việc — thước đo Tiến độ KPI (người dùng chốt 2026-11-19).
+
+    Bảng riêng (không thêm cột vào bảng phiếu hay `work_plan_baselines` — worker đọc các bảng đó):
+    - `planned_days`: số người lập phiếu nhập (bước 0,5), lưu cả khi phiếu chưa có ngày bắt đầu; sửa tự do
+      tới khi việc bắt đầu.
+    - `baseline_days`: số đã CHỐT khi chụp kế hoạch gốc (việc bắt đầu); sau đó chỉ đổi qua «Gia hạn».
+    Không có dòng / số trống → số ngày dự kiến tính từ ngày bắt đầu → kết thúc như trước.
+    """
+    source_type = models.CharField(max_length=20)
+    source_id = models.PositiveIntegerField()
+    planned_days = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    baseline_days = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        db_table = 'work_plan_targets'
+        unique_together = ('source_type', 'source_id')
+
+    def __str__(self):
+        return f'Plan days {self.source_type}#{self.source_id}'
+
+
 class WorkCompletion(models.Model):
     """
     Lần xác nhận hoàn thành của một việc (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ) — 2026-11-13.

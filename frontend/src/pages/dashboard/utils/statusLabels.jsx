@@ -48,22 +48,26 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
     return { label: 'Chờ thực hiện', tagColor: 'warning', borderColor: '#d48806' }
   }
   if (workType === 'project') {
+    // Backend đã quy trạng thái dự án về trạng thái việc trong ngày (services/project_day_display.py):
+    // pending · in_progress · pending_acceptance · completed · cancelled — cùng nhãn Lịch công tác.
     const projectLabels = {
-      planning: 'Lập kế hoạch',
-      in_progress: 'Đang thực hiện',
+      pending: 'Chờ thực hiện',
+      planning: 'Chờ thực hiện',
+      in_progress: 'Đang làm',
       pending_acceptance: 'Chờ nghiệm thu',
-      accepted: 'Đã nghiệm thu',
-      closed: 'Đã đóng',
+      completed: 'Hoàn thành',
+      accepted: 'Hoàn thành',
+      closed: 'Hoàn thành',
       cancelled: 'Đã hủy',
     }
     const label = projectLabels[status] || status || '-'
-    const tagColor = ['accepted', 'completed', 'done'].includes(status)
+    const tagColor = ['accepted', 'closed', 'completed', 'done'].includes(status)
       ? 'success'
       : status === 'in_progress'
         ? 'processing'
-        : status === 'pending_acceptance'
-          ? 'gold'
-          : 'default'
+        : status === 'cancelled'
+          ? 'default'
+          : 'warning'
     return { label, tagColor, borderColor: '#52c41a' }
   }
   // Sự cố: đồng bộ nhãn/icon với các loại khác trên Lịch công tác

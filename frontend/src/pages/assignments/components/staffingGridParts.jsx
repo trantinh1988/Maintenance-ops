@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import dayjs from 'dayjs'
 import { TeamOutlined } from '@ant-design/icons'
 import { SHIFT_AM, SHIFT_FULL, SHIFT_PM, weightFromShift } from '../staffingUtils'
+import { holidayName } from '../../../utils/workCalendar'
 
 /**
  * Phần hiển thị dùng chung cho 2 lưới phân công theo ngày
@@ -15,23 +16,25 @@ export const todayKey = () => dayjs().format('YYYY-MM-DD')
 
 export const dayInfo = (d, today = todayKey()) => ({
   sunday: dayjs(d).day() === 0,
+  holiday: holidayName(d),
   isToday: d === today,
   past: d < today,
 })
 
 /** Class cho th / td / summary của một cột ngày. */
 export const dayColClass = (d, today) => {
-  const { sunday, isToday, past } = dayInfo(d, today)
+  const { sunday, holiday, isToday, past } = dayInfo(d, today)
   return [
-    sunday && 'assignment-col-sunday',
+    (sunday || holiday) && 'assignment-col-sunday',
     isToday && 'assignment-col-today',
     past && !isToday && 'assignment-col-past',
   ].filter(Boolean).join(' ') || undefined
 }
 
 export const dayTitle = (d, today) => {
-  const { sunday, isToday } = dayInfo(d, today)
-  return [isToday ? 'Hôm nay' : null, sunday ? 'Chủ nhật' : null].filter(Boolean).join(' · ') || undefined
+  const { sunday, holiday, isToday } = dayInfo(d, today)
+  return [isToday ? 'Hôm nay' : null, sunday ? 'Chủ nhật' : null, holiday ? `Lễ: ${holiday}` : null]
+    .filter(Boolean).join(' · ') || undefined
 }
 
 /** Hai dòng: thứ + ngày/tháng. */

@@ -2,7 +2,9 @@
 
 - shift trên từng hàng NV×ngày: full=1.0, am=0.5, pm=0.5
 - Ca phải nằm trong khung giờ của việc (người dùng chốt 2026-10-30), chỉ ràng buộc ngày đầu / cuối:
-  ca Sáng = việc bắt đầu trước 12:00, ca Chiều = việc kết thúc sau 13:00, chạm cả hai buổi = N;
+  ca Sáng = việc bắt đầu trước giờ nghỉ trưa, ca Chiều = việc kết thúc sau hết nghỉ trưa, chạm cả hai buổi = N;
+  mốc nghỉ trưa lấy theo bản **Cài đặt OT** hiệu lực ngày đó (2026-11-19, đồng bộ với việc Dự án —
+  `day_shift_bounds`; hiện 11:30 – 13:00), không đọc được thì mặc định của Cài đặt OT.
   việc nằm gọn trong giờ nghỉ trưa được chọn S hoặc C. Giờ 00:00 = không ghi giờ (không ràng buộc);
   giờ kết thúc không sau giờ bắt đầu (vd. Sửa chữa chưa có ngày trả) = không ràng buộc.
   FE mirror: allowedShiftsForWorkDate trong pages/assignments/staffingUtils.js.
@@ -14,8 +16,8 @@ from typing import Optional, Tuple
 
 from django.utils import timezone
 
-MORNING_BEFORE_MINUTES = 12 * 60   # ca Sáng: việc bắt đầu trước 12:00
-AFTERNOON_AFTER_MINUTES = 13 * 60  # ca Chiều: việc kết thúc sau 13:00
+MORNING_BEFORE_MINUTES = 12 * 60   # dự phòng khi không đọc được Cài đặt OT: ca Sáng = bắt đầu trước 12:00
+AFTERNOON_AFTER_MINUTES = 13 * 60  # dự phòng: ca Chiều = kết thúc sau 13:00
 SHIFT_FULL = 'full'
 SHIFT_AM = 'am'
 SHIFT_PM = 'pm'
@@ -70,6 +72,34 @@ def _minutes(dt: datetime) -> int:
     return dt.hour * 60 + dt.minute
 
 
+def day_shift_bounds(work_date: date) -> Tuple[int, int]:
+    """(phút bắt đầu nghỉ trưa, phút hết nghỉ trưa) của ngày theo bản Cài đặt OT hiệu lực ngày đó.
+    Ca Sáng = phần trước mốc đầu, ca Chiều = phần sau mốc sau (cùng `project_day_display.shift_window`)."""
+    try:
+        from app.services import ot_calc, ot_policy
+
+        try:
+            policy = ot_policy.policy_for(work_date)
+        except Exception:
+            policy = ot_policy.default_policy()  # chưa có bảng / test không DB → mặc định của Cài đặt OT
+        lunch_start, lunch_end = ot_calc.hm(policy.lunch_start), ot_calc.hm(policy.lunch_end)
+        if 0 < lunch_start < lunch_end < 24 * 60:
+            return lunch_start, lunch_end
+    except Exception:
+        pass
+    return MORNING_BEFORE_MINUTES, AFTERNOON_AFTER_MINUTES
+
+
+def day_portion(
+    work_date: date,
+    range_start: Optional[datetime],
+    range_end: Optional[datetime],
+) -> float:
+    """Phần ngày của việc trong một ngày làm việc: 1 nếu được ca N, 0,5 nếu chỉ một buổi
+    (bắt đầu từ giờ nghỉ trưa / kết thúc trước khi hết nghỉ trưa / nằm gọn giờ nghỉ trưa)."""
+    return 1.0 if SHIFT_FULL in allowed_shifts_for_work_date(work_date, range_start, range_end) else 0.5
+
+
 def day_time_bounds(
     work_date: date,
     range_start: Optional[datetime],
@@ -96,8 +126,11 @@ def allowed_shifts_for_work_date(
 ) -> frozenset:
     """Các ca hợp lệ trong một ngày theo khung giờ của việc (giờ local naive)."""
     start_min, end_min = day_time_bounds(work_date, range_start, range_end)
-    morning = start_min is None or start_min < MORNING_BEFORE_MINUTES
-    afternoon = end_min is None or end_min > AFTERNOON_AFTER_MINUTES
+    if start_min is None and end_min is None:
+        return frozenset({SHIFT_FULL, SHIFT_AM, SHIFT_PM})
+    morning_before, afternoon_after = day_shift_bounds(work_date)
+    morning = start_min is None or start_min < morning_before
+    afternoon = end_min is None or end_min > afternoon_after
     if not morning and not afternoon:
         # Nằm gọn trong giờ nghỉ trưa
         return frozenset({SHIFT_AM, SHIFT_PM})

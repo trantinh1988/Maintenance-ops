@@ -230,7 +230,7 @@ export function exportRows(board, { team }) {
           title: job.source === 'project' && job.task_titles?.length
             ? `${job.title} — ${job.task_titles.join('; ')}`
             : job.title,
-          time: job.time_label || '',
+          time: job.time_label || job.shift_label || '',
           status: job.status_label || '',
           ...(TEAMS[team]?.hasOt ? { ot: p.ot?.hours ? fmtHours(p.ot.hours) : '' } : {}),
         })

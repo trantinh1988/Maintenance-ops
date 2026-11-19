@@ -1350,7 +1350,59 @@ class PersonnelAssignmentSerializer(serializers.ModelSerializer):
 UserBuildingAssignmentSerializer = PersonnelAssignmentSerializer
 
 
-class PersonnelTaskSerializer(serializers.ModelSerializer):
+class PlannedDaysMixin:
+    """«Số ngày thực hiện» (services/work_plan.py, 2026-11-19): trường ghi `planned_days` không thuộc model —
+    lưu vào bảng riêng WorkPlanTarget sau khi lưu phiếu; lúc TẠO phiếu đã bắt đầu thì chốt ngay vào kế hoạch gốc.
+    Lớp con khai báo `planned_days = planned_days_field()` và `plan_kind`."""
+
+    plan_kind = None
+
+    def validate_planned_days(self, value):
+        from app.services import work_plan
+
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else None
+        try:
+            return work_plan.parse_days(value)
+        except work_plan.PlanError as exc:
+            raise serializers.ValidationError(str(exc))
+
+    def _save_days(self, instance, days):
+        from app.services import work_plan
+
+        kind = work_plan.kind_of(instance)
+        if kind:
+            request = self.context.get('request')
+            work_plan.save_target(kind, instance.pk, days, getattr(request, 'user', None))
+
+    def create(self, validated_data):
+        from app.services import work_plan
+
+        missing = 'planned_days' not in validated_data
+        days = validated_data.pop('planned_days', None)
+        with work_plan.days_override(self.plan_kind, None if missing else days):
+            instance = super().create(validated_data)
+        if not missing:
+            self._save_days(instance, days)
+        return instance
+
+    def update(self, instance, validated_data):
+        missing = 'planned_days' not in validated_data
+        days = validated_data.pop('planned_days', None)
+        instance = super().update(instance, validated_data)
+        if not missing:
+            self._save_days(instance, days)
+        return instance
+
+
+def planned_days_field():
+    # JSONField: nhận số, chuỗi «6,5» hoặc list 1 phần tử (form-data / dict(QueryDict))
+    return serializers.JSONField(write_only=True, required=False, allow_null=True)
+
+
+class PersonnelTaskSerializer(PlannedDaysMixin, serializers.ModelSerializer):
+    plan_kind = 'maintenance'
+    planned_days = planned_days_field()
     building_name = serializers.CharField(source='building.name', read_only=True)
     building_code = serializers.CharField(source='building.code', read_only=True)
     building_responsible_user = serializers.CharField(source='building.responsible_user', read_only=True)
@@ -2353,7 +2405,9 @@ def _repair_image_file_exists(instance, field_name):
         return False
 
 
-class RepairSerializer(serializers.ModelSerializer):
+class RepairSerializer(PlannedDaysMixin, serializers.ModelSerializer):
+    plan_kind = 'repair'
+    planned_days = planned_days_field()
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
     leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
@@ -2643,7 +2697,9 @@ def _construction_creator_name(obj):
     return (user.full_name or '').strip() or user.username
 
 
-class ConstructionWorkSerializer(serializers.ModelSerializer):
+class ConstructionWorkSerializer(PlannedDaysMixin, serializers.ModelSerializer):
+    plan_kind = 'construction'
+    planned_days = planned_days_field()
     created_by_name = serializers.SerializerMethodField()
     leader_name = serializers.SerializerMethodField()
     employee_name = serializers.SerializerMethodField()

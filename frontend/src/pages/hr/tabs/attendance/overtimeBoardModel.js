@@ -25,14 +25,21 @@ export const ORIGIN = {
   schedule: { label: 'Lịch công tác', tone: 'neutral', hint: 'Tự tính từ Lịch công tác (người / việc chưa dùng phiên OT)' },
   manual: { label: 'Chỉnh tay', tone: 'accent', hint: 'Đã chỉnh tay — đồng bộ không ghi đè' },
   pending: { label: 'Chờ duyệt', tone: 'warning', hint: 'Phiếu OT chưa duyệt hoặc chờ nhân viên xác nhận — chưa cộng vào tổng' },
-  travel: { label: 'Di chuyển', tone: 'info', hint: 'Phiếu di chuyển đã duyệt — hệ số 1, chỉ phần ngoài giờ hành chính, không cộng vào Tổng giờ OT, không quy đổi nghỉ bù' },
+  travel: { label: 'Di chuyển', tone: 'info', hint: 'Phiếu di chuyển đã duyệt — hệ số 1 (quy về hệ số ngày thường để tính lương), chỉ phần ngoài giờ hành chính, không cộng vào Tổng giờ OT, không quy đổi nghỉ bù' },
 }
 
 /** Giờ của dòng: dòng di chuyển dùng travel_minutes (cột riêng), dòng OT dùng ot_minutes. */
 export const rowMinutes = (row) => (row.is_travel ? row.travel_minutes : row.ot_minutes)
 
-/** "Di chuyển đi ×1" cho cột Cách tính của dòng di chuyển. */
-export const travelNote = (row) => `${row.travel_label || 'Di chuyển'} × ${row.travel_rate || 1} — chỉ phần ngoài giờ hành chính, không quy đổi nghỉ bù`
+/**
+ * Cách tính của dòng di chuyển: "Di chuyển đi 6h × 1 ÷ 1,5 = 4h (×1,5) — …".
+ * Quy về hệ số ngày thường (người dùng chốt 2026-11-19): giờ × 1 ÷ hệ số ngày thường của bản Cài đặt OT ngày đi.
+ */
+export const travelNote = (row) => {
+  const rate = String(row.travel_equiv_rate ?? 1.5).replace('.', ',')
+  return `${row.travel_label || 'Di chuyển'} ${hoursText(row.travel_minutes, '0')}h × ${row.travel_rate || 1} ÷ ${rate} = `
+    + `${hoursText(row.travel_equiv_minutes, '0')}h (×${rate}) — chỉ phần ngoài giờ hành chính, không quy đổi nghỉ bù`
+}
 
 export const WORK_TYPE_LABEL = {
   maintenance: 'Bảo trì',
@@ -62,7 +69,7 @@ export function viewBoard(board, employeeId) {
   const totals = {
     ot: 0, weekday: 0, rest_day: 0, holiday: 0, night: 0, bonus: 0, count: 0,
     comp_days: 0, comp_used: 0, left_weekday: 0, left_rest_day: 0, left_holiday: 0,
-    travel: 0, travel_count: 0,
+    travel: 0, travel_count: 0, travel_equiv: 0, paid_weekday: 0,
   }
   const pending = { ot: 0, count: 0, confirm: 0, travel: 0 }
   employees.forEach((item) => {
@@ -94,7 +101,9 @@ export function payLegend(payRates) {
       ? `Nghỉ bù (B / BS / BC trên bảng chấm công): giờ OT ngày thường dùng = giờ hành chính của ca nghỉ ÷ ${rateText(pay.weekday_rate)} (${compShiftText(pay)}), OT trước dùng trước; giờ còn lại giữ hệ số; không nghỉ bù = OT thường`
       : 'Nghỉ bù từ OT: tắt — toàn bộ giờ OT giữ theo hệ số, tính công tác phí'
     const night = pay.night_allowance_percent ? ` · Phụ cấp đêm ${rateText(pay.night_allowance_percent)}% cho giờ trong khung đêm (kế toán tính)` : ''
-    return `${head}${rates} · ${convert}${night}`
+    const weekday = pay.weekday_rate || 1.5
+    const travel = ` · Di chuyển ×1 quy về ×${rateText(weekday)}: giờ ÷ ${rateText(weekday)} (6h → ${hoursText(Math.round(360 / weekday))}h)`
+    return `${head}${rates} · ${convert}${night}${travel}`
   })
 }
 

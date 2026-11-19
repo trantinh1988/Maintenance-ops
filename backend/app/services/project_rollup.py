@@ -124,6 +124,9 @@ def _rollup_parent_task(
     task.progress_percent = progress
     task.planned_progress = planned
     task.status = derive_rollup_status(progress)
+    if task.status == 'pending' and any(c.status == 'in_progress' for c in children):
+        # Việc con đã bắt đầu ở hiện trường (0%) → việc cha cũng Đang thực hiện
+        task.status = 'in_progress'
     if new_start is not None or task.start_date is None:
         task.start_date = new_start
     if new_finish is not None or task.due_date is None:
@@ -301,6 +304,17 @@ def _prepare_leaf_tasks(
     *,
     only_ids: Optional[Set[int]] = None,
 ) -> None:
+    # Công việc 0% mà đội đã có ảnh / «Đã làm hôm nay» vào ngày có lịch = Đang thực hiện
+    # (services/project_field_start.py) — lần tính lại không trả về «Chưa bắt đầu».
+    from app.services.project_field_start import field_started_task_ids
+
+    candidates = [
+        t.id for t in tasks
+        if (only_ids is None or t.id in only_ids)
+        and t.id not in parent_task_ids
+        and int(t.progress_percent or 0) <= 0
+    ]
+    started = field_started_task_ids(tasks[0].project_id, candidates, as_of) if candidates else set()
     for t in tasks:
         if only_ids is not None and t.id not in only_ids:
             continue
@@ -312,6 +326,8 @@ def _prepare_leaf_tasks(
             t.duration_days = duration
         if t.id not in parent_task_ids:
             t.status = _derive_leaf_status(t, as_of)
+            if t.status == 'pending' and t.id in started:
+                t.status = 'in_progress'
 
 
 def _task_depth(task_by_id: Dict[int, ProjectTask], tid: int) -> int:

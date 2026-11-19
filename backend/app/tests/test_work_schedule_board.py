@@ -169,3 +169,52 @@ class WorkScheduleBoardTests(TestCase):
         self.client.force_authenticate(user=None)
         res = self.client.get('/api/work-schedule/board/', {'from': D1.isoformat(), 'to': D3.isoformat()})
         self.assertEqual(res.status_code, 401)
+
+
+@override_settings(CACHES=LOCMEM)
+class ProjectJobDisplayTests(TestCase):
+    """Việc Dự án: trạng thái theo dự án (không theo Công việc 0%), tiêu đề = mã, có hệ thống —
+    cùng luật Dashboard / Bảng công việc (services/project_day_display.py)."""
+
+    def setUp(self):
+        from app.models import Building, Organization, Project, ProjectItem, ProjectPhase, ProjectTask, ProjectTaskDailyStaffing
+
+        self.client = APIClient()
+        admin = User.objects.create_user(
+            username='wsbp_admin', email='wsbp_admin@test.com', password='x',
+            full_name='WSBP Admin', role=UserRole.ADMIN,
+        )
+        self.client.force_authenticate(user=admin)
+        worker = staff('wsbp_tech', 'Kỹ Thuật P', 'Kỹ thuật', 'WSBP1')
+        org = Organization.objects.create(name='Org WSBP', code='ORG-WSBP')
+        building = Building.objects.create(name='Coopmart Thử', code='CM-THU', organization=org)
+        self.project = Project.objects.create(
+            code='DH-TEST-1', name='Coopmart Thử', building=building, status='in_progress',
+            work_scope='Lắp đặt hệ thống an ninh gồm ( Camera - Cổng từ )',
+        )
+        phase = ProjectPhase.objects.create(project=self.project, name='GĐ 1', order=1)
+        ProjectItem.objects.create(phase=phase, name='Hệ thống Camera')
+        task = ProjectTask.objects.create(
+            project=self.project, phase=phase, name='Hướng dẫn', start_date=D1, due_date=D1, status='pending',
+        )
+        ProjectTaskDailyStaffing.objects.create(task=task, user=worker, work_date=D1)
+
+    def job(self):
+        res = self.client.get('/api/work-schedule/board/', {'from': D1.isoformat(), 'to': D1.isoformat()})
+        self.assertEqual(res.status_code, 200, res.content)
+        jobs = [j for d in res.json()['days'] for j in d['jobs'] if j['source'] == 'project']
+        self.assertEqual(len(jobs), 1)
+        return jobs[0]
+
+    def test_status_follows_project_not_first_task(self):
+        job = self.job()
+        self.assertEqual(job['status'], 'in_progress')
+        self.assertEqual(job['status_label'], 'Đang làm')
+        self.assertEqual(job['title'], 'DH-TEST-1')
+        self.assertIn('Camera', job['system_type_name'])
+        self.assertEqual(job['task_titles'], ['Hướng dẫn'])
+
+    def test_planning_and_acceptance(self):
+        self.project.status = 'pending_acceptance'
+        self.project.save(update_fields=['status'])
+        self.assertEqual(self.job()['status_label'], 'Chờ nghiệm thu')

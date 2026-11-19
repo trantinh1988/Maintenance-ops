@@ -1,6 +1,7 @@
 """Ca trên lưới phân công phải nằm trong khung giờ của việc (chốt 2026-10-30).
 
-Ngày đầu / cuối: ca Sáng = việc bắt đầu trước 12:00, ca Chiều = việc kết thúc sau 13:00,
+Ngày đầu / cuối: ca Sáng = việc bắt đầu trước giờ nghỉ trưa, ca Chiều = việc kết thúc sau hết nghỉ trưa
+(mốc theo Cài đặt OT của ngày đó — 2026-11-19; mặc định 11:30 – 13:00),
 chạm cả hai buổi = N; nằm gọn giờ nghỉ trưa = S hoặc C; giờ 00:00 = không ghi giờ.
 """
 from datetime import date, datetime
@@ -43,12 +44,13 @@ class AllowedShiftRuleTests(SimpleTestCase):
 
     def test_single_day_afternoon_only(self):
         self.assertEqual(self.allowed(at(14), at(17)), {'pm'})
-        # Bắt đầu từ 12:00 trở đi không còn là buổi sáng
+        # Bắt đầu từ giờ nghỉ trưa (11:30 theo Cài đặt OT) trở đi không còn là buổi sáng
         self.assertEqual(self.allowed(at(12, 30), at(17)), {'pm'})
+        self.assertEqual(self.allowed(at(11, 30), at(17)), {'pm'})
 
     def test_span_both_halves_allows_full(self):
         self.assertEqual(self.allowed(at(8), at(17)), {'full', 'am', 'pm'})
-        self.assertEqual(self.allowed(at(11, 30), at(13, 30)), {'full', 'am', 'pm'})
+        self.assertEqual(self.allowed(at(11), at(13, 30)), {'full', 'am', 'pm'})
 
     def test_lunch_only_allows_either_half(self):
         self.assertEqual(self.allowed(at(12), at(12, 45)), {'am', 'pm'})
