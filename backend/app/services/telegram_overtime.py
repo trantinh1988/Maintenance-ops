@@ -1262,7 +1262,9 @@ def _morning_summary(token, now):
         row.append({'text': f'✅ Duyệt tất cả ({len(ready)})', 'callback_data': f'ot:A:{day:%Y%m%d}:0'})
     base = app_base_url(get_settings())
     if base.startswith('https://'):
-        row.append({'text': 'Xem', 'url': f'{base}/hr/ot-review'})
+        # Trang Duyệt OT: mở đúng tháng + nhóm (có mục cần xem lại → Cần xem lại, không thì Sẵn sàng duyệt)
+        group = 'review' if issues else 'ready'
+        row.append({'text': 'Xem', 'url': f'{base}/hr/ot-review?year={day.year}&month={day.month}&filter={group}'})
     sent = 0
     for reviewer in _reviewer_chats():
         if not cache.add(f'tg:ot:morning:{reviewer.id}:{day.isoformat()}', 1, PANEL_TTL):

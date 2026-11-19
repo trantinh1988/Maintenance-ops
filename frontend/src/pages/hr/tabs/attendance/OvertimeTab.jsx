@@ -15,7 +15,7 @@ import {
   Tooltip,
   message,
 } from 'antd'
-import { EditOutlined, SettingOutlined, SyncOutlined, UnlockOutlined } from '@ant-design/icons'
+import { CheckSquareOutlined, DownOutlined, EditOutlined, InfoCircleOutlined, SettingOutlined, UnlockOutlined, UpOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
 import useIsMobile from '../../../../hooks/useIsMobile'
@@ -44,9 +44,10 @@ import {
   viewBoard,
 } from './overtimeBoardModel'
 import { exportBoardExcel, printBoard } from './overtimeBoardExport'
-import './overtimeReview.css'
+import './overtimeBoard.css'
 
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
+const LEGEND_KEY = 'mo_ot_board_legend'
 
 /** Dòng từ Lịch công tác (kể cả chỉnh tay) mới sửa / bỏ khóa được ở đây; phiên OT chỉnh ở «Duyệt giờ OT». */
 const editableRow = (row) => row.origin === 'schedule' || row.origin === 'manual'
@@ -198,6 +199,14 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
   const [expanded, setExpanded] = useState([])
   const [loading, setLoading] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  // Khối «Cách tính & hệ số» mặc định đóng; nhớ lựa chọn trên máy này
+  const [legendOpen, setLegendOpen] = useState(() => {
+    try { return localStorage.getItem(LEGEND_KEY) === '1' } catch { return false }
+  })
+  const toggleLegend = () => setLegendOpen((open) => {
+    try { localStorage.setItem(LEGEND_KEY, open ? '0' : '1') } catch { /* bỏ qua */ }
+    return !open
+  })
   const [editing, setEditing] = useState(null)
   const [saving, setSaving] = useState(false)
   const [form] = Form.useForm()
@@ -219,8 +228,9 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
     }
   }, [year, month])
 
+  // Số phiếu cần người duyệt xử lý — cùng nhóm với trang Duyệt OT (decide + review + ready, gồm phiếu tồn tháng trước)
   const fetchCounts = useCallback(() => {
-    api.get('/hr/overtime-review/', { params: { year, month, filter: 'flagged' } })
+    api.get('/hr/overtime-review/queue/', { params: { year, month } })
       .then((res) => setReviewCounts(res.data?.counts || null))
       .catch(() => setReviewCounts(null))
   }, [year, month])
@@ -390,13 +400,30 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
     if (!printBoard({ ...visible, monthLabel, payRates: board?.pay_rates, withMethod })) message.error('Trình duyệt chặn cửa sổ in')
   }
 
-  const flagged = reviewCounts?.flagged || 0
-  const viewSwitch = (
-    <div className="ot-board__switch">
-      <Link to={reviewPath}><Button type={flagged ? 'primary' : 'default'}>{flagged ? `Duyệt OT (${flagged} cần xem)` : 'Duyệt OT'}</Button></Link>
-      <Link to="/hr/ot-settings"><Button icon={<SettingOutlined />}>Cài đặt OT</Button></Link>
-    </div>
+  const toReview = reviewCounts ? ['decide', 'review', 'ready'].reduce((sum, key) => sum + (reviewCounts[key] || 0), 0) : 0
+  const reviewLink = toReview
+    ? `${reviewPath}&filter=${['decide', 'review', 'ready'].find((key) => reviewCounts[key]) || 'all'}`
+    : reviewPath
+  // Lối sang trang Duyệt OT / Cài đặt OT — cùng hàng thanh công cụ, cuối nhóm phải (sau Tháng · Làm mới · Xuất)
+  const pageLinks = (
+    <>
+      <Link to={reviewLink}>
+        <Button type={toReview ? 'primary' : 'default'} icon={<CheckSquareOutlined />}>
+          {isMobile ? (toReview || null) : (toReview ? `Duyệt OT · ${toReview} phiếu` : 'Duyệt OT')}
+        </Button>
+      </Link>
+      <Tooltip title={isMobile ? 'Cài đặt OT' : null}>
+        <Link to="/hr/ot-settings"><Button icon={<SettingOutlined />} aria-label="Cài đặt OT">{isMobile ? null : 'Cài đặt OT'}</Button></Link>
+      </Tooltip>
+    </>
   )
+  // Làm mới = đồng bộ ngầm giờ OT ghi trên Lịch công tác (ngày ngoài phạm vi phiếu OT) rồi tải lại — thay nút «Đồng bộ dữ liệu cũ»;
+  // cả tháng do phiếu OT quản lý hoặc tháng đã chốt thì chỉ tải lại.
+  const refresh = () => {
+    fetchCounts()
+    if (otScope.month_managed || locked) fetchBoard()
+    else handleSync({ silent: true })
+  }
 
   const { employees, totals, pending } = visible
   const cards = [
@@ -500,18 +527,11 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
 
   return (
     <>
-      {viewSwitch}
       <StatCards
         items={cards}
         loading={loading && !board}
         onItemClick={(key) => { if (key === 'pending') navigate(reviewPath) }}
       />
-      {board?.pay_rates?.length ? (
-        <div className="ot-board__legend cov-muted">
-          {payLegend(board.pay_rates).map((line) => <div key={line}>{line}</div>)}
-          <div>Giờ OT tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00). <Link to="/hr/ot-settings?tab=pay">Sửa hệ số / quy đổi</Link></div>
-        </div>
-      ) : null}
       <PageToolbar
         left={(
           <>
@@ -526,13 +546,6 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
             {lock.ready && locked && role === 'admin' ? (
               <Button danger onClick={() => toggleLock(true)}>Mở chốt</Button>
             ) : null}
-            {otScope.month_managed ? null : (
-              <Tooltip title={locked ? 'Tháng đã chốt — không đồng bộ lại' : syncHint}>
-                <Button icon={<SyncOutlined />} loading={syncing} disabled={locked} onClick={() => handleSync()}>
-                  {isMobile ? null : (otScope.start ? 'Đồng bộ dữ liệu cũ' : 'Đồng bộ từ Lịch công tác')}
-                </Button>
-              </Tooltip>
-            )}
             <Select
               allowClear
               showSearch
@@ -543,12 +556,24 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
               options={employeeOptions}
               style={{ width: isMobile ? 150 : 220 }}
             />
+            {board?.pay_rates?.length ? (
+              <Button
+                type="text"
+                icon={<InfoCircleOutlined />}
+                onClick={toggleLegend}
+                aria-expanded={legendOpen}
+              >
+                {isMobile ? null : 'Cách tính & hệ số'} {legendOpen ? <UpOutlined /> : <DownOutlined />}
+              </Button>
+            ) : null}
           </>
         )}
         right={(
           <>
             {periodControl}
-            <ReloadButton onClick={fetchBoard} loading={loading} />
+            <Tooltip title={otScope.month_managed || locked ? null : syncHint}>
+              <span><ReloadButton onClick={refresh} loading={loading || syncing} /></span>
+            </Tooltip>
             <ExportMenu
               iconOnly={isMobile}
               items={[
@@ -558,9 +583,17 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
                 { key: 'pdf-plain', label: 'In / PDF — không kèm Cách tính', onClick: () => exportPdf(false) },
               ]}
             />
+            <span className="ot-board__divider" aria-hidden />
+            {pageLinks}
           </>
         )}
       />
+      {legendOpen && board?.pay_rates?.length ? (
+        <div className="ot-board__legend cov-muted">
+          {payLegend(board.pay_rates).map((line) => <div key={line}>{line}</div>)}
+          <div>Giờ OT tính từ hết giờ hành chính (ngày thường 17:00, Thứ Bảy 16:00). <Link to="/hr/ot-settings?tab=pay">Sửa hệ số / quy đổi</Link></div>
+        </div>
+      ) : null}
 
       {isMobile ? (
         employees.length ? (

@@ -568,6 +568,117 @@ def _needs_look(member):
     )
 
 
+# ---------------------------------------------------------------- Duyệt OT: mỗi phiếu đúng một nhóm (trang làm lại 2026-11-19)
+
+# Thứ tự = thứ tự thẻ trên trang. decide / review / ready = việc người duyệt phải làm; confirm / active = theo dõi.
+QUEUE_BUCKETS = ('decide', 'review', 'ready', 'confirm', 'active', 'upcoming', 'done')
+CARRY_OVER_DAYS = 92  # phiếu chưa xong của tháng trước (tháng chưa chốt) hiện kèm, tối đa ~3 tháng
+
+
+def ticket_bucket(session, members):
+    """
+    decide   = xin OT trước khi làm, chờ đồng ý (Chưa bắt đầu + Chờ duyệt)
+    upcoming = đã được đồng ý, chưa bắt đầu
+    active   = đang OT
+    review   = đã xong, còn người chưa duyệt mà có cờ / NV báo sai / phiếu tự đóng (thiếu ảnh) → phải xem từng phiếu
+    confirm  = đã xong, không cờ, còn người chưa xác nhận giờ
+    ready    = đã xong, không cờ, mọi người đã xác nhận → duyệt nhanh được (kể cả hàng loạt)
+    done     = không còn ai chờ duyệt
+    """
+    if session.status == OvertimeSession.STATUS_PLANNED:
+        return 'decide' if session.approval == OvertimeSession.APPROVAL_PENDING else 'upcoming'
+    if session.status == OvertimeSession.STATUS_OPEN:
+        return 'active'
+    pending = [m for m in members if m.review_status == OvertimeSessionMember.REVIEW_PENDING]
+    if not pending:
+        return 'done'
+    if session.status == OvertimeSession.STATUS_AUTO_CLOSED or any(
+        m.flags or m.confirm_status == OvertimeSessionMember.CONFIRM_DISPUTED for m in pending
+    ):
+        return 'review'
+    if any(m.confirm_status == OvertimeSessionMember.CONFIRM_PENDING for m in pending):
+        return 'confirm'
+    return 'ready'
+
+
+def _queue_timing(session, bucket):
+    """Phiếu chờ từ lúc nào + mốc nhắc lại / chuyển cấp trên (cùng luật due_review_reminders / due_escalations)."""
+    if bucket == 'decide':
+        return {'waiting_since': _iso(session.created_at), 'remind_at': None, 'escalate_at': None}
+    if bucket not in ('review', 'ready', 'confirm'):
+        return {'waiting_since': None, 'remind_at': None, 'escalate_at': None}
+    since = session.ended_at or session.updated_at
+    policy = ot._policy_of(session)
+    return {
+        'waiting_since': _iso(since),
+        'remind_at': _iso(since + timedelta(hours=policy.review_remind_hours)) if since else None,
+        'escalate_at': _iso(since + timedelta(hours=policy.escalate_hours)) if since else None,
+    }
+
+
+def _queue_member(member, own_ids):
+    row = serialize_member(member)
+    row.update({
+        'dispute_note': member.dispute_note,
+        'review_note': member.review_note,
+        'reviewed_by_name': _name(member.reviewed_by) if member.reviewed_by_id else '',
+        'weekday_minutes': member.ot_weekday_minutes,
+        'rest_day_minutes': member.ot_rest_day_minutes,
+        'holiday_minutes': member.ot_holiday_minutes,
+        'is_own': member.user_id in own_ids,
+    })
+    return row
+
+
+def _queue_ticket(session, members, events, own_ids, *, year, month):
+    bucket = ticket_bucket(session, members)
+    names = {m.id: _name(m.user) for m in members}
+    pending = [m for m in members if m.review_status == OvertimeSessionMember.REVIEW_PENDING]
+    flag_labels = []
+    for m in pending:
+        for label in [ot.FLAG_LABELS.get(flag, flag) for flag in m.flags or []]:
+            if label not in flag_labels:
+                flag_labels.append(label)
+    return {
+        'id': session.id,
+        'work_date': session.work_date.isoformat(),
+        'carry_over': (session.work_date.year, session.work_date.month) != (year, month),
+        'label': ot.source_label(session),
+        'source_type': session.source_type,
+        'source_id': session.source_id,
+        'lead_id': session.lead_id,
+        'lead_name': _name(session.lead),
+        'channel': session.channel,
+        'status': session.status,
+        'status_label': session.get_status_display(),
+        'started_at': _iso(session.started_at),
+        'ended_at': _iso(session.ended_at),
+        'start_photo_id': session.start_photo_id,
+        'end_photo_id': session.end_photo_id,
+        'escalated': session.escalated_at is not None,
+        **ticket_fields(session),
+        **_queue_timing(session, bucket),
+        'bucket': bucket,
+        'ot_minutes': sum(m.ot_minutes or 0 for m in members),
+        'pending_minutes': sum(m.ot_minutes or 0 for m in pending),
+        'pending_count': len(pending),
+        'flag_labels': flag_labels,
+        'disputed': any(m.confirm_status == OvertimeSessionMember.CONFIRM_DISPUTED for m in pending),
+        'members': [_queue_member(m, own_ids) for m in members],
+        'events': [
+            {
+                'kind': event.kind,
+                'kind_label': event.get_kind_display(),
+                'at': _iso(event.at),
+                'actor_name': _name(event.actor) if event.actor_id else 'Hệ thống',
+                'member_name': names.get(event.member_id, '') if len(members) > 1 else '',
+                'data': event.data or {},
+            }
+            for event in events
+        ],
+    }
+
+
 def _parse_moment(value):
     moment = parse_datetime(str(value or ''))
     if moment is None:
@@ -716,6 +827,71 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
             'review_remind_hours': ot_policy.policy_for().review_remind_hours,
             'escalate_hours': ot_policy.policy_for().escalate_hours,
             'results': [{**_review_row(m, events.get(m.session_id, [])), 'is_own': m.user_id in own_ids} for m in picked],
+        })
+
+    @action(detail=False, methods=['get'], url_path='queue')
+    def queue(self, request):
+        """
+        Trang Duyệt OT: mỗi phiếu một dòng, kèm nhóm (`bucket`), thời gian chờ, người, nhật ký.
+        ?year=&month= · carry_over=0 để bỏ phiếu chưa xong của tháng trước (tháng chưa chốt, ≤ 92 ngày).
+        Lọc tìm / loại / phụ trách làm ở trình duyệt (dữ liệu một tháng nhỏ); nhóm chỉ tính ở đây.
+        """
+        from app.services import ot_lock
+
+        if not self._can_view(request):
+            return _bad('Không có quyền.', status.HTTP_403_FORBIDDEN)
+        today = timezone.localdate()
+        year = _int(request.query_params.get('year')) or today.year
+        month = _int(request.query_params.get('month')) or today.month
+        if not 1 <= month <= 12:
+            return _bad('Tháng không hợp lệ.')
+        first = today.replace(year=year, month=month, day=1)
+        scope = Q(work_date__year=year, work_date__month=month)
+        carry = request.query_params.get('carry_over') != '0'
+        if carry:
+            scope |= Q(work_date__lt=first, work_date__gte=first - timedelta(days=CARRY_OVER_DAYS))
+        sessions = list(
+            OvertimeSession.objects.filter(scope)
+            .exclude(status=OvertimeSession.STATUS_CANCELLED)
+            .exclude(status=OvertimeSession.STATUS_PLANNED, approval=OvertimeSession.APPROVAL_REJECTED)
+            .select_related('lead', 'staff_task', 'project_task')
+            .order_by('-work_date', '-started_at', '-id')
+        )
+        members = {}
+        for member in OvertimeSessionMember.objects.filter(session__in=sessions).select_related(
+            'user', 'reviewed_by', 'session',
+        ).order_by('user__full_name', 'id'):
+            members.setdefault(member.session_id, []).append(member)
+        events = {}
+        for event in OvertimeSessionEvent.objects.filter(session__in=sessions).select_related('actor').order_by('at', 'id'):
+            events.setdefault(event.session_id, []).append(event)
+        own_ids = task_subject_ids(request.user)  # dòng của chính mình: không tự duyệt / chỉnh giờ
+        locked = ot_lock.locked_months()
+        tickets = []
+        for session in sessions:
+            rows = members.get(session.id, [])
+            if not rows:
+                continue
+            ticket = _queue_ticket(session, rows, events.get(session.id, []), own_ids, year=year, month=month)
+            # Tháng trước: chỉ phiếu còn việc (chưa xong) và tháng chưa chốt
+            if ticket['carry_over'] and (
+                ticket['bucket'] in ('done', 'upcoming') or (session.work_date.year, session.work_date.month) in locked
+            ):
+                continue
+            tickets.append(ticket)
+        counts = {key: 0 for key in QUEUE_BUCKETS}
+        for ticket in tickets:
+            counts[ticket['bucket']] += 1
+        return Response({
+            'year': year,
+            'month': month,
+            'carry_over': carry,
+            'locked': (year, month) in locked,
+            'counts': counts,
+            'can_review': ot.can_review(request.user),
+            'review_remind_hours': ot_policy.policy_for().review_remind_hours,
+            'escalate_hours': ot_policy.policy_for().escalate_hours,
+            'tickets': tickets,
         })
 
     @staticmethod

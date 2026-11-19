@@ -201,6 +201,57 @@ class OvertimeReviewApiTests(OvertimeApiBase):
         self.assertTrue(any(event['kind'] == 'dispute' for event in row['events']))
         self.assertEqual(len(self._list(self.viewer, 'pending').data['results']), 2)
 
+    def _queue(self, user, **params):
+        return self._as(user).get('/api/hr/overtime-review/queue/', {'year': 2026, 'month': 10, **params})
+
+    def test_queue_one_row_per_ticket_with_bucket(self):
+        """Trang Duyệt OT: mỗi phiếu một dòng, đúng một nhóm; NV báo sai → Cần xem lại."""
+        response = self._queue(self.viewer)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['tickets']), 1)
+        ticket = response.data['tickets'][0]
+        self.assertEqual(ticket['id'], self.session.id)
+        self.assertEqual(ticket['bucket'], 'review')
+        self.assertTrue(ticket['disputed'])
+        self.assertEqual(ticket['pending_count'], 2)
+        self.assertEqual({m['id'] for m in ticket['members']}, {self.worker_row.id, self.lead_row.id})
+        self.assertTrue(ticket['waiting_since'])
+        self.assertTrue(ticket['escalate_at'])
+        self.assertEqual(response.data['counts']['review'], 1)
+        self.assertEqual(sum(response.data['counts'].values()), 1)
+        self.assertEqual(self._queue(self.stranger).status_code, 403)
+
+    def test_queue_ready_confirm_done(self):
+        OvertimeSessionMember = type(self.worker_row)
+        self.session.members.update(confirm_status=OvertimeSessionMember.CONFIRM_AGREED, flags=[])
+        self.assertEqual(self._queue(self.viewer).data['tickets'][0]['bucket'], 'ready')
+        self.session.members.filter(pk=self.worker_row.pk).update(confirm_status=OvertimeSessionMember.CONFIRM_PENDING)
+        self.assertEqual(self._queue(self.viewer).data['tickets'][0]['bucket'], 'confirm')
+        self.session.members.update(review_status=OvertimeSessionMember.REVIEW_APPROVED)
+        self.assertEqual(self._queue(self.viewer).data['tickets'][0]['bucket'], 'done')
+
+    def test_queue_decide_and_carry_over(self):
+        from datetime import date
+
+        from app.services import overtime_sessions as ot
+
+        ticket = ot.create_ticket(
+            self.lead, source_type='construction', source_id=self.work.id, lead=self.lead,
+            member_ids=[self.worker.id], ot_source=OvertimeSession.SOURCE_OVERRUN, work_date=DAY,
+            planned_start=_at(21), planned_end=_at(22), reason='Xin ở lại',
+            approval=OvertimeSession.APPROVAL_PENDING,
+        )
+        rows = {row['id']: row for row in self._queue(self.viewer).data['tickets']}
+        self.assertEqual(rows[ticket.id]['bucket'], 'decide')
+
+        # Sang tháng 11: phiếu tháng 10 còn chờ hiện kèm (carry_over), tắt thì ẩn; tháng đã chốt thì ẩn
+        november = self._queue(self.viewer, month=11).data
+        self.assertEqual({row['id'] for row in november['tickets']}, {self.session.id, ticket.id})
+        self.assertTrue(all(row['carry_over'] for row in november['tickets']))
+        self.assertEqual(self._queue(self.viewer, month=11, carry_over='0').data['tickets'], [])
+        OvertimeSession.objects.filter(pk=ticket.pk).update(work_date=date(2026, 7, 1))
+        self.assertNotIn(ticket.id, {row['id'] for row in self._queue(self.viewer, month=11).data['tickets']})
+
     def test_needs_hr_attendance_view(self):
         self.assertEqual(self._list(self.stranger, 'all').status_code, 403)
 

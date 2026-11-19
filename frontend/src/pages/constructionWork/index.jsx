@@ -330,7 +330,6 @@ const ConstructionWorkPage = () => {
         onPrint={() => openSingleExport('print')}
         onExportExcel={() => openSingleExport('excel')}
         onExportPDF={() => openSingleExport('pdf')}
-        isMobile={isMobile}
       />
 
       <ConstructionWorkWarrantyModal

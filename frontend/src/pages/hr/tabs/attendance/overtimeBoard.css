@@ -1,0 +1,83 @@
+/* Bảng OT gom theo nhân viên (trang Bảng OT) */
+.ot-board__divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 2px;
+  background: var(--app-border);
+}
+
+@media (max-width: 767px) {
+  .ot-board__divider {
+    display: none;
+  }
+}
+
+.ot-board__pending td {
+  background: var(--app-bg-layout);
+}
+
+.ot-board__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ot-board__card {
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+
+.ot-board__card-head {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ot-board__row-hours {
+  margin-left: auto;
+  font-weight: 700;
+}
+
+.ot-board__rows {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ot-board__rows li {
+  padding-top: 8px;
+  border-top: 1px solid var(--app-border);
+}
+
+.ot-board__rows li.is-pending {
+  opacity: 0.8;
+}
+
+.ot-board__row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ot-board__legend {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  font-size: 12px;
+  line-height: 1.6;
+}

@@ -31,8 +31,10 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     sourcemap: false,
     reportCompressedSize: !isLowMemBuild,
-    // Cảnh báo khi chunk > 1MB
-    chunkSizeWarningLimit: 1000,
+    // vendor (antd + icons + React, gộp một chunk có chủ đích — xem manualChunks) ≈ 1,55 MB, gzip ≈ 490 KB, cache 1 năm.
+    // Riêng antd đã ~1 MB nên không tách về dưới 1 MB được; ngưỡng đặt sát kích thước thật để vẫn báo khi
+    // thêm thư viện lớn vào node_modules hoặc một trang bị gộp nhầm vào vendor (2026-11-19).
+    chunkSizeWarningLimit: 1800,
     rollupOptions: {
       maxParallelFileOps: isLowMemBuild ? 1 : undefined,
       output: {
