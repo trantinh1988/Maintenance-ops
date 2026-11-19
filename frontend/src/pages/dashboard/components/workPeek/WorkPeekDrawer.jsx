@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Drawer, Dropdown, Empty, Spin, message } from 'antd'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Drawer, Dropdown, Empty, Image, Spin, message } from 'antd'
 import {
   AlertOutlined,
   AppstoreOutlined,
@@ -56,9 +56,15 @@ const PHOTO_LIMIT = 4
 
 const timeOf = (v) => (v && dayjs(v).isValid() ? dayjs(v).format('HH:mm') : null)
 
-/** Ảnh hiện trường gần nhất (tối đa 4) — ảnh cần JWT nên tải blob */
-function RecentPhotos({ kind, id, onOpen }) {
+/**
+ * Ảnh hiện trường gần nhất (tối đa 4) — ảnh cần JWT nên tải blob.
+ * Bấm ảnh = xem ảnh lớn ngay tại chỗ (tải bản đầy đủ khi mở, chuyển qua lại giữa 4 ảnh);
+ * ô «+N» = mở Bảng công việc để xem mọi ảnh.
+ */
+function RecentPhotos({ kind, id, onOpenAll }) {
   const [state, setState] = useState({ loading: true, items: [], total: 0 })
+  const [viewer, setViewer] = useState(null) // { index, urls: [full | thumb] }
+  const fullUrlsRef = useRef({})
 
   useEffect(() => {
     let cancelled = false
@@ -89,26 +95,71 @@ function RecentPhotos({ kind, id, onOpen }) {
     }
   }, [kind, id])
 
+  // Bản đầy đủ giữ tới khi Drawer đóng (mở lại ảnh không tải lại)
+  useEffect(() => () => {
+    Object.values(fullUrlsRef.current).forEach((u) => URL.revokeObjectURL(u))
+    fullUrlsRef.current = {}
+  }, [])
+
+  const openViewer = (index) => {
+    const items = state.items
+    setViewer({ index, urls: items.map((p) => fullUrlsRef.current[p.id] || p.url) })
+    items.forEach((p, i) => {
+      if (fullUrlsRef.current[p.id]) return
+      fetchWorkPhotoBlob(p.id, 'full')
+        .then((url) => {
+          fullUrlsRef.current[p.id] = url
+          setViewer((cur) => (cur ? { ...cur, urls: cur.urls.map((u, j) => (j === i ? url : u)) } : cur))
+        })
+        .catch(() => {})
+    })
+  }
+
   if (state.loading) return <div className="wpk-photos is-loading"><Spin size="small" /></div>
   if (!state.items.length) return <div className="wpk-muted">Chưa có ảnh hiện trường</div>
   return (
-    <div className="wpk-photos">
-      {state.items.map((p) => (
-        <button
-          type="button"
-          key={p.id}
-          className="wpk-photo"
-          onClick={onOpen}
-          title={[p.uploaded_by_name, p.taken_at ? dayjs(p.taken_at).format('DD/MM HH:mm') : null, p.caption].filter(Boolean).join(' · ')}
-        >
-          {p.url ? <img src={p.url} alt={p.caption || 'Ảnh hiện trường'} /> : <CameraOutlined />}
-          <span>{dayjs(p.work_date).format('DD/MM')}</span>
-        </button>
-      ))}
-      {state.total > state.items.length && (
-        <button type="button" className="wpk-photo is-more" onClick={onOpen}>+{state.total - state.items.length}</button>
-      )}
-    </div>
+    <>
+      <div className="wpk-photos">
+        {state.items.map((p, i) => (
+          <button
+            type="button"
+            key={p.id}
+            className="wpk-photo"
+            onClick={() => openViewer(i)}
+            aria-label="Xem ảnh"
+            title={[p.uploaded_by_name, p.taken_at ? dayjs(p.taken_at).format('DD/MM HH:mm') : null, p.caption].filter(Boolean).join(' · ')}
+          >
+            {p.url ? <img src={p.url} alt={p.caption || 'Ảnh hiện trường'} /> : <CameraOutlined />}
+            <span>{dayjs(p.work_date).format('DD/MM')}</span>
+          </button>
+        ))}
+        {state.total > state.items.length && onOpenAll && (
+          <button type="button" className="wpk-photo is-more" onClick={onOpenAll} title="Xem mọi ảnh ở Bảng công việc">
+            +{state.total - state.items.length}
+          </button>
+        )}
+      </div>
+      <Image.PreviewGroup
+        items={(viewer?.urls || []).map((url, i) => ({ src: url || '', alt: state.items[i]?.caption || 'Ảnh hiện trường' }))}
+        preview={{
+          visible: Boolean(viewer),
+          current: viewer?.index || 0,
+          onChange: (index) => setViewer((cur) => (cur ? { ...cur, index } : cur)),
+          onVisibleChange: (visible) => { if (!visible) setViewer(null) },
+          countRender: (current, total) => {
+            const p = state.items[current - 1]
+            const stamp = [
+              p?.uploaded_by_name,
+              p?.taken_at ? dayjs(p.taken_at).format('DD/MM/YYYY HH:mm') : (p?.work_date ? dayjs(p.work_date).format('DD/MM/YYYY') : null),
+              p?.caption,
+            ].filter(Boolean).join(' · ')
+            return <span>{total > 1 ? `${current} / ${total}` : ''}{stamp ? `${total > 1 ? ' · ' : ''}${stamp}` : ''}</span>
+          },
+        }}
+      >
+        <span style={{ display: 'none' }} />
+      </Image.PreviewGroup>
+    </>
   )
 }
 
@@ -378,7 +429,7 @@ export default function WorkPeekDrawer({ open, target, onClose, onChanged }) {
             {canSeeTasks && (
               <section className="wpk-section">
                 <div className="wpk-section-title">Ảnh hiện trường gần nhất</div>
-                <RecentPhotos kind={peek.kind} id={peek.id} onOpen={() => go(tasksPath)} />
+                <RecentPhotos kind={peek.kind} id={peek.id} onOpenAll={tasksPath ? () => go(tasksPath) : null} />
               </section>
             )}
           </>
