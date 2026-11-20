@@ -189,6 +189,29 @@ class ResourceSearchTests(TransactionTestCase):
         self.assertEqual(row['link'], f'/resources/system-info?doc={self.hochiki_doc.id}&page=2')
         self.assertNotIn('link', outcome['payload']['rows'][0])
 
+    def test_passage_includes_next_chunk_and_page_range(self):
+        """Quy trình kéo sang trang sau: đoạn trích gửi Gemini nối thêm đoạn liền sau, nguồn ghi tr. 5–6."""
+        outcome = self.run_tool(make_user('admin'), {'query': 'EMG evacuation broadcast', 'source': 'operation'})
+        first = outcome['payload']['passages'][0]
+        self.assertEqual(first['source'], 'Manual VM-3360.pdf, tr. 5–6')
+        self.assertIn('EMG key', first['text'])
+        self.assertIn('E05', first['text'])
+        # Đoạn liền sau đã nằm trong đoạn trích → không gửi lại thành đoạn riêng
+        self.assertEqual(sum('E05' in p['text'] for p in outcome['payload']['passages']), 1)
+
+    def test_source_tables_of_several_searches_merge_into_one(self):
+        from app.services.assistant import engine
+
+        admin = make_user('admin')
+        first = self.run_tool(admin, {'query': 'reset tủ báo cháy'})['table']
+        second = self.run_tool(admin, {'query': 'E05 error code'})['table']
+        again = self.run_tool(admin, {'query': 'reset tủ báo cháy'})['table']
+        merged = engine._dedupe_tables([first, second, again])
+        self.assertEqual(len(merged), 1)
+        links = [row['link'] for row in merged[0].rows]
+        self.assertEqual(len(links), len(set(links)))
+        self.assertEqual(merged[0].headline[0]['value'], len(links))
+
     def test_tool_respects_page_permissions(self):
         operation_only = make_user('office', matrix(data_assistant='V', resources_operation='V'))
         outcome = self.run_tool(operation_only, {'query': 'E05 error code'})

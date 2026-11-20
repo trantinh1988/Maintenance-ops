@@ -15,8 +15,12 @@ CATEGORY_MODULES = {
 }
 CATEGORY_LABELS = {'operation': 'Hướng dẫn vận hành', 'system_info': 'Tài liệu kỹ thuật'}
 CATEGORY_PATHS = {'operation': '/resources/operation', 'system_info': '/resources/system-info'}
-PASSAGE_CHARS = 1400
-MAX_LIMIT = 10
+# Một đoạn trích gửi Gemini = đoạn tìm được + đoạn liền sau của cùng tài liệu (quy trình hay kéo sang trang sau).
+PASSAGE_CHARS = 2600
+NEXT_CHUNKS = 2
+DEFAULT_LIMIT = 6
+MAX_LIMIT = 8
+TABLE_TITLE = 'Nguồn trong tài liệu'
 
 
 def _categories(user):
@@ -32,10 +36,12 @@ def doc_link(category, file_id, page=None):
     return f'{path}?doc={file_id}' + (f'&page={page}' if page else '')
 
 
-def source_label(chunk):
+def source_label(chunk, last_page=None):
     label = chunk['file_name'] or 'Tài liệu'
     if chunk.get('page'):
         label += f', tr. {chunk["page"]}'
+        if last_page and last_page != chunk['page']:
+            label += f'–{last_page}'
     elif chunk.get('section'):
         label += f', mục "{clip(chunk["section"], 60)}"'
     return label
@@ -60,7 +66,7 @@ def source_label(chunk):
             'type': 'string', 'enum': ['all', 'operation', 'system_info'],
             'description': 'operation = Hướng dẫn vận hành, system_info = Tài liệu kỹ thuật, all = cả hai (mặc định)',
         },
-        'limit': {'type': 'integer', 'description': f'Số đoạn trả về (mặc định 8, tối đa {MAX_LIMIT})'},
+        'limit': {'type': 'integer', 'description': f'Số đoạn trả về (mặc định {DEFAULT_LIMIT}, tối đa {MAX_LIMIT})'},
     },
     required=('query',),
     allowed=_allowed,
@@ -76,7 +82,7 @@ def search_documents(user, args):
         if source not in categories:
             raise ToolError('forbidden', 'Người dùng không có quyền xem trang tài liệu này.')
         categories = [source]
-    limit = max(1, min(MAX_LIMIT, args.get('limit') or resource_search.DEFAULT_LIMIT))
+    limit = max(1, min(MAX_LIMIT, args.get('limit') or DEFAULT_LIMIT))
     results, info = resource_search.search(
         args['query'], categories,
         system=args.get('system') or '', brand=args.get('brand') or '', document=args.get('document') or '',
@@ -91,17 +97,31 @@ def search_documents(user, args):
 
     passages = []
     rows = []
-    for number, item in enumerate(results, start=1):
+    used = set()
+    number = 0
+    for item in results:
         chunk = item['chunk']
+        if chunk['id'] in used:
+            continue
+        used.add(chunk['id'])
+        number += 1
+        text = chunk['text'][:PASSAGE_CHARS]
+        last_page = chunk['page']
+        for nxt in resource_search.next_chunks(chunk, NEXT_CHUNKS):
+            if nxt['id'] in used or len(text) + len(nxt['text']) + 1 > PASSAGE_CHARS:
+                break
+            used.add(nxt['id'])
+            text = f'{text}\n{nxt["text"]}'
+            last_page = nxt['page'] or last_page
         passages.append({
             'ref': number,
-            'source': source_label(chunk),
+            'source': source_label(chunk, last_page),
             'document': clip(chunk['file_name'], 120),
             'brand': chunk['brand'] or '',
             'system': chunk['system'] or '',
             'page': chunk['page'],
             'section': clip(chunk['section'], 120),
-            'text': chunk['text'][:PASSAGE_CHARS],
+            'text': text,
         })
         rows.append({
             'ref': number,
@@ -122,14 +142,17 @@ def search_documents(user, args):
         'search': 'từ khóa + nghĩa' if info.get('semantic') else 'từ khóa',
         'passages': passages,
         'how_to_answer': (
-            'Chỉ trả lời bằng nội dung trong passages. Ghi nguồn sau ý tương ứng dạng (Tên tài liệu, tr. N) '
-            'theo trường source. Passages không chứa câu trả lời → nói không tìm thấy trong tài liệu đã lưu.'
+            'Chỉ dùng nội dung trong passages. Hướng dẫn thao tác: dịch sang tiếng Việt ĐẦY ĐỦ từng bước theo thứ tự '
+            'tài liệu (không tóm tắt), mỗi bước một dòng đánh số, nêu cụ thể phím / ký hiệu hiển thị / giá trị. '
+            'Ghi nguồn (Tên tài liệu, tr. N) một lần ở cuối mỗi nhóm bước, lấy đúng trường source. '
+            'Passages không chứa câu trả lời → nói không tìm thấy trong tài liệu đã lưu.'
         ),
     }
     if not passages:
         data['message'] = 'Không tìm thấy đoạn nào khớp trong tài liệu đã lưu.'
     table = Table(
-        title=f'Nguồn trong tài liệu: {clip(args["query"], 80)}',
+        title=TABLE_TITLE,
+        merge_key='documents',
         columns=[
             {'key': 'document', 'label': 'Tài liệu'},
             {'key': 'page', 'label': 'Trang', 'type': 'number'},

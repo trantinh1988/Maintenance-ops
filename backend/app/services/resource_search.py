@@ -396,6 +396,7 @@ class _Index:
     def __init__(self, rows):
         np = _np()
         self.rows = []
+        self.position = {}
         self.tf = []
         self.meta_tf = []
         df = Counter()
@@ -410,6 +411,7 @@ class _Index:
             meta = Counter(text_tokens(fold_text(' '.join(
                 filter(None, [title, row['brand'], row['system'], row['section']]),
             ))))
+            self.position[(row['resource_file_id'], row['seq'])] = len(self.rows)
             self.rows.append(row)
             self.tf.append(counts)
             self.meta_tf.append(meta)
@@ -491,7 +493,7 @@ def _load_index():
         ResourceDocChunk.objects.filter(category__in=INDEXED_CATEGORIES)
         .order_by('resource_file_id', 'seq')
         .values(
-            'id', 'resource_file_id', 'category', 'page', 'section', 'text', 'folded', 'embedding', 'embed_model',
+            'id', 'resource_file_id', 'seq', 'category', 'page', 'section', 'text', 'folded', 'embedding', 'embed_model',
             file_name=F('resource_file__name'),
             brand=F('resource_file__brand__name'),
             system=F('resource_file__system_type__name'),
@@ -573,9 +575,11 @@ def search(query, categories, *, system='', brand='', document='', limit=DEFAULT
     ordered = sorted(fused.items(), key=lambda kv: -kv[1])
     results = []
     per_file = Counter()
+    # Đã khoanh một / vài tài liệu (tên tài liệu, mã model) → lấy nhiều đoạn của tài liệu đó.
+    file_cap = limit if (document or info.get('auto_documents')) else PER_FILE
     for i, score in ordered:
         row = index.rows[i]
-        if per_file[row['resource_file_id']] >= PER_FILE:
+        if per_file[row['resource_file_id']] >= file_cap:
             continue
         per_file[row['resource_file_id']] += 1
         by = 'both' if (i in keyword_rank and i in meaning_rank) else ('keyword' if i in keyword_rank else 'meaning')
@@ -583,3 +587,19 @@ def search(query, categories, *, system='', brand='', document='', limit=DEFAULT
         if len(results) >= limit:
             break
     return results, info
+
+
+def next_chunks(chunk, count=1):
+    """Đoạn liền sau của cùng tài liệu (quy trình thường kéo sang trang sau). Gọi sau `search` (cùng chỉ mục)."""
+    index = _STATE['index']
+    if index is None:
+        return []
+    out = []
+    seq = chunk['seq']
+    for _step in range(count):
+        seq += 1
+        pos = index.position.get((chunk['resource_file_id'], seq))
+        if pos is None:
+            break
+        out.append(index.rows[pos])
+    return out

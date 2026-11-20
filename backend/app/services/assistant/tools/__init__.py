@@ -45,6 +45,8 @@ class Table:
     # Số liệu chính trả lời câu hỏi: [{'label', 'value', 'tone'?: danger|warning|success|info}].
     # Gửi Gemini (dùng đúng nhãn này khi trả lời) và hiện thành dải số trên bảng.
     headline: list = field(default_factory=list)
+    # Bảng cùng merge_key trong một câu trả lời được gộp làm một (vd. nguồn tài liệu của nhiều lần tìm).
+    merge_key: str = ''
 
 
 @dataclass

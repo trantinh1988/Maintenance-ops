@@ -45,8 +45,15 @@ export default function AnswerText({ text, sources = [], onOpenDoc }) {
         if (block.type === 'ul' || block.type === 'ol') {
           const List = block.type
           return (
-            <List key={index}>
-              {block.items.map((item, i) => <li key={i}>{inline(item)}</li>)}
+            <List key={index} start={block.type === 'ol' && block.start > 1 ? block.start : undefined}>
+              {block.items.map((item, i) => (
+                <li key={i}>
+                  {inline(item)}
+                  {block.subs?.[i]?.length ? (
+                    <ul>{block.subs[i].map((subItem, j) => <li key={j}>{inline(subItem)}</li>)}</ul>
+                  ) : null}
+                </li>
+              ))}
             </List>
           )
         }

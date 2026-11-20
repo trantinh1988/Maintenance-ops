@@ -10,6 +10,7 @@ const TABLE_ROW = /^\s*\|.*\|\s*$/
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 const BULLET = /^\s*[-*•]\s+(.*)$/
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/
+const SUB_BULLET = /^\s{2,}[-*•]\s+(.*)$/
 const HEADING = /^\s*#{1,4}\s+(.*)$/
 const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g
 
@@ -17,7 +18,11 @@ function splitRow(line) {
   return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
 }
 
-/** Câu trả lời → khối: { type: 'p' | 'h' | 'ul' | 'ol' | 'table', ... } */
+/**
+ * Câu trả lời → khối: { type: 'p' | 'h' | 'ul' | 'ol' | 'table', ... }.
+ * ol giữ số đầu (`start`) — các bước chia nhóm bằng tiêu đề / gạch đầu dòng vẫn đánh số tiếp (4. 5. …);
+ * gạch đầu dòng thụt vào ngay dưới một bước = ý con của bước đó (`subs[i]`).
+ */
 export function parseAnswer(text) {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n')
   const blocks = []
@@ -61,6 +66,12 @@ export function parseAnswer(text) {
       blocks.push({ type: 'h', text: heading[1] })
       continue
     }
+    const sub = line.match(SUB_BULLET)
+    if (sub && list && list.type === 'ol' && list.items.length) {
+      const last = list.items.length - 1
+      list.subs[last] = [...(list.subs[last] || []), sub[1]]
+      continue
+    }
     const bullet = line.match(BULLET)
     const numbered = line.match(NUMBERED)
     if (bullet || numbered) {
@@ -68,7 +79,7 @@ export function parseAnswer(text) {
       const type = bullet ? 'ul' : 'ol'
       if (!list || list.type !== type) {
         flushList()
-        list = { type, items: [] }
+        list = { type, items: [], subs: {}, start: numbered ? Number(numbered[1]) || 1 : undefined }
       }
       list.items.push(bullet ? bullet[1] : numbered[2])
       continue
@@ -114,7 +125,7 @@ export function safeAppPath(value) {
 
 const RESOURCE_DOC_LINK = /^\/resources\/(operation|system-info)\?doc=(\d+)(?:&page=(\d+))?$/
 const CITATION_GROUP = /\(([^()]{2,400})\)/g
-const CITATION_PAGE = /^(.*?)[,\s]+(?:tr\.?|trang|p\.?|page)\s*(\d{1,5})\s*$/i
+const CITATION_PAGE = /^(.*?)[,\s]+(?:tr\.?|trang|p\.?|page)\s*(\d{1,5})(?:\s*[–-]\s*\d{1,5})?\s*$/i
 
 export function foldName(value) {
   return String(value || '')
