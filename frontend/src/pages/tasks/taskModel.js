@@ -590,3 +590,68 @@ export function pickLinkedTask(tasks, { taskId, sourceType, sourceId }) {
   ))
   return matches.find(isOpenTask) || matches[0] || null
 }
+
+/* ── Nhật ký theo ngày của một việc (Drawer chi tiết) ──────────────────────────
+ * Việc ngắn (≤ DAY_CALENDAR_MIN ngày hiện trên dải) giữ dải ngày + danh sách nhật ký;
+ * việc dài (dự án, hạng mục kéo dài…) chuyển sang lịch tháng + tóm tắt từng tháng.
+ * Luật «đã làm» khớp progressOf: đã bấm «Đã làm ngày này» HOẶC có ảnh ngày đó; ghi chú chữ không tính. */
+export const DAY_CALENDAR_MIN = 14
+
+export const needsDayCalendar = (days) => (days?.length || 0) > DAY_CALENDAR_MIN
+
+/** Tình trạng một ngày: done · missed (có lịch, đã qua, chưa cập nhật) · today · upcoming · extra (ngoài lịch có hoạt động) · none */
+export function dayTone(day, { scheduled, doneDays, photoCounts, noteDays, today = todayKey() }) {
+  const done = Boolean(doneDays?.[day] || photoCounts?.[day])
+  const onPlan = scheduled?.has(day)
+  if (done) return onPlan || !scheduled?.size ? 'done' : 'extra'
+  if (onPlan) {
+    if (day < today) return 'missed'
+    if (day === today) return 'today'
+    return 'upcoming'
+  }
+  return noteDays?.[day] ? 'extra' : 'none'
+}
+
+const monthOf = (day) => day.slice(0, 7)
+
+/** Các tháng từ ngày đầu tới ngày cuối (kể cả tháng trống ở giữa), kèm số liệu. */
+export function buildDayMonths(days, ctx) {
+  if (!days?.length) return []
+  const sorted = [...days].sort()
+  const first = dayjs(`${monthOf(sorted[0])}-01`)
+  const last = dayjs(`${monthOf(sorted[sorted.length - 1])}-01`)
+  const months = []
+  const index = {}
+  for (let cursor = first; !cursor.isAfter(last); cursor = cursor.add(1, 'month')) {
+    const key = cursor.format('YYYY-MM')
+    index[key] = months.length
+    months.push({ key, label: cursor.format('MM/YYYY'), planned: 0, due: 0, done: 0, missed: 0, upcoming: 0, photos: 0, notes: 0 })
+  }
+  sorted.forEach((day) => {
+    const row = months[index[monthOf(day)]]
+    if (!row) return
+    const tone = dayTone(day, ctx)
+    if (ctx.scheduled?.has(day)) {
+      row.planned += 1
+      if (day <= (ctx.today || todayKey())) row.due += 1
+    }
+    if (tone === 'done') row.done += 1
+    if (tone === 'missed') row.missed += 1
+    if (tone === 'upcoming' || tone === 'today') row.upcoming += 1
+    row.photos += ctx.photoCounts?.[day] || 0
+    if (ctx.noteDays?.[day]) row.notes += 1
+  })
+  return months
+}
+
+/** Lưới tháng bắt đầu Thứ Hai: mảng tuần, mỗi tuần 7 ô (null = ngoài tháng). */
+export function monthGrid(monthKey) {
+  const first = dayjs(`${monthKey}-01`)
+  const lead = (first.day() + 6) % 7
+  const cells = Array.from({ length: lead }, () => null)
+  for (let d = 1; d <= first.daysInMonth(); d += 1) cells.push(first.date(d).format('YYYY-MM-DD'))
+  while (cells.length % 7) cells.push(null)
+  const weeks = []
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
+  return weeks
+}

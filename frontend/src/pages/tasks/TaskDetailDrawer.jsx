@@ -38,6 +38,7 @@ import {
   uploadWorkPhoto,
 } from './api'
 import OvertimePanel, { SessionCard } from './components/OvertimePanel'
+import DayCalendar from './components/DayCalendar'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
@@ -56,11 +57,13 @@ import {
   isIsoDay,
   isOpenTask,
   lastWorkDay,
+  needsDayCalendar,
   scheduleInfo,
   todayKey,
   workDates,
 } from './taskModel'
 
+const NOTE_PAGE = 5
 const PHOTO_BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
@@ -213,6 +216,8 @@ export default function TaskDetailDrawer({
   const [viewer, setViewer] = useState(null)
   // Phiên OT đã xong / đã hủy của phiếu (OvertimePanel tải) — hiện theo ngày đang chọn ở «Theo ngày»
   const [otRecent, setOtRecent] = useState([])
+  // Việc dài (lịch tháng): danh sách ghi chú các ngày khác hiện dần
+  const [noteLimit, setNoteLimit] = useState(NOTE_PAGE)
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
   const uploadChain = useRef(Promise.resolve())
@@ -231,6 +236,7 @@ export default function TaskDetailDrawer({
     setRecipientId(null)
     setReason('')
     setHandoverNote('')
+    setNoteLimit(NOTE_PAGE)
   }, [taskId])
 
   useEffect(() => {
@@ -336,9 +342,13 @@ export default function TaskDetailDrawer({
   const dirtyDays = Object.keys(drafts).filter((day) => drafts[day] !== (savedNotes[day] || ''))
   const dayPhotos = photosByDay[selectedDay] || []
   const crew = executorsOn(task, selectedDay)
+  const photoCounts = Object.fromEntries(Object.entries(photosByDay).map(([day, list]) => [day, list.length]))
+  const longJob = needsDayCalendar(stripDays)
+  // Việc ngắn: mọi ngày có hoạt động; việc dài: lịch tháng đã thể hiện đã làm / ảnh → chỉ còn ghi chú cần đọc chữ
   const history = stripDays
-    .filter((day) => day !== selectedDay && (noteDays[day] || doneDays[day] || photoDays[day]))
+    .filter((day) => day !== selectedDay && (longJob ? noteDays[day] : (noteDays[day] || doneDays[day] || photoDays[day])))
     .reverse()
+  const historyShown = longJob ? history.slice(0, noteLimit) : history
 
   const requestClose = () => {
     if (!dirtyDays.length) {
@@ -708,7 +718,17 @@ export default function TaskDetailDrawer({
 
           <section className="task-drawer__section">
             <div className="task-drawer__label">Theo ngày</div>
-            {stripDays.length ? (
+            {longJob ? (
+              <DayCalendar
+                days={stripDays}
+                selected={selectedDay}
+                scheduled={scheduled}
+                doneDays={doneDays}
+                noteDays={noteDays}
+                photoCounts={photoCounts}
+                onSelect={setSelectedDay}
+              />
+            ) : stripDays.length ? (
               <DayStrip
                 days={stripDays}
                 selected={selectedDay}
@@ -834,9 +854,11 @@ export default function TaskDetailDrawer({
 
           {history.length ? (
             <section className="task-drawer__section">
-              <div className="task-drawer__label">Nhật ký các ngày khác</div>
+              <div className="task-drawer__label">
+                {longJob ? `Ghi chú các ngày khác · ${history.length}` : 'Nhật ký các ngày khác'}
+              </div>
               <ol className="task-history">
-                {history.map((day) => (
+                {historyShown.map((day) => (
                   <li key={day}>
                     <button type="button" onClick={() => setSelectedDay(day)}>
                       <span className="task-history__day">
@@ -849,6 +871,12 @@ export default function TaskDetailDrawer({
                   </li>
                 ))}
               </ol>
+              {history.length > historyShown.length ? (
+                <Button type="link" size="small" onClick={() => setNoteLimit((n) => n + NOTE_PAGE * 2)}>
+                  Xem thêm {Math.min(NOTE_PAGE * 2, history.length - historyShown.length)} ghi chú
+                  {' '}(còn {history.length - historyShown.length})
+                </Button>
+              ) : null}
             </section>
           ) : null}
         </div>
