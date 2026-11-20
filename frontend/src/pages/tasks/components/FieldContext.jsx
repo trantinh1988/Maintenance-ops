@@ -22,6 +22,8 @@ import { fetchTaskContext } from '../api'
 
 export const EQUIPMENT_SOURCES = new Set(['maintenance', 'incident', 'repair'])
 
+const sameText = (value) => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase()
+
 const errorText = (error) => error?.response?.data?.detail || 'Không tải được thông tin.'
 
 function useContextPart(task, part, enabled = true) {
@@ -80,7 +82,9 @@ function InfoGroup({ title, children }) {
  */
 export function TaskInfoPanel({ task, timeText }) {
   const { data, loading, error, reload } = useContextPart(task, 'overview')
-  const facts = data?.facts || []
+  // Dòng phiếu trùng «Nội dung» (vd. Mô tả lỗi của sự cố = nội dung việc) thì bỏ — mỗi thông tin một chỗ.
+  const summaryKey = sameText(task.summary)
+  const facts = (data?.facts || []).filter((fact) => !summaryKey || sameText(fact.value) !== summaryKey)
   const factsOf = (group) => facts
     .filter((fact) => (FACT_GROUP[fact.key] || 'detail') === group)
     .map((fact) => (
