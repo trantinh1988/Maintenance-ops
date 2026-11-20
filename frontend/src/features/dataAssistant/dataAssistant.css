@@ -205,7 +205,7 @@
 .assistant-intro-title {
   font-size: 16px;
   font-weight: 600;
-  color: var(--app-navy);
+  color: var(--app-text-strong);
   margin-bottom: 4px;
 }
 
@@ -236,13 +236,13 @@
 }
 
 .assistant-answer strong {
-  color: var(--app-navy);
+  color: var(--app-text-strong);
   font-weight: 600;
 }
 
 .assistant-answer-heading {
   font-weight: 600;
-  color: var(--app-navy);
+  color: var(--app-text-strong);
 }
 
 .assistant-answer ul,
@@ -285,7 +285,7 @@
 
 .assistant-answer-table th {
   background: var(--app-primary-soft);
-  color: var(--app-navy);
+  color: var(--app-text-strong);
   font-weight: 600;
 }
 
@@ -310,7 +310,7 @@
 
 .assistant-result-title.ant-typography {
   min-width: 0;
-  color: var(--app-navy);
+  color: var(--app-text-strong);
 }
 
 .assistant-result .ant-table-wrapper {
@@ -346,7 +346,7 @@
   font-size: 18px;
   font-weight: 700;
   line-height: 1.25;
-  color: var(--app-navy);
+  color: var(--app-text-strong);
 }
 
 .assistant-headline-label {
@@ -376,7 +376,7 @@
   max-width: 200px;
   white-space: normal;
   font-weight: 500;
-  color: var(--app-navy);
+  color: var(--app-text-strong);
 }
 
 .assistant-result .assistant-col-num {
@@ -385,7 +385,7 @@
 
 .assistant-result .ant-table-thead > tr > th {
   background: var(--app-primary-soft);
-  color: var(--app-navy);
+  color: var(--app-text-strong);
   font-weight: 600;
 }
 

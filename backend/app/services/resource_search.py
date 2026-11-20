@@ -47,6 +47,11 @@ EMBED_TEXT_CHARS = 2000
 MODELS_CACHE_SECONDS = 6 * 60 * 60
 QUERY_CACHE_SECONDS = 24 * 60 * 60
 PAUSE_KEY = 'resource_embed:paused_until'
+# Gói miễn phí: ~1.000 lượt embedding / ngày và MỖI đoạn trong batchEmbedContents tính một lượt
+# (VPS 2026-11-20: hết lượt sau 975 đoạn). Job nền chỉ dùng tới ngần này / ngày, phần còn lại để
+# tính vector cho câu hỏi của người dùng. Ngày theo giờ Thái Bình Dương (gemini_models.quota_day).
+EMBED_DAILY_BUDGET = 850
+USED_KEY = 'resource_embed:used:{day}'
 RRF_K = 60
 PER_FILE = 3
 DEFAULT_LIMIT = 8
@@ -217,6 +222,28 @@ def embed_texts(key, model, texts, task_type, titles=None, timeout=EMBED_TIMEOUT
     return [normalize(vector) for vector in vectors]
 
 
+def _used_key():
+    from app.services import gemini_models as gm
+
+    return USED_KEY.format(day=gm.quota_day())
+
+
+def used_today():
+    try:
+        return int(cache.get(_used_key()) or 0)
+    except Exception:
+        return 0
+
+
+def _count_used(n):
+    key = _used_key()
+    try:
+        if not cache.add(key, n, 2 * 24 * 60 * 60):
+            cache.incr(key, n)
+    except Exception:
+        pass
+
+
 def paused():
     try:
         until = cache.get(PAUSE_KEY)
@@ -263,9 +290,13 @@ def embed_pending(deadline, char_budget=EMBED_CHARS_PER_RUN):
     used = 0
     stopped = ''
     while time.monotonic() < deadline and used < char_budget:
+        left = EMBED_DAILY_BUDGET - used_today()
+        if left <= 0:
+            stopped = 'daily_budget'
+            break
         rows = list(
             _pending_qs(model).select_related('resource_file')
-            .only('id', 'text', 'resource_file__name').order_by('id')[:EMBED_BATCH]
+            .only('id', 'text', 'resource_file__name').order_by('id')[:min(EMBED_BATCH, left)]
         )
         if not rows:
             break
@@ -292,6 +323,7 @@ def embed_pending(deadline, char_budget=EMBED_CHARS_PER_RUN):
             elif exc.kind not in ('quota', 'network'):
                 logger.warning('resource embed failed: %s', exc)
             break
+        _count_used(len(batch))
         for row, vector in zip(batch, vectors):
             row.embedding = pack(vector)
             row.embed_model = model
@@ -312,7 +344,10 @@ def embed_status():
     qs = ResourceDocChunk.objects.filter(category__in=INDEXED_CATEGORIES)
     total = qs.count()
     done = qs.filter(embedding__isnull=False).count()
-    return {'chunks': total, 'embedded': done, 'paused': paused()}
+    return {
+        'chunks': total, 'embedded': done, 'paused': paused(),
+        'used_today': used_today(), 'daily_budget': EMBED_DAILY_BUDGET,
+    }
 
 
 def query_vector(text):
@@ -333,6 +368,7 @@ def query_vector(text):
         return model, cached['v']
     try:
         vector = embed_texts(key, model, [text[:EMBED_TEXT_CHARS]], 'RETRIEVAL_QUERY', timeout=QUERY_TIMEOUT)[0]
+        _count_used(1)
     except EmbedError as exc:
         if exc.kind == 'quota_day':
             _pause_for_day()

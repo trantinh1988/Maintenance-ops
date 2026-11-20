@@ -150,6 +150,19 @@ class ResourceSearchTests(TransactionTestCase):
         self.assertEqual(result['embedded'], 1)
         self.assertEqual(result['pending'], 3)
 
+    def test_daily_budget_keeps_quota_for_questions(self):
+        with mock.patch.object(resource_search, 'EMBED_DAILY_BUDGET', 3):
+            result, fake = self.embed()
+            self.assertEqual((result['embedded'], result['stopped']), (3, 'daily_budget'))
+            self.assertEqual(resource_search.used_today(), 3)
+            result, _ = self.embed()
+            self.assertEqual((result['embedded'], result['stopped']), (0, 'daily_budget'))
+            # Câu hỏi vẫn được tính vector (chỉ dừng khi Google báo hết lượt ngày)
+            key, model, texts = self.embed_patches()
+            with key, model, texts:
+                self.assertIsNotNone(resource_search.query_vector('reset tủ'))
+            self.assertEqual(resource_search.used_today(), 4)
+
     def test_no_key_means_keyword_only(self):
         with mock.patch.object(resource_search, '_key', return_value=''):
             self.assertEqual(resource_search.embed_pending(time.monotonic() + 30)['stopped'], 'no_key')

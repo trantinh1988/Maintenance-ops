@@ -17,6 +17,7 @@ SKIPPED_LABEL = {
 EMBED_STOPPED = {
     'no_key': 'chưa có Gemini key',
     'quota_day': 'hết lượt embedding hôm nay',
+    'daily_budget': 'đủ phần dành cho job hôm nay, còn lại để câu hỏi',
     'quota': 'giới hạn theo phút, tiếp vòng sau',
     'network': 'lỗi mạng',
     'auth': 'Gemini key không hợp lệ',

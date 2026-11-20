@@ -56,7 +56,7 @@ export function DocIndexSummary({ summary }) {
         + (summary.embed_paused ? ' (hết lượt Gemini hôm nay, tiếp tục sau)' : '')
       : null,
     summary.chunks && (summary.embedded || 0) < summary.chunks
-      ? 'Trong lúc chờ, Trợ lý vẫn tìm được theo từ khóa.'
+      ? 'Gói miễn phí Gemini: mỗi ngày tính thêm khoảng 850 đoạn. Trong lúc chờ, Trợ lý vẫn tìm được theo từ khóa.'
       : null,
   ].filter(Boolean)
   return (
