@@ -90,7 +90,7 @@ class StorageDetailTests(SimpleTestCase):
             media_entries=[
                 {'folder': 'work_photos/2026', 'bytes': 500, 'files': 2, 'module': 'repairs'},
                 {'folder': 'work_photos/2026', 'bytes': 80, 'files': 4, 'split': 'work_photos', 'orphan': True},
-                {'folder': 'tmp/mnt_pdf_convert', 'bytes': 70, 'files': 1, 'module': 'resources_tools'},
+                {'folder': 'tmp/mnt_pdf_convert', 'bytes': 70, 'files': 1, 'module': 'resources_pdf'},
                 {'folder': 'lạ', 'bytes': 5, 'files': 1},
             ],
             table_labels={'staff_tasks': 'Việc nhân viên'},
@@ -108,7 +108,7 @@ class StorageDetailTests(SimpleTestCase):
         self.assertEqual(tasks['tables'][0]['label'], 'Việc nhân viên')
         self.assertEqual(tasks['free_bytes'], 9)
         self.assertEqual(tasks['db_bytes'], 36)
-        self.assertEqual(by_key['resources_tools']['file_bytes'], 70)
+        self.assertEqual(by_key['resources_pdf']['file_bytes'], 70)
         self.assertEqual(by_key['unmapped']['file_bytes'], 5)
         self.assertEqual(report['totals']['total_bytes'], 400 + 36 + 500 + 80 + 70 + 5)
         self.assertEqual(report['totals']['free_bytes'], 9)

@@ -235,7 +235,11 @@ MODULE_SPECS = [
     {
         'key': 'resources_tools', 'label': 'Công cụ kỹ thuật', 'section': _MANAGE,
         'subgroup': 'Tài nguyên', 'tables': [],
-        'note': 'File tạm của công cụ PDF (tự xóa khi hết hạn)',
+    },
+    {
+        'key': 'resources_pdf', 'label': 'Chuyển đổi tài liệu', 'section': _MANAGE,
+        'subgroup': 'Tài nguyên', 'tables': [],
+        'note': 'File tạm của chuyển đổi PDF / dịch (tự xóa khi hết hạn)',
     },
     # ---------- Hệ thống ----------
     {
@@ -283,7 +287,7 @@ _SPEC_BY_KEY = {spec['key']: spec for spec in MODULE_SPECS}
 
 # File tạm ngoài MEDIA_ROOT: (trang, nhãn hiển thị, hàm trả đường dẫn).
 _TEMP_DIRS = (
-    ('resources_tools', 'tmp/mnt_pdf_convert', lambda: os.path.join(tempfile.gettempdir(), 'mnt_pdf_convert')),
+    ('resources_pdf', 'tmp/mnt_pdf_convert', lambda: os.path.join(tempfile.gettempdir(), 'mnt_pdf_convert')),
 )
 
 

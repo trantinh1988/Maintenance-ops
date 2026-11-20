@@ -220,6 +220,7 @@ QUẢN LÝ
     Hồ sơ công trình                               /resources/technical
     Tài khoản thiết bị                             /resources/system-config
     Công cụ kỹ thuật                               /resources/tools
+    Chuyển đổi tài liệu                            /resources/pdf-convert
 
 Hệ thống                   (admin)
   Quản trị viên                                    /users
@@ -420,12 +421,17 @@ Thanh công cụ chuẩn (Thêm tài liệu, tìm kiếm · Bộ lọc, Làm m�
 |-----|-----------|
 | Mạng IP | IPv4 / IPv6, chia đều, VLSM. Lớp theo octet đầu; nhận diện riêng tư, APIPA 169.254, CGNAT 100.64, loopback, multicast. /31, /32 theo RFC 3021; khi chia mạng LAN nhỏ nhất /30, số host đã gồm gateway. IPv6 rút gọn theo RFC 5952 |
 | UPS & ắc quy | Cỡ UPS = lớn nhất của tổng VA, W ÷ hệ số UPS, đỉnh khởi động motor ÷ 1,3; cộng % chừa rồi làm tròn lên cỡ máy có bán. Giờ chạy theo Peukert (Ah ghi theo C20; AGM k = 1,2), có % dung lượng còn lại của bình, cảnh báo dòng xả > 1C |
+| Tính sụt áp | TCVN 7447-5-52:2010 (IEC 60364-5-52) phụ lục G: ΔU = b × (ρ/S·cosφ + x·sinφ) × L × I (b = 2 một pha / DC, √3 ba pha), ρ theo nhiệt độ ruột 70 °C PVC / 90 °C XLPE, x = 0,08 Ω/km. Nhập dòng (A) hoặc công suất (kW) + cosφ, Cu / Al, tiết diện 0,5–400 mm², số sợi song song. Giới hạn bảng G.52.1: lưới công cộng 3 % chiếu sáng / 5 % khác, trạm riêng 6 % / 8 %, +0,005 %/m sau 100 m (≤ 0,5 %). Ra: ΔU, % , điện áp cuối, tiết diện nhỏ nhất đạt, chiều dài tối đa, tổn hao, bảng so sánh tiết diện, PDF |
+| Điện năng & tiền điện | kWh = số lượng × W × giờ × ngày ÷ 1000 (danh sách thiết bị, có mẫu thiết bị thông dụng) hoặc nhập số kWh. Biểu giá QĐ 2892/QĐ-BCT từ 01/11/2026: sinh hoạt 5 bậc (× số hộ dùng chung), kinh doanh / sản xuất 3 khung giờ (QĐ 963/QĐ-BCT; chia điện năng theo khung giờ dùng của thiết bị), HCSN một giá, hoặc tự nhập giá. VAT 8 % / 10 %. Sửa giá ở `electricityMath.js` (`TIERS`, `TARIFFS`) |
 | Băng thông & lưu trữ | Camera (bitrate gợi ý theo độ phân giải / H.264 / H.265 / H.265+ — H.265+ tính ổ cứng theo bitrate trung bình ≈ ½ H.265, tính mạng theo đỉnh = trần H.265 → Mbps về đầu ghi, uplink, TB và số ổ cứng, +10% dự phòng), đổi đơn vị (thập phân và KiB/MiB/GiB), thời gian tải (lý thuyết và thực tế ≈ 90%), website, hosting |
 | Tính VAT | Xuôi và ngược, làm tròn về đồng, đọc số thành chữ. 8% theo NQ 204/2025/QH15 đến 31/12/2026 |
-| PDF sang Word / Excel | Một ô nhận **PDF, Word (.docx), Excel (.xlsx)**. PDF → Word (`pdf2docx`) hoặc Excel (`pdfplumber`; mỗi trang một sheet hoặc gộp). PDF scan / ảnh chụp: OCR **Gemini layout** (≤ 30 trang — giữ bảng có ô gộp, hàng tiêu đề, căn lề, chèn lại logo / chữ ký / con dấu; cần API key) hoặc **Tesseract** (≤ 60 trang, nhanh). Word / Excel có sẵn → **dịch** giữ định dạng (chữ đậm / nghiêng trong câu, bảng, header / footer; Excel giữ công thức, số, ô gộp). Tùy chọn trang (`1, 3, 5-10`) và dịch luôn khi chuyển PDF. ≤ 30 MB, ≤ 200 trang. Hai bước: `POST /api/tools/pdf-convert/upload/` (đọc thông tin file) → `POST …/<id>/start/` (chạy nền) → poll `GET …/<id>/` → `GET …/<id>/download/`. `GET /api/tools/pdf-convert/` = file của tôi trong 1 giờ (tab hiện "File gần đây", chuyển trang rồi quay lại vẫn tải được), `DELETE …/<id>/`. `GET …/options/` trả engine OCR sẵn sàng + ngôn ngữ. |
 | Tạo mật khẩu | `crypto.getRandomValues`, mẫu Tài khoản / Thiết bị / Wi-Fi, ký tự đặc biệt cơ bản cho thiết bị, tạo 1–20 mật khẩu. Không có xuất PDF (không in mật khẩu ra file) |
 
 Mục này không có module quyền riêng. Menu hiện khi user xem được ít nhất một trong: Hướng dẫn vận hành, Tài liệu kỹ thuật, Hồ sơ công trình.
+
+**Chuyển đổi tài liệu** (`/resources/pdf-convert`, trước 2026-11-20 là tab «PDF sang Word / Excel» của Công cụ kỹ thuật): Một ô nhận **PDF, Word (.docx), Excel (.xlsx)**. PDF → Word (`pdf2docx`) hoặc Excel (`pdfplumber`; mỗi trang một sheet hoặc gộp). PDF scan / ảnh chụp: OCR **Gemini layout** (≤ 30 trang — giữ bảng có ô gộp, hàng tiêu đề, căn lề, chèn lại logo / chữ ký / con dấu; cần API key) hoặc **Tesseract** (≤ 60 trang, nhanh). Word / Excel có sẵn → **dịch** giữ định dạng (chữ đậm / nghiêng trong câu, bảng, header / footer; Excel giữ công thức, số, ô gộp). Tùy chọn trang (`1, 3, 5-10`) và dịch luôn khi chuyển PDF. ≤ 30 MB, ≤ 200 trang. Hai bước: `POST /api/tools/pdf-convert/upload/` (đọc thông tin file) → `POST …/<id>/start/` (chạy nền) → poll `GET …/<id>/` → `GET …/<id>/download/`. `GET /api/tools/pdf-convert/` = file của tôi trong 1 giờ (trang hiện "File gần đây", chuyển trang rồi quay lại vẫn tải được), `DELETE …/<id>/`. `GET …/options/` trả engine OCR sẵn sàng + ngôn ngữ.
+
+Cùng luật hiện menu với Công cụ kỹ thuật (không có module quyền riêng).
 
 ### Hệ thống
 
@@ -512,7 +518,7 @@ Maintenance-ops/
 │       │   ├── workSchedule/     # lịch công tác + thống kê phân công
 │       │   ├── hr/ hrOverview/
 │       │   ├── resources/        # tài liệu + cấu hình hệ thống
-│       │   ├── tools/            # subnet, UPS, thuế, băng thông, mật khẩu
+│       │   ├── tools/            # subnet, UPS, sụt áp, điện năng, thuế, băng thông, mật khẩu
 │       │   └── SystemHost.jsx
 │       ├── utils/                # api, navigationConfig, pageTitle, permissions
 │       └── store/                # authStore (Zustand)

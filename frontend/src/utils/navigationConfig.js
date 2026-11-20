@@ -417,6 +417,16 @@ export const NAVIGATION_TREE = [
             accessAny: ['resources_operation', 'resources_technical', 'resources_system'],
             routes: ['/resources/tools'],
           },
+          {
+            key: 'resources_pdf',
+            label: 'Chuyển đổi tài liệu',
+            path: '/resources/pdf-convert',
+            iconName: 'FileSyncOutlined',
+            // PDF sang Word / Excel, OCR, dịch (trước là tab của Công cụ kỹ thuật).
+            // Cùng luật hiện với Công cụ kỹ thuật — API tools/pdf-convert/ kiểm quyền như cũ.
+            accessAny: ['resources_operation', 'resources_technical', 'resources_system'],
+            routes: ['/resources/pdf-convert'],
+          },
         ],
       },
     ],

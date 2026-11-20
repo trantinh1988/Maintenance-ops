@@ -99,6 +99,7 @@ const ROUTE_ENTRIES = [
   { path: '/materials', title: 'Vật tư' },
   { path: '/resources/system-config', title: 'Tài khoản thiết bị' },
   { path: '/resources/tools', title: 'Công cụ kỹ thuật' },
+  { path: '/resources/pdf-convert', title: 'Chuyển đổi tài liệu' },
   { path: '/resources/operation', title: 'Hướng dẫn vận hành' },
   { path: '/resources/system-info', title: 'Tài liệu kỹ thuật' },
   { path: '/resources/technical', title: 'Hồ sơ công trình' },

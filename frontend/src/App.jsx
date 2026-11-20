@@ -44,6 +44,7 @@ const MaterialsPage = lazy(() => import('./pages/hr/MaterialsPage'))
 const ResourcesPage = lazy(() => import('./pages/resources'))
 const SystemConfigPage = lazy(() => import('./pages/resources/SystemConfigPage'))
 const ToolsPage = lazy(() => import('./pages/tools/ToolsPage'))
+const PdfConvertPage = lazy(() => import('./pages/tools/PdfConvertPage'))
 const Backup = lazy(() => import('./pages/Backup'))
 const Log = lazy(() => import('./pages/Log'))
 const SystemHost = lazy(() => import('./pages/SystemHost'))
@@ -188,6 +189,7 @@ function App() {
           <Route path="hr/materials" element={<Navigate to="/materials" replace />} />
           <Route path="resources/system-config" element={<SystemConfigPage />} />
           <Route path="resources/tools" element={<ToolsPage />} />
+          <Route path="resources/pdf-convert" element={<PdfConvertPage />} />
           <Route path="resources/operation" element={<ResourcesPage />} />
           <Route path="resources/technical" element={<ResourcesPage />} />
           <Route path="resources/system-info" element={<ResourcesPage />} />
