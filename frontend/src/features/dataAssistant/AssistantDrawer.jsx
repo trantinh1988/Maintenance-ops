@@ -41,7 +41,7 @@ function Message({ message, question, onNavigate }) {
         ) : (
           <AnswerText text={message.text} sources={sources} onOpenDoc={openDoc} />
         )}
-        {(message.tables || []).map((table) => (
+        {(message.tables || []).filter((table) => !table.hidden).map((table) => (
           <ResultTable key={table.result_id} table={table} question={question} onNavigate={onNavigate} />
         ))}
         {message.model && <span className="assistant-msg-meta">{modelLabel(message.model)}</span>}

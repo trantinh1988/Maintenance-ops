@@ -47,6 +47,8 @@ class Table:
     headline: list = field(default_factory=list)
     # Bảng cùng merge_key trong một câu trả lời được gộp làm một (vd. nguồn tài liệu của nhiều lần tìm).
     merge_key: str = ''
+    # Không hiện bảng dưới câu trả lời (vẫn gửi xuống để giao diện biến trích dẫn trong câu trả lời thành link).
+    hidden: bool = False
 
 
 @dataclass

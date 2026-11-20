@@ -142,9 +142,9 @@ def search_documents(user, args):
         'search': 'từ khóa + nghĩa' if info.get('semantic') else 'từ khóa',
         'passages': passages,
         'how_to_answer': (
-            'Chỉ dùng nội dung trong passages. Hướng dẫn thao tác: dịch sang tiếng Việt ĐẦY ĐỦ từng bước theo thứ tự '
-            'tài liệu (không tóm tắt), mỗi bước một dòng đánh số, nêu cụ thể phím / ký hiệu hiển thị / giá trị. '
-            'Ghi nguồn (Tên tài liệu, tr. N) một lần ở cuối mỗi nhóm bước, lấy đúng trường source. '
+            'Chỉ dùng nội dung trong passages, trả lời bằng tiếng Việt, bám sát câu hỏi (bỏ phần không được hỏi). '
+            'Cách làm: các bước đánh số ngắn gọn, nêu cụ thể phím / ký hiệu hiển thị / giá trị. '
+            'Cuối câu trả lời: mục Dẫn chứng từ tài liệu (1–3 câu then chốt đã dịch sang tiếng Việt + nguồn theo trường source). '
             'Passages không chứa câu trả lời → nói không tìm thấy trong tài liệu đã lưu.'
         ),
     }
@@ -153,6 +153,7 @@ def search_documents(user, args):
     table = Table(
         title=TABLE_TITLE,
         merge_key='documents',
+        hidden=True,
         columns=[
             {'key': 'document', 'label': 'Tài liệu'},
             {'key': 'page', 'label': 'Trang', 'type': 'number'},

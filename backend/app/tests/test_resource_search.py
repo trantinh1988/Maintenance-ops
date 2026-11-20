@@ -188,6 +188,8 @@ class ResourceSearchTests(TransactionTestCase):
         row = outcome['table'].rows[0]
         self.assertEqual(row['link'], f'/resources/system-info?doc={self.hochiki_doc.id}&page=2')
         self.assertNotIn('link', outcome['payload']['rows'][0])
+        # Bảng nguồn không hiện dưới câu trả lời, chỉ dùng để trích dẫn trong câu trả lời bấm được
+        self.assertTrue(outcome['table'].hidden)
 
     def test_passage_includes_next_chunk_and_page_range(self):
         """Quy trình kéo sang trang sau: đoạn trích gửi Gemini nối thêm đoạn liền sau, nguồn ghi tr. 5–6."""
