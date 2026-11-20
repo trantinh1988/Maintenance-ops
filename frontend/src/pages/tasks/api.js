@@ -169,3 +169,11 @@ export const confirmOvertime = async (memberId, agreed, note = '') => {
   const { data } = await api.post(`/staff-tasks/overtime/members/${memberId}/confirm/`, { agreed, note })
   return data
 }
+
+/** Bối cảnh hiện trường của việc (chỉ đọc): part = overview | equipment. */
+export const fetchTaskContext = async (sourceType, sourceId, part = 'overview') => {
+  const { data } = await api.get('/staff-tasks/context/', {
+    params: { source_type: sourceType, source_id: sourceId, part },
+  })
+  return data
+}

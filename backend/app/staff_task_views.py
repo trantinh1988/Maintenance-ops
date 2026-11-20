@@ -274,7 +274,23 @@ def _attach_photo_meta(tasks, executor_dates=None, viewer_ids=None):
             ot_dates=ot_dates,
         ))
     _attach_ot_badges(payload, pairs)
+    _attach_field_extras(payload, tasks)
     return payload
+
+
+def _attach_field_extras(payload, tasks):
+    """Khu vực + mức độ (sự cố) trên thẻ việc — chỉ đọc, lỗi thì bỏ qua."""
+    from app.services.task_field_context import list_extras
+
+    try:
+        extras = list_extras(tasks)
+    except Exception:
+        logger.warning('task field extras failed', exc_info=True)
+        extras = {}
+    for item in payload:
+        extra = extras.get((item.get('source_type'), item.get('source_id'))) or {}
+        item['zone_name'] = extra.get('zone_name') or ''
+        item['priority'] = extra.get('priority') or ''
 
 
 def _attach_ot_badges(payload, pairs):
@@ -309,6 +325,7 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
         'handover': 'view',
         'upload_photo': 'view',
         'delete_photo': 'view',
+        'context': 'view',
         **OVERTIME_ACTIONS,
     }
 
@@ -428,6 +445,37 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
             })
             if len(data) >= 300:
                 break
+        return Response(data)
+
+    @action(detail=False, methods=['get'])
+    def context(self, request):
+        """Bối cảnh hiện trường của một việc (chỉ đọc): ?source_type=&source_id=&part=overview|equipment|previous.
+
+        Quyền = được thấy việc trên Bảng công việc (`user_can_see_source`), không cần quyền
+        Xem module nguồn. Không gọi đồng bộ phiếu nguồn, không ghi gì.
+        """
+        from app.services import task_field_context
+
+        source_type = (request.query_params.get('source_type') or '').strip()
+        part = (request.query_params.get('part') or 'overview').strip()
+        try:
+            source_id = int(request.query_params.get('source_id'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Phiếu nguồn không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+        if source_type not in SOURCE_LABELS:
+            return Response({'detail': 'Loại việc không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+        if part not in ('overview', 'equipment', 'previous'):
+            return Response({'detail': 'Phần thông tin không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not user_can_see_source(request.user, source_type, source_id):
+            return Response({'detail': 'Không tìm thấy việc.'}, status=status.HTTP_404_NOT_FOUND)
+        if part == 'previous':
+            data = task_field_context.previous(source_type, source_id, request.user)
+        elif part == 'equipment':
+            data = task_field_context.equipment(source_type, source_id)
+        else:
+            data = task_field_context.overview(source_type, source_id)
+        if data is None:
+            return Response({'detail': 'Phiếu nguồn không còn.'}, status=status.HTTP_404_NOT_FOUND)
         return Response(data)
 
     @action(detail=False, methods=['get'], url_path='source-summary')

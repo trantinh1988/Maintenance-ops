@@ -1,6 +1,7 @@
 import { Button, Progress, Tag, Tooltip } from 'antd'
 import { CameraOutlined, CheckOutlined, EditOutlined, PlayCircleOutlined, UserOutlined } from '@ant-design/icons'
 import StatusTag from '../../../components/ui/StatusTag'
+import { colorIncidentPriority, labelIncidentPriority } from '../../../constants/incidentRepairLabels'
 import { OT_SUMMARY_TONE, displayStatus, sourceMeta } from '../constants'
 import {
   dayDone,
@@ -8,6 +9,7 @@ import {
   isExecutorView,
   isOpenTask,
   isOverdue,
+  needsConfirm,
   otOnlyOn,
   progressHint,
   progressOf,
@@ -85,6 +87,14 @@ export default function TaskCard({
               <Tag color="purple">Chỉ OT</Tag>
             </Tooltip>
           ) : null}
+          {task.priority === 'urgent' || task.priority === 'high' ? (
+            <Tag color={colorIncidentPriority(task.priority)}>{labelIncidentPriority(task.priority)}</Tag>
+          ) : null}
+          {needsConfirm(task) ? (
+            <Tooltip title="Đã tới giờ kết thúc trên phiếu — mở việc để Xác nhận hoàn thành hoặc gia hạn">
+              <Tag color="gold">Cần xác nhận</Tag>
+            </Tooltip>
+          ) : null}
           <Tag color={state.color}>{state.label}</Tag>
         </span>
       </div>
@@ -93,6 +103,7 @@ export default function TaskCard({
       <div className="task-card__site">
         {task.site_name || 'Chưa có công trình'}
         {task.system_name ? <span> · {task.system_name}</span> : null}
+        {task.zone_name ? <span className="task-card__zone"> · {task.zone_name}</span> : null}
       </div>
       {task.ot ? (
         <div className="task-card__ot">

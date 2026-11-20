@@ -2310,3 +2310,216 @@
   .task-cal__months button { grid-template-columns: 64px 56px minmax(0, 1fr); gap: 8px; }
   .task-cal__head strong { min-width: 96px; }
 }
+
+/* ===== Bối cảnh hiện trường trong chi tiết việc (FieldContext.jsx) ===== */
+/* Khối thông tin của việc (TaskInfoPanel): một khung, nhóm có tiêu đề, nhãn trái — giá trị phải */
+.task-info {
+  border-radius: 8px;
+  background: var(--app-bg-layout);
+  padding: 4px 12px;
+}
+
+.task-info__group {
+  padding: 8px 0;
+}
+
+.task-info__group + .task-info__group {
+  border-top: 1px solid var(--app-border);
+}
+
+.task-info__title {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--app-text-secondary);
+}
+
+.task-info__desc {
+  margin: 0;
+  white-space: pre-line;
+  color: var(--app-text);
+}
+
+.task-info__rows {
+  margin: 0;
+}
+
+.task-info__row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.task-info__row dt {
+  color: var(--app-text-secondary);
+}
+
+.task-info__row dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.task-info__row dd small {
+  display: block;
+  font-weight: 400;
+  color: var(--app-text-secondary);
+}
+
+.task-info__row dd .ant-btn {
+  font-weight: 400;
+}
+
+/* Giá trị dài (mô tả lỗi, ghi chú kỹ thuật…): nhãn trên, nội dung cả dòng */
+.task-info__row.is-wide {
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+
+.task-info__row.is-wide dd {
+  font-weight: 400;
+}
+
+.task-info__loading {
+  padding: 8px 0;
+}
+
+.task-context__error {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.task-context__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-context__label .ant-btn {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.task-context__equip-head {
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.task-context__equip {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+
+.task-context__equip li {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.task-context__equip li + li {
+  border-top: 1px solid var(--app-border-split);
+}
+
+.task-context__equip-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-context__qty {
+  color: var(--app-text-secondary);
+  font-weight: 600;
+}
+
+.task-table__status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.task-table__status .ant-tag {
+  margin: 0;
+}
+
+/* Ảnh theo giai đoạn (chi tiết việc) */
+.task-phase__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.task-phase__chip {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-layout);
+}
+
+.task-phase__chip b {
+  color: var(--app-text);
+}
+
+.task-phase {
+  margin-top: 12px;
+}
+
+.task-phase__title {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Lần làm trước (chi tiết việc) */
+.task-prev {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-prev__item {
+  padding: 8px 12px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--task-accent);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.task-prev__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.task-prev__title {
+  margin-top: 2px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.task-prev__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.task-prev__result {
+  margin: 4px 0 0;
+  white-space: pre-line;
+  color: var(--app-text);
+}

@@ -87,6 +87,19 @@ export function lastWorkDay(task) {
   return dates[dates.length - 1] || ''
 }
 
+/**
+ * «Cần xác nhận»: việc Đang làm (không phải Dự án — dự án theo tiến độ Công việc) mà đã tới
+ * giờ kết thúc trên phiếu, hoặc phiếu không có giờ kết thúc và đã tới ngày cuối trên lưới.
+ * Chỉ người phụ trách thấy nhãn này (người thực hiện không xác nhận hoàn thành — mục 3.16).
+ */
+export function needsConfirm(task, now = dayjs()) {
+  if (task?.status !== 'in_progress' || task.source_type === 'project' || isExecutorView(task)) return false
+  const due = task.due_at ? dayjs(task.due_at) : null
+  if (due?.isValid()) return !due.isAfter(now)
+  const last = lastWorkDay(task)
+  return Boolean(last) && last <= now.format('YYYY-MM-DD')
+}
+
 /** Ngày có ô Tăng ca (OT kế hoạch) của việc — API `ot_dates`. */
 export function otDates(task) {
   return [...(task?.ot_dates || [])].filter(Boolean).sort()

@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react'
 import { Pagination, Progress, Table, Tag, Tooltip } from 'antd'
 import { CameraOutlined } from '@ant-design/icons'
 import { displayStatus, sourceMeta } from '../constants'
+import { colorIncidentPriority, labelIncidentPriority } from '../../../constants/incidentRepairLabels'
 import {
   closedStamp,
   compareUrgency,
   executorsOn,
   isClosedTask,
+  needsConfirm,
   nextWorkDay,
   progressHint,
   progressOf,
@@ -95,6 +97,9 @@ export default function TaskListView({
             <span className="task-card__source"><i />{source.label}</span>
             <strong>{task.title || source.label}</strong>
             {task.viewer_role === 'executor' ? <Tag color="orange">Bạn thực hiện</Tag> : null}
+            {task.priority === 'urgent' || task.priority === 'high' ? (
+              <Tag color={colorIncidentPriority(task.priority)}>{labelIncidentPriority(task.priority)}</Tag>
+            ) : null}
           </div>
         )
       },
@@ -107,7 +112,9 @@ export default function TaskListView({
       render: (_, task) => (
         <div className="task-table__site">
           <span>{siteName(task)}</span>
-          {task.system_name ? <small>{task.system_name}</small> : null}
+          {task.system_name || task.zone_name ? (
+            <small>{[task.system_name, task.zone_name].filter(Boolean).join(' · ')}</small>
+          ) : null}
         </div>
       ),
     },
@@ -170,7 +177,12 @@ export default function TaskListView({
       sorter: (a, b) => displayStatus(a).label.localeCompare(displayStatus(b).label, 'vi'),
       render: (_, task) => {
         const state = displayStatus(task)
-        return <Tag color={state.color}>{state.label}</Tag>
+        return (
+          <span className="task-table__status">
+            <Tag color={state.color}>{state.label}</Tag>
+            {needsConfirm(task) ? <Tag color="gold">Cần xác nhận</Tag> : null}
+          </span>
+        )
       },
     },
   ].filter(Boolean)

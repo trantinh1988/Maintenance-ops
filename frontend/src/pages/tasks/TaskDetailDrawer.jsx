@@ -42,6 +42,8 @@ import DayCalendar from './components/DayCalendar'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
+import { EquipmentSection, PreviousJobsSection, TaskInfoPanel } from './components/FieldContext'
+import { colorIncidentPriority, labelIncidentPriority } from '../../constants/incidentRepairLabels'
 import {
   OT_PHOTO_PHASES,
   PHOTO_PHASES,
@@ -93,7 +95,21 @@ function rangeText(task) {
   return 'Chưa có thời gian'
 }
 
-function PhotoTile({ photo, onOpen, onDelete }) {
+const PHASE_ORDER = [...PHOTO_PHASES, ...OT_PHOTO_PHASES]
+const PHASE_SHOWN = 6
+
+const photoTime = (photo) => `${photo.work_date || ''} ${photo.created_at || photo.taken_at || ''}`
+
+/** Ảnh gom theo giai đoạn (Trước → Đang làm → Sau → … → OT), trong nhóm cũ trước mới sau. */
+function groupPhotosByPhase(photos) {
+  const groups = [...PHASE_ORDER, { value: '', label: 'Khác' }].map((phase) => ({ ...phase, photos: [] }))
+  const other = groups[groups.length - 1]
+  photos.forEach((photo) => (groups.find((group) => group.value === photo.phase) || other).photos.push(photo))
+  groups.forEach((group) => group.photos.sort((a, b) => photoTime(a).localeCompare(photoTime(b))))
+  return groups.filter((group) => group.photos.length)
+}
+
+function PhotoTile({ photo, onOpen, onDelete, showDate = false }) {
   const [src, setSrc] = useState('')
   useEffect(() => {
     let url = ''
@@ -118,7 +134,10 @@ function PhotoTile({ photo, onOpen, onDelete }) {
       </button>
       <figcaption>
         <b>{phaseLabel(photo)}</b>
-        <span>{dayjs(photo.created_at || photo.taken_at).format('HH:mm')} · {photo.uploaded_by_name || '—'}</span>
+        <span>
+          {dayjs(photo.created_at || photo.taken_at).format(showDate ? 'DD/MM HH:mm' : 'HH:mm')}
+          {' · '}{photo.uploaded_by_name || '—'}
+        </span>
         {photo.caption ? <span className="task-photo__caption">{photo.caption}</span> : null}
       </figcaption>
       {onDelete ? (
@@ -218,6 +237,9 @@ export default function TaskDetailDrawer({
   const [otRecent, setOtRecent] = useState([])
   // Việc dài (lịch tháng): danh sách ghi chú các ngày khác hiện dần
   const [noteLimit, setNoteLimit] = useState(NOTE_PAGE)
+  // Ảnh theo giai đoạn: thu gọn mặc định (không tải ảnh thu nhỏ tới khi mở), mỗi nhóm hiện dần
+  const [phaseOpen, setPhaseOpen] = useState(false)
+  const [phaseMore, setPhaseMore] = useState({})
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
   const uploadChain = useRef(Promise.resolve())
@@ -283,6 +305,14 @@ export default function TaskDetailDrawer({
     })
     return map
   }, [photos])
+
+  const photoPhases = useMemo(() => groupPhotosByPhase(photos), [photos])
+  const phaseOrdered = useMemo(() => photoPhases.flatMap((group) => group.photos), [photoPhases])
+
+  useEffect(() => {
+    setPhaseOpen(false)
+    setPhaseMore({})
+  }, [taskId])
 
   const orderedPhotos = useMemo(
     () => Object.keys(photosByDay).sort().flatMap((day) => photosByDay[day]),
@@ -554,8 +584,8 @@ export default function TaskDetailDrawer({
   // (người phụ trách) không tự xóa được, để ảnh làm bằng chứng hiện trường / OT.
   const canDeletePhoto = () => canDeletePhotos
 
-  const ensureViewerUrl = async (index, gen) => {
-    const photo = orderedPhotos[index]
+  const ensureViewerUrl = async (index, gen, list) => {
+    const photo = list[index]
     if (!photo) return
     let url = ''
     try {
@@ -575,18 +605,20 @@ export default function TaskDetailDrawer({
     })
   }
 
-  const openFull = (photo) => {
-    const index = Math.max(0, orderedPhotos.findIndex((item) => item.id === photo.id))
+  // list = thứ tự vuốt trong trình xem: theo ngày (mặc định) hoặc theo giai đoạn
+  const openFull = (photo, list = orderedPhotos) => {
+    const index = Math.max(0, list.findIndex((item) => item.id === photo.id))
     const gen = viewerGen.current + 1
     viewerGen.current = gen
-    setViewer({ gen, index, urls: orderedPhotos.map(() => null) })
-    orderedPhotos.forEach((_, itemIndex) => ensureViewerUrl(itemIndex, gen))
+    setViewer({ gen, index, list, urls: list.map(() => null) })
+    list.forEach((_, itemIndex) => ensureViewerUrl(itemIndex, gen, list))
   }
+  const viewerPhotos = viewer?.list || orderedPhotos
 
   const downloadViewerPhoto = () => {
     const current = viewerRef.current
     const url = current?.urls[current.index]
-    const photo = orderedPhotos[current?.index]
+    const photo = current?.list?.[current.index]
     if (!url || !photo) return
     const stamp = dayjs(photo.created_at || photo.taken_at)
     const link = document.createElement('a')
@@ -624,25 +656,12 @@ export default function TaskDetailDrawer({
             <div className="task-drawer__tags">
               <Tag color={status.color}>{status.label}</Tag>
               {executorView ? <Tag color="orange">Bạn thực hiện</Tag> : <Tag>{ROLE_LABELS[task.role] || 'Phụ trách'}</Tag>}
+              {task.priority === 'urgent' || task.priority === 'high' ? (
+                <Tag color={colorIncidentPriority(task.priority)}>{labelIncidentPriority(task.priority)}</Tag>
+              ) : null}
               <span className={`task-card__when is-${info.tone}`}>{info.label}</span>
             </div>
-            <dl className="task-drawer__meta">
-              <div><dt>Công trình</dt><dd>{task.site_name || 'Chưa có công trình'}</dd></div>
-              {task.system_name ? <div><dt>Hệ thống</dt><dd>{task.system_name}</dd></div> : null}
-              <div><dt>Thời gian phiếu</dt><dd>{rangeText(task)}</dd></div>
-              {task.assignee_name ? <div><dt>Người phụ trách</dt><dd>{task.assignee_name}</dd></div> : null}
-              {task.status === 'handed_over' ? (
-                <div>
-                  <dt>Chuyển giao cho</dt>
-                  <dd>
-                    {task.handed_over_to_name || '—'}
-                    {task.handover_reason ? ` — ${task.handover_reason}` : ''}
-                    {task.handover_note ? <small>Đã làm: {task.handover_note}</small> : null}
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-            {task.summary ? <p className="task-drawer__desc">{task.summary}</p> : null}
+            <TaskInfoPanel task={task} timeText={rangeText(task)} />
             {executorView ? (
               <Alert type="info" showIcon message="Bạn là người thực hiện ngày này. Người phụ trách cập nhật trạng thái, ghi chú và ảnh." />
             ) : null}
@@ -654,6 +673,9 @@ export default function TaskDetailDrawer({
               <CompletionInfo kind={task.source_type} id={task.source_id} />
             ) : null}
           </section>
+
+          <EquipmentSection task={task} />
+          <PreviousJobsSection task={task} />
 
           {projectTask ? (
             <section className="task-drawer__section">
@@ -852,6 +874,49 @@ export default function TaskDetailDrawer({
             </div>
           </section>
 
+          {photos.length ? (
+            <section className="task-drawer__section">
+              <div className="task-drawer__label task-context__label">
+                <span><CameraOutlined /> Ảnh theo giai đoạn · {photos.length}</span>
+                <Button size="small" type="link" onClick={() => setPhaseOpen((value) => !value)}>
+                  {phaseOpen ? 'Thu gọn' : 'Xem'}
+                </Button>
+              </div>
+              <div className="task-phase__chips">
+                {photoPhases.map((group) => (
+                  <span key={group.value || 'other'} className="task-phase__chip">
+                    {group.label} <b>{group.photos.length}</b>
+                  </span>
+                ))}
+              </div>
+              {phaseOpen ? photoPhases.map((group) => {
+                const key = group.value || 'other'
+                const shown = phaseMore[key] ? group.photos : group.photos.slice(0, PHASE_SHOWN)
+                return (
+                  <div key={key} className="task-phase">
+                    <div className="task-phase__title">{group.label} · {group.photos.length}</div>
+                    <div className="task-photo-grid">
+                      {shown.map((photo) => (
+                        <PhotoTile
+                          key={photo.id}
+                          photo={photo}
+                          showDate
+                          onOpen={(item) => openFull(item, phaseOrdered)}
+                          onDelete={canDeletePhoto(photo) ? removePhoto : null}
+                        />
+                      ))}
+                    </div>
+                    {group.photos.length > shown.length ? (
+                      <Button size="small" type="link" onClick={() => setPhaseMore((more) => ({ ...more, [key]: true }))}>
+                        Xem thêm {group.photos.length - shown.length} ảnh
+                      </Button>
+                    ) : null}
+                  </div>
+                )
+              }) : null}
+            </section>
+          ) : null}
+
           {history.length ? (
             <section className="task-drawer__section">
               <div className="task-drawer__label">
@@ -928,7 +993,7 @@ export default function TaskDetailDrawer({
       <Image.PreviewGroup
         items={(viewer?.urls || []).map((url, index) => ({
           src: url || PHOTO_BLANK,
-          alt: orderedPhotos[index]?.caption || 'Ảnh hiện trường',
+          alt: viewerPhotos[index]?.caption || 'Ảnh hiện trường',
         }))}
         preview={{
           visible: Boolean(viewer),
@@ -960,7 +1025,7 @@ export default function TaskDetailDrawer({
             ),
           } : {}),
           countRender: (current, total) => {
-            const photo = orderedPhotos[current - 1]
+            const photo = viewerPhotos[current - 1]
             return (
               <span className="task-photo-preview__meta">
                 {total > 1 ? <span>{current} / {total}</span> : null}
