@@ -2315,7 +2315,9 @@
 /* Khối thông tin của việc (TaskInfoPanel): một khung, nhóm có tiêu đề, nhãn trái — giá trị phải */
 .task-info {
   border-radius: 8px;
-  background: var(--app-bg-layout);
+  /* Nền nhạt hơn nền drawer một chút (Sáng lẫn Tối) + viền mảnh — không dùng nền trang (Tối = gần đen). */
+  background: var(--app-fill-soft);
+  border: 1px solid var(--app-border-split);
   padding: 4px 12px;
 }
 
