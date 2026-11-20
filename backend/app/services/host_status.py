@@ -222,7 +222,8 @@ MODULE_SPECS = [
     },
     {
         'key': 'resources_system', 'label': 'Tài liệu kỹ thuật', 'section': _MANAGE,
-        'subgroup': 'Tài nguyên', 'tables': ['resource_brands'],
+        'subgroup': 'Tài nguyên', 'tables': ['resource_brands', 'resource_doc_index', 'resource_doc_chunks'],
+        'note': 'Gồm nội dung đã đọc của Hướng dẫn vận hành + Tài liệu kỹ thuật (Trợ lý tra cứu)',
     },
     {
         'key': 'resources_technical', 'label': 'Hồ sơ công trình', 'section': _MANAGE,

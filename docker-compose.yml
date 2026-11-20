@@ -179,6 +179,7 @@ services:
           python manage.py sync_backups_to_drive || echo 'sync_backups_to_drive failed, will retry' &&
           python manage.py sync_media_to_drive || echo 'sync_media_to_drive failed, will retry' &&
           python manage.py backup_restore_check || echo 'backup_restore_check failed, will retry' &&
+          python manage.py index_resource_docs || echo 'index_resource_docs failed, will retry' &&
           python manage.py recalculate_active_projects || echo 'recalculate_active_projects failed, will retry' &&
           echo \"[$$(date -Iseconds)] telegram_tick\" &&
           python manage.py telegram_tick || echo 'telegram_tick failed, will retry' &&

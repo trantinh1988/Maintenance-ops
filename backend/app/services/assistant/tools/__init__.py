@@ -83,6 +83,7 @@ def register(name, description, params=None, *, required=(), allowed=None):
 def _load():
     # Import để đăng ký hàm (thứ tự = thứ tự Gemini thấy: tìm người / công trình trước).
     from app.services.assistant.tools import lookup  # noqa: F401
+    from app.services.assistant.tools import documents  # noqa: F401
     from app.services.assistant.tools import schedule  # noqa: F401
     from app.services.assistant.tools import maintenance  # noqa: F401
     from app.services.assistant.tools import equipment  # noqa: F401

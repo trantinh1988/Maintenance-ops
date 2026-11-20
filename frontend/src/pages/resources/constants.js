@@ -7,6 +7,7 @@ export const RESOURCE_ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png'
 export const RESOURCE_PAGES = {
   '/resources/operation': {
     category: 'operation',
+    indexed: true,
     module: 'resources_operation',
     title: 'Hướng dẫn vận hành',
     hint: 'Sách hướng dẫn cài đặt, sử dụng, vận hành thiết bị — xếp theo hệ thống và hãng.',
@@ -14,6 +15,7 @@ export const RESOURCE_PAGES = {
   },
   '/resources/system-info': {
     category: 'system_info',
+    indexed: true,
     module: 'resources_system',
     title: 'Tài liệu kỹ thuật',
     hint: 'Datasheet, catalogue, chứng chỉ CO/CQ, thông số kỹ thuật — xếp theo hệ thống và hãng.',

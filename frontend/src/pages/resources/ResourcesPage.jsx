@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import {
+  Alert,
   Button,
   Card,
   Form,
@@ -20,6 +21,7 @@ import {
   EditOutlined,
   EyeOutlined,
   PlusOutlined,
+  ReloadOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -30,6 +32,7 @@ import { FilterButton, PageToolbar, ReloadButton, RowActions } from '../../compo
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import ResourceFormDrawer from './components/ResourceFormDrawer'
 import ResourceKindIcon from './components/ResourceKindIcon'
+import DocIndexBadge, { DocIndexSummary, canReindex, docIndexBusy } from './components/DocIndexBadge'
 import ResourcesMobileList from './components/mobile/ResourcesMobileList'
 import {
   RESOURCE_PAGES,
@@ -40,6 +43,7 @@ import {
   resourceKindLabel,
 } from './constants'
 import { openProjectDocument } from '../../utils/documentUrl'
+import { openResourceDoc } from '../../utils/resourceDocLink'
 import { fetchResourceBlob, triggerBlobDownload } from './fileActions'
 import '../Maintenance/maintenance.css'
 import './resources.css'
@@ -74,6 +78,8 @@ export default function ResourcesPage() {
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [indexSummary, setIndexSummary] = useState(null)
+  const [linkedDoc, setLinkedDoc] = useState(null)
 
   // Ba trang dùng chung component: đổi trang thì bỏ bộ lọc của trang trước.
   useEffect(() => {
@@ -153,9 +159,23 @@ export default function ResourcesPage() {
     return source.map((item) => ({ value: item.id, label: item.name }))
   }, [byBrand, buildings, siteName, systems])
 
-  const loadFiles = useCallback(async () => {
+  const loadIndexSummary = useCallback(async () => {
+    if (!config?.indexed) {
+      setIndexSummary(null)
+      return
+    }
+    try {
+      const response = await api.get('/resource-files/index-summary/', { params: { category: config.category } })
+      setIndexSummary(response.data || null)
+    } catch {
+      setIndexSummary(null)
+    }
+  }, [config?.category, config?.indexed])
+
+  const loadFiles = useCallback(async ({ silent = false } = {}) => {
     if (!config?.category) return
-    setLoading(true)
+    if (!silent) setLoading(true)
+    loadIndexSummary()
     try {
       const response = await api.get('/resource-files/', {
         params: {
@@ -172,17 +192,41 @@ export default function ResourcesPage() {
       setItems(Array.isArray(data?.results) ? data.results : [])
       setTotal(Number(data?.count) || 0)
     } catch (error) {
+      if (silent) return
       message.error(apiErrorMessage(error, 'Không tải được danh sách tài liệu'))
       setItems([])
       setTotal(0)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
-  }, [config?.category, page, pageSize, siteName, systemTypeId, brandId, search])
+  }, [config?.category, page, pageSize, siteName, systemTypeId, brandId, search, loadIndexSummary])
 
   useEffect(() => {
     loadFiles()
   }, [loadFiles])
+
+  // Máy chủ đọc nội dung tài liệu mỗi phút: còn file chờ / đang đọc thì tự cập nhật trạng thái.
+  const indexWaiting = items.some((item) => docIndexBusy(item.doc_index))
+  useEffect(() => {
+    if (!indexWaiting) return undefined
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadFiles({ silent: true })
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [indexWaiting, loadFiles])
+
+  const handleReindex = async (record) => {
+    try {
+      const response = await api.post(`/resource-files/${record.id}/reindex/`)
+      setItems((current) => current.map((item) => (
+        item.id === record.id ? { ...item, doc_index: response.data } : item
+      )))
+      loadIndexSummary()
+      message.success('Máy chủ sẽ đọc lại nội dung tài liệu trong vài phút tới')
+    } catch (error) {
+      message.error(apiErrorMessage(error, 'Không yêu cầu đọc lại được'))
+    }
+  }
 
   const openCreate = useCallback(() => {
     setEditing(null)
@@ -203,6 +247,68 @@ export default function ResourcesPage() {
     next.delete('create')
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams, canCreate, openCreate, config])
+
+  // ?doc=<id>&page=<n> — link nguồn của Trợ lý tra cứu. Mở tab mới phải từ thao tác bấm (trình duyệt chặn
+  // cửa sổ bật lên tự động) → hiện thẻ tài liệu có nút Xem đúng trang.
+  const docParam = searchParams.get('doc')
+  const pageParam = searchParams.get('page')
+  useEffect(() => {
+    if (!docParam || !/^\d+$/.test(docParam) || !config) {
+      setLinkedDoc(null)
+      return undefined
+    }
+    let cancelled = false
+    const page = /^\d+$/.test(pageParam || '') ? Number(pageParam) : null
+    api.get(`/resource-files/${docParam}/`)
+      .then((response) => {
+        if (!cancelled) setLinkedDoc({ ...response.data, page })
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLinkedDoc(null)
+          message.error('Không tìm thấy tài liệu hoặc bạn không có quyền xem')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [docParam, pageParam, config])
+
+  const closeLinkedDoc = () => {
+    setLinkedDoc(null)
+    const next = new URLSearchParams(searchParams)
+    next.delete('doc')
+    next.delete('page')
+    setSearchParams(next, { replace: true })
+  }
+
+  const linkedDocBanner = linkedDoc ? (
+    <Alert
+      className="res-linked-doc"
+      type="info"
+      showIcon
+      closable
+      onClose={closeLinkedDoc}
+      message={(
+        <span>
+          <strong>{linkedDoc.name}</strong>
+          {linkedDoc.page ? ` — trang ${linkedDoc.page}` : ''}
+          {linkedDoc.system_type_name ? <span className="res-muted"> · {linkedDoc.system_type_name}</span> : null}
+          {linkedDoc.brand_name ? <span className="res-muted"> · {linkedDoc.brand_name}</span> : null}
+        </span>
+      )}
+      action={(
+        <Button
+          size="small"
+          type="primary"
+          icon={<EyeOutlined />}
+          onClick={() => openResourceDoc({ id: linkedDoc.id, name: linkedDoc.name, page: linkedDoc.page }, api, message)}
+        >
+          {linkedDoc.page ? `Xem trang ${linkedDoc.page}` : 'Xem'}
+        </Button>
+      )}
+    />
+  ) : null
 
   const openEdit = (record) => {
     setEditing(record)
@@ -323,6 +429,13 @@ export default function ResourcesPage() {
     { key: 'download', label: 'Tải xuống', icon: <DownloadOutlined />, onClick: () => handleDownload(record) },
     { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => openEdit(record) },
     {
+      key: 'reindex',
+      label: 'Đọc lại nội dung',
+      icon: <ReloadOutlined />,
+      hidden: !canEdit || !canReindex(record.doc_index),
+      onClick: () => handleReindex(record),
+    },
+    {
       key: 'delete',
       label: 'Xóa',
       icon: <DeleteOutlined />,
@@ -348,6 +461,7 @@ export default function ResourcesPage() {
               </button>
             </Tooltip>
             {record.notes ? <div className="res-notes">{record.notes}</div> : null}
+            {record.doc_index ? <DocIndexBadge index={record.doc_index} /> : null}
           </div>
         </div>
       ),
@@ -475,6 +589,7 @@ export default function ResourcesPage() {
       {total.toLocaleString('vi-VN')} tài liệu{filtering ? ' phù hợp' : ''}
     </span>
   )
+  const indexSummaryLabel = <DocIndexSummary summary={indexSummary} />
 
   const addButton = canCreate ? (
     <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
@@ -511,7 +626,7 @@ export default function ResourcesPage() {
           right={(
             <>
               <FilterButton iconOnly count={filterCount} onClick={() => setFilterDrawerOpen(true)} />
-              <ReloadButton onClick={loadFiles} loading={loading} />
+              <ReloadButton onClick={() => loadFiles()} loading={loading} />
               {addButton}
             </>
           )}
@@ -529,7 +644,8 @@ export default function ResourcesPage() {
             <div className="mnt-m-filter-field" key={index}>{field}</div>
           ))}
         </MaintenanceFilterDrawer>
-        <div className="res-mobile-count">{countLabel}</div>
+        {linkedDocBanner}
+        <div className="res-mobile-count">{countLabel}{indexSummaryLabel}</div>
         <Spin spinning={loading}>
           <ResourcesMobileList
             items={items}
@@ -542,6 +658,7 @@ export default function ResourcesPage() {
             onDownload={handleDownload}
             onEdit={openEdit}
             onDelete={handleDelete}
+            onReindex={handleReindex}
             byBrand={byBrand}
           />
         </Spin>
@@ -564,6 +681,7 @@ export default function ResourcesPage() {
 
   return (
     <div className="resources-page">
+      {linkedDocBanner}
       <Card>
         <PageToolbar
           left={(
@@ -571,12 +689,13 @@ export default function ResourcesPage() {
               {addButton}
               {searchBox}
               {countLabel}
+              {indexSummaryLabel}
             </>
           )}
           right={(
             <>
               <FilterButton active={filterOpen} count={filterCount} onClick={() => setFilterOpen((open) => !open)} />
-              <ReloadButton onClick={loadFiles} loading={loading} />
+              <ReloadButton onClick={() => loadFiles()} loading={loading} />
             </>
           )}
         />

@@ -2781,6 +2781,79 @@ class ResourceFile(models.Model):
 
 
 # =====================================================
+# RESOURCE DOC INDEX – Nội dung tài liệu cho Trợ lý tra cứu (services/resource_index)
+# =====================================================
+class ResourceDocIndex(models.Model):
+    """Trạng thái đọc nội dung của một tài liệu Tài nguyên (một dòng / file).
+
+    Job `resource_index` (backup-cron) trích chữ theo trang — PDF có lớp chữ đọc thẳng, trang scan / ảnh
+    OCR bằng Tesseract — rồi cắt thành ResourceDocChunk. PDF dài đọc dần qua nhiều vòng (`next_page`).
+    Bảng riêng, không thêm cột vào resource_files; đọc qua `resource_index.tables_ready()`.
+    """
+
+    STATUS_PENDING = 'pending'
+    STATUS_INDEXING = 'indexing'
+    STATUS_READY = 'ready'
+    STATUS_EMPTY = 'empty'
+    STATUS_FAILED = 'failed'
+    STATUS_SKIPPED = 'skipped'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Chờ đọc'),
+        (STATUS_INDEXING, 'Đang đọc'),
+        (STATUS_READY, 'Đã đọc'),
+        (STATUS_EMPTY, 'Không có chữ'),
+        (STATUS_FAILED, 'Lỗi'),
+        (STATUS_SKIPPED, 'Không hỗ trợ'),
+    ]
+
+    resource_file = models.OneToOneField(
+        ResourceFile, on_delete=models.CASCADE, related_name='doc_index',
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    page_count = models.PositiveIntegerField(default=0)
+    next_page = models.PositiveIntegerField(default=1, help_text='PDF: trang đọc tiếp ở vòng sau')
+    ocr_pages = models.PositiveIntegerField(default=0)
+    chunk_count = models.PositiveIntegerField(default=0)
+    char_count = models.PositiveIntegerField(default=0)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True, default='')
+    indexed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'resource_doc_index'
+
+    def __str__(self):
+        return f'{self.resource_file_id}: {self.status}'
+
+
+class ResourceDocChunk(models.Model):
+    """Một đoạn chữ của tài liệu (≈ 1.000 ký tự, không vượt trang) — đơn vị Trợ lý tìm và trích dẫn."""
+
+    resource_file = models.ForeignKey(ResourceFile, on_delete=models.CASCADE, related_name='doc_chunks')
+    category = models.CharField(max_length=20, db_index=True)
+    seq = models.PositiveIntegerField(default=0)
+    page = models.PositiveIntegerField(null=True, blank=True, help_text='PDF / ảnh: số trang; Word / Excel: trống')
+    section = models.CharField(max_length=255, blank=True, default='', help_text='Tiêu đề mục / tên sheet')
+    text = models.TextField()
+    folded = models.TextField(blank=True, default='', help_text='fold_text(text) — tìm không dấu')
+    embedding = models.BinaryField(null=True, blank=True, help_text='Vector float32 (bước tìm theo nghĩa)')
+    embed_model = models.CharField(max_length=80, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'resource_doc_chunks'
+        ordering = ['resource_file_id', 'seq']
+        indexes = [
+            models.Index(fields=['resource_file', 'seq'], name='res_chunk_file_seq_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.resource_file_id}#{self.seq}'
+
+
+# =====================================================
 # SYSTEM DEVICE CONFIG – Thông tin đăng nhập thiết bị theo công trình / hệ thống
 # =====================================================
 class SystemDeviceConfig(models.Model):

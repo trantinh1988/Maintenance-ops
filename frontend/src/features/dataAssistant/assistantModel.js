@@ -108,6 +108,77 @@ export function safeAppPath(value) {
   return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') ? path : ''
 }
 
+// ---------- Trích dẫn tài liệu ----------
+// Gemini ghi nguồn dạng "(Tên tài liệu, tr. N)". Chỉ biến thành link khi tên khớp một tài liệu có trong bảng
+// nguồn backend trả về (id lấy từ backend, không từ chữ của Gemini).
+
+const RESOURCE_DOC_LINK = /^\/resources\/(operation|system-info)\?doc=(\d+)(?:&page=(\d+))?$/
+const CITATION_GROUP = /\(([^()]{2,400})\)/g
+const CITATION_PAGE = /^(.*?)[,\s]+(?:tr\.?|trang|p\.?|page)\s*(\d{1,5})\s*$/i
+
+export function foldName(value) {
+  return String(value || '')
+    .replace(/\.(pdf|docx?|xlsx?|jpe?g|png)$/i, '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^0-9a-z]+/g, ' ')
+    .trim()
+}
+
+/** Tài liệu trong các bảng nguồn của câu trả lời: [{ id, name, pagePath }] (không trùng id). */
+export function citationSources(tables) {
+  const byId = new Map()
+  for (const table of tables || []) {
+    const linkKey = table.link_key || 'link'
+    for (const row of table.rows || []) {
+      const match = String(row?.[linkKey] || '').match(RESOURCE_DOC_LINK)
+      if (!match || byId.has(Number(match[2]))) continue
+      byId.set(Number(match[2]), { id: Number(match[2]), name: String(row.document || ''), pagePath: `/resources/${match[1]}` })
+    }
+  }
+  return [...byId.values()].filter((doc) => foldName(doc.name))
+}
+
+function findSource(name, sources) {
+  const key = foldName(name)
+  if (key.length < 3) return null
+  return sources.find((doc) => foldName(doc.name) === key)
+    || sources.find((doc) => foldName(doc.name).includes(key) || key.includes(foldName(doc.name)))
+    || null
+}
+
+/** Chữ → đoạn: { text } hoặc { text, cite: { id, name, page } } cho từng nguồn trong ngoặc khớp tài liệu. */
+export function splitCitations(text, sources) {
+  const source = String(text || '')
+  if (!sources?.length || !source.includes('(')) return [{ text: source }]
+  const out = []
+  let last = 0
+  source.replace(CITATION_GROUP, (whole, inner, offset) => {
+    const segments = inner.split(';')
+    const parsed = segments.map((segment) => {
+      const match = segment.match(CITATION_PAGE)
+      const name = (match ? match[1] : segment).trim()
+      const doc = findSource(name, sources)
+      return doc ? { segment, doc, page: match ? Number(match[2]) : null } : { segment }
+    })
+    if (!parsed.some((item) => item.doc)) return whole
+    if (offset > last) out.push({ text: source.slice(last, offset) })
+    out.push({ text: '(' })
+    parsed.forEach((item, index) => {
+      if (index) out.push({ text: ';' })
+      if (item.doc) out.push({ text: item.segment, cite: { id: item.doc.id, name: item.doc.name, page: item.page } })
+      else out.push({ text: item.segment })
+    })
+    out.push({ text: ')' })
+    last = offset + whole.length
+    return whole
+  })
+  if (last < source.length) out.push({ text: source.slice(last) })
+  return out
+}
+
 const MONEY = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 })
 const NUMBER = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 })
 

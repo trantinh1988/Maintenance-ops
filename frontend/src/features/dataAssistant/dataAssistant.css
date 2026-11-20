@@ -456,3 +456,28 @@
     padding: 10px 12px 12px;
   }
 }
+
+/* Nguồn trong tài liệu "(Tên tài liệu, tr. N)" — bấm mở tài liệu đúng trang */
+.assistant-cite {
+  display: inline;
+  padding: 0 4px;
+  margin: 0;
+  font: inherit;
+  font-size: 0.92em;
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.assistant-cite .anticon {
+  margin-right: 3px;
+  font-size: 0.9em;
+}
+
+.assistant-cite:hover,
+.assistant-cite:focus-visible {
+  color: var(--app-primary-hover);
+  text-decoration: underline;
+}

@@ -3796,6 +3796,7 @@ class ResourceFileSerializer(serializers.ModelSerializer):
     brand_name = serializers.SerializerMethodField()
     name = serializers.CharField(required=False, allow_blank=True, max_length=255)
     site_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    doc_index = serializers.SerializerMethodField()
 
     class Meta:
         model = ResourceFile
@@ -3803,9 +3804,18 @@ class ResourceFileSerializer(serializers.ModelSerializer):
             'id', 'category', 'building', 'building_name', 'site_name', 'system_type', 'system_type_name',
             'brand', 'brand_name',
             'name', 'file', 'file_size', 'notes', 'uploaded_by', 'uploaded_by_name',
-            'created_at', 'updated_at',
+            'created_at', 'updated_at', 'doc_index',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'uploaded_by', 'file_size']
+
+    def get_doc_index(self, obj):
+        from .services.resource_index import serialize_index, tables_ready
+
+        ready = self.context.get('_doc_index_ready')
+        if ready is None:
+            ready = tables_ready()
+            self.context['_doc_index_ready'] = ready
+        return serialize_index(obj) if ready else None
 
     def get_building_name(self, obj):
         if obj.building_id:

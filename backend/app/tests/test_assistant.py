@@ -38,6 +38,7 @@ READ_ONLY_TOOLS = {
     'find_people', 'find_buildings', 'work_schedule', 'person_work', 'maintenance_status', 'maintenance_rounds',
     'query_incidents', 'query_repairs', 'repair_revenue', 'query_projects', 'query_construction_works',
     'query_equipment', 'query_warranty_projects', 'attendance_summary', 'leave_requests', 'leave_balances', 'overtime',
+    'search_documents',
 }
 
 
