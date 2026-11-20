@@ -206,6 +206,30 @@ class RoundWindowTests(SimpleTestCase):
         self.assertEqual(self.round_timing(window, date(2026, 3, 30)), ('early', -2))
         self.assertEqual(self.round_timing(window, date(2026, 6, 30)), ('on_time', 0))
 
+    def test_late_round_shifts_following_windows_once(self):
+        """Ví dụ BAT - kho PMD: HĐ 30/04/2024, chu kỳ 4 tháng — trễ không dồn sang các đợt sau."""
+        from app.services.maintenance_overview import ContractIndex
+
+        done = {1: [date(2024, 8, 22)], 2: [date(2025, 4, 15)], 3: [date(2025, 11, 24)],
+                4: [date(2026, 4, 9)], 5: [date(2026, 8, 18)]}
+        index = ContractIndex(
+            {(170, 1): [(date(2024, 4, 30), date(2027, 12, 31), 4)]}, rounds={(170, 1): done},
+        )
+
+        def timing(dot):
+            d = done[dot][0]
+            return self.round_timing(self.round_window(index, 170, 1, dot, d), d)
+
+        self.assertEqual(timing(1), ('on_time', 0))
+        self.assertEqual(timing(2), ('late', 107))  # khung 30/08 – 29/12/2024
+        self.assertEqual(timing(3), ('late', 102))  # khung tính lại từ 15/04/2025 → 14/08/2025
+        self.assertEqual(timing(4), ('late', 17))   # từ 24/11/2025 → 23/03/2026
+        self.assertEqual(timing(5), ('late', 10))   # từ 09/04/2026 → 08/08/2026
+        # Đợt trước đúng hạn → giữ khung chuẩn theo HĐ
+        self.assertEqual(
+            self.round_window(index, 170, 1, 2, date(2024, 12, 1)), (date(2024, 8, 30), date(2024, 12, 29))
+        )
+
     def test_no_contract_or_old_round(self):
         self.assertIsNone(self.round_window(self.index, 99, 1, 1, date(2026, 5, 1)))
         self.assertIsNone(self.round_window(self.index, 10, 1, -1, date(2026, 5, 1)))

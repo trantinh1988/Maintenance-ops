@@ -1280,9 +1280,19 @@ def dashboard_summary_fields(batches: list, today: Optional[date] = None) -> dic
 # Trang Lịch sử: đúng hạn / trễ / sớm theo khung đợt của hợp đồng
 # ---------------------------------------------------------------------------
 
-def contract_index() -> dict:
-    """(building_id, system_type_id) → [(start, end, cycle)] của mọi hợp đồng (kể cả đã hết)."""
-    from app.models import MaintenanceSchedule
+class ContractIndex(dict):
+    """
+    (building_id, system_type_id) → [(start, end, cycle)] của mọi hợp đồng (kể cả đã hết),
+    kèm `rounds`: (building_id, system_type_id) → {số đợt: [ngày làm, …]} để dời khung khi đợt trước trễ.
+    """
+
+    def __init__(self, *args, rounds=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.rounds = rounds or {}
+
+
+def contract_index() -> ContractIndex:
+    from app.models import MaintenanceSchedule, PersonnelTask
     from app.views import _resolve_contract_dates
 
     index = defaultdict(list)
@@ -1296,17 +1306,39 @@ def contract_index() -> dict:
             index[(s.building_id, s.system_type_id)].append((start, end, s.cycle_months))
     for rows in index.values():
         rows.sort(key=lambda r: r[0])
-    return index
+
+    rounds = defaultdict(lambda: defaultdict(list))
+    done_rows = (
+        PersonnelTask.objects.filter(work_type='maintenance', from_execution_plan=False, so_thu_tu_dot__gt=0)
+        .exclude(execution_date__isnull=True)
+        .exclude(status__in=('cancelled', 'canceled'))
+        .values_list('building_id', 'system_type_id', 'so_thu_tu_dot', 'execution_date')
+    )
+    for building_id, system_type_id, dot, exec_at in done_rows.iterator(chunk_size=1000):
+        key = (building_id, system_type_id)
+        d = _d(exec_at)
+        if key in index and d:
+            rounds[key][dot].append(d)
+    return ContractIndex(index, rounds=rounds)
+
+
+def _first_round_date(dates, start, end, on_date) -> Optional[date]:
+    """Ngày làm sớm nhất của một đợt trong kỳ HĐ [start, end] và không sau `on_date`."""
+    picked = [d for d in dates or () if d >= start and (end is None or d <= end) and d <= on_date]
+    return min(picked) if picked else None
 
 
 def round_window(index: dict, building_id, system_type_id, dot, on_date) -> Optional[tuple]:
     """
-    Khung chuẩn của đợt theo hợp đồng chứa `on_date`: [bắt đầu HĐ + (đợt-1)×chu kỳ, + đợt×chu kỳ − 1 ngày].
+    Khung của đợt theo hợp đồng chứa `on_date`. Chuẩn: [bắt đầu HĐ + (đợt-1)×chu kỳ, + đợt×chu kỳ − 1 ngày].
+    Đợt trước làm SAU hạn khung của nó → khung các đợt sau tính lại từ ngày làm đợt trước
+    (chốt 2026-11-20: phần trễ chỉ tính một lần ở đợt gây trễ, không dồn sang mọi đợt sau).
     Không dùng ngày đợt trên kế hoạch vì kế hoạch dời ngày đợt theo ngày làm thực tế (luôn khớp → không đo được trễ).
     """
     dot = _int(dot)
     on_date = _d(on_date)
-    contracts = index.get((building_id, system_type_id)) or []
+    key = (building_id, system_type_id)
+    contracts = index.get(key) or []
     if dot <= 0 or not on_date or not contracts:
         return None
     chosen = next((c for c in contracts if c[0] <= on_date and (c[1] is None or on_date <= c[1])), None)
@@ -1314,8 +1346,21 @@ def round_window(index: dict, building_id, system_type_id, dot, on_date) -> Opti
         started = [c for c in contracts if c[0] <= on_date]
         chosen = started[-1] if started else contracts[0]
     start, end, cycle = chosen
-    w_start = start + relativedelta(months=cycle * (dot - 1))
-    w_end = start + relativedelta(months=cycle * dot) - timedelta(days=1)
+
+    by_dot = (getattr(index, 'rounds', None) or {}).get(key) or {}
+    anchor, anchor_dot = start, 1
+
+    def window(k):
+        w_start = anchor + relativedelta(months=cycle * (k - anchor_dot))
+        w_end = anchor + relativedelta(months=cycle * (k - anchor_dot + 1)) - timedelta(days=1)
+        return w_start, w_end
+
+    for k in range(2, dot + 1):
+        prev = _first_round_date(by_dot.get(k - 1), start, end, on_date)
+        if prev and prev > window(k - 1)[1]:
+            anchor, anchor_dot = prev, k
+
+    w_start, w_end = window(dot)
     if end and w_end > end:
         w_end = end
     return w_start, w_end

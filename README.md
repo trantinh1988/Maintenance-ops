@@ -317,7 +317,7 @@ Mọi số tới hạn / quá hạn của menu (và của Dashboard) lấy **Ng�
 
 **Biên bản bảo trì** (`/maintenance/reports`): thẻ biên bản đã tải, tỉ lệ đợt xong có biên bản, đợt xong thiếu biên bản. Hai chế độ: Biên bản đã tải (danh sách, xem, sửa, xuất) và **Đợt xong thiếu biên bản** (`?missing=1`) với nút "Tải biên bản" điền sẵn công trình / hệ thống / đợt.
 
-**Lịch sử bảo trì** (`/maintenance/history`, kèm `/:id`): chưa chọn công trình thì hiện tổng hợp năm (đợt đã làm, tỉ lệ trong khung, làm trễ / sớm, theo công trình, theo người phụ trách). Chọn công trình → dòng thời gian từng hệ thống theo kỳ hợp đồng. Đúng hạn / Trễ / Sớm so ngày làm với khung đợt chuẩn của hợp đồng (bắt đầu HĐ + chu kỳ × số đợt).
+**Lịch sử bảo trì** (`/maintenance/history`, kèm `/:id`): chưa chọn công trình thì hiện tổng hợp năm (đợt đã làm, tỉ lệ trong khung, làm trễ / sớm, theo công trình, theo người phụ trách). Chọn công trình → dòng thời gian từng hệ thống theo kỳ hợp đồng. Đúng hạn / Trễ / Sớm so ngày làm với khung đợt chuẩn của hợp đồng (bắt đầu HĐ + chu kỳ × số đợt); đợt trước làm trễ thì khung các đợt sau tính lại từ ngày làm đợt trước, nên phần trễ chỉ tính một lần.
 
 ### Công Trình Bảo Hành — `/maintenance/warranty-projects`
 

@@ -229,7 +229,7 @@ const SiteDetail = ({
                 ))}
               </div>
               <p className="wqp-muted sbm-note">
-                So ngày làm với khung đợt chuẩn theo hợp đồng; "+5n" = trễ 5 ngày. Chạm một đợt để xem người làm và thao tác.
+                So ngày làm với khung đợt theo hợp đồng (đợt trước trễ thì tính lại từ ngày làm đợt trước); "+5n" = trễ 5 ngày. Chạm một đợt để xem người làm và thao tác.
               </p>
             </div>
           )}
@@ -345,7 +345,8 @@ const SiteDetail = ({
               ))}
             </div>
             <p className="wqp-muted msb-note">
-              Đúng hạn / Trễ / Sớm so ngày làm với khung đợt chuẩn theo hợp đồng (bắt đầu HĐ + chu kỳ × đợt);
+              Đúng hạn / Trễ / Sớm so ngày làm với khung đợt theo hợp đồng (bắt đầu HĐ + chu kỳ × đợt; đợt trước
+              trễ thì khung tính lại từ ngày làm đợt trước — trễ không dồn sang các đợt sau);
               "+5n" = trễ 5 ngày. Ô "·" = đợt chưa có lịch sử. Bấm ô để xem người làm và thao tác.
             </p>
           </div>
