@@ -10,6 +10,8 @@
   display: inline-block;
   max-width: 100vw;
   line-height: 0;
+  will-change: transform; /* trượt khi vuốt đổi ảnh */
+  touch-action: none;
 }
 
 .mo-photo-frame > img {

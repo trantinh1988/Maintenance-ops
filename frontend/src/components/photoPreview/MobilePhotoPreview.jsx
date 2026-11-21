@@ -18,8 +18,7 @@ const ROOT_CLASS = 'mo-photo-preview'
 const BTN = 40 // vùng bấm của nút ×
 const GAP = 4 // khoảng cách nút × với mép trên ảnh
 const EDGE = 8 // cách mép màn hình tối thiểu
-const SWIPE_MIN = 50 // px
-const SWIPE_RATIO = 1.5 // ngang phải hơn dọc
+const SWIPE_MIN = 40 // px — vuốt nhanh ngắn nhất để đổi ảnh
 
 function clickPreviewControl(selector) {
   const nodes = document.querySelectorAll(`.${ROOT_CLASS} ${selector}`)
@@ -69,41 +68,120 @@ function MobilePhotoFrame({ node, transform }) {
     }
   }, [measure])
 
-  // Vuốt đổi ảnh: nghe trên cả màn hình xem ảnh (không chỉ trên ảnh), pha capture vì
-  // ảnh của rc-image gọi stopPropagation ở touchstart. Chỉ một preview mở một lúc.
+  // Vuốt đổi ảnh kiểu thư viện ảnh: ảnh đi theo ngón tay, thả ra đủ xa (hoặc vuốt nhanh)
+  // thì ảnh cũ trượt ra, ảnh mới trượt vào từ phía bên kia; chưa đủ thì bật về giữa.
+  // Nghe trên cả màn hình xem ảnh ở pha capture của window: ảnh của rc-image gọi
+  // stopPropagation ở touchstart, và khi chưa phóng to ta chặn luôn touchstart trên ảnh
+  // để rc-image không kéo ảnh cùng lúc (kéo đôi + bật về = giật). Chỉ một preview mở một lúc.
   const scaleRef = useRef(scale)
   scaleRef.current = scale
   useEffect(() => {
+    let animating = false
+    const frameShown = () => {
+      const frame = frameRef.current
+      return frame && frame.isConnected && frame.getClientRects().length ? frame : null
+    }
+    const setShift = (frame, px, ms = 0) => {
+      frame.style.transition = ms ? `transform ${ms}ms cubic-bezier(0.22, 0.61, 0.36, 1)` : 'none'
+      frame.style.transform = px ? `translate3d(${px}px, 0, 0)` : ''
+    }
+    const hasNeighbor = (next) => Boolean(document.querySelector(
+      next
+        ? `.${ROOT_CLASS} .ant-image-preview-switch-right:not(.ant-image-preview-switch-right-disabled)`
+        : `.${ROOT_CLASS} .ant-image-preview-switch-left:not(.ant-image-preview-switch-left-disabled)`,
+    ))
+
     const onStart = (event) => {
       const touches = event.touches || []
-      touchRef.current = touches.length === 1
-        ? { x: touches[0].clientX, y: touches[0].clientY, multi: false }
-        : { multi: true }
+      const frame = frameShown()
+      if (!frame || animating) {
+        touchRef.current = null
+        return
+      }
+      if (touches.length !== 1 || Math.abs(scaleRef.current) > 1.01) {
+        // Hai ngón (phóng to) hoặc đang phóng to: để rc-image xử lý, trả ảnh về giữa
+        if (touchRef.current?.lock === 'h') setShift(frame, 0, 200)
+        touchRef.current = null
+        return
+      }
+      touchRef.current = {
+        x: touches[0].clientX,
+        y: touches[0].clientY,
+        t: Date.now(),
+        lock: null,
+        dx: 0,
+      }
+      if (event.target instanceof Element && event.target.closest('.mo-photo-frame') === frame
+        && !event.target.closest('button')) {
+        event.stopPropagation()
+      }
     }
+
     const onMove = (event) => {
-      if ((event.touches || []).length > 1 && touchRef.current) touchRef.current.multi = true
+      const start = touchRef.current
+      const frame = frameShown()
+      if (!start || !frame) return
+      const touches = event.touches || []
+      if (touches.length !== 1) return
+      const dx = touches[0].clientX - start.x
+      const dy = touches[0].clientY - start.y
+      if (!start.lock) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+        start.lock = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'
+      }
+      if (start.lock !== 'h') return
+      // Hết ảnh ở phía đó: kéo nặng tay (một phần ba) rồi bật về
+      const edge = !hasNeighbor(dx < 0)
+      start.dx = dx
+      setShift(frame, edge ? dx / 3 : dx)
     }
+
     const onEnd = (event) => {
       const start = touchRef.current
       touchRef.current = null
-      if (!start || start.multi || Math.abs(scaleRef.current) > 1.01) return
-      // Trình xem đã đóng (khung còn trong DOM nhưng bị ẩn) → không làm gì
-      const frame = frameRef.current
-      if (!frame || !frame.isConnected || !frame.getClientRects().length) return
-      if ((event.touches || []).length) return // còn ngón tay khác trên màn hình
-      const touch = (event.changedTouches || [])[0]
-      if (!touch) return
-      const dx = touch.clientX - start.x
-      const dy = touch.clientY - start.y
-      if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return
-      // Vuốt sang trái = ảnh sau, sang phải = ảnh trước
-      clickPreviewControl(
-        dx < 0
+      const frame = frameShown()
+      if (!start || !frame || start.lock !== 'h') return
+      if ((event.touches || []).length) {
+        setShift(frame, 0, 200)
+        return
+      }
+      const dx = start.dx
+      const width = window.innerWidth
+      const speed = Math.abs(dx) / Math.max(1, Date.now() - start.t)
+      const next = dx < 0
+      const go = (Math.abs(dx) > width * 0.2 || (Math.abs(dx) > SWIPE_MIN && speed > 0.45)) && hasNeighbor(next)
+      if (!go) {
+        setShift(frame, 0, 220)
+        return
+      }
+      animating = true
+      const out = next ? -width : width
+      setShift(frame, out, 180)
+      window.setTimeout(() => {
+        clickPreviewControl(next
           ? '.ant-image-preview-switch-right:not(.ant-image-preview-switch-right-disabled)'
-          : '.ant-image-preview-switch-left:not(.ant-image-preview-switch-left-disabled)',
-      )
+          : '.ant-image-preview-switch-left:not(.ant-image-preview-switch-left-disabled)')
+        // Ảnh mới đứng sẵn ở phía bên kia rồi trượt vào giữa
+        window.requestAnimationFrame(() => {
+          const shown = frameShown()
+          if (!shown) {
+            animating = false
+            return
+          }
+          setShift(shown, -out)
+          void shown.offsetWidth // ép trình duyệt áp vị trí trước khi chạy hiệu ứng
+          setShift(shown, 0, 220)
+          window.setTimeout(() => { animating = false }, 230)
+        })
+      }, 180)
     }
-    const onCancel = () => { touchRef.current = null }
+
+    const onCancel = () => {
+      const frame = frameShown()
+      if (frame && touchRef.current?.lock === 'h') setShift(frame, 0, 200)
+      touchRef.current = null
+    }
+
     const opts = { capture: true, passive: true }
     window.addEventListener('touchstart', onStart, opts)
     window.addEventListener('touchmove', onMove, opts)
