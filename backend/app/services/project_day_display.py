@@ -40,12 +40,16 @@ def project_day_label(project_status: str | None) -> str:
     return DAY_STATUS_LABELS[project_day_status(project_status)]
 
 
-def shift_window(shifts, day=None):
-    """Khung giờ của việc Dự án trong ngày theo ca trên lưới + giờ hành chính của bản **Cài đặt OT** hiệu lực
-    ngày đó (T2–T6 / T7 riêng, sáng = phần trước nghỉ trưa, chiều = phần sau — cùng `ot_convert.shift_windows`
-    của ca nghỉ bù). Trả (phút bắt đầu, phút kết thúc) hoặc None khi không đọc được khung giờ."""
+def _shift_code(shifts) -> str:
     values = {str(s or 'full').strip().lower() for s in shifts or []} or {'full'}
-    code = 'BS' if values == {'am'} else 'BC' if values == {'pm'} else 'B'
+    return 'BS' if values == {'am'} else 'BC' if values == {'pm'} else 'B'
+
+
+def day_hours(day=None) -> dict | None:
+    """Khung ca của một ngày theo bản **Cài đặt OT** hiệu lực ngày đó (phút trong ngày):
+    {'full': (vào, ra), 'am': (vào, đầu nghỉ trưa), 'pm': (hết nghỉ trưa, ra)}. T2–T6 / T7 khung riêng
+    (T7 08:00–16:00 khi Cài đặt OT đặt vậy); CN / T7 không có giờ HC dùng khung T2–T6.
+    Một nguồn cho Lịch công tác, Việc hôm nay và timeline «Đội kỹ thuật hôm nay». None = không đọc được."""
     try:
         from app.services import ot_calc, ot_policy
         from app.services.ot_convert import shift_windows
@@ -53,14 +57,67 @@ def shift_window(shifts, day=None):
         policy = ot_policy.policy_for(day)
         windows = ot_calc.business_windows(day, policy) if day else []
         if not windows:
-            # Chủ nhật / T7 không có giờ HC: dùng khung ngày thường
             windows = sorted((ot_calc.hm(a), ot_calc.hm(b)) for a, b in (policy.weekday_hours or []))
-        parts = shift_windows(windows, ot_calc.hm(policy.lunch_start), ot_calc.hm(policy.lunch_end), code)
+        lunch = ot_calc.hm(policy.lunch_start), ot_calc.hm(policy.lunch_end)
+        out = {}
+        for key, code in (('full', 'B'), ('am', 'BS'), ('pm', 'BC')):
+            parts = shift_windows(windows, lunch[0], lunch[1], code)
+            if parts:
+                out[key] = (parts[0][0], parts[-1][1])
     except Exception:
         return None
-    if not parts:
+    if 'full' not in out:
         return None
-    return parts[0][0], parts[-1][1]
+    out.setdefault('am', out['full'])
+    out.setdefault('pm', out['full'])
+    return out
+
+
+def shift_window(shifts, day=None):
+    """Khung giờ của việc trong ngày theo ca trên lưới + giờ hành chính của bản **Cài đặt OT** hiệu lực
+    ngày đó (chỉ S = phần trước nghỉ trưa, chỉ C = phần sau, còn lại = cả khung — cùng `ot_convert.shift_windows`
+    của ca nghỉ bù). Trả (phút bắt đầu, phút kết thúc) hoặc None khi không đọc được khung giờ."""
+    hours = day_hours(day)
+    if not hours:
+        return None
+    return hours[{'BS': 'am', 'BC': 'pm'}.get(_shift_code(shifts), 'full')]
+
+
+DEFAULT_DAY_WINDOW = (8 * 60, 17 * 60)
+
+
+def _minute_on(value, day):
+    """Phút trong ngày của mốc giờ phiếu nếu nằm đúng ngày `day` và có giờ (00:00 = chỉ có ngày → None)."""
+    if value is None or not hasattr(value, 'hour'):
+        return None
+    from django.utils import timezone
+
+    if timezone.is_aware(value):
+        value = timezone.localtime(value)
+    if value.date() != day or (value.hour == 0 and value.minute == 0):
+        return None
+    return value.hour * 60 + value.minute
+
+
+def day_range(day, start=None, end=None, shifts=None) -> tuple[int, int]:
+    """Khoảng giờ của MỘT việc trong ngày `day` (phút): ngày đầu lấy giờ bắt đầu của phiếu, ngày cuối lấy giờ
+    kết thúc của phiếu; phía còn lại (và mọi ngày ở giữa) theo khung ca trên lưới của Cài đặt OT ngày đó
+    (`shift_window`). Trước 2026-11-21 phía còn lại viết cứng 08:00–17:00 nên Thứ 7 vẫn hiện tới 17:00."""
+    ws, we = shift_window(shifts, day) or DEFAULT_DAY_WINDOW
+    s = _minute_on(start, day)
+    e = _minute_on(end, day)
+    lo = s if s is not None else ws
+    hi = e if e is not None and e > lo else we
+    if hi < lo:
+        hi = lo
+    return lo, hi
+
+
+def range_label(window) -> str | None:
+    if not window:
+        return None
+    lo, hi = window
+    return f'{_hhmm(lo)}–{_hhmm(hi)}' if hi > lo else f'từ {_hhmm(lo)}'
 
 
 def _hhmm(minutes: int) -> str:

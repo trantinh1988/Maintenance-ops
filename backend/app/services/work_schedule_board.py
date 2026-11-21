@@ -165,25 +165,6 @@ def _load_windows(rows: list[dict]) -> dict:
     return out
 
 
-def _time_label(window, iso: str) -> str | None:
-    """'08:00–11:00' / 'từ 14:00' / 'đến 11:00' cho ngày đầu / cuối; None = cả khung ngày."""
-    if not window:
-        return None
-    start, end = window
-    day = date.fromisoformat(iso)
-    s = start.strftime('%H:%M') if start and start.date() == day and start.time() != time.min else None
-    e = end.strftime('%H:%M') if (
-        end and end.date() == day and end.time() != time.min and (not start or end > start)
-    ) else None
-    if s and e:
-        return f'{s}–{e}'
-    if s:
-        return f'từ {s}'
-    if e:
-        return f'đến {e}'
-    return None
-
-
 def _person(user, uid: int) -> dict:
     return {
         'user_id': uid,
@@ -273,6 +254,7 @@ def build_board(
 
     shifts = _load_shifts(rows, date_from, date_to, to_canon)
     windows = _load_windows(rows)
+    job_windows: dict = {}
 
     # ── Ngày → việc → người ──
     jobs: dict[tuple, dict] = {}  # (iso, job_key) → job
@@ -301,12 +283,13 @@ def build_board(
                 'status_label': row.get('status_label'),
                 'status_bucket': row.get('status_bucket'),
                 'detail_path': f"/projects/{row['project_id']}?tab=staffing" if is_project else row.get('detail_path'),
-                'time_label': _time_label(windows.get(_row_key(row)), iso),
+                'time_label': None,
                 'task_titles': [],
                 'task_ids': [],
                 'people': {},
             }
             jobs[(iso, key)] = job
+            job_windows[(iso, key)] = windows.get(_row_key(row))
         if key[0] in ('project', 'maintenance') and row.get('source_id') and row['source_id'] > 0:
             if row['source_id'] not in job['task_ids']:
                 job['task_ids'].append(row['source_id'])
@@ -362,7 +345,9 @@ def build_board(
 
     # Dự án: trạng thái theo dự án (không theo Công việc đầu tiên), tiêu đề = mã, hệ thống —
     # cùng luật Dashboard / Bảng công việc (services/project_day_display.py)
-    from app.services.project_day_display import project_display, project_title, shift_label
+    from app.services.project_day_display import (
+        day_hours, day_range, project_display, project_title, range_label, shift_label,
+    )
 
     project_meta = project_display(
         {job['project_id'] for job in jobs.values() if job['source'] == 'project' and job.get('project_id')}
@@ -370,6 +355,14 @@ def build_board(
     for (j_iso, _k), job in jobs.items():
         meta = project_meta.get(job.get('project_id')) if job['source'] == 'project' else None
         if not meta:
+            if job['source'] != 'project':
+                # Giờ phiếu ở ngày đầu / cuối, phía còn lại (và ngày giữa) theo ca trên lưới + Cài đặt OT ngày đó —
+                # trước đây ngày giữa không có giờ, Dashboard tự lấp 08:00–17:00 (sai Thứ 7)
+                start, end = job_windows.get((j_iso, _k)) or (None, None)
+                job['time_label'] = range_label(day_range(
+                    date.fromisoformat(j_iso), start, end,
+                    [p['shift'] for p in job['people'].values() if p.get('shift')],
+                ))
             continue
         job['title'] = project_title(meta['code'], meta['name'], job.get('site_name') or meta['site_name'])
         job['project_code'] = meta['code']
@@ -575,6 +568,11 @@ def build_board(
         'ot_managed_from': ot_scope.start.isoformat() if ot_scope.start else None,
         'days': day_out,
         'people': people_out,
+        # Khung ca từng ngày theo Cài đặt OT (phút) — timeline «Đội kỹ thuật hôm nay» quy ca ra giờ bằng số này
+        'day_hours': {
+            iso: {k: list(v) for k, v in hours.items()}
+            for iso in days_iso if (hours := day_hours(date.fromisoformat(iso)))
+        },
         'summary': {
             'jobs': len({j['key'] for d in day_out for j in d['jobs']}),
             'job_days': sum(len(d['jobs']) for d in day_out),

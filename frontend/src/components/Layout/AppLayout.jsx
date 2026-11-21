@@ -75,6 +75,7 @@ import CommandPalette from './CommandPalette'
 import useNavBadges from '../../hooks/useNavBadges'
 import './appLayoutMobile.css'
 import { disablePush, listenPushOpen, resyncPush } from '../../utils/webPush'
+import { listenInAppNavigate } from '../../utils/inAppWindow'
 
 // Tải khi mở lần đầu; giữ mount sau đó để câu hỏi đang chạy vẫn nhận kết quả khi đóng drawer.
 const AssistantDrawer = lazy(() => import('../../features/dataAssistant/AssistantDrawer'))
@@ -226,6 +227,7 @@ const AppLayout = () => {
     if (user?.id) resyncPush()
   }, [user?.id])
   useEffect(() => listenPushOpen(navigate), [navigate])
+  useEffect(() => listenInAppNavigate(navigate), [navigate])
   const pageHeading = resolvePageHeading(location.pathname, location.search)
   const canUseAssistant = hasPermission(user, 'data_assistant', 'view')
   const [assistantOpen, setAssistantOpen] = useState(false)

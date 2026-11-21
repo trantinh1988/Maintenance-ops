@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Image, Spin, message } from 'antd'
 import api from '../../../../utils/api'
+import { useMobilePhotoPreview } from '../../../../components/photoPreview/MobilePhotoPreview'
 
 /** Ảnh Bắt đầu / Kết thúc OT (đã in giờ máy chủ). Tải qua API Duyệt OT, bấm để xem lớn. */
 export default function OtPhoto({ photoId, label, time }) {
   const [thumb, setThumb] = useState('')
   const [full, setFull] = useState('')
   const [open, setOpen] = useState(false)
+  const mobilePreview = useMobilePhotoPreview()
 
   useEffect(() => {
     setThumb('')
@@ -54,7 +56,7 @@ export default function OtPhoto({ photoId, label, time }) {
         <div className="otr-photo__none">Chưa có ảnh</div>
       )}
       <figcaption>{label}{time ? ` · ${time}` : ''}</figcaption>
-      {full ? <Image src={full} style={{ display: 'none' }} preview={{ visible: open, onVisibleChange: setOpen }} /> : null}
+      {full ? <Image src={full} style={{ display: 'none' }} preview={{ visible: open, onVisibleChange: setOpen, ...mobilePreview }} /> : null}
     </figure>
   )
 }

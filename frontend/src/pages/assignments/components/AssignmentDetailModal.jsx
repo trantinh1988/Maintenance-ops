@@ -7,6 +7,7 @@ import DailyLaborDetailPanel from './DailyLaborDetailPanel'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import StepProgress from '../../../components/workQueue/StepProgress'
 import { ExportMenu, FormDrawerFooter, FormSection, StatusTag } from '../../../components/ui'
+import { useMobilePhotoPreview } from '../../../components/photoPreview/MobilePhotoPreview'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
 
@@ -45,6 +46,7 @@ const AssignmentDetailModal = ({
   mediaBaseUrl,
   isMobile = false,
 }) => {
+  const mobilePreview = useMobilePhotoPreview()
   const getUrl = (img) => (img ? (img.startsWith('http') ? img : `${mediaBaseUrl}${img}`) : null)
   const record = viewingAssignment
 
@@ -281,7 +283,7 @@ const AssignmentDetailModal = ({
                                 src={getUrl(img)}
                                 alt={`Ảnh biên bản ${slotIdx + 1}`}
                                 style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
-                                preview={{ mask: 'Xem ảnh' }}
+                                preview={{ mask: 'Xem ảnh', ...mobilePreview }}
                               />
                               <Button
                                 type="text"
@@ -308,7 +310,7 @@ const AssignmentDetailModal = ({
                                 src={f.preview}
                                 alt={`Ảnh mới ${i + 1}`}
                                 style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
-                                preview={{ mask: 'Xem ảnh' }}
+                                preview={{ mask: 'Xem ảnh', ...mobilePreview }}
                               />
                               <Button
                                 type="text"

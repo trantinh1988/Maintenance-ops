@@ -1266,6 +1266,11 @@
 }
 
 .task-day__photos-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   font-weight: 600;
 }
 
@@ -2114,26 +2119,6 @@
 }
 
 /* ---------- Trình xem ảnh (mobile): nút × đỏ sát góc trên ảnh ---------- */
-.task-photo-preview__frame {
-  position: relative;
-  display: inline-block;
-  max-width: 100vw;
-  line-height: 0;
-}
-
-.task-photo-preview__frame > img {
-  max-width: 100vw;
-  max-height: 70vh;
-}
-
-.task-photo-preview__close.ant-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
-  pointer-events: auto;
-}
-
 /* Lịch tháng của việc dài (DayCalendar) — thay dải ngày + danh sách nhật ký khi > 14 ngày */
 .task-cal {
   margin-bottom: 12px;

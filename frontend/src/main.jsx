@@ -13,6 +13,7 @@ import './theme/colorTwins.css'
 import { setAppFavicon } from './utils/reportLogo'
 import { loadCompanyInfo } from './utils/companyInfo'
 import { registerServiceWorker } from './utils/webPush'
+import { installInAppWindow } from './utils/inAppWindow'
 
 // Lịch, tên tháng/thứ, "Hôm nay"… của DatePicker theo tiếng Việt
 dayjs.locale('vi')
@@ -23,6 +24,9 @@ setAppFavicon()
 loadCompanyInfo()
 // Service worker chỉ phục vụ thông báo đẩy (public/sw.js), không cache trang.
 registerServiceWorker()
+// Điện thoại / app trên Màn hình chính: In / PDF mở màn phủ trong app có nút Quay lại
+// (window.open của mọi báo cáo) — không bị kẹt ở cửa sổ mới không có nút về.
+installInAppWindow()
 
 // Sáng / Tối / Hệ thống theo lựa chọn của người dùng (menu tài khoản)
 function ThemedApp() {

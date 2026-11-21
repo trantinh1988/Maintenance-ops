@@ -24,8 +24,6 @@ from app.models import (
     UserBuildingAssignment,
 )
 
-BUSINESS_HOUR_START = 8
-BUSINESS_HOUR_END = 17
 MAX_ITEMS = 100
 SKIP_STATUSES = frozenset({'paused', 'cancelled', 'deleted', 'inactive'})
 
@@ -94,24 +92,15 @@ def _day_window(
     day: date,
     range_start: Optional[datetime],
     range_end: Optional[datetime],
+    users: Optional[Sequence[dict]] = None,
 ) -> Tuple[str, str]:
-    """Khung giờ hiển thị cho đúng 1 ngày (giống expand FE, đơn giản 8–17)."""
-    start_d = _to_local_date(range_start)
-    end_d = _to_local_date(range_end) or start_d
+    """Khung giờ hiển thị cho đúng 1 ngày: giờ phiếu ở ngày đầu / cuối, phía còn lại theo ca trên lưới và giờ
+    hành chính của Cài đặt OT ngày đó (`project_day_display.day_range` — cùng Lịch công tác / timeline đội)."""
+    from app.services.project_day_display import day_range
+
+    lo, hi = day_range(day, range_start, range_end, [u.get('shift') for u in users or []])
     day_str = day.isoformat()
-
-    if start_d == end_d == day and range_start is not None:
-        end_val = range_end or range_start
-        return _iso(range_start), _iso(end_val)
-
-    biz_start = f'{day_str}T{BUSINESS_HOUR_START:02d}:00:00'
-    biz_end = f'{day_str}T{BUSINESS_HOUR_END:02d}:00:00'
-
-    if start_d == day and range_start is not None:
-        return _iso(range_start), biz_end
-    if end_d == day and range_end is not None:
-        return biz_start, _iso(range_end)
-    return biz_start, biz_end
+    return f'{day_str}T{lo // 60:02d}:{lo % 60:02d}:00', f'{day_str}T{hi // 60:02d}:{hi % 60:02d}:00'
 
 
 def _building_key(building_id, building_name: str) -> str:
@@ -224,7 +213,7 @@ def _collect_personnel_items(day: date) -> List[dict]:
         system_name = (
             task.system_type.name if task.system_type_id and task.system_type else None
         )
-        start_iso, end_iso = _day_window(day, task.execution_date, task.end_date)
+        start_iso, end_iso = _day_window(day, task.execution_date, task.end_date, users)
         incident_desc = None
         if task.work_type == 'incident' and task.incident_id and task.incident:
             incident_desc = task.incident.error_description
@@ -376,7 +365,7 @@ def _collect_incident_ticket_items(day: date) -> List[dict]:
         system_name = (
             inc.system_type.name if inc.system_type_id and inc.system_type else None
         )
-        start_iso, end_iso = _day_window(day, inc.execution_start, inc.execution_end)
+        start_iso, end_iso = _day_window(day, inc.execution_start, inc.execution_end, users)
         items.append({
             'id': f'{day_str}|{_building_key(inc.building_id, building_name)}|incident|inc:{inc.id}',
             'execution_date': day_str,
@@ -503,7 +492,7 @@ def _collect_construction_items(day: date) -> List[dict]:
         if not users:
             continue
         building_name = (w.building_name or '').strip()
-        start_iso, end_iso = _day_window(day, w.start_date, w.end_date)
+        start_iso, end_iso = _day_window(day, w.start_date, w.end_date, users)
         items.append({
             'id': f'{day_str}|{_building_key(None, building_name)}|construction|cw:{w.id}',
             'execution_date': day_str,
@@ -642,7 +631,7 @@ def _collect_repair_items(day: date) -> List[dict]:
             )
         )
         range_end = r.actual_return_date or r.expected_return_date or r.receive_date
-        start_iso, end_iso = _day_window(day, r.receive_date, range_end)
+        start_iso, end_iso = _day_window(day, r.receive_date, range_end, users)
         building_id = r.equipment.building_id if r.equipment_id and r.equipment else None
         items.append({
             'id': f'{day_str}|{_building_key(building_id, building_name)}|repair|rp:{r.id}',

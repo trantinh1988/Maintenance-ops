@@ -9,6 +9,7 @@ import {
   Image,
   Input,
   Modal,
+  Segmented,
   Select,
   Tag,
   Upload,
@@ -18,7 +19,6 @@ import { Link } from 'react-router-dom'
 import {
   CameraOutlined,
   CheckCircleFilled,
-  CloseOutlined,
   DeleteOutlined,
   DownloadOutlined,
   ExportOutlined,
@@ -26,6 +26,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../hooks/useIsMobile'
+import { useMobilePhotoPreview } from '../../components/photoPreview/MobilePhotoPreview'
 import {
   deleteWorkPhoto,
   fetchDailyNotes,
@@ -215,6 +216,7 @@ export default function TaskDetailDrawer({
   onChanged,
 }) {
   const isMobile = useIsMobile()
+  const mobilePreview = useMobilePhotoPreview()
   const { openComplete, completeModal } = useCompleteWork()
   const completedRef = useRef(null)
   const autoCompleteRef = useRef(null)
@@ -237,8 +239,9 @@ export default function TaskDetailDrawer({
   const [otRecent, setOtRecent] = useState([])
   // Việc dài (lịch tháng): danh sách ghi chú các ngày khác hiện dần
   const [noteLimit, setNoteLimit] = useState(NOTE_PAGE)
-  // Ảnh theo giai đoạn: thu gọn mặc định (không tải ảnh thu nhỏ tới khi mở), mỗi nhóm hiện dần
-  const [phaseOpen, setPhaseOpen] = useState(false)
+  // Ảnh hiện trường: 'day' = ảnh ngày đang chọn · 'all' = mọi ngày theo giai đoạn
+  // (ảnh thu nhỏ của chế độ Tất cả chỉ tải khi chọn), mỗi nhóm hiện dần
+  const [photoView, setPhotoView] = useState('day')
   const [phaseMore, setPhaseMore] = useState({})
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
@@ -310,9 +313,14 @@ export default function TaskDetailDrawer({
   const phaseOrdered = useMemo(() => photoPhases.flatMap((group) => group.photos), [photoPhases])
 
   useEffect(() => {
-    setPhaseOpen(false)
+    setPhotoView('day')
     setPhaseMore({})
   }, [taskId])
+
+  // Chọn ngày khác (dải ngày / lịch / nhật ký) = xem ảnh ngày đó
+  useEffect(() => {
+    setPhotoView('day')
+  }, [selectedDay])
 
   const orderedPhotos = useMemo(
     () => Object.keys(photosByDay).sort().flatMap((day) => photosByDay[day]),
@@ -371,6 +379,9 @@ export default function TaskDetailDrawer({
   const noteDirty = hasDraft && drafts[selectedDay] !== (savedNotes[selectedDay] || '')
   const dirtyDays = Object.keys(drafts).filter((day) => drafts[day] !== (savedNotes[day] || ''))
   const dayPhotos = photosByDay[selectedDay] || []
+  // Còn ảnh ở ngày khác thì mới có công tắc Ngày / Tất cả (không thì hai chế độ trùng nhau)
+  const hasOtherDayPhotos = photos.length > dayPhotos.length
+  const showAllPhotos = hasOtherDayPhotos && photoView === 'all'
   const crew = executorsOn(task, selectedDay)
   const photoCounts = Object.fromEntries(Object.entries(photosByDay).map(([day, list]) => [day, list.length]))
   const longJob = needsDayCalendar(stripDays)
@@ -833,7 +844,20 @@ export default function TaskDetailDrawer({
 
               <div className="task-day__photos">
                 <div className="task-day__photos-head">
-                  <span>Ảnh hiện trường · {dayPhotos.length}</span>
+                  <span>Ảnh hiện trường</span>
+                  {hasOtherDayPhotos ? (
+                    <Segmented
+                      size="small"
+                      value={showAllPhotos ? 'all' : 'day'}
+                      onChange={setPhotoView}
+                      options={[
+                        { value: 'day', label: `Ngày ${dayjs(selectedDay).format('DD/MM')} · ${dayPhotos.length}` },
+                        { value: 'all', label: `Tất cả · ${photos.length}` },
+                      ]}
+                    />
+                  ) : (
+                    <span className="task-muted">{dayPhotos.length}</span>
+                  )}
                 </div>
                 {canUpload ? (
                   <div className="task-day__upload">
@@ -856,13 +880,51 @@ export default function TaskDetailDrawer({
                     </Upload>
                   </div>
                 ) : null}
-                {dayPhotos.length ? (
+                {showAllPhotos ? (
+                  <>
+                    {canUpload ? (
+                      <div className="task-muted">Ảnh thêm mới được ghi vào ngày {dayjs(selectedDay).format('DD/MM/YYYY')}.</div>
+                    ) : null}
+                    <div className="task-phase__chips">
+                      {photoPhases.map((group) => (
+                        <span key={group.value || 'other'} className="task-phase__chip">
+                          {group.label} <b>{group.photos.length}</b>
+                        </span>
+                      ))}
+                    </div>
+                    {photoPhases.map((group) => {
+                      const key = group.value || 'other'
+                      const shown = phaseMore[key] ? group.photos : group.photos.slice(0, PHASE_SHOWN)
+                      return (
+                        <div key={key} className="task-phase">
+                          <div className="task-phase__title">{group.label} · {group.photos.length}</div>
+                          <div className="task-photo-grid">
+                            {shown.map((photo) => (
+                              <PhotoTile
+                                key={photo.id}
+                                photo={photo}
+                                showDate
+                                onOpen={(item) => openFull(item, phaseOrdered)}
+                                onDelete={canDeletePhoto(photo) ? removePhoto : null}
+                              />
+                            ))}
+                          </div>
+                          {group.photos.length > shown.length ? (
+                            <Button size="small" type="link" onClick={() => setPhaseMore((more) => ({ ...more, [key]: true }))}>
+                              Xem thêm {group.photos.length - shown.length} ảnh
+                            </Button>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </>
+                ) : dayPhotos.length ? (
                   <div className="task-photo-grid">
                     {dayPhotos.map((photo) => (
                       <PhotoTile
                         key={photo.id}
                         photo={photo}
-                        onOpen={openFull}
+                        onOpen={(item) => openFull(item, dayPhotos)}
                         onDelete={canDeletePhoto(photo) ? removePhoto : null}
                       />
                     ))}
@@ -873,49 +935,6 @@ export default function TaskDetailDrawer({
               </div>
             </div>
           </section>
-
-          {photos.length ? (
-            <section className="task-drawer__section">
-              <div className="task-drawer__label task-context__label">
-                <span><CameraOutlined /> Ảnh theo giai đoạn · {photos.length}</span>
-                <Button size="small" type="link" onClick={() => setPhaseOpen((value) => !value)}>
-                  {phaseOpen ? 'Thu gọn' : 'Xem'}
-                </Button>
-              </div>
-              <div className="task-phase__chips">
-                {photoPhases.map((group) => (
-                  <span key={group.value || 'other'} className="task-phase__chip">
-                    {group.label} <b>{group.photos.length}</b>
-                  </span>
-                ))}
-              </div>
-              {phaseOpen ? photoPhases.map((group) => {
-                const key = group.value || 'other'
-                const shown = phaseMore[key] ? group.photos : group.photos.slice(0, PHASE_SHOWN)
-                return (
-                  <div key={key} className="task-phase">
-                    <div className="task-phase__title">{group.label} · {group.photos.length}</div>
-                    <div className="task-photo-grid">
-                      {shown.map((photo) => (
-                        <PhotoTile
-                          key={photo.id}
-                          photo={photo}
-                          showDate
-                          onOpen={(item) => openFull(item, phaseOrdered)}
-                          onDelete={canDeletePhoto(photo) ? removePhoto : null}
-                        />
-                      ))}
-                    </div>
-                    {group.photos.length > shown.length ? (
-                      <Button size="small" type="link" onClick={() => setPhaseMore((more) => ({ ...more, [key]: true }))}>
-                        Xem thêm {group.photos.length - shown.length} ảnh
-                      </Button>
-                    ) : null}
-                  </div>
-                )
-              }) : null}
-            </section>
-          ) : null}
 
           {history.length ? (
             <section className="task-drawer__section">
@@ -1002,28 +1021,8 @@ export default function TaskDetailDrawer({
           onVisibleChange: (visible) => {
             if (!visible) closeViewer()
           },
-          // Mobile: nút × đỏ đặt sát góc trên bên phải của ảnh (nút mặc định ở góc màn hình — xa, khó thấy)
-          ...(isMobile ? {
-            closeIcon: null,
-            imageRender: (node) => (
-              <div className="task-photo-preview__frame">
-                {node}
-                <Button
-                  type="primary"
-                  danger
-                  shape="circle"
-                  size="large"
-                  className="task-photo-preview__close"
-                  aria-label="Đóng ảnh"
-                  icon={<CloseOutlined />}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    closeViewer()
-                  }}
-                />
-              </div>
-            ),
-          } : {}),
+          // Mobile: × đỏ trên góc ảnh (đi theo khi phóng to) + vuốt đổi ảnh
+          ...mobilePreview,
           countRender: (current, total) => {
             const photo = viewerPhotos[current - 1]
             return (

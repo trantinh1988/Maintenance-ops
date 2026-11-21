@@ -18,6 +18,7 @@ import api from '../../../../utils/api'
 import { useAuthStore } from '../../../../store/authStore'
 import { hasPermission } from '../../../../utils/permissions'
 import { useIsMobile } from '../../../../hooks/useIsMobile'
+import { useMobilePhotoPreview } from '../../../../components/photoPreview/MobilePhotoPreview'
 import { StatusTag } from '../../../../components/ui'
 import StepProgress from '../../../../components/workQueue/StepProgress'
 import { PersonAvatar } from '../../../../components/people/PeopleCell'
@@ -64,6 +65,7 @@ const timeOf = (v) => (v && dayjs(v).isValid() ? dayjs(v).format('HH:mm') : null
 function RecentPhotos({ kind, id, onOpenAll }) {
   const [state, setState] = useState({ loading: true, items: [], total: 0 })
   const [viewer, setViewer] = useState(null) // { index, urls: [full | thumb] }
+  const mobilePreview = useMobilePhotoPreview()
   const fullUrlsRef = useRef({})
 
   useEffect(() => {
@@ -146,6 +148,7 @@ function RecentPhotos({ kind, id, onOpenAll }) {
           current: viewer?.index || 0,
           onChange: (index) => setViewer((cur) => (cur ? { ...cur, index } : cur)),
           onVisibleChange: (visible) => { if (!visible) setViewer(null) },
+          ...mobilePreview,
           countRender: (current, total) => {
             const p = state.items[current - 1]
             const stamp = [

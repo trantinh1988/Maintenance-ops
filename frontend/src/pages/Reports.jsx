@@ -389,7 +389,7 @@ const Reports = () => {
 
       {hasOt ? (
         <div className="wsb-legend">
-          <ClockCircleOutlined /> = giờ của phiếu · N / S / C = ca trên lưới phân công · PT = người phụ trách ·
+          <ClockCircleOutlined /> = giờ làm trong ngày (giờ phiếu ở ngày đầu / cuối, còn lại theo ca và giờ hành chính của Cài đặt OT) · N / S / C = ca trên lưới phân công · PT = người phụ trách ·
           OT chỉ để xem (Bảng OT, phiếu đang làm / chờ duyệt) — duyệt ở Duyệt OT, sửa giờ ở Bảng OT, cài đặt ở Cài đặt OT.
           Sửa người làm: mở chi tiết việc → Mở phiếu → lưới phân công.
         </div>

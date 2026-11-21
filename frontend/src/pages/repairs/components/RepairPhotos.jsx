@@ -3,6 +3,7 @@ import { Image, Popconfirm, Spin, Tooltip } from 'antd'
 import { CameraOutlined, CloseOutlined, PictureOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { useMobilePhotoPreview } from '../../../components/photoPreview/MobilePhotoPreview'
 import { fetchRepairPhotoBlob } from '../hooks/useRepairPhotos'
 
 /**
@@ -71,6 +72,7 @@ function AddTile({ icon, label, onClick }) {
 
 export default function RepairPhotos({ repairId, photos, groups, canUpload, compact = false }) {
   const isMobile = useIsMobile()
+  const mobilePreview = useMobilePhotoPreview()
   const inputs = useRef({})
   const cameras = useRef({})
   const [preview, setPreview] = useState(null) // { src }
@@ -162,7 +164,7 @@ export default function RepairPhotos({ repairId, photos, groups, canUpload, comp
         <Image
           style={HIDDEN}
           src={preview.src}
-          preview={{ visible: true, src: preview.src, onVisibleChange: (v) => { if (!v) closePreview() } }}
+          preview={{ visible: true, src: preview.src, onVisibleChange: (v) => { if (!v) closePreview() }, ...mobilePreview }}
         />
       )}
     </Spin>

@@ -6,7 +6,7 @@
 import { WORK_STATUS_TONE } from '../../constants/statusTones'
 import { sessionMemberState } from '../workSchedule/board/boardModel'
 
-/** Ranh giới ca sáng / chiều — cùng luật lưới phân công (services/shift_day_weight.py) */
+/** Ranh giới ca sáng / chiều khi chưa có `day_hours` của backend (dữ liệu cũ) */
 const NOON = 12 * 60
 const AFTERNOON = 13 * 60
 
@@ -20,13 +20,26 @@ const toMin = (hhmm) => {
 
 export const fmtMin = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
 
-/** Khung của ca theo giờ hành chính: N = cả khung, S = vào → 12:00, C = 13:00 → ra */
+/**
+ * Khung của ca (phút). `hours` = `board.day_hours[ngày]` của backend = Cài đặt OT ngày đó
+ * ({ full, am, pm }, T7 khung riêng — vd. 08:00–16:00); dữ liệu cũ { start, end } (giờ) thì S = vào → 12:00, C = 13:00 → ra.
+ */
 export function shiftWindow(shift, hours) {
+  if (hours?.full) {
+    if (shift === 'am' && hours.am) return hours.am
+    if (shift === 'pm' && hours.pm) return hours.pm
+    return hours.full
+  }
   const start = hours.start * 60
   const end = hours.end * 60
   if (shift === 'am') return [start, Math.min(NOON, end)]
   if (shift === 'pm') return [Math.max(AFTERNOON, start), end]
   return [start, end]
+}
+
+/** Giờ hết khung hành chính của ngày (phút) */
+export function dayEnd(hours) {
+  return hours?.full ? hours.full[1] : hours.end * 60
 }
 
 /**
@@ -40,7 +53,15 @@ export function jobRange(job, person, hours) {
   if (both) {
     const s = toMin(both[1])
     const e = toMin(both[2])
-    if (s != null && e != null && e > s) return [s, e]
+    if (s != null && e != null && e > s) {
+      // Giờ phiếu cả việc; người chỉ làm ca sáng / chiều → cắt theo ca của người đó
+      if (person?.shift === 'am' || person?.shift === 'pm') {
+        const a = Math.max(s, ws)
+        const b = Math.min(e, we)
+        if (b > a) return [a, b]
+      }
+      return [s, e]
+    }
   }
   const from = /^từ\s+(\d{1,2}:\d{2})/.exec(label)
   if (from) {
@@ -63,7 +84,7 @@ function otRange(ot, hours) {
   if (s != null && e != null && e > s) return [s, e]
   const h = Number(ot.hours) || 0
   if (h <= 0) return null
-  const start = hours.end * 60
+  const start = dayEnd(hours)
   return [start, Math.min(24 * 60, start + Math.round(h * 60))]
 }
 
@@ -109,7 +130,7 @@ function otBarsFor(job, p, hours, iso, nowMin) {
     } else {
       a = isoToMin(st.start, iso)
       b = isoToMin(st.end, iso)
-      if (a == null) a = hours.end * 60
+      if (a == null) a = dayEnd(hours)
       if (b == null || b <= a) b = Math.min(24 * 60, a + 60)
     }
     if (a == null) return

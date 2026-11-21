@@ -90,9 +90,31 @@ class WorkScheduleBoardTests(TestCase):
         self.assertIn('Phụ Trách D', job['leads'])
 
     def test_time_label_on_edge_days(self):
+        # Ngày đầu: giờ bắt đầu phiếu → hết ca; ngày cuối: đầu ca → giờ kết thúc phiếu (ca theo Cài đặt OT)
+        from app.services.project_day_display import day_hours
+
+        hhmm = lambda m: f'{m // 60:02d}:{m % 60:02d}'
         data = self.board()
-        self.assertEqual(self.day(data, D1)['jobs'][0]['time_label'], 'từ 08:00')
-        self.assertEqual(self.day(data, D2)['jobs'][0]['time_label'], 'đến 11:00')
+        self.assertEqual(self.day(data, D1)['jobs'][0]['time_label'], f"08:00–{hhmm(day_hours(D1)['full'][1])}")
+        self.assertEqual(self.day(data, D2)['jobs'][0]['time_label'], f"{hhmm(day_hours(D2)['full'][0])}–11:00")
+        self.assertIn(D1.isoformat(), data['day_hours'])
+
+    def test_saturday_hours_follow_ot_settings(self):
+        from app.services import ot_policy
+        from app.services.project_day_display import day_range
+
+        ot_policy.save_policy(self.lead, date(2026, 1, 1), {
+            'weekday_hours': [['08:00', '11:30'], ['13:00', '17:00']],
+            'saturday_hours': [['08:00', '11:30'], ['13:00', '16:00']],
+            'lunch_start': '11:30', 'lunch_end': '13:00',
+        })
+        ot_policy.clear_cache()
+        sat = date(2026, 11, 21)
+        self.assertEqual(day_range(sat, None, None, ['full']), (8 * 60, 16 * 60))
+        self.assertEqual(day_range(sat, None, None, ['am']), (8 * 60, 11 * 60 + 30))
+        self.assertEqual(day_range(sat, None, None, ['pm']), (13 * 60, 16 * 60))
+        self.assertEqual(day_range(sat - timedelta(days=1), None, None, ['full']), (8 * 60, 17 * 60))
+        ot_policy.clear_cache()
 
     def test_ot_from_timesheet_records(self):
         OvertimeRecord.objects.create(
