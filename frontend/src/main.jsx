@@ -14,6 +14,7 @@ import { setAppFavicon } from './utils/reportLogo'
 import { loadCompanyInfo } from './utils/companyInfo'
 import { registerServiceWorker } from './utils/webPush'
 import { installInAppWindow } from './utils/inAppWindow'
+import { installMobileScrollLock } from './utils/mobileScrollLock'
 
 // Lịch, tên tháng/thứ, "Hôm nay"… của DatePicker theo tiếng Việt
 dayjs.locale('vi')
@@ -27,6 +28,7 @@ registerServiceWorker()
 // Điện thoại / app trên Màn hình chính: In / PDF mở màn phủ trong app có nút Quay lại
 // (window.open của mọi báo cáo) — không bị kẹt ở cửa sổ mới không có nút về.
 installInAppWindow()
+installMobileScrollLock()
 
 // Sáng / Tối / Hệ thống theo lựa chọn của người dùng (menu tài khoản)
 function ThemedApp() {

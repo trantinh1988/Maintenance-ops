@@ -31,6 +31,12 @@ body {
   max-width: 100%;
 }
 
+/* Cuộn trong Drawer / Modal không lan ra trang nền (kèm utils/mobileScrollLock.js cho iOS) */
+.ant-drawer-body,
+.ant-modal-wrap {
+  overscroll-behavior: contain;
+}
+
 /* ==================== MÀU THƯƠNG HIỆU (đồng bộ với src/theme/index.js) ==================== */
 :root {
   --app-primary: #1677ff;
