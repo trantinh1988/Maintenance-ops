@@ -275,6 +275,7 @@ def build_board(
                     row.get('project_name') if is_project
                     else (f"Bảo trì — {row['site_name']}" if is_maint and row.get('site_name') else row.get('title'))
                 ) or row.get('title') or '',
+                'site_id': row.get('site_id'),
                 'site_name': row.get('site_name'),
                 'system_type_name': None if is_maint else row.get('system_type_name'),
                 'systems': [],
@@ -295,6 +296,13 @@ def build_board(
                 job['task_ids'].append(row['source_id'])
                 if key[0] == 'project':
                     job['task_titles'].append(row.get('title') or '')
+                else:
+                    # Nhãn từng phiếu bảo trì của việc gom (chip chọn phiếu trong Xem nhanh): hệ thống · Đợt N
+                    dot_match = DOT_RE.search(row.get('title') or '')
+                    job['task_titles'].append(' · '.join(x for x in (
+                        row.get('system_type_name'),
+                        f'Đợt {dot_match.group(1)}' if dot_match else None,
+                    ) if x))
         if key[0] == 'maintenance':
             system = row.get('system_type_name')
             if system and system not in job['systems']:

@@ -166,51 +166,69 @@ function RecentPhotos({ kind, id, onOpenAll }) {
   )
 }
 
-/** Khối «Hôm nay» của dòng lịch: giờ, người theo ca, dấu hiện trường */
-function TodayBlock({ record }) {
+const WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
+const OT_TONE = { running: 'is-running', pending: 'is-pending', review: 'is-pending', confirm: 'is-pending', planned: 'is-planned', approved: 'is-approved' }
+
+/**
+ * Khối ngày của dòng lịch (Hôm nay / Lịch công tác): giờ, người theo ca (PT, nhãn OT), dấu hiện trường.
+ * Ngày tương lai không hiện ảnh / «đã làm».
+ */
+function DayBlock({ record }) {
   const start = timeOf(record.incident_execution_datetime)
   const end = timeOf(record.incident_end_datetime)
   const people = (record.user_names || []).filter((u) => u && typeof u === 'object' && u.user_name)
   const field = record.field || {}
+  const day = record.execution_date ? dayjs(record.execution_date) : dayjs()
+  const isToday = day.isSame(dayjs(), 'day')
+  const isFuture = day.isAfter(dayjs(), 'day')
+  const title = isToday ? 'Hôm nay' : `${WEEKDAY[day.day()]} ${day.format('DD/MM/YYYY')}`
   return (
     <section className="wpk-section">
-      <div className="wpk-section-title">Hôm nay</div>
+      <div className="wpk-section-title">{title}</div>
       <div className="wpk-today-line">
         {start
           ? <span className="wpk-strong">{end && end !== start ? `${start}–${end}` : start}</span>
           : record.time_label ? <span className="wpk-strong">{record.time_label}</span> : null}
-        {field.photos > 0 ? (
+        {!isFuture && (field.photos > 0 ? (
           <span title={field.first_photo_at ? `Ảnh đầu lúc ${field.first_photo_at}` : undefined}>
             <CameraOutlined /> {field.photos} ảnh
           </span>
-        ) : <span className="wpk-muted"><CameraOutlined /> Chưa có ảnh</span>}
-        {field.day_done
-          ? <span className="wpk-ok"><CheckOutlined /> Đã làm hôm nay</span>
-          : <span className="wpk-muted">Chưa đánh dấu đã làm</span>}
+        ) : <span className="wpk-muted"><CameraOutlined /> Chưa có ảnh</span>)}
+        {!isFuture && (field.day_done
+          ? <span className="wpk-ok"><CheckOutlined /> Đã làm {isToday ? 'hôm nay' : 'ngày này'}</span>
+          : <span className="wpk-muted">Chưa đánh dấu đã làm</span>)}
+        {isFuture && <span className="wpk-muted">Lịch sắp tới</span>}
       </div>
-      {people.length > 0 && (
+      {people.length > 0 ? (
         <div className="wpk-people">
           {people.map((u) => (
-            <span key={u.user_id || u.user_name} className="wpk-person">
+            <span
+              key={u.user_id || u.user_name}
+              className={`wpk-person${u.lead_only ? ' is-lead-only' : ''}`}
+              title={u.lead_only ? 'Phụ trách — không có tên trên lưới ngày này' : undefined}
+            >
               <PersonAvatar userId={u.user_id} name={u.user_name} size={22} />
               <span>{u.user_name}</span>
               {SHIFT_BADGE[u.shift] && <b className="wpk-shift">{SHIFT_BADGE[u.shift]}</b>}
+              {u.lead && <b className="wpk-shift is-lead">PT</b>}
+              {u.ot_label && <b className={`wpk-ot ${OT_TONE[u.ot_state] || ''}`}>{u.ot_label}</b>}
             </span>
           ))}
         </div>
-      )}
+      ) : <div className="wpk-warn">Chưa có người trên lưới ngày này</div>}
     </section>
   )
 }
 
 /**
  * Xem nhanh một việc từ trang Hôm nay (thay 3 modal cũ: phân công / sự cố / sửa chữa).
- *   target = { record }  — dòng «Việc hôm nay» (có thể gom nhiều phiếu cùng công trình + loại)
+ *   target = { record }  — dòng «Việc hôm nay» / việc trên Lịch công tác (`jobPeekRecord`; có thể gom nhiều phiếu)
  *          | { kind, id } — một phiếu (Hàng đợi sự cố & sửa chữa)
+ * fromSchedule = mở từ Lịch công tác (bỏ lối tắt «Lịch công tác hôm nay»).
  * Nút chính theo bước: Phân công (mở trang nguồn `&assign=1`) · Bắt đầu / Đã trả khách (gọi API ngay)
  * · Xác nhận hoàn thành (hộp «Hoàn thành lúc» ngay trên Dashboard). Nút phụ: Mở phiếu · Bảng công việc · Công trình.
  */
-export default function WorkPeekDrawer({ open, target, onClose, onChanged }) {
+export default function WorkPeekDrawer({ open, target, onClose, onChanged, fromSchedule = false }) {
   const navigate = useNavigate()
   const isMobile = useIsMobile()
   const user = useAuthStore((s) => s.user)
@@ -313,7 +331,7 @@ export default function WorkPeekDrawer({ open, target, onClose, onChanged }) {
   const moreItems = [
     tasksPath && isMobile ? { key: 'tasks', label: 'Bảng công việc', onClick: () => go(tasksPath) } : null,
     buildingPath ? { key: 'building', icon: <HomeOutlined />, label: 'Mọi việc của công trình', onClick: () => go(buildingPath) } : null,
-    record && hasPermission(user, 'hr_schedule', 'view')
+    record && !fromSchedule && hasPermission(user, 'hr_schedule', 'view')
       ? { key: 'schedule', icon: <CalendarOutlined />, label: 'Lịch công tác hôm nay', onClick: () => go(`/reports/employee?date=${day}`) }
       : null,
   ].filter(Boolean)
@@ -399,7 +417,7 @@ export default function WorkPeekDrawer({ open, target, onClose, onChanged }) {
               <StepProgress steps={peek.steps} current={peek.step} caption={peek.stepCaption} />
             )}
 
-            {record && <TodayBlock record={record} />}
+            {record && <DayBlock record={record} />}
 
             <section className="wpk-section">
               <div className="wpk-section-title">Phụ trách · nhân sự</div>

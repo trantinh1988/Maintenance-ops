@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Checkbox, DatePicker, Input, Segmented, Select, Tabs, message } from 'antd'
 import {
@@ -17,8 +17,7 @@ import { filterTechDepartmentUsers } from '../utils/rolePermissions'
 import useIsMobile from '../hooks/useIsMobile'
 import { ExportMenu, FilterButton, PageToolbar, ReloadButton, StatCards, TabLabel } from '../components/ui'
 import StaffAssignmentStatsPage from './workSchedule/staffAssignmentStats/StaffAssignmentStatsPage'
-import ScheduleTaskDetailDrawer from './workSchedule/components/ScheduleTaskDetailDrawer'
-import { fetchScheduleTaskDetail } from './workSchedule/utils/fetchScheduleTaskDetail'
+import WorkPeekDrawer from './dashboard/components/workPeek/WorkPeekDrawer'
 import { DATE_PRESETS, matchDatePreset, presetRange } from './workSchedule/datePresets'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import useWorkScheduleBoard from './workSchedule/board/useWorkScheduleBoard'
@@ -26,7 +25,7 @@ import {
   boardStats,
   filterBoard,
   fmtHours,
-  jobRecordId,
+  jobPeekRecord,
   MAX_RANGE_DAYS,
   SOURCE_OPTIONS,
   SOURCE_WORK_TYPE,
@@ -95,7 +94,8 @@ const Reports = () => {
   const [otOnly, setOtOnly] = useState(false)
   const [filterVisible, setFilterVisible] = useState(false)
   const [peopleOptions, setPeopleOptions] = useState([])
-  const [detail, setDetail] = useState({ open: false, loading: false, record: null })
+  // Xem nhanh việc — cùng Drawer với trang Hôm nay: { record } (việc trên lịch) | { kind, id } (deep link)
+  const [peek, setPeek] = useState(null)
   const [statsUserOptions, setStatsUserOptions] = useState([])
 
   // Tab Thống kê KPI lọc người theo phòng ban (Kỹ thuật / Đội ngoài) → cần department
@@ -134,37 +134,35 @@ const Reports = () => {
     })))
   }, [data, userId])
 
-  const openDetail = useCallback(async (workType, id, date, extra = {}) => {
-    setDetail({ open: true, loading: true, record: null })
-    try {
-      const record = await fetchScheduleTaskDetail(workType, id, { date, ...extra })
-      setDetail({ open: true, loading: false, record })
-    } catch {
-      message.error('Không tải được chi tiết lịch công tác')
-      setDetail({ open: true, loading: false, record: null })
-    }
-  }, [])
-
-  // Deep link ?task_id=&work_type=&date= (Dashboard, Tổng quan Nhân sự): mở chi tiết rồi bỏ khỏi URL
+  // Deep link ?task_id=&work_type=&date= (Dashboard, Tổng quan Nhân sự): mở Xem nhanh rồi bỏ khỏi URL.
+  // Dự án: task_id = Công việc → tra dự án của nó.
   useEffect(() => {
     const taskId = Number(sp.get('task_id'))
     if (!Number.isFinite(taskId) || taskId <= 0) return
-    openDetail(sp.get('work_type') || 'incident', taskId, sp.get('date') || undefined)
+    const kind = SOURCE_WORK_TYPE[sp.get('work_type')] || 'incident'
+    if (kind === 'project') {
+      api.get(`/project-tasks/${taskId}/`)
+        .then(({ data: t }) => {
+          const pid = typeof t?.project === 'object' ? t.project?.id : t?.project
+          if (pid) setPeek({ kind: 'project', id: pid })
+          else message.warning('Không xác định được dự án của công việc')
+        })
+        .catch(() => message.error('Không tải được công việc dự án'))
+    } else {
+      setPeek({ kind, id: taskId })
+    }
     const next = new URLSearchParams(sp)
     next.delete('task_id')
     navigate({ pathname: location.pathname, search: next.toString() ? `?${next}` : '' }, { replace: true })
-  }, [sp, openDetail, navigate, location.pathname])
+  }, [sp, navigate, location.pathname])
 
   const onOpenJob = (job, day) => {
-    const id = jobRecordId(job)
-    if (!id) {
+    const record = jobPeekRecord(job, day)
+    if (!record.task_refs.length) {
       message.warning('Không xác định được phiếu nguồn')
       return
     }
-    // Bảo trì gom nhiều hệ thống cùng công trình → chi tiết hiện đủ hệ thống / đợt như trên lịch
-    openDetail(SOURCE_WORK_TYPE[job.source], id, day.date, job.source === 'maintenance'
-      ? { system_type_names: job.systems, so_thu_tu_dot_list: job.dots }
-      : {})
+    setPeek({ record })
   }
 
   const onOpenCell = (person, day) => {
@@ -420,11 +418,12 @@ const Reports = () => {
         <StaffAssignmentStatsPage userOptions={statsUserOptions} isMobile={isMobile} />
       ) : scheduleView}
 
-      <ScheduleTaskDetailDrawer
-        open={detail.open}
-        record={detail.record}
-        loading={detail.loading}
-        onClose={() => setDetail({ open: false, loading: false, record: null })}
+      <WorkPeekDrawer
+        open={Boolean(peek)}
+        target={peek}
+        fromSchedule
+        onClose={() => setPeek(null)}
+        onChanged={reload}
       />
     </div>
   )

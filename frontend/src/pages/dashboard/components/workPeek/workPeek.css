@@ -189,3 +189,17 @@
   .wpk-footer-links { margin-left: 0; }
   .wpk-footer-links > .ant-btn:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* Khối ngày: PT + nhãn OT (dùng chung Lịch công tác) */
+.wpk-shift.is-lead { color: var(--app-primary); border-color: var(--app-primary); }
+.wpk-person.is-lead-only > span { color: var(--app-text-55); font-style: italic; }
+.wpk-ot {
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 16px;
+  color: var(--app-ot, var(--app-tone-warning));
+  border: 1px solid currentColor;
+}
+.wpk-ot.is-planned, .wpk-ot.is-pending { border-style: dashed; }

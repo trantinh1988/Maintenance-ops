@@ -48,6 +48,60 @@ export const jobRecordIds = (job) => (isGroupedJob(job) ? (job.task_ids || []) :
 /** Id phiếu dùng mở Drawer chi tiết (việc gom: phiếu đầu tiên trong ngày). */
 export const jobRecordId = (job) => jobRecordIds(job)[0]
 
+/** Nguồn trên lịch → `source` của task_refs (utils/workLinks.refTarget) */
+const REF_SOURCE = {
+  maintenance: 'personnel_task',
+  incident: 'incident',
+  repair: 'repair',
+  construction: 'construction_work',
+}
+
+/**
+ * Việc trên lịch (một ngày) → dòng cho Drawer «Xem nhanh» (WorkPeekDrawer, chung trang Hôm nay):
+ * task_refs = các phiếu của việc (bảo trì gom hệ thống / dự án gom Công việc → chip chọn phiếu),
+ * user_names = người trong ngày (ca, PT, nhãn OT), field = dấu hiện trường ngày đó.
+ */
+export function jobPeekRecord(job, day) {
+  const titles = job.task_titles || []
+  let refs
+  if (job.source === 'project') {
+    // Một dự án = một phiếu (các Công việc trong ngày hiện ở dòng «Công việc hôm nay»)
+    refs = job.project_id
+      ? [{ source: 'project_task', project_id: job.project_id, task_id: job.task_ids?.[0] ?? null }]
+      : []
+  } else if (REF_SOURCE[job.source]) {
+    refs = jobRecordIds(job).map((id, i) => ({
+      source: REF_SOURCE[job.source],
+      task_id: id,
+      incident_id: job.source === 'incident' ? id : undefined,
+      source_id: id,
+      label: job.source === 'maintenance' ? (titles[i] || null) : null,
+    }))
+  } else {
+    refs = []
+  }
+  return {
+    task_refs: refs,
+    task_names: job.source === 'project' ? titles.filter(Boolean) : [],
+    execution_date: day.date,
+    building_id: job.site_id || null,
+    time_label: job.time_label || job.shift_label || null,
+    field: job.field || null,
+    user_names: (job.people || []).map((p) => {
+      const st = otState(p)
+      return {
+        user_id: p.user_id,
+        user_name: p.full_name,
+        shift: p.shift,
+        lead: Boolean(p.lead),
+        lead_only: Boolean(p.lead && !p.worker && !p.shift),
+        ot_label: st ? (st === 'approved' ? `OT ${fmtHours(p.ot.hours)}h` : OT_STATE_TEXT[st]) : null,
+        ot_state: st,
+      }
+    }),
+  }
+}
+
 /** Phiếu đã được đồng ý (Duyệt trước / Đã duyệt) — khác phiếu còn chờ duyệt (pending / post) */
 const TICKET_APPROVED = new Set(['pre_approved', 'approved'])
 /** Người đã được ghi nhận giờ (thành dòng Bảng OT → person.ot) */

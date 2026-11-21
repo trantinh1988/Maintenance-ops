@@ -255,7 +255,7 @@ function fromProject(d, ctx = {}) {
     leader: d.project_manager_name ? { id: d.project_manager || null, name: d.project_manager_name } : null,
     staff: [],
     facts: [
-      fact('today', 'Công việc hôm nay', ctx.taskNames?.length ? ctx.taskNames.join(', ') : null),
+      fact('today', 'Công việc trong ngày', ctx.taskNames?.length ? ctx.taskNames.join(', ') : null),
       fact('progress', 'Tiến độ', `${actual}% thực tế · ${planned}% kế hoạch${behind ? ' — chậm' : ''}`),
       fact('range', 'Thời gian', [fmtDate(d.start_date), fmtDate(d.planned_end_date)].filter(Boolean).join(' → ') || null),
     ].filter(Boolean),
