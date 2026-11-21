@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CloseOutlined } from '@ant-design/icons'
 import useIsMobile from '../../hooks/useIsMobile'
 import './mobilePhotoPreview.css'
@@ -69,42 +69,58 @@ function MobilePhotoFrame({ node, transform }) {
     }
   }, [measure])
 
-  const onTouchStart = (event) => {
-    const touches = event.touches || []
-    touchRef.current = touches.length === 1
-      ? { x: touches[0].clientX, y: touches[0].clientY, multi: false }
-      : { multi: true }
-  }
-
-  const onTouchMove = (event) => {
-    if ((event.touches || []).length > 1 && touchRef.current) touchRef.current.multi = true
-  }
-
-  const onTouchEnd = (event) => {
-    const start = touchRef.current
-    touchRef.current = null
-    if (!start || start.multi || Math.abs(scale) > 1.01) return
-    const touch = (event.changedTouches || [])[0]
-    if (!touch) return
-    const dx = touch.clientX - start.x
-    const dy = touch.clientY - start.y
-    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return
-    // Vuốt sang trái = ảnh sau, sang phải = ảnh trước
-    clickPreviewControl(
-      dx < 0
-        ? '.ant-image-preview-switch-right:not(.ant-image-preview-switch-right-disabled)'
-        : '.ant-image-preview-switch-left:not(.ant-image-preview-switch-left-disabled)',
-    )
-  }
+  // Vuốt đổi ảnh: nghe trên cả màn hình xem ảnh (không chỉ trên ảnh), pha capture vì
+  // ảnh của rc-image gọi stopPropagation ở touchstart. Chỉ một preview mở một lúc.
+  const scaleRef = useRef(scale)
+  scaleRef.current = scale
+  useEffect(() => {
+    const onStart = (event) => {
+      const touches = event.touches || []
+      touchRef.current = touches.length === 1
+        ? { x: touches[0].clientX, y: touches[0].clientY, multi: false }
+        : { multi: true }
+    }
+    const onMove = (event) => {
+      if ((event.touches || []).length > 1 && touchRef.current) touchRef.current.multi = true
+    }
+    const onEnd = (event) => {
+      const start = touchRef.current
+      touchRef.current = null
+      if (!start || start.multi || Math.abs(scaleRef.current) > 1.01) return
+      // Trình xem đã đóng (khung còn trong DOM nhưng bị ẩn) → không làm gì
+      const frame = frameRef.current
+      if (!frame || !frame.isConnected || !frame.getClientRects().length) return
+      if ((event.touches || []).length) return // còn ngón tay khác trên màn hình
+      const touch = (event.changedTouches || [])[0]
+      if (!touch) return
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return
+      // Vuốt sang trái = ảnh sau, sang phải = ảnh trước
+      clickPreviewControl(
+        dx < 0
+          ? '.ant-image-preview-switch-right:not(.ant-image-preview-switch-right-disabled)'
+          : '.ant-image-preview-switch-left:not(.ant-image-preview-switch-left-disabled)',
+      )
+    }
+    const onCancel = () => { touchRef.current = null }
+    const opts = { capture: true, passive: true }
+    window.addEventListener('touchstart', onStart, opts)
+    window.addEventListener('touchmove', onMove, opts)
+    window.addEventListener('touchend', onEnd, opts)
+    window.addEventListener('touchcancel', onCancel, opts)
+    return () => {
+      window.removeEventListener('touchstart', onStart, opts)
+      window.removeEventListener('touchmove', onMove, opts)
+      window.removeEventListener('touchend', onEnd, opts)
+      window.removeEventListener('touchcancel', onCancel, opts)
+    }
+  }, [])
 
   return (
     <div
       ref={frameRef}
       className="mo-photo-frame"
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-      onTouchEnd={onTouchEnd}
-      onTouchCancel={() => { touchRef.current = null }}
     >
       {node}
       <button
