@@ -18,6 +18,7 @@ from .services.assistant.engine import MAX_QUESTION_CHARS
 logger = logging.getLogger(__name__)
 
 SUGGESTIONS = {
+    'search_documents': ['Cách reset báo động tủ báo cháy Hochiki?'],
     'work_schedule': ['Hôm nay có bao nhiêu công việc cần thực hiện?', 'Tuần này mỗi ngày có bao nhiêu việc?'],
     'maintenance_rounds': ['Thống kê số công trình cần bảo trì trong tháng này'],
     'maintenance_status': ['Công trình nào đang quá hạn bảo trì?'],

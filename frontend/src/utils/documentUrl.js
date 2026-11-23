@@ -228,8 +228,9 @@ const writePdfDataPreviewPage = (win, dataUrl, fileName) => {
 
 /**
  * Open a project document in a new tab.
+ * options.page: PDF mở ở trang này (trình xem PDF của Chrome / Edge / Firefox nhận `#page=N`; iOS bỏ qua).
  */
-export const openProjectDocument = async (doc, api, message) => {
+export const openProjectDocument = async (doc, api, message, options = {}) => {
   if (isExternalDocumentLink(doc)) {
     window.open(String(doc.url).trim(), '_blank', 'noopener,noreferrer')
     return
@@ -285,7 +286,9 @@ export const openProjectDocument = async (doc, api, message) => {
         // Desktop: dùng blob URL (blob://) trong iframe thay vì data: URL.
         // Các trình duyệt hiện đại (Chrome, Firefox, Edge) chặn điều hướng đến
         // data: URL từ window.open vì lý do bảo mật, khiến PDF không mở được.
-        writePreviewPage(preOpenedWindow, objectUrl, fileName)
+        const page = Number(options?.page)
+        const viewUrl = Number.isInteger(page) && page > 0 ? `${objectUrl}#page=${page}` : objectUrl
+        writePreviewPage(preOpenedWindow, viewUrl, fileName)
         setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
         return
       }

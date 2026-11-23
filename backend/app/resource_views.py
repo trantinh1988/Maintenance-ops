@@ -93,12 +93,15 @@ class ResourceFileViewSet(viewsets.ModelViewSet):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ['category', 'building', 'system_type', 'brand']
     ordering_fields = ['created_at', 'name', 'file_size']
-    module_action_map = {'download': 'view'}
+    module_action_map = {'download': 'view', 'reindex': 'edit'}
 
     def get_queryset(self):
         from .permissions import RESOURCE_CATEGORY_MODULES, user_has_module_action
+        from .services.resource_index import tables_ready
 
         qs = super().get_queryset()
+        if tables_ready():
+            qs = qs.select_related('doc_index')
         allowed = [
             category
             for category, module in RESOURCE_CATEGORY_MODULES.items()
@@ -135,6 +138,64 @@ class ResourceFileViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def sites(self, request):
         return Response(build_resource_sites())
+
+    @action(detail=True, methods=['post'])
+    def reindex(self, request, pk=None):
+        """Đọc lại nội dung tài liệu ở vòng job kế tiếp (sau khi cài OCR, file lỗi…)."""
+        from .services import resource_index
+
+        doc = self.get_object()
+        if not resource_index.is_indexed_category(doc.category):
+            return Response(
+                {'detail': 'Trang này không đọc nội dung tài liệu.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        if resource_index.request_reindex(doc) is None:
+            return Response(
+                {'detail': 'Chức năng đọc nội dung chưa sẵn sàng (chưa migrate).'},
+                status=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        doc.refresh_from_db()
+        return Response(resource_index.serialize_index(doc))
+
+    @action(detail=False, methods=['get'], url_path='index-summary')
+    def index_summary(self, request):
+        """Số tài liệu theo trạng thái đọc nội dung của một trang (`?category=`)."""
+        from django.db.models import Count
+
+        from .permissions import RESOURCE_CATEGORY_MODULES, user_has_module_action
+        from .services import resource_index
+
+        category = request.query_params.get('category') or ''
+        module = RESOURCE_CATEGORY_MODULES.get(category)
+        if not module or not user_has_module_action(request.user, module, 'view'):
+            return Response({'detail': 'Bạn không có quyền xem trang này.'}, status=http_status.HTTP_403_FORBIDDEN)
+        if not resource_index.is_indexed_category(category):
+            return Response({'enabled': False})
+        if not resource_index.tables_ready():
+            return Response({'enabled': False, 'reason': 'not_migrated'})
+        from .models import ResourceDocChunk, ResourceDocIndex, ResourceFile
+
+        total = ResourceFile.objects.filter(category=category).count()
+        rows = (
+            ResourceDocIndex.objects.filter(resource_file__category=category)
+            .values('status').annotate(n=Count('id'))
+        )
+        by_status = {row['status']: row['n'] for row in rows}
+        known = sum(by_status.values())
+        by_status[ResourceDocIndex.STATUS_PENDING] = by_status.get(ResourceDocIndex.STATUS_PENDING, 0) + max(0, total - known)
+        from .services import resource_search
+
+        chunks = ResourceDocChunk.objects.filter(category=category)
+        return Response({
+            'enabled': True,
+            'total': total,
+            'by_status': by_status,
+            'ocr_available': resource_index.ocr_available(),
+            'chunks': chunks.count(),
+            'embedded': chunks.filter(embedding__isnull=False).count(),
+            'embed_paused': resource_search.paused(),
+        })
 
     @action(detail=True, methods=['get'])
     def download(self, request, pk=None):

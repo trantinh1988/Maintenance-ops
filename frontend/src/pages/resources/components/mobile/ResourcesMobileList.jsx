@@ -1,10 +1,11 @@
 import { Button, Empty, Popconfirm, Tag } from 'antd'
-import { DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons'
+import { DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { BRAND } from '../../../../theme'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { formatFileSize, resourceKindLabel } from '../../constants'
 import ResourceKindIcon from '../ResourceKindIcon'
+import DocIndexBadge, { canReindex } from '../DocIndexBadge'
 
 export default function ResourcesMobileList({
   items = [],
@@ -17,6 +18,7 @@ export default function ResourcesMobileList({
   onDownload,
   onEdit,
   onDelete,
+  onReindex,
   byBrand = false,
 }) {
   if (!items.length) {
@@ -49,6 +51,11 @@ export default function ResourcesMobileList({
                   Sửa
                 </Button>
               )}
+              {canEdit && onReindex && canReindex(record.doc_index) && record.doc_index.status !== 'ready' && (
+                <Button type="text" size="small" icon={<ReloadOutlined />} onClick={() => onReindex(record)}>
+                  Đọc lại
+                </Button>
+              )}
               {canDelete && (
                 <Popconfirm
                   title="Xóa tài liệu này?"
@@ -79,6 +86,7 @@ export default function ResourcesMobileList({
             <span>{formatFileSize(record.file_size)}</span>
             <span>{record.created_at ? dayjs(record.created_at).format('DD/MM/YYYY') : '—'}</span>
           </div>
+          {record.doc_index ? <div className="res-m-index"><DocIndexBadge index={record.doc_index} /></div> : null}
         </MaintenanceMobileCard>
       ))}
     </div>

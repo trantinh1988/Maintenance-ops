@@ -55,6 +55,14 @@ JOBS = {
         'worker': 'backup-cron',
         'runnable': True,
     },
+    'resource_index': {
+        'label': 'Đọc nội dung tài liệu cho Trợ lý tra cứu',
+        'command': 'index_resource_docs',
+        'interval': 60,
+        'worker': 'backup-cron',
+        'runnable': True,
+        'note': 'Hướng dẫn vận hành + Tài liệu kỹ thuật; PDF scan OCR bằng Tesseract',
+    },
     'restore_check': {
         'label': 'Kiểm tra bản backup khôi phục được',
         'command': 'backup_restore_check',

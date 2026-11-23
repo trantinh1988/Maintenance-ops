@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Drawer, Input, Popconfirm, Spin, Tooltip, Typography } from 'antd'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Button, Drawer, Input, Popconfirm, Spin, Tooltip, Typography, message as toast } from 'antd'
 import { ArrowUpOutlined, PlusOutlined, StopOutlined, UserOutlined } from '@ant-design/icons'
 import AnswerText from './AnswerText'
 import AssistantIcon from './AssistantIcon'
 import ResultTable from './ResultTable'
 import useAssistant from './useAssistant'
-import { modelLabel } from './assistantModel'
+import { citationSources, modelLabel } from './assistantModel'
+import api from '../../utils/api'
+import { openResourceDoc } from '../../utils/resourceDocLink'
 import './dataAssistant.css'
 
 const { Text } = Typography
@@ -18,7 +20,10 @@ function BotAvatar() {
   )
 }
 
+const openDoc = (doc) => openResourceDoc(doc, api, toast)
+
 function Message({ message, question, onNavigate }) {
+  const sources = useMemo(() => citationSources(message.tables), [message.tables])
   if (message.role === 'user') {
     return (
       <div className="assistant-row assistant-row-user">
@@ -34,9 +39,9 @@ function Message({ message, question, onNavigate }) {
         {message.error ? (
           <Alert type={message.status === 'limited' ? 'warning' : 'error'} showIcon message={message.error} />
         ) : (
-          <AnswerText text={message.text} />
+          <AnswerText text={message.text} sources={sources} onOpenDoc={openDoc} />
         )}
-        {(message.tables || []).map((table) => (
+        {(message.tables || []).filter((table) => !table.hidden).map((table) => (
           <ResultTable key={table.result_id} table={table} question={question} onNavigate={onNavigate} />
         ))}
         {message.model && <span className="assistant-msg-meta">{modelLabel(message.model)}</span>}

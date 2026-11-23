@@ -68,3 +68,28 @@
   justify-content: center;
   margin-top: 12px;
 }
+
+/* Trạng thái đọc nội dung cho Trợ lý tra cứu */
+.res-index-badge {
+  display: inline-flex;
+  margin-top: 4px;
+}
+
+.res-index-summary {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.res-mobile-count .res-index-summary {
+  margin-left: 8px;
+}
+
+.res-m-index {
+  margin-top: 4px;
+}
+
+.res-linked-doc {
+  margin-bottom: 12px;
+}

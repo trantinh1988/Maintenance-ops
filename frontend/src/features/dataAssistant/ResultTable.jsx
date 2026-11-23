@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Button, Table, Tooltip, Typography, message } from 'antd'
-import { ArrowRightOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, FileTextOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import api, { getResponseObject } from '../../utils/api'
 import { ExportMenu } from '../../components/ui'
 import { exportStyledListExcel, openStyledListReportPrint } from '../../utils/listReportKit'
 import { formatCell, safeAppPath } from './assistantModel'
+import { openResourceDoc, parseResourceDocLink } from '../../utils/resourceDocLink'
 
 const { Text } = Typography
 
@@ -44,6 +45,22 @@ export default function ResultTable({ table, question, onNavigate }) {
         render: (_value, row) => {
           const path = safeAppPath(row[linkKey])
           if (!path) return null
+          // Nguồn trong tài liệu: mở thẳng tài liệu (PDF đúng trang), không rời trang đang xem.
+          const doc = parseResourceDocLink(path)
+          if (doc) {
+            const label = doc.page ? `Mở tài liệu — trang ${doc.page}` : 'Mở tài liệu'
+            return (
+              <Tooltip title={label}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<FileTextOutlined />}
+                  aria-label={label}
+                  onClick={() => openResourceDoc({ id: doc.id, name: row.document, page: doc.page }, api, message)}
+                />
+              </Tooltip>
+            )
+          }
           return (
             <Tooltip title="Mở trên trang gốc">
               <Button

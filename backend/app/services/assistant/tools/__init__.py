@@ -45,6 +45,10 @@ class Table:
     # Số liệu chính trả lời câu hỏi: [{'label', 'value', 'tone'?: danger|warning|success|info}].
     # Gửi Gemini (dùng đúng nhãn này khi trả lời) và hiện thành dải số trên bảng.
     headline: list = field(default_factory=list)
+    # Bảng cùng merge_key trong một câu trả lời được gộp làm một (vd. nguồn tài liệu của nhiều lần tìm).
+    merge_key: str = ''
+    # Không hiện bảng dưới câu trả lời (vẫn gửi xuống để giao diện biến trích dẫn trong câu trả lời thành link).
+    hidden: bool = False
 
 
 @dataclass
@@ -83,6 +87,7 @@ def register(name, description, params=None, *, required=(), allowed=None):
 def _load():
     # Import để đăng ký hàm (thứ tự = thứ tự Gemini thấy: tìm người / công trình trước).
     from app.services.assistant.tools import lookup  # noqa: F401
+    from app.services.assistant.tools import documents  # noqa: F401
     from app.services.assistant.tools import schedule  # noqa: F401
     from app.services.assistant.tools import maintenance  # noqa: F401
     from app.services.assistant.tools import equipment  # noqa: F401

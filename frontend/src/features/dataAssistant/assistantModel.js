@@ -10,6 +10,7 @@ const TABLE_ROW = /^\s*\|.*\|\s*$/
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 const BULLET = /^\s*[-*•]\s+(.*)$/
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/
+const SUB_BULLET = /^\s{2,}[-*•]\s+(.*)$/
 const HEADING = /^\s*#{1,4}\s+(.*)$/
 const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g
 
@@ -17,7 +18,11 @@ function splitRow(line) {
   return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
 }
 
-/** Câu trả lời → khối: { type: 'p' | 'h' | 'ul' | 'ol' | 'table', ... } */
+/**
+ * Câu trả lời → khối: { type: 'p' | 'h' | 'ul' | 'ol' | 'table', ... }.
+ * ol giữ số đầu (`start`) — các bước chia nhóm bằng tiêu đề / gạch đầu dòng vẫn đánh số tiếp (4. 5. …);
+ * gạch đầu dòng thụt vào ngay dưới một bước = ý con của bước đó (`subs[i]`).
+ */
 export function parseAnswer(text) {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n')
   const blocks = []
@@ -61,6 +66,12 @@ export function parseAnswer(text) {
       blocks.push({ type: 'h', text: heading[1] })
       continue
     }
+    const sub = line.match(SUB_BULLET)
+    if (sub && list && list.type === 'ol' && list.items.length) {
+      const last = list.items.length - 1
+      list.subs[last] = [...(list.subs[last] || []), sub[1]]
+      continue
+    }
     const bullet = line.match(BULLET)
     const numbered = line.match(NUMBERED)
     if (bullet || numbered) {
@@ -68,7 +79,7 @@ export function parseAnswer(text) {
       const type = bullet ? 'ul' : 'ol'
       if (!list || list.type !== type) {
         flushList()
-        list = { type, items: [] }
+        list = { type, items: [], subs: {}, start: numbered ? Number(numbered[1]) || 1 : undefined }
       }
       list.items.push(bullet ? bullet[1] : numbered[2])
       continue
@@ -106,6 +117,77 @@ export function parseInline(text) {
 export function safeAppPath(value) {
   const path = String(value || '')
   return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') ? path : ''
+}
+
+// ---------- Trích dẫn tài liệu ----------
+// Gemini ghi nguồn dạng "(Tên tài liệu, tr. N)". Chỉ biến thành link khi tên khớp một tài liệu có trong bảng
+// nguồn backend trả về (id lấy từ backend, không từ chữ của Gemini).
+
+const RESOURCE_DOC_LINK = /^\/resources\/(operation|system-info)\?doc=(\d+)(?:&page=(\d+))?$/
+const CITATION_GROUP = /\(([^()]{2,400})\)/g
+const CITATION_PAGE = /^(.*?)[,\s]+(?:tr\.?|trang|p\.?|page)\s*(\d{1,5})(?:\s*[–-]\s*\d{1,5})?\s*$/i
+
+export function foldName(value) {
+  return String(value || '')
+    .replace(/\.(pdf|docx?|xlsx?|jpe?g|png)$/i, '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^0-9a-z]+/g, ' ')
+    .trim()
+}
+
+/** Tài liệu trong các bảng nguồn của câu trả lời: [{ id, name, pagePath }] (không trùng id). */
+export function citationSources(tables) {
+  const byId = new Map()
+  for (const table of tables || []) {
+    const linkKey = table.link_key || 'link'
+    for (const row of table.rows || []) {
+      const match = String(row?.[linkKey] || '').match(RESOURCE_DOC_LINK)
+      if (!match || byId.has(Number(match[2]))) continue
+      byId.set(Number(match[2]), { id: Number(match[2]), name: String(row.document || ''), pagePath: `/resources/${match[1]}` })
+    }
+  }
+  return [...byId.values()].filter((doc) => foldName(doc.name))
+}
+
+function findSource(name, sources) {
+  const key = foldName(name)
+  if (key.length < 3) return null
+  return sources.find((doc) => foldName(doc.name) === key)
+    || sources.find((doc) => foldName(doc.name).includes(key) || key.includes(foldName(doc.name)))
+    || null
+}
+
+/** Chữ → đoạn: { text } hoặc { text, cite: { id, name, page } } cho từng nguồn trong ngoặc khớp tài liệu. */
+export function splitCitations(text, sources) {
+  const source = String(text || '')
+  if (!sources?.length || !source.includes('(')) return [{ text: source }]
+  const out = []
+  let last = 0
+  source.replace(CITATION_GROUP, (whole, inner, offset) => {
+    const segments = inner.split(';')
+    const parsed = segments.map((segment) => {
+      const match = segment.match(CITATION_PAGE)
+      const name = (match ? match[1] : segment).trim()
+      const doc = findSource(name, sources)
+      return doc ? { segment, doc, page: match ? Number(match[2]) : null } : { segment }
+    })
+    if (!parsed.some((item) => item.doc)) return whole
+    if (offset > last) out.push({ text: source.slice(last, offset) })
+    out.push({ text: '(' })
+    parsed.forEach((item, index) => {
+      if (index) out.push({ text: ';' })
+      if (item.doc) out.push({ text: item.segment, cite: { id: item.doc.id, name: item.doc.name, page: item.page } })
+      else out.push({ text: item.segment })
+    })
+    out.push({ text: ')' })
+    last = offset + whole.length
+    return whole
+  })
+  if (last < source.length) out.push({ text: source.slice(last) })
+  return out
 }
 
 const MONEY = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 })
