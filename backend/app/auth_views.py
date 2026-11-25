@@ -249,3 +249,39 @@ class ForgotPasswordView(APIView):
             logger.exception('Quên mật khẩu lỗi')
             code, user = 'send_failed', None
         return Response({'code': code, 'sent': code == 'sent', 'detail': result_message(code, user)})
+
+
+class FirstSetupView(APIView):
+    """
+    Khởi tạo quản trị viên lần đầu (services/first_setup.py).
+    GET  /api/auth/setup/ → {needed, blocked_reason} — trang Đăng nhập hỏi có cần hiện màn khởi tạo không.
+    POST /api/auth/setup/ {code, username, full_name, password} → tạo admin đầu tiên; chỉ khi chưa có admin.
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            self.throttle_scope = 'first_setup'
+            return [ScopedRateThrottle()]
+        return []
+
+    def get(self, request):
+        from app.services.first_setup import status as setup_status
+        return Response(setup_status())
+
+    def post(self, request):
+        from app.services.first_setup import SetupError, create_first_admin
+
+        data = request.data
+        try:
+            user = create_first_admin(
+                code=data.get('code'),
+                username=data.get('username'),
+                full_name=data.get('full_name'),
+                password=data.get('password'),
+            )
+        except SetupError as exc:
+            return Response({'detail': str(exc), 'code': exc.code, 'field': exc.field}, status=exc.status)
+        return Response({'detail': 'Đã tạo quản trị viên.', 'username': user.username},
+                        status=status.HTTP_201_CREATED)

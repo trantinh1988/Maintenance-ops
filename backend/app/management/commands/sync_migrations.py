@@ -5,8 +5,11 @@ Thứ tự:
   1. migrate --noinput
   2. reconcile_migrations (fake nếu cột/bảng đã tồn tại)
   3. makemigrations --check — nếu lệch model:
-     - AUTO_MAKEMIGRATIONS=1 → tạo migration + migrate (VPS / dev)
-     - ngược lại → báo lỗi rõ ràng
+     - AUTO_MAKEMIGRATIONS=1 → tạo migration + migrate (chỉ máy dev — KHÔNG bật trên máy chủ)
+     - ngược lại (mặc định) → báo lỗi rõ ràng
+
+Deploy bằng Docker Compose KHÔNG dùng lệnh này: migrate chạy một lần trong service `migrator`.
+Không chạy lệnh này song song với migrator (hai tiến trình migrate cùng lúc = race trên DB).
 
 Chạy:
   python manage.py sync_migrations
@@ -32,7 +35,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         strict = options['strict']
-        auto = os.environ.get('AUTO_MAKEMIGRATIONS', '1').lower() in ('1', 'true', 'yes')
+        auto = os.environ.get('AUTO_MAKEMIGRATIONS', '0').lower() in ('1', 'true', 'yes')
 
         self.stdout.write('Step 1/3: migrate --noinput')
         self._migrate_with_merge_fallback()
@@ -64,8 +67,8 @@ class Command(BaseCommand):
         msg = (
             'Model có thay đổi chưa được migration ghi nhận.\n'
             '  • Máy dev: python manage.py makemigrations && git add backend/app/migrations && git commit\n'
-            '  • VPS: git pull && docker compose exec backend python manage.py sync_migrations\n'
-            '  • Hoặc bật AUTO_MAKEMIGRATIONS=1 trong docker-compose (đã bật mặc định).'
+            '  • VPS: git pull && docker compose run --rm migrator\n'
+            '  • Không tạo migration trên máy chủ (AUTO_MAKEMIGRATIONS mặc định tắt).'
         )
         if strict:
             raise CommandError(msg)

@@ -43,9 +43,8 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 
 COPY . .
 
-RUN chmod +x /app/entrypoint.sh
-
 EXPOSE 8000
 
-#ENTRYPOINT ["/app/entrypoint.sh"]
-CMD ["sh", "-c", "python manage.py sync_migrations && python manage.py init_db && python manage.py ensure_default_admin && python manage.py collectstatic --noinput && gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers 4 --worker-class sync --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 2000 --max-requests-jitter 200 --worker-tmp-dir /dev/shm --preload --log-level info"]
+# Không migrate ở đây: docker-compose.yml chạy migrate một lần trong service `migrator`
+# (backend / worker chờ nó xong). CMD này chỉ dùng khi chạy image không qua compose.
+CMD ["sh", "-c", "python manage.py collectstatic --noinput -v 0 && exec gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers 4 --worker-class sync --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 2000 --max-requests-jitter 200 --worker-tmp-dir /dev/shm --preload --log-level info"]

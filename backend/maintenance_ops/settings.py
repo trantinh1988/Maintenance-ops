@@ -290,6 +290,8 @@ REST_FRAMEWORK = {
         'login': os.getenv('LOGIN_THROTTLE_RATE', '20/minute'),
         # Quên mật khẩu: theo IP (giới hạn theo số điện thoại nằm trong services/password_reset.py)
         'password_reset': os.getenv('PASSWORD_RESET_THROTTLE_RATE', '5/hour'),
+        # Khởi tạo quản trị lần đầu: chặn dò mã khởi tạo theo IP
+        'first_setup': os.getenv('FIRST_SETUP_THROTTLE_RATE', '10/hour'),
         # Trợ lý tra cứu: mỗi câu tốn 2–4 request Gemini (Flash-Lite miễn phí 15 / phút cho cả công ty)
         'assistant': os.getenv('ASSISTANT_THROTTLE_RATE', '6/minute'),
     },

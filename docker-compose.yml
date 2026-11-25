@@ -25,7 +25,9 @@ services:
     networks:
       - maintenance_net
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
+      # 127.0.0.1 = qua TCP. `-h localhost` đi qua socket nên báo healthy cả lúc MySQL đang chạy
+      # server tạm của bước khởi tạo volume (skip-networking, chưa chạy xong docker-entrypoint-initdb.d).
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -62,6 +64,72 @@ services:
       retries: 10
 
   # =========================
+  # Migrator - chạy migrate MỘT LẦN rồi thoát
+  # =========================
+  # Nơi DUY NHẤT chạy `migrate` (+ seed `init_db`, `ensure_default_admin`). backend và các worker
+  # chờ service này xong (service_completed_successfully) mới khởi động, nên không bao giờ có
+  # 2 tiến trình migrate cùng lúc (race trên DB trống: "Table already exists", "Duplicate column",
+  # deadlock). Mỗi lần `docker compose up` nó chạy lại; migrate đã đủ thì không làm gì.
+  # Không dùng `sync_migrations` ở đây: lệnh đó có thể tự `makemigrations` trên máy chủ.
+  # Chạy tay: docker compose run --rm migrator
+  migrator:
+    build: ./backend
+    container_name: maintenance_ops_migrator
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
+      MYSQL_USER: ${MYSQL_USER:-maintenance_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      PYTHONUNBUFFERED: 1
+      DJANGO_SETTINGS_MODULE: maintenance_ops.settings
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/1
+      NO_PROXY: mysql,redis,backend,localhost,127.0.0.1
+      DJANGO_DEBUG: "false"
+      USE_PYMYSQL: "false"
+      # Chỉ dùng khi tạo admin lần đầu (DB mới) hoặc `ensure_default_admin --reset-password`
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      # true = nạp dữ liệu mẫu (init_db: công trình giả + tài khoản manager / tech1 / tech2 mật khẩu
+      # mặc định) khi DB trống. CHỈ máy thử — máy chủ thật để false, admin do ensure_default_admin tạo.
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      DEFAULT_MANAGER_PASSWORD: ${DEFAULT_MANAGER_PASSWORD:-manager123}
+      DEFAULT_TECHNICIAN_PASSWORD: ${DEFAULT_TECHNICIAN_PASSWORD:-tech123}
+      # Migration lớn trên máy chậm: không cắt kết nối giữa chừng
+      MYSQL_READ_TIMEOUT: "600"
+      MYSQL_WRITE_TIMEOUT: "600"
+    volumes:
+      - ./backend:/app
+    networks:
+      - maintenance_net
+    command: >
+      sh -c "
+        echo \"Migrator: chờ MySQL $$MYSQL_USER@$$MYSQL_HOST/$$MYSQL_DATABASE\";
+        i=0;
+        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), port=int(os.environ.get(\"MYSQL_PORT\",\"3306\")), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")' 2>/dev/null; do
+          i=$$((i+1));
+          if [ $$i -ge 100 ]; then
+            echo 'Migrator: không đăng nhập được MySQL sau ~5 phút. MYSQL_USER/MYSQL_PASSWORD có khớp volume dữ liệu đang có không?';
+            exit 1;
+          fi;
+          sleep 3;
+        done;
+        echo 'Migrator: MySQL sẵn sàng — migrate --noinput';
+        python manage.py migrate --noinput || exit 1;
+        if [ \"$$SEED_DEMO_DATA\" = 'true' ]; then
+          python manage.py init_db || exit 1;
+        fi;
+        python manage.py ensure_default_admin || echo 'ensure_default_admin lỗi — kiểm tra log';
+        echo 'Migrator: xong.'
+      "
+
+  # =========================
   # Backend - Django
   # =========================
   backend:
@@ -73,6 +141,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
       MYSQL_USER: ${MYSQL_USER:-maintenance_user}
@@ -95,7 +165,7 @@ services:
       DJANGO_DEBUG: "false"
       USE_PYMYSQL: "false"
       # Chỉ dùng khi tạo admin lần đầu (DB mới) hoặc `ensure_default_admin --reset-password`
-      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin123}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       WEB_CONCURRENCY: "4"
       GUNICORN_WORKER_CLASS: "sync"
       GUNICORN_MAX_REQUESTS: "2000"
@@ -116,7 +186,9 @@ services:
       interval: 15s
       timeout: 10s
       retries: 5
-      start_period: 180s
+      # Migrate đã tách sang service migrator → backend chỉ còn collectstatic + nạp gunicorn.
+      start_period: 60s
+    # Không chạy migrate ở đây (xem service migrator).
     command: >
       sh -c "
         echo \"Waiting for MySQL as $$MYSQL_USER@$$MYSQL_HOST/$$MYSQL_DATABASE\" &&
@@ -125,9 +197,6 @@ services:
           sleep 3
         done &&
         echo 'MySQL is ready!' &&
-        python manage.py migrate --noinput || exit 1;
-        python manage.py init_db || echo 'Database already seeded';
-        python manage.py ensure_default_admin || echo 'ensure_default_admin failed';
         python manage.py collectstatic --noinput -v 0 || true;
         exec gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class $${GUNICORN_WORKER_CLASS:-sync} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests $${GUNICORN_MAX_REQUESTS:-2000} --max-requests-jitter $${GUNICORN_MAX_REQUESTS_JITTER:-200} --worker-tmp-dir /dev/shm --preload --log-level info
       "
@@ -142,8 +211,10 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      backend:
+      redis:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
       MYSQL_USER: ${MYSQL_USER:-maintenance_user}
@@ -200,8 +271,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      backend:
-        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
       MYSQL_USER: ${MYSQL_USER:-maintenance_user}
@@ -254,8 +325,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      backend:
-        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
       MYSQL_USER: ${MYSQL_USER:-maintenance_user}

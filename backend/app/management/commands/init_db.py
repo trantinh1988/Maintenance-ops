@@ -244,7 +244,7 @@ class Command(BaseCommand):
             description="Dự án nâng cấp hệ thống camera cho siêu thị",
             status="in_progress",
             start_date=today - timedelta(days=30),
-            end_date=today + timedelta(days=60),
+            planned_end_date=today + timedelta(days=60),
         )
 
         self.stdout.write(self.style.SUCCESS('Database initialization completed!'))
