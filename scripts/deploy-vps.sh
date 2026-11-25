@@ -25,20 +25,26 @@ echo "=== 1/5 Build frontend trên host ==="
 bash "$ROOT/scripts/build-frontend-host.sh"
 
 echo "=== 2/5 Khởi động stack (VPS mode nếu có .env) ==="
-# --no-build: không build image mới (tránh pull Docker Hub)
+# Image của migrator dùng chung Dockerfile với backend → build lại chỉ trúng cache lớp
+# (không cần Docker Hub khi requirements.txt không đổi). Lần đầu sau khi thêm migrator bắt buộc có.
+compose build migrator
+# --no-build: không build image mới (tránh pull Docker Hub).
+# `up` chạy service migrator trước (migrate một lần), backend / worker chờ nó xong.
 compose up -d --no-build
 
 echo "=== 3/5 Recreate frontend (mount dist mới) ==="
 compose up -d --no-build --force-recreate frontend
 compose restart backend nginx 2>/dev/null || true
 
-echo "=== 4/5 Sync migrations ==="
+echo "=== 4/5 Kiểm tra migration (migrator đã chạy ở bước 2) ==="
+# Không chạy migrate / sync_migrations ở đây: chạy song song với migrator = race trên DB.
+# `migrate --check` chỉ đọc, thoát lỗi nếu còn migration chưa áp dụng.
 if compose ps --status running backend 2>/dev/null | grep -q backend; then
-  compose exec -T backend python manage.py sync_migrations
+  compose exec -T backend python manage.py migrate --check     || { echo "Còn migration chưa áp dụng — xem: compose logs migrator"; exit 1; }
   echo "=== 5/5 Bổ sung ngày công các đợt bảo trì còn thiếu ==="
   compose exec -T backend python manage.py restore_maintenance_daily_staffing --quiet
 else
-  echo "Backend chưa chạy — bỏ qua sync_migrations. Kiểm tra: compose ps"
+  echo "Backend chưa chạy — kiểm tra: compose ps -a; compose logs migrator"
 fi
 
 echo "=== Dọn rác Docker sau deploy (build cache > 72 giờ, image lơ lửng) ==="

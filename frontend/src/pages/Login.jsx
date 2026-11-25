@@ -5,11 +5,12 @@ import { useAuthStore } from '../store/authStore'
 import { getDefaultRoute, isNoUiRole } from '../utils/permissions'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { safeReturnPath } from '../utils/returnPath'
-import { cancelAllPendingRequests } from '../utils/api'
+import api, { cancelAllPendingRequests } from '../utils/api'
 import useDocumentTitle from '../hooks/useDocumentTitle'
 import { LOGIN_FORM_TITLE, LOGIN_FORM_SUBTITLE } from '../utils/pageTitle'
 import { DEFAULT_LOGO, companyLogoUrl, useCompanyInfo } from '../utils/companyInfo'
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal'
+import FirstAdminSetup from '../components/auth/FirstAdminSetup'
 import { primeCurrentPassword } from '../components/auth/ForcePasswordChangeModal'
 import useLoginTheme from './login/themes/useLoginTheme'
 import { buildLoginCardTheme } from '../theme'
@@ -31,6 +32,8 @@ const readRememberPref = () => {
 const Login = () => {
   const [loading, setLoading] = useState(false)
   const [forgotOpen, setForgotOpen] = useState(false)
+  // Hệ thống chưa có admin → màn «Khởi tạo quản trị» (backend services/first_setup.py)
+  const [setup, setSetup] = useState(null)
   const company = useCompanyInfo()
   const holiday = useLoginTheme()
   // Khung đăng nhập theo chủ đề ngày lễ (nền, viền trên, tiêu đề, màu nút); ngày thường theo Sáng / Tối của người dùng
@@ -43,6 +46,11 @@ const Login = () => {
 
   useEffect(() => {
     cancelAllPendingRequests()
+    let alive = true
+    api.get('/auth/setup/', { skipConcurrencyQueue: true })
+      .then((res) => { if (alive && res?.data?.needed) setSetup(res.data) })
+      .catch(() => {}) // lỗi = hiện form đăng nhập như thường
+    return () => { alive = false }
   }, [])
 
   const onFinish = async (values) => {
@@ -148,6 +156,19 @@ const Login = () => {
           ...(cardTheme?.style || {}),
         }}
       >
+        {setup ? (
+          <FirstAdminSetup
+            blockedReason={setup.blocked_reason}
+            iconColor={cardTheme?.card.primary || '#1677ff'}
+            onCreated={async (username, password) => {
+              setSetup(null)
+              if (username) {
+                message.success('Đã tạo quản trị viên.')
+                await onFinish({ username, password, remember: false })
+              }
+            }}
+          />
+        ) : (<>
         <div className="login-form-header">
           <h1 className="login-form-title">{LOGIN_FORM_TITLE}</h1>
           <p className="login-form-subtitle">{LOGIN_FORM_SUBTITLE}</p>
@@ -199,6 +220,7 @@ const Login = () => {
             </Button>
           </Form.Item>
         </Form>
+        </>)}
       </Card>
       </ConfigProvider>
       <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />

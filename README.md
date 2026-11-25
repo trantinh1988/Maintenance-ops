@@ -129,17 +129,19 @@ npm run dev                     # thường http://localhost:5173
 VITE_API_URL=http://localhost:8000/api
 ```
 
-### Tài khoản mặc định
+### Tài khoản quản trị đầu tiên
 
-Mật khẩu lấy từ biến môi trường (xem `backend/.env.example`):
+Không có mật khẩu mặc định. Lần đầu chạy trên DB trống:
 
-| Vai trò | Username | Mật khẩu mặc định |
-|---------|----------|-------------------|
-| Admin | `admin` | `Admin123` (`DEFAULT_ADMIN_PASSWORD`) |
-| Manager | `manager` | `manager123` |
-| Technician | `tech1` (seed) | `tech123` |
+1. **Khởi tạo ở trang Đăng nhập** (mặc định, `DEFAULT_ADMIN_PASSWORD` để trống): migrator in **mã khởi tạo** ra log —
+   `docker compose logs migrator` (xem lại: `docker compose run --rm migrator python manage.py first_setup_code`).
+   Mở trang Đăng nhập → màn «Khởi tạo quản trị» → nhập mã, tên đăng nhập, họ tên, mật khẩu. Có quản trị viên rồi thì màn này đóng vĩnh viễn.
+   Cần `SECRET_KEY` ngẫu nhiên ≥ 32 ký tự (mã suy từ khóa này; khóa mẫu = màn khởi tạo bị khóa).
+2. **Hoặc** đặt `DEFAULT_ADMIN_PASSWORD` trong `.env` → tạo tài khoản `admin` với mật khẩu đó, phải đổi ở lần đăng nhập đầu.
 
-**Đổi mật khẩu ngay trên môi trường production.** Kỹ thuật viên (`technician`) không vào Web UI.
+Dữ liệu mẫu (`manager` / `tech1` / `tech2` + công trình giả) chỉ nạp khi `SEED_DEMO_DATA=true` — chỉ dùng cho máy thử.
+Quên mật khẩu admin: `docker compose run --rm migrator python manage.py ensure_default_admin --reset-password` (cần `DEFAULT_ADMIN_PASSWORD`).
+Kỹ thuật viên (`technician`) không vào Web UI.
 
 ### Triển khai mạng LAN / domain
 
@@ -669,7 +671,7 @@ MYSQL_PORT=3307
 MYSQL_DATABASE=maintenance_ops
 MYSQL_ROOT_PASSWORD=root123
 REDIS_URL=redis://localhost:6379/1
-DEFAULT_ADMIN_PASSWORD=Admin123
+DEFAULT_ADMIN_PASSWORD=             # trống = khởi tạo admin ở trang Đăng nhập
 # Trợ lý tra cứu (tùy chọn)
 MYSQL_RO_USER=maintenance_ro        # user MySQL chỉ SELECT; trống = user của app + phiên read-only
 MYSQL_RO_PASSWORD=...
