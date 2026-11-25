@@ -88,6 +88,24 @@ class PublicInviteTests(TestCase):
         other = _event(slug='su-kien-khac', is_active=False)
         self.assertEqual(self.client.get(f'/api/public/invite/{other.slug}/', {'preview': token}).status_code, 404)
 
+    def test_preview_can_try_other_layout_without_saving(self):
+        event = _event(is_active=False)
+        token = ie.preview_token(event)
+        res = self.client.get(f'/api/public/invite/{event.slug}/', {'preview': token, 'layout': 'cake', 'palette': 'mint'})
+        self.assertEqual(res.data['event']['layout'], 'cake')
+        self.assertEqual(res.data['event']['palette'], 'mint')
+        event.refresh_from_db()
+        self.assertEqual(event.layout, 'led')
+        res = self.client.get(f'/api/public/invite/{event.slug}/', {'preview': token, 'layout': 'khong-co'})
+        self.assertEqual(res.data['event']['layout'], 'led')
+        self.assertEqual(_event(slug='mo', is_active=True) and self.client.get('/api/public/invite/mo/', {'layout': 'cake'}).data['event']['layout'], 'led')
+
+    def test_every_layout_has_category_and_defaults(self):
+        for layout, palettes in ie.LAYOUT_PALETTES.items():
+            self.assertIn(layout, ie.LAYOUT_CATEGORY)
+            self.assertTrue(palettes)
+            self.assertIn('show', ie.clean_content({}, layout))
+
     def test_validity_window(self):
         now = timezone.now()
         event = _event(valid_from=now + timedelta(days=2))

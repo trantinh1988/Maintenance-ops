@@ -5216,18 +5216,11 @@ class InviteEvent(models.Model):
     trước đó = «Thiệp sẽ mở…», sau đó = trang cảm ơn.
     """
 
-    LAYOUT_CHOICES = [
-        ('led', 'Màn hình LED'),
-        ('pass', 'Access Pass'),
-        ('iot', 'Mạng IoT'),
-        ('classic', 'Gala cổ điển'),
-        ('mini', 'Tiệc mini'),
-    ]
     EFFECT_CHOICES = [('strong', 'Mạnh'), ('soft', 'Nhẹ'), ('off', 'Tắt')]
 
     slug = models.CharField(max_length=60, unique=True, help_text='Đường dẫn link chung')
     title = models.CharField(max_length=200)
-    layout = models.CharField(max_length=20, choices=LAYOUT_CHOICES, default='led')
+    layout = models.CharField(max_length=20, default='led', help_text='Mẫu thiệp — invite_events.LAYOUT_PALETTES')
     palette = models.CharField(max_length=30, blank=True, default='')
     effects = models.CharField(max_length=10, choices=EFFECT_CHOICES, default='strong')
     is_active = models.BooleanField(default=False, help_text='Bật = link hoạt động trong thời gian hiệu lực')

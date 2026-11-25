@@ -170,7 +170,7 @@ function ContentPart({ layout, disabled }) {
   )
 }
 
-function SettingsPart({ form, layout, disabled, markDirty }) {
+function SettingsPart({ form, layout, disabled, markDirty, onPreview }) {
   const palette = Form.useWatch('palette', form)
   const palettes = LAYOUTS[layout]?.palettes || {}
   return (
@@ -192,8 +192,8 @@ function SettingsPart({ form, layout, disabled, markDirty }) {
           <Input maxLength={200} disabled={disabled} />
         </Form.Item>
       </FormSection>
-      <FormSection title="Mẫu thiệp" description="Đổi mẫu không mất nội dung đã nhập; khối không dùng tới sẽ ẩn.">
-        <Form.Item name="layout" noStyle><LayoutPicker /></Form.Item>
+      <FormSection title="Mẫu thiệp" description="Đổi mẫu không mất nội dung đã nhập; khối không dùng tới sẽ ẩn. «Xem thử» mở thiệp bằng mẫu đó với nội dung đã lưu, chưa đổi gì.">
+        <Form.Item name="layout" noStyle><LayoutPicker onPreview={onPreview} disabled={disabled} /></Form.Item>
       </FormSection>
       <FormSection title="Bảng màu & hiệu ứng">
         <Form.Item name="palette" hidden><Input /></Form.Item>
@@ -242,6 +242,16 @@ export default function EventEditor({ event, part, onSaved }) {
   const initial = useMemo(() => toFormValues(event), [event])
   const layout = Form.useWatch('layout', form) || event.layout
   const disabled = !perm.canEdit
+  const [previewToken, setPreviewToken] = useState(null)
+  useEffect(() => {
+    if (part !== 'settings') return
+    eventApi.previewLink(event.id).then((r) => setPreviewToken(r)).catch(() => setPreviewToken(null))
+  }, [part, event.id])
+  const previewLayout = (key) => {
+    if (!previewToken) { message.info('Đang chuẩn bị link xem thử, thử lại sau giây lát'); return }
+    const pal = key === layout ? form.getFieldValue('palette') : ''
+    window.open(`${previewToken.url}&layout=${encodeURIComponent(key)}${pal ? `&palette=${encodeURIComponent(pal)}` : ''}`, '_blank', 'noopener')
+  }
 
   useEffect(() => {
     form.setFieldsValue(initial)
@@ -273,7 +283,7 @@ export default function EventEditor({ event, part, onSaved }) {
 
   return (
     <Form form={form} layout="vertical" initialValues={initial} onValuesChange={() => setDirty(true)} className="ev-editor">
-      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} />}
+      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} onPreview={previewLayout} />}
       {!disabled ? (
         <div className="ev-savebar">
           <span className="ev-hint">{dirty ? 'Có thay đổi chưa lưu' : 'Đã lưu'}</span>

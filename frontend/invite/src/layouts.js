@@ -3,14 +3,14 @@ import qrcode from 'qrcode-generator'
 import { paint, sample } from './led.js'
 
 const TZ = 'Asia/Ho_Chi_Minh'
-const LED_FONT = "'Chakra Petch', sans-serif"
+export const LED_FONT = "'Chakra Petch', sans-serif"
 
 export function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 }
-const pad = (n) => (n < 10 ? '0' : '') + n
+export const pad = (n) => (n < 10 ? '0' : '') + n
 
-function fmtParts(iso) {
+export function fmtParts(iso) {
   const d = new Date(iso)
   const get = (opts) => new Intl.DateTimeFormat('vi-VN', { timeZone: TZ, ...opts }).format(d)
   const wd = get({ weekday: 'long' })
@@ -33,15 +33,15 @@ export function dateText(start, end) {
 export function timeText(iso) { return iso ? fmtParts(iso).time : '' }
 export function dateTimeText(iso) { if (!iso) return ''; const p = fmtParts(iso); return `${p.time} · ${p.weekday}, ${p.date}` }
 
-function guestName(guest) {
+export function guestName(guest) {
   if (!guest) return 'Quý khách'
   return [guest.salutation, guest.name].filter(Boolean).join(' ')
 }
-function roleLine(guest) {
+export function roleLine(guest) {
   if (!guest) return ''
   return [guest.title, guest.company].filter((x) => x && x.trim()).map(esc).join(' · ')
 }
-function initials(name) {
+export function initials(name) {
   const p = String(name || '').trim().split(/\s+/)
   if (!p[0]) return 'GB'
   return (p.length > 1 ? p[p.length - 2][0] + p[p.length - 1][0] : p[0].slice(0, 2)).toUpperCase()
@@ -56,19 +56,19 @@ function gcalUrl(ev) {
   const end = ev.end_at || new Date(new Date(ev.start_at).getTime() + 3 * 3600e3).toISOString()
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(ev.title)}&dates=${z(ev.start_at)}/${z(end)}&location=${encodeURIComponent([ev.venue, ev.address].filter(Boolean).join(', '))}`
 }
-function diffParts(iso, skew) {
+export function diffParts(iso, skew) {
   const s = Math.floor(Math.max(0, new Date(iso) - (Date.now() + skew)) / 1000)
   return [Math.floor(s / 86400), Math.floor((s % 86400) / 3600), Math.floor((s % 3600) / 60), s % 60]
 }
-const brandShort = (ctx) => esc(ctx.company.short || 'GBC')
+export const brandShort = (ctx) => esc(ctx.company.short || 'GBC')
 
 // ---------------------------------------------------------------- khối dùng chung
-function brandHTML(ctx) {
+export function brandHTML(ctx) {
   const c = ctx.company
   if (!c.name && !c.logo_url) return ''
   return `<div class="brand">${c.logo_url ? `<img src="${esc(c.logo_url)}" alt="">` : ''}<span>${esc(c.name)}</span></div>`
 }
-function detailsHTML(ctx, timeLabel = 'Đón khách') {
+export function detailsHTML(ctx, timeLabel = 'Đón khách') {
   const ev = ctx.event
   const show = ctx.content.show
   const rows = []
@@ -85,40 +85,40 @@ function detailsHTML(ctx, timeLabel = 'Đón khách') {
   if (!rows.length && !buttons.length) return ''
   return `<section><div class="details">${rows.join('')}</div>${buttons.length ? `<div class="btn-row">${buttons.join('')}</div>` : ''}</section>`
 }
-function programHTML(items) {
+export function programHTML(items) {
   return `<ol class="timeline">${items.map((i) => `<li><div class="tm">${esc(i.time)}</div><div><div class="tt">${esc(i.title)}</div>${i.note ? `<div class="td">${esc(i.note)}</div>` : ''}</div></li>`).join('')}</ol>`
 }
-function programSection(ctx, title) {
+export function programSection(ctx, title) {
   const items = ctx.content.program || []
   if (!ctx.content.show.program || !items.length) return ''
   return `<section><div class="eyebrow">Chương trình</div><h2 class="sec-title">${esc(title)}</h2>${programHTML(items)}</section>`
 }
-function introSection(ctx, label = 'Lời mời') {
+export function introSection(ctx, label = 'Lời mời') {
   if (!ctx.content.intro) return ''
   return `<section><div class="eyebrow">${esc(label)}</div><p class="prose">${esc(ctx.content.intro)}</p></section>`
 }
-function countHTML(ctx) {
+export function countHTML(ctx) {
   if (!ctx.content.show.countdown || !ctx.event.start_at) return ''
   return `<section><div class="eyebrow">Đếm ngược</div><div class="icount">${['Ngày', 'Giờ', 'Phút', 'Giây'].map((l, i) => `<div class="u"><div class="n" data-cd="${i}">--</div><div class="l">${l}</div></div>`).join('')}</div></section>`
 }
-function rsvpSection(ctx) {
+export function rsvpSection(ctx) {
   const cfg = ctx.content.rsvp
   if (!ctx.guest || !cfg.enabled) return ''
   const deadline = ctx.event.rsvp_deadline ? `Vui lòng phản hồi trước ${esc(dateTimeText(ctx.event.rsvp_deadline))}` : 'Xác nhận tham dự'
   return `<section id="rsvpSec"><div class="eyebrow">Xác nhận tham dự</div><h2 class="sec-title">${deadline}</h2><div id="rsvpBox"></div></section>`
 }
-function qrSection(ctx, label, hint) {
+export function qrSection(ctx, label, hint) {
   if (!ctx.guest || !ctx.content.show.qr) return ''
   return `<section><div class="eyebrow">${esc(label)}</div><h2 class="sec-title">Mã của riêng ${esc(guestName(ctx.guest))}</h2>
     <div class="qr-box"><div class="qr-tile"><div id="qr"></div><div class="qr-logo">${brandShort(ctx)}</div></div>
     <div class="qr-text"><p style="margin:0 0 8px">${esc(hint)}</p><div class="qr-code">${esc(ctx.guest.url)}</div></div></div></section>`
 }
-function footHTML(ctx) {
+export function footHTML(ctx) {
   return `<p class="foot">${esc(ctx.company.name || '')}${ctx.guest ? '' : ' · Dùng link riêng trong thiệp của bạn để xác nhận tham dự'}</p>`
 }
 
 // ---------------------------------------------------------------- gắn hành vi chung
-function bindQR(ctx) {
+export function bindQR(ctx) {
   const el = document.getElementById('qr')
   if (!el || !ctx.guest) return
   const q = qrcode(0, 'H')
@@ -126,7 +126,7 @@ function bindQR(ctx) {
   q.make()
   el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })
 }
-function bindCount(ctx) {
+export function bindCount(ctx) {
   const ev = ctx.event
   if (!ev.start_at || !document.querySelector('[data-cd]')) return
   const tick = () => {
@@ -150,7 +150,7 @@ function rsvpSummary(guest) {
   if (a.pickup) parts.push(`Điểm đón: ${a.pickup}`)
   return parts.join(' · ')
 }
-function bindRSVP(ctx) {
+export function bindRSVP(ctx) {
   const box = document.getElementById('rsvpBox')
   if (!box) return
   const guest = ctx.guest
@@ -225,7 +225,7 @@ function bindRSVP(ctx) {
   else showForm()
 }
 
-function bindCommon(ctx) {
+export function bindCommon(ctx) {
   bindQR(ctx)
   bindCount(ctx)
   bindRSVP(ctx)
@@ -506,7 +506,7 @@ function renderMini(ctx) {
   }
 }
 
-export const RENDERERS = {
+export const BASE_RENDERERS = {
   led: [renderLed, initLed],
   pass: [renderPass, initPass],
   iot: [renderIot, initIot],

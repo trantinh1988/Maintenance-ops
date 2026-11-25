@@ -18,7 +18,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('slug', models.CharField(help_text='Đường dẫn link chung', max_length=60, unique=True)),
                 ('title', models.CharField(max_length=200)),
-                ('layout', models.CharField(choices=[('led', 'Màn hình LED'), ('pass', 'Access Pass'), ('iot', 'Mạng IoT'), ('classic', 'Gala cổ điển'), ('mini', 'Tiệc mini')], default='led', max_length=20)),
+                ('layout', models.CharField(default='led', help_text='Mẫu thiệp — invite_events.LAYOUT_PALETTES', max_length=20)),
                 ('palette', models.CharField(blank=True, default='', max_length=30)),
                 ('effects', models.CharField(choices=[('strong', 'Mạnh'), ('soft', 'Nhẹ'), ('off', 'Tắt')], default='strong', max_length=10)),
                 ('is_active', models.BooleanField(default=False, help_text='Bật = link hoạt động trong thời gian hiệu lực')),

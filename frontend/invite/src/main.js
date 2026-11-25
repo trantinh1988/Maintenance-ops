@@ -2,7 +2,8 @@
 // Không đăng nhập, không cookie; chỉ gọi 2 API công khai của thiệp.
 import './style.css'
 import { LAYOUTS, paletteOf } from './palettes.js'
-import { RENDERERS, dateTimeText, esc } from './layouts.js'
+import { dateTimeText, esc } from './layouts.js'
+import { RENDERERS } from './registry.js'
 
 const app = document.getElementById('app')
 const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -124,7 +125,7 @@ async function load() {
   const params = new URLSearchParams(window.location.search)
   const q = new URLSearchParams()
   if (params.get('preview')) q.set('preview', params.get('preview'))
-  if (params.get('as')) q.set('as', params.get('as'))
+  ;['as', 'layout', 'palette'].forEach((k) => { if (params.get(k)) q.set(k, params.get(k)) })
   let res
   try {
     res = await fetch(`/api/public/invite/${encodeURIComponent(code)}/${q.toString() ? `?${q}` : ''}`, { cache: 'no-store' })

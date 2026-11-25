@@ -1,5 +1,6 @@
 // Sự kiện & Thiệp mời — logic thuần (nhãn, chuyển form ↔ API, lọc khách). Backend: services/invite_events.py.
 import dayjs from 'dayjs'
+import { LAYOUTS } from '../../../invite/src/palettes.js'
 
 export const STATE_META = {
   off: { label: 'Đang tắt', tone: 'neutral', hint: 'Link chưa hoạt động. Bật để khách mở được thiệp.' },
@@ -39,14 +40,8 @@ export const SHOW_OPTIONS = [
   { key: 'map', label: 'Nút Chỉ đường' },
   { key: 'calendar', label: 'Nút Thêm vào lịch' },
 ]
-// Khối nội dung nào có ý nghĩa với khung nào (ẩn ô nhập không dùng tới)
-export const LAYOUT_BLOCKS = {
-  led: ['marquee', 'tagline', 'stats', 'program'],
-  pass: ['itinerary', 'checklist', 'team', 'program'],
-  iot: ['tagline', 'milestones', 'years', 'program'],
-  classic: ['program'],
-  mini: ['tagline', 'program'],
-}
+// Khối nội dung mỗi mẫu dùng (ẩn ô nhập không dùng tới) — khai báo trong danh mục mẫu
+export const LAYOUT_BLOCKS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, v]) => [k, v.blocks || []]))
 
 const FOOD_LABEL = { normal: 'Bình thường', veg: 'Ăn chay' }
 

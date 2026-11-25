@@ -256,6 +256,14 @@ class PublicInviteView(APIView):
         if is_preview:
             forced = request.query_params.get('as')
             state = forced if forced in ('upcoming', 'open', 'ended') else 'open'
+            # Xem thử mẫu khác mà chưa lưu (nút «Xem thử mẫu này» ở trang quản trị): chỉ đổi trên bản trong bộ nhớ
+            if request.query_params.get('layout'):
+                try:
+                    event.layout, event.palette = ie.clean_layout(
+                        request.query_params.get('layout'), request.query_params.get('palette'),
+                    )
+                except ie.InviteError:
+                    pass
         elif guest is not None and state == 'open':
             ie.record_view(guest)
         return _no_store(Response(ie.public_payload(event, guest, state=state, preview=is_preview)))

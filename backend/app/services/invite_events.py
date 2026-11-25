@@ -26,11 +26,37 @@ PREVIEW_SALT = 'invite-preview'
 PREVIEW_MAX_AGE = 2 * 3600
 
 LAYOUT_PALETTES = {
+    # Tất niên
     'led': ['amber', 'tet', 'ice', 'warm'],
+    'boarding': ['midnight', 'plum', 'silver'],
+    'fireworks': ['night', 'royal', 'crimson'],
+    'flipclock': ['classic', 'green', 'orange'],
+    'redcarpet': ['ruby', 'champagne', 'emerald'],
+    # Team building
     'pass': ['teal', 'navy', 'carbon'],
+    'treasure': ['parchment', 'sea', 'night'],
+    'passport': ['green', 'navy', 'maroon'],
+    'game': ['arcade', 'retro', 'neon'],
+    'postcard': ['beach', 'sunset', 'tropical'],
+    'radar': ['green', 'amber', 'blue'],
+    # Sinh nhật công ty
     'iot': ['cyan', 'violet', 'green'],
+    'cake': ['pastel', 'chocolate', 'mint'],
+    'circuit': ['pcb', 'blue', 'black'],
+    'polaroid': ['cork', 'linen', 'night'],
+    'newspaper': ['classic', 'sepia', 'night'],
+    'medal': ['gold', 'silver', 'bronze'],
+    # Khác
     'classic': ['noir', 'wine', 'ivory'],
     'mini': ['pink', 'mint', 'grape'],
+}
+# Nội dung mặc định theo loại sự kiện (khung LED / Pass / IoT là mẫu gốc của từng loại)
+LAYOUT_CATEGORY = {
+    **{k: 'year_end' for k in ('led', 'boarding', 'fireworks', 'flipclock', 'redcarpet')},
+    **{k: 'team' for k in ('pass', 'treasure', 'passport', 'game', 'postcard', 'radar')},
+    **{k: 'birthday' for k in ('iot', 'cake', 'circuit', 'polaroid', 'newspaper', 'medal')},
+    'classic': 'classic',
+    'mini': 'mini',
 }
 GROUPS = ('internal', 'customer', 'partner', 'vip')
 SALUTATIONS = ('', 'Anh', 'Chị', 'Ông', 'Bà', 'Bạn', 'Anh/Chị', 'Quý khách')
@@ -79,7 +105,8 @@ def default_content(layout):
         'rsvp': {'enabled': True, 'plus': 2, 'food': True, 'size': False, 'pickup': False, 'pickup_options': []},
         'years': 10,
     }
-    if layout == 'led':
+    category = LAYOUT_CATEGORY.get(layout, 'year_end')
+    if category == 'year_end':
         base.update({
             'eyebrow': 'GBC · Year end party', 'headline': 'TẤT NIÊN',
             'marquee': '2026 → 2027 · CẢM ƠN MỘT NĂM ĐỒNG HÀNH',
@@ -97,7 +124,7 @@ def default_content(layout):
                 {'value': '', 'label': 'sự cố xử lý kịp thời'},
             ],
         })
-    elif layout == 'pass':
+    elif category == 'team':
         base.update({
             'eyebrow': 'Mission brief · Team building', 'headline': 'Hành trình vượt sóng', 'team_label': '',
             'seat_label': 'Xe · phòng',
@@ -109,14 +136,14 @@ def default_content(layout):
             'rsvp': {'enabled': True, 'plus': 3, 'food': True, 'size': True, 'pickup': True,
                      'pickup_options': ['Văn phòng công ty', 'Tự đi']},
         })
-    elif layout == 'iot':
+    elif category == 'birthday':
         base.update({
             'eyebrow': 'Sinh nhật công ty', 'headline': 'kết nối',
             'milestones': [{'year': '', 'title': 'Thành lập công ty', 'note': ''}],
         })
-    elif layout == 'classic':
+    elif category == 'classic':
         base.update({'eyebrow': 'Trân trọng kính mời', 'headline': 'Đêm Gala Tri ân Khách hàng'})
-    elif layout == 'mini':
+    elif category == 'mini':
         base.update({'eyebrow': 'Tiệc mini', 'headline': 'Liên hoan cuối tuần',
                      'rsvp': {'enabled': True, 'plus': 0, 'food': False, 'size': False, 'pickup': False,
                               'pickup_options': []}})

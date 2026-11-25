@@ -20,9 +20,14 @@
 .ev-swatch { display: inline-flex; align-items: center; justify-content: center; border: 1px solid; border-radius: 8px; font-weight: 700; letter-spacing: .04em; text-align: center; flex: none; }
 .ev-swatch-md { width: 92px; height: 64px; font-size: 11.5px; padding: 4px; }
 .ev-swatch-sm { width: 100%; height: 44px; font-size: 12px; }
-.ev-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
-.ev-layout { appearance: none; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--app-border-split); background: var(--app-surface); color: var(--app-text-65); }
-.ev-layout small { font-size: 11.5px; }
+.ev-layout-groups { display: flex; flex-direction: column; gap: 14px; }
+.ev-layout-group-title { font-weight: 600; font-size: 13.5px; margin-bottom: 6px; color: var(--app-text-88); }
+.ev-layout-group-title span { font-weight: 400; color: var(--app-text-45); font-size: 12px; margin-left: 4px; }
+.ev-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ev-layout { display: flex; flex-direction: column; border-radius: 10px; border: 1px solid var(--app-border-split); background: var(--app-surface); color: var(--app-text-65); overflow: hidden; }
+.ev-layout-pick { appearance: none; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 0; background: transparent; color: inherit; }
+.ev-layout-pick small { font-size: 11.5px; line-height: 1.35; }
+.ev-layout-preview { align-self: flex-start; padding-left: 8px !important; }
 .ev-layout.is-on { border-color: var(--app-primary); box-shadow: inset 0 0 0 1px var(--app-primary); }
 .ev-palettes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .ev-pal { appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--app-border-split); background: var(--app-surface); color: var(--app-text); font-size: 13px; }
