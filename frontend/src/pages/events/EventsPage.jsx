@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { App, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Skeleton, Switch, Tabs, Tooltip } from 'antd'
+import { Button, Drawer, Dropdown, Empty, Form, Input, Modal, Skeleton, Switch, Tabs, Tooltip, message } from 'antd'
 import {
   ArrowLeftOutlined, CopyOutlined, DeleteOutlined, EyeOutlined, MoreOutlined, PlusOutlined,
 } from '@ant-design/icons'
@@ -37,7 +37,6 @@ function EventCard({ event, onOpen }) {
 
 function CreateDrawer({ open, onClose, onCreated }) {
   const [form] = Form.useForm()
-  const { message } = App.useApp()
   const [saving, setSaving] = useState(false)
   const [slugTouched, setSlugTouched] = useState(false)
   const layout = Form.useWatch('layout', form) || 'led'
@@ -76,7 +75,7 @@ function CreateDrawer({ open, onClose, onCreated }) {
       open={open}
       onClose={onClose}
       width={isMobile ? '100%' : 560}
-      destroyOnClose
+      destroyOnHidden
       footer={(
         <FormDrawerFooter>
           <Button onClick={onClose}>Hủy</Button>
@@ -85,20 +84,19 @@ function CreateDrawer({ open, onClose, onCreated }) {
       )}
     >
       <Form form={form} layout="vertical" initialValues={{ layout: 'led' }}
-        onValuesChange={(changed) => {
-          if ('title' in changed && !slugTouched) form.setFieldValue('slug', slugify(changed.title))
-          if ('slug' in changed) setSlugTouched(true)
-        }}
       >
         <Form.Item name="title" label="Tên sự kiện" rules={[{ required: true, whitespace: true, message: 'Nhập tên sự kiện' }]}>
-          <Input placeholder="Ví dụ: Tiệc Tất niên GBC 2026" maxLength={200} />
+          <Input
+            placeholder="Ví dụ: Tiệc Tất niên GBC 2026" maxLength={200}
+            onChange={(e) => { if (!slugTouched) form.setFieldsValue({ slug: slugify(e.target.value) }) }}
+          />
         </Form.Item>
         <Form.Item
           name="slug" label="Đường dẫn link chung"
           extra="Chữ thường không dấu, số, dấu gạch ngang. Link chung dùng cho poster / QR chung."
           rules={[{ required: true, pattern: /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/, message: '3–60 ký tự: a-z, 0-9, dấu gạch ngang' }]}
         >
-          <Input addonBefore="thiepmoi…/" maxLength={60} />
+          <Input prefix={<span className="ev-prefix">thiepmoi…/</span>} maxLength={60} onChange={() => setSlugTouched(true)} />
         </Form.Item>
         <Form.Item name="layout" label="Mẫu thiệp">
           <LayoutPicker />
@@ -117,7 +115,6 @@ function CreateDrawer({ open, onClose, onCreated }) {
 
 function PreviewModal({ event, open, onClose }) {
   const [link, setLink] = useState(null)
-  const { message } = App.useApp()
   useEffect(() => {
     if (!open || !event) return
     setLink(null)
@@ -145,7 +142,6 @@ function PreviewModal({ event, open, onClose }) {
 }
 
 function Workspace({ eventId, onBack, onDeleted, onChanged }) {
-  const { message } = App.useApp()
   const perm = useModulePermission('events')
   const [event, setEvent] = useState(null)
   const [error, setError] = useState(null)
@@ -229,7 +225,6 @@ function Workspace({ eventId, onBack, onDeleted, onChanged }) {
 }
 
 export default function EventsPage() {
-  const { message } = App.useApp()
   const perm = useModulePermission('events')
   const [params, setParams] = useSearchParams()
   const [events, setEvents] = useState(null)

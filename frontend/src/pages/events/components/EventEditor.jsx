@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { App, Button, Col, Form, Input, InputNumber, Row, Select, Switch } from 'antd'
+import { Button, Col, Form, Input, InputNumber, Row, Select, Switch, message } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { DateTimeField, FormSection } from '../../../components/ui'
 import useModulePermission from '../../../hooks/useModulePermission'
@@ -186,7 +186,7 @@ function SettingsPart({ form, layout, disabled, markDirty }) {
       <FormSection title="Đường dẫn">
         <Form.Item name="slug" label="Link chung" extra="Đổi đường dẫn thì link chung cũ (poster, QR chung đã in) không mở được nữa. Link riêng của khách không đổi."
           rules={[{ required: true, pattern: /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/, message: '3–60 ký tự: a-z, 0-9, dấu gạch ngang' }]}>
-          <Input addonBefore="thiepmoi…/" maxLength={60} disabled={disabled} />
+          <Input prefix={<span className="ev-prefix">thiepmoi…/</span>} maxLength={60} disabled={disabled} />
         </Form.Item>
         <Form.Item name="title" label="Tên sự kiện" rules={[{ required: true, whitespace: true, message: 'Nhập tên sự kiện' }]}>
           <Input maxLength={200} disabled={disabled} />
@@ -236,7 +236,6 @@ function ShowSwitch({ checked, onChange, label, disabled }) {
 
 export default function EventEditor({ event, part, onSaved }) {
   const [form] = Form.useForm()
-  const { message } = App.useApp()
   const perm = useModulePermission('events')
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)

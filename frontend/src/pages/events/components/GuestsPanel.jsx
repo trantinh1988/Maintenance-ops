@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { App, Button, Checkbox, Col, Empty, Form, Input, Modal, Row, Select, Skeleton, Table, Tag, Tooltip } from 'antd'
+import { Button, Checkbox, Col, Empty, Form, Input, Modal, Row, Select, Skeleton, Table, Tag, Tooltip, message } from 'antd'
 import {
   CheckCircleOutlined, CopyOutlined, DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, QrcodeOutlined, TeamOutlined,
 } from '@ant-design/icons'
@@ -17,7 +17,6 @@ import { copyText } from './copyText'
 
 function GuestFormModal({ open, guest, eventId, onClose, onSaved }) {
   const [form] = Form.useForm()
-  const { message } = App.useApp()
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (open) form.setFieldsValue(guest || { salutation: 'Anh', group: 'customer', name: '', title: '', company: '', phone: '', table_no: '', internal_note: '', rsvp: 'pending' })
@@ -38,7 +37,7 @@ function GuestFormModal({ open, guest, eventId, onClose, onSaved }) {
   }
 
   return (
-    <Modal open={open} title={guest ? 'Sửa khách mời' : 'Thêm khách mời'} onCancel={onClose} onOk={submit} okText="Lưu" cancelText="Hủy" confirmLoading={saving} destroyOnClose>
+    <Modal open={open} title={guest ? 'Sửa khách mời' : 'Thêm khách mời'} onCancel={onClose} onOk={submit} okText="Lưu" cancelText="Hủy" confirmLoading={saving} destroyOnHidden>
       <Form form={form} layout="vertical">
         <Row gutter={10}>
           <Col span={8}><Form.Item name="salutation" label="Danh xưng"><Select options={SALUTATION_OPTIONS} /></Form.Item></Col>
@@ -63,7 +62,6 @@ function GuestFormModal({ open, guest, eventId, onClose, onSaved }) {
 }
 
 function StaffModal({ open, eventId, existing, onClose, onAdded }) {
-  const { message } = App.useApp()
   const [options, setOptions] = useState(null)
   const [selected, setSelected] = useState([])
   const [dept, setDept] = useState([])
@@ -99,7 +97,7 @@ function StaffModal({ open, eventId, existing, onClose, onAdded }) {
   }
 
   return (
-    <Modal open={open} onCancel={onClose} title="Thêm nhân sự nội bộ" width={640} destroyOnClose
+    <Modal open={open} onCancel={onClose} title="Thêm nhân sự nội bộ" width={640} destroyOnHidden
       footer={[
         <Button key="all" onClick={() => add({ all: true })} loading={saving} disabled={!remaining.length}>Thêm tất cả ({remaining.length})</Button>,
         <Button key="sel" type="primary" onClick={() => add({ staff_ids: selected })} loading={saving} disabled={!selected.length}>Thêm {selected.length} người đã chọn</Button>,
@@ -157,7 +155,6 @@ function QrModal({ guest, onClose }) {
 }
 
 export default function GuestsPanel({ event, onChanged }) {
-  const { message } = App.useApp()
   const perm = useModulePermission('events')
   const isMobile = useIsMobile()
   const [guests, setGuests] = useState(null)

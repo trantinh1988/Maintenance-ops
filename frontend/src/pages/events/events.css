@@ -80,3 +80,4 @@
   .ev-row-stat > :nth-child(3) { grid-column: auto; }
   .ev-savebar { bottom: var(--app-bottom-nav-h, 0px); }
 }
+.ev-prefix { color: var(--app-text-45); }
