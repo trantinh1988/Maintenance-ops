@@ -213,6 +213,7 @@ export default function TaskDetailDrawer({
   canManage = false,
   canDeletePhotos = false,
   autoComplete = false,
+  autoTravel = '',
   onChanged,
 }) {
   const isMobile = useIsMobile()
@@ -745,6 +746,7 @@ export default function TaskDetailDrawer({
             task={task}
             open={open}
             canAct={canAct && !executorView}
+            autoTravel={autoTravel}
             onPhotosChanged={() => reloadPhotos().catch(() => {})}
             onRecentChange={setOtRecent}
           />

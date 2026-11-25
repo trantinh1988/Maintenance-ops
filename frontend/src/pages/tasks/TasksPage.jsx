@@ -112,6 +112,8 @@ export default function TasksPage() {
   const narrow = useIsMobile()
   const [searchParams, setSearchParams] = useSearchParams()
   const sourceId = searchParams.get('source_id') || ''
+  // ?travel=out|back: hộp «Tiếp theo?» sau Xác nhận hoàn thành — mở việc rồi hộp di chuyển (gồm cả việc vừa xong)
+  const travelLink = ['out', 'back'].includes(searchParams.get('travel')) ? searchParams.get('travel') : ''
   const [init] = useState(() => initialState(searchParams, { oversee, narrow }))
   const [view, setView] = useState(init.view)
   const [listStatus, setListStatus] = useState(init.listStatus)
@@ -133,7 +135,8 @@ export default function TasksPage() {
   const loadSeq = useRef(0)
   const linkApplied = useRef('')
 
-  const statusParam = view === 'closed' ? closedKind : view === 'list' ? listStatus : OPEN_STATUSES
+  const statusParam = view === 'closed' ? closedKind : view === 'list' ? listStatus
+    : travelLink && sourceId ? `${OPEN_STATUSES},done` : OPEN_STATUSES
   const closedFrom = view === 'closed' && closedDays
     ? dayjs().subtract(closedDays, 'day').format('YYYY-MM-DD')
     : ''
@@ -227,7 +230,7 @@ export default function TasksPage() {
   const closeTask = useCallback(() => {
     setActive(null)
     setActiveDay('')
-    writeParams({ task: '', day: '', complete: '' })
+    writeParams({ task: '', day: '', complete: '', travel: '' })
   }, [writeParams])
 
   // Mở đúng việc theo link: ?task=<id> hoặc ?source_id=&day= (tin Telegram cho người thực hiện).
@@ -235,6 +238,7 @@ export default function TasksPage() {
     const taskId = searchParams.get('task') || ''
     // complete=1: nút «Xong muộn hơn → mở web» của Telegram — mở việc rồi hộp Xác nhận hoàn thành
     const linkDay = searchParams.get('day') || (searchParams.get('complete') === '1' ? 'complete' : '')
+      || (travelLink ? `travel-${travelLink}` : '')
     const linkKey = taskId || (sourceId && linkDay ? `${sourceId}:${linkDay}` : '')
     if (!linkKey || linkApplied.current === linkKey || loading) return
     const found = pickLinkedTask(tasks, { taskId, sourceType: searchParams.get('source_type'), sourceId })
@@ -242,7 +246,7 @@ export default function TasksPage() {
     if (!found) return
     setActive(found)
     setActiveDay(searchParams.get('day') || '')
-  }, [loading, searchParams, sourceId, tasks])
+  }, [loading, searchParams, sourceId, tasks, travelLink])
 
   // Giữ chi tiết đang mở khớp bản mới nhất sau khi tải lại.
   useEffect(() => {
@@ -751,6 +755,7 @@ export default function TasksPage() {
         canManage={canManage}
         canDeletePhotos={hasPermission(user, 'tasks', 'delete')}
         autoComplete={searchParams.get('complete') === '1'}
+        autoTravel={travelLink}
         onChanged={applyUpdatedTask}
       />
       {oversee ? <CompletionStatsDrawer open={statsOpen} onClose={() => setStatsOpen(false)} /> : null}

@@ -1,12 +1,16 @@
 """Phiếu di chuyển qua Telegram (services/ot_travel.py): 🚐 Bắt đầu di chuyển → 📍 Đã đến nơi.
 
-- Lệnh /dichuyen (người phụ trách): chọn việc → chọn chiều (Đi / Về — Về chỉ khi việc đã có chiều đi) → chọn người
-  → gửi ảnh lúc khởi hành = bắt đầu ngay (Duyệt sau). Giờ = lúc máy chủ nhận ảnh.
+- Lệnh /dichuyen (người phụ trách): chọn việc (đang mở, hoặc đã xong hôm nay — chỉ chặng về) → chọn chiều (Đi tới /
+  Đi tiếp từ công trình đang ở · Về công ty — chỉ khi có người đang ở ngoài) → chọn người → gửi ảnh lúc khởi hành
+  = bắt đầu ngay (Duyệt sau; đã có phiếu lập trước cùng chiều thì bắt đầu phiếu đó). Giờ = lúc máy chủ nhận ảnh.
+- Xác nhận hoàn thành một việc mà đội còn ở công trình đó (`prompt_after_done`, signals_ot_travel) → tin «Tiếp
+  theo?» [🏠 Về công ty] [🚐 Đi tiếp công trình khác] [Để sau].
 - Phiếu lập trước (quản lý / web): tin báo + tin nhắc trước giờ khởi hành kèm nút 🚐 (tv:s:<phiếu>) → gửi ảnh.
 - Kết thúc dùng chung bảng phiên của telegram_overtime (nút «📍 Đã đến nơi – gửi ảnh» = ot:e), xác nhận giờ và
   duyệt như phiếu OT.
 
-Callback `tv:<thao tác>:<id>:0`: j = chọn việc (StaffTask) · o / v = chiều đi / về (StaffTask) · t = bật / tắt người
+Callback `tv:<thao tác>:<id>:0`: j = chọn việc (StaffTask) · o / v = chiều đi / về (StaffTask) · n = đi tiếp: danh
+sách việc khác (id = StaffTask vừa xong) · t = bật / tắt người
 · a = sang bước gửi ảnh · s = bắt đầu phiếu đã lập (id = phiếu) · x = hủy. Không dùng chữ p / g (telegram_actions
 chuyển hai chữ đó sang luồng ảnh / ghi chú). Trạng thái nằm chung cache tg:ot:<chat> với luồng OT (mode travel_*),
 nên ảnh gửi tới được telegram_overtime.handle_photo_message nhận.
@@ -45,8 +49,10 @@ def _trip_head(direction, label):
 
 def _picker(state):
     chosen = set(state['selected'])
-    lines = [
-        _trip_head(state['direction'], state['label']),
+    lines = [_trip_head(state['direction'], state['label'])]
+    if state.get('origin'):
+        lines.append(f'📍 Xuất phát: {state["origin"]}')
+    lines += [
         'Chọn người đi cùng (bấm tên để bỏ chọn), rồi bấm 📷 Gửi ảnh khởi hành.',
         'Giờ bắt đầu di chuyển = lúc hệ thống nhận ảnh. Chỉ tính phần ngoài giờ hành chính, hệ số 1.',
     ]
@@ -81,8 +87,13 @@ def _awaiting_photo(state):
 
 # ---------------------------------------------------------------- lệnh /dichuyen
 
+def _job_button(n, task):
+    done = '' if task.status in StaffTask.OPEN_STATUSES else ' (đã xong)'
+    return [{'text': f'{n}. {_job_label(task)}{done}'[:60], 'callback_data': f'tv:j:{task.id}:0'}]
+
+
 def handle_command(row, message):
-    """/dichuyen: danh sách việc đang phụ trách. True = đã xử lý."""
+    """/dichuyen: việc đang phụ trách (+ việc đã xong hôm nay — chỉ chặng về). True = đã xử lý."""
     from app.services.telegram_actions import _active_user
     from app.services.telegram_service import bot_token
 
@@ -102,44 +113,62 @@ def handle_command(row, message):
     if not jobs:
         tgo._send(token, chat_id, 'Bạn không phụ trách việc nào đang mở — không lập được phiếu di chuyển.')
         return True
-    rows = [[{'text': f'{n}. {_job_label(task)}'[:60], 'callback_data': f'tv:j:{task.id}:0'}]
-            for n, task in enumerate(jobs, 1)]
+    rows = [_job_button(n, task) for n, task in enumerate(jobs, 1)]
     rows.append([{'text': '✖️ Hủy', 'callback_data': 'tv:x:0:0'}])
-    tgo._send(token, chat_id, '🚐 Ghi giờ di chuyển — chọn việc:', {'inline_keyboard': rows},
-              reply_to=message.get('message_id'))
+    head = '🚐 Ghi giờ di chuyển — chọn việc:'
+    origin = ot_travel.origin_of(user)
+    if origin != ot_travel.OFFICE:
+        head += f'\n📍 Bạn đang ở: {origin}'
+    tgo._send(token, chat_id, head, {'inline_keyboard': rows}, reply_to=message.get('message_id'))
     return True
 
 
+def _own_task(user, task_id):
+    task = StaffTask.objects.filter(pk=task_id).select_related('assignee').first()
+    if task is None or task.assignee_id not in ot.task_subject_ids(user):
+        return None
+    return task
+
+
 def _choose_job(token, user, chat_id, message, task_id):
-    task = StaffTask.objects.filter(pk=task_id).first()
-    if task is None or task.assignee_id not in ot.task_subject_ids(user) or task.status not in StaffTask.OPEN_STATUSES:
+    task = _own_task(user, task_id)
+    if task is None or not ot_travel.usable_task(task, ot_travel.BACK):
         return 'Bạn không phụ trách việc này (hoặc việc đã đóng).', True
-    row = [{'text': '🚐 Đi tới công trình', 'callback_data': f'tv:o:{task.id}:0'}]
-    if ot_travel.has_outbound(task.source_type, task.source_id):
+    row = []
+    if ot_travel.usable_task(task, ot_travel.OUT):
+        origin = ot_travel.origin_of(task.assignee)
+        go = '🚐 Đi tới công trình' if origin == ot_travel.OFFICE else f'🚐 Đi tiếp từ {origin}'
+        row.append({'text': go[:60], 'callback_data': f'tv:o:{task.id}:0'})
+    if ot_travel.candidates(task.source_type, task.source_id, task.assignee, direction=ot_travel.BACK):
         row.append({'text': '🏠 Về công ty', 'callback_data': f'tv:v:{task.id}:0'})
+    if not row:
+        return 'Việc đã xong và không còn ai ở ngoài — không có chặng nào để ghi.', True
     text = f'🚐 {_job_label(task)}\nChọn chiều di chuyển:'
-    if len(row) == 1:
-        text += '\n(Chiều về chỉ ghi được khi việc đã có phiếu di chuyển đi.)'
+    if len(row) == 1 and row[0]['callback_data'].startswith('tv:o:'):
+        text += '\n(Chặng về chỉ ghi cho người đang ở ngoài — đã có chặng đi.)'
     tgo._edit(token, chat_id, message.get('message_id'), text,
               {'inline_keyboard': [row, [{'text': '✖️ Hủy', 'callback_data': 'tv:x:0:0'}]]})
     return 'Chọn chiều.', False
 
 
 def _choose_direction(token, user, chat_id, message, task_id, direction):
-    task = StaffTask.objects.filter(pk=task_id).select_related('assignee').first()
-    if task is None or task.assignee_id not in ot.task_subject_ids(user) or task.status not in StaffTask.OPEN_STATUSES:
+    task = _own_task(user, task_id)
+    if task is None or not ot_travel.usable_task(task, direction):
+        if task is not None and direction == ot_travel.OUT and ot_travel.done_today(task):
+            return 'Việc đã hoàn thành — chỉ ghi được chặng Về công ty.', True
         return 'Bạn không phụ trách việc này (hoặc việc đã đóng).', True
-    if direction == ot_travel.BACK and not ot_travel.has_outbound(task.source_type, task.source_id):
-        return 'Việc chưa có phiếu di chuyển đi — chỉ tính chiều về khi đã có chiều đi.', True
     if not tgo.lead_allowed(user):
         return 'Bạn chưa thuộc danh sách người phụ trách được ghi OT (Cài đặt OT).', True
-    people = ot_travel.candidates(task.source_type, task.source_id, task.assignee)
+    people = ot_travel.candidates(task.source_type, task.source_id, task.assignee, direction=direction)
     if not people:
+        if direction == ot_travel.BACK:
+            return 'Không ai đang ở ngoài — chặng về chỉ ghi cho người đã có chặng đi.', True
         return 'Không có ai trên lưới phân công của việc được tính giờ.', True
     selected = ot_travel.default_members(task.source_type, task.source_id, direction, task.assignee, people=people)
     state = {
         'mode': 'travel_pick', 'user_id': user.id, 'task_id': task.id, 'direction': direction,
         'source_type': task.source_type, 'source_id': task.source_id, 'label': _job_label(task),
+        'origin': ot_travel.origin_of(task.assignee) if direction == ot_travel.OUT else '',
         'candidates': [[p.id, tgo._name(p)] for p in people],
         'selected': selected or [p.id for p in people],
         'message_id': message.get('message_id'),
@@ -147,6 +176,23 @@ def _choose_direction(token, user, chat_id, message, task_id, direction):
     tgo._save_state(chat_id, state)
     tgo._edit(token, chat_id, state['message_id'], *_picker(state))
     return 'Chọn người đi.', False
+
+
+def _next_jobs(token, user, chat_id, message, task_id):
+    """🚐 Đi tiếp: việc khác đang mở người này phụ trách (bỏ việc vừa xong)."""
+    task = _own_task(user, task_id)
+    if task is None:
+        return 'Bạn không phụ trách việc này.', True
+    jobs = [job for job in ot_travel.open_jobs(user, exclude=(task.source_type, task.source_id))
+            if job.status in StaffTask.OPEN_STATUSES]
+    if not jobs:
+        return 'Bạn không phụ trách việc nào khác đang mở. Người phụ trách việc kế tiếp bấm /dichuyen.', True
+    rows = [[{'text': f'{n}. {_job_label(job)}'[:60], 'callback_data': f'tv:o:{job.id}:0'}]
+            for n, job in enumerate(jobs, 1)]
+    rows.append([{'text': '✖️ Hủy', 'callback_data': 'tv:x:0:0'}])
+    tgo._edit(token, chat_id, message.get('message_id'),
+              f'🚐 Đi tiếp từ {ot_travel.origin_of(task.assignee)} — chọn việc kế tiếp:', {'inline_keyboard': rows})
+    return 'Chọn việc kế tiếp.', False
 
 
 def _picker_action(token, user, chat_id, message, action, obj_id):
@@ -215,6 +261,8 @@ def handle_callback(token, callback_id, user, chat, message, action, obj_id):
         elif action in ('o', 'v'):
             direction = ot_travel.OUT if action == 'o' else ot_travel.BACK
             text, alert = _choose_direction(token, user, chat_id, message, obj_id, direction)
+        elif action == 'n':
+            text, alert = _next_jobs(token, user, chat_id, message, obj_id)
         elif action in ('t', 'a'):
             text, alert = _picker_action(token, user, chat_id, message, action, obj_id)
         elif action == 's':
@@ -339,5 +387,38 @@ def run_reminders(token, now=None):
     return sent
 
 
-__all__ = ['handle_callback', 'handle_command', 'is_command', 'notify_trip', 'run_reminders', 'start_from_photo',
-           'trip_text']
+def prompt_after_done(task_id):
+    """Việc vừa Hoàn thành mà đội còn ở công trình đó (chặng cuối đi tới việc này) → hỏi người phụ trách bước tiếp:
+    [🏠 Về công ty] [🚐 Đi tiếp công trình khác] [Để sau]. Một lần / việc. Lỗi không bao giờ chặn luồng hoàn thành."""
+    task = StaffTask.objects.filter(pk=task_id).select_related('assignee').first()
+    if task is None or task.status != StaffTask.STATUS_DONE or not tgo.enabled():
+        return False
+    here = ot_travel._people_at_job(task.source_type, task.source_id)
+    if not here:
+        return False
+    token = tgo._bot()
+    target, chat_id = tgo._chat_of(task.assignee)
+    if not token or not chat_id or not cache.add(f'tg:travel:after:{task.id}', 1, 2 * 24 * 3600):
+        return False
+    from app.models import User
+
+    names = ', '.join(sorted(tgo._name(p) for p in User.objects.filter(pk__in=here)))
+    rows = [[{'text': '🏠 Về công ty', 'callback_data': f'tv:v:{task.id}:0'}]]
+    others = [job for job in ot_travel.open_jobs(task.assignee, exclude=(task.source_type, task.source_id))
+              if job.status in StaffTask.OPEN_STATUSES]
+    if others:
+        rows[0].append({'text': '🚐 Đi tiếp công trình khác', 'callback_data': f'tv:n:{task.id}:0'})
+    rows.append([{'text': '↩️ Để sau', 'callback_data': 'tv:x:0:0'}])
+    text = (f'✅ Đã xong {_job_label(task)}.\n👥 Đang ở công trình: {names}\n'
+            'Tiếp theo đội đi đâu? Bấm nút rồi gửi ảnh lúc khởi hành (chặng về ghi được trong hôm nay).')
+    try:
+        tgo._send(token, chat_id, text, {'inline_keyboard': rows})
+        tgo._log(target, f'hỏi chặng tiếp sau khi xong việc #{task.id}')
+        return True
+    except Exception:
+        logger.warning('telegram travel after-done prompt failed', exc_info=True)
+        return False
+
+
+__all__ = ['handle_callback', 'handle_command', 'is_command', 'notify_trip', 'prompt_after_done', 'run_reminders',
+           'start_from_photo', 'trip_text']

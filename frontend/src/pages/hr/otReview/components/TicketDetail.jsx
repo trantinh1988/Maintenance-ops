@@ -180,9 +180,19 @@ export default function TicketDetail({ ticket, open, inline, onClose, canReview,
         <div className="otr-muted">
           {ticket.is_travel ? '🚐 ' : ''}{ticket.ot_source_label} · Phụ trách: {ticket.lead_name || '—'} · {ticket.channel === 'web' ? 'nhập trên web' : 'qua Telegram'}
         </div>
+        {ticket.travel_route ? <div className="otr-muted">Chặng: <b>{ticket.travel_route}</b></div> : null}
         {ticket.reason ? <div className="otr-muted">Lý do: {ticket.reason}</div> : null}
         {wait?.hint ? <div className="otr-muted">{wait.hint}</div> : null}
       </section>
+
+      {ticket.no_return?.length ? (
+        <Alert
+          type="warning"
+          showIcon
+          message={`Chưa ghi chiều về: ${ticket.no_return.join(', ')}`}
+          description="Đã đến công trình, việc đã hoàn thành nhưng chưa có chặng về công ty (hoặc đi tiếp). Người phụ trách chỉ ghi được chặng về trong ngày hoàn thành — quá ngày thì hỏi lại đội; sau 7 ngày hệ thống coi như đã về, không tính giờ."
+        />
+      ) : null}
 
       <Guidance ticket={ticket} />
 

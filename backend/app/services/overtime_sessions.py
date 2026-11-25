@@ -1384,12 +1384,26 @@ def mark_reminded(session, now=None):
     _event(session, OvertimeSessionEvent.KIND_REMIND, at=now)
 
 
+TRAVEL_END_GRACE_HOURS = 12  # phiếu di chuyển có giờ đến dự kiến: hạn ảnh đến nơi = giờ đó + 12 giờ
+TRAVEL_MAX_HOURS = 24        # không có giờ đến dự kiến: giờ khởi hành + 24 giờ
+
+
+def end_deadline(session):
+    """Hạn chót ảnh kết thúc. OT: sáng hôm sau ngày công (Cài đặt OT). Di chuyển (2026-11-25): không dùng mốc sáng
+    hôm sau — chuyến đi đêm 22:00 → 06:30 từng bị tự đóng lúc 06:00 — mà theo giờ đến dự kiến / giờ khởi hành."""
+    if is_travel(session):
+        if session.planned_end:
+            return session.planned_end + timedelta(hours=TRAVEL_END_GRACE_HOURS)
+        return (session.started_at or timezone.now()) + timedelta(hours=TRAVEL_MAX_HOURS)
+    policy = _policy_of(session)
+    return _aware(datetime.combine(session.work_date + timedelta(days=1), _as_time(policy.end_photo_deadline)))
+
+
 def _missing_end(now):
-    """Quá hạn chót ảnh Xong việc (sáng hôm sau ngày công) → «Thiếu ảnh Xong việc», không tự tính giờ."""
+    """Quá hạn chót ảnh Xong việc (end_deadline) → «Thiếu ảnh Xong việc», không tự tính giờ."""
     closed = []
     for session in OvertimeSession.objects.filter(status=OvertimeSession.STATUS_OPEN):
-        policy = _policy_of(session)
-        deadline = _aware(datetime.combine(session.work_date + timedelta(days=1), _as_time(policy.end_photo_deadline)))
+        deadline = end_deadline(session)
         if now < deadline:
             continue
         with transaction.atomic():

@@ -97,6 +97,7 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
         {!closed && !session.is_travel ? ` · ${present.length}/${session.members.length} người còn làm` : ''}
         {session.is_travel ? ' · hệ số 1, chỉ phần ngoài giờ hành chính' : ''}
       </div>
+      <TravelRoute session={session} />
       <ul className="task-ot__members">
         {session.members.map((member) => (
           <MemberRow key={member.id} member={member} session={session} closed={closed && session.status !== 'cancelled'} />
@@ -161,6 +162,23 @@ export function SessionCard({ session, canAct, busy, onLeave, onJoin, onEnd, onC
   )
 }
 
+/** Phiếu di chuyển: chặng «A → B» (đi từ công ty / đi tiếp / về) + người đã đến nơi, việc đã xong mà chưa ghi chặng về. */
+export function TravelRoute({ session }) {
+  if (!session?.is_travel || (!session.travel_route && !session.no_return?.length)) return null
+  return (
+    <div className="task-ot__sub">
+      {session.travel_route ? <>Chặng: <b>{session.travel_route}</b></> : null}
+      {session.no_return?.length ? (
+        <>
+          {' '}
+          <StatusTag tone="warning">Chưa ghi chiều về</StatusTag>
+          {' '}{session.no_return.join(', ')}
+        </>
+      ) : null}
+    </div>
+  )
+}
+
 /** Phiếu OT đã tạo trước, chưa bắt đầu (B1 / B2 / B3): giờ dự kiến, người, trạng thái duyệt. */
 function PlannedCard({ session, onCancel, onStartTravel, canAct, busy }) {
   const tone = session.approval === 'pending' ? 'warning' : 'info'
@@ -180,6 +198,7 @@ function PlannedCard({ session, onCancel, onStartTravel, canAct, busy }) {
         {session.is_travel ? ' · Người đi: ' : ' · Người làm: '}{session.members.map((member) => member.name).join(', ') || '—'}
         {session.must_travel ? ' · Phải đến công trình khác' : ''}
       </div>
+      <TravelRoute session={session} />
       {session.reason ? <div className="task-muted">{session.reason}</div> : null}
       {startTravel || session.can_cancel_plan ? (
         <div className="task-ot__actions">
@@ -376,7 +395,7 @@ function StayModal({ open, state, busy, onClose, onSubmit }) {
  * (giờ = lúc máy chủ nhận ảnh), ghi người về sớm; người được ghi OT tự xác nhận Đúng / Không đúng.
  * Ẩn hẳn khi máy chủ chưa bật tính năng.
  */
-export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onRecentChange }) {
+export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onRecentChange, autoTravel = '' }) {
   const [state, setState] = useState(null)
   const [busy, setBusy] = useState('')
   const [picking, setPicking] = useState(false)
@@ -387,6 +406,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
   const [requesting, setRequesting] = useState(false)
   const [staying, setStaying] = useState(false)
   const [traveling, setTraveling] = useState(false)
+  const autoTravelDone = useRef('')
   const fileRef = useRef(null)
   const shot = useRef(null)
   const recent = state?.recent
@@ -414,6 +434,16 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
     setProjectTaskId(null)
     if (open) load(null)
   }, [open, sourceType, sourceId])
+
+  // ?travel=out|back (hộp «Tiếp theo?» sau Xác nhận hoàn thành): mở sẵn hộp di chuyển đúng chiều, một lần / việc
+  const travelState = state?.travel
+  useEffect(() => {
+    const key = `${sourceType}:${sourceId}:${autoTravel}`
+    if (!open || !autoTravel || !travelState || autoTravelDone.current === key) return
+    autoTravelDone.current = key
+    const allowed = autoTravel === 'back' ? travelState.has_outbound : travelState.can_go
+    if (allowed && ((travelState.can_start && canAct) || travelState.can_plan)) setTraveling(true)
+  }, [open, autoTravel, travelState, sourceType, sourceId, canAct])
 
   if (!state?.enabled) return null
 
@@ -698,7 +728,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
         />
       ))}
 
-      {(state.travel?.can_start && canAct) || state.travel?.can_plan ? (
+      {((state.travel?.can_start && canAct) || state.travel?.can_plan) && (state.travel?.can_go || state.travel?.has_outbound) ? (
         <Button onClick={() => setTraveling(true)} disabled={Boolean(busy)} loading={busy === 'travel'}>
           🚐 Di chuyển đi / về công trình
         </Button>
@@ -789,6 +819,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
 
       <TravelModal
         open={traveling}
+        initialDirection={autoTravel === 'back' || autoTravel === 'out' ? autoTravel : ''}
         travel={state.travel ? { ...state.travel, can_start: Boolean(state.travel.can_start && canAct) } : null}
         busy={busy === 'travel'}
         onClose={() => setTraveling(false)}

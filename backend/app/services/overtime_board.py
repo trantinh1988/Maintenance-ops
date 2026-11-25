@@ -30,7 +30,7 @@ from django.utils import timezone
 from django.db.models.functions import Lower
 
 from app.models import OvertimeRecord, OvertimeSessionMember
-from app.services import ot_calc, ot_convert, ot_policy
+from app.services import ot_calc, ot_convert, ot_policy, ot_travel
 from app.services import overtime_sessions as ot
 from app.services.overtime_settings import KIND_HOLIDAY, KIND_REST_DAY, KIND_WEEKDAY
 
@@ -373,11 +373,15 @@ def travel_equivalent(minutes, day):
     return round((minutes or 0) * ot_calc.TRAVEL_RATE / weekday), weekday
 
 
-def _travel_fields(session, member):
+def _travel_fields(session, member, routes=None):
     """Dòng di chuyển: giờ ở travel_minutes (hệ số 1), không cộng vào cột OT / loại ngày / quy đổi nghỉ bù;
-    travel_equiv_minutes = quy về hệ số ngày thường (cộng vào Tổng tính lương)."""
+    travel_equiv_minutes = quy về hệ số ngày thường (cộng vào Tổng tính lương). Công trình = chặng «A → B»
+    (ot_travel.routes_for — đi từ công ty, đi tiếp từ công trình trước, về công ty)."""
     equiv, weekday_rate = travel_equivalent(member.ot_minutes, session.work_date)
+    route = (routes or {}).get(member.id)
+    extra = {'travel_route': ot_travel.route_text(route), 'building_name': ot_travel.route_text(route)} if route else {}
     return {
+        **extra,
         'travel_equiv_minutes': equiv,
         'travel_equiv_rate': weekday_rate,
         'is_travel': True,
@@ -478,6 +482,16 @@ def build_board(year, month):
         )
         .select_related('user', 'session', 'session__staff_task', 'session__project_task')
     )
+    pending = list(pending)
+    approved_travel = list(
+        OvertimeSessionMember.objects.filter(
+            session__work_date__gte=first, session__work_date__lte=last,
+            session__ot_source__in=ot.TRAVEL_SOURCES, session__status__in=ot.CLOSED_STATUSES,
+            review_status__in=ot.APPROVED,
+        )
+        .select_related('user', 'session', 'session__staff_task', 'session__project_task')
+    )
+    routes = ot_travel.routes_for([m for m in pending if ot.is_travel(m.session)] + approved_travel)
     for member in pending:
         session = member.session
         end = member.left_at or session.ended_at
@@ -516,17 +530,9 @@ def build_board(year, month):
                 'rest_day': member.ot_rest_day_minutes,
                 'holiday': member.ot_holiday_minutes,
             },
-            **(_travel_fields(session, member) if travel else {}),
+            **(_travel_fields(session, member, routes) if travel else {}),
         })
 
-    approved_travel = (
-        OvertimeSessionMember.objects.filter(
-            session__work_date__gte=first, session__work_date__lte=last,
-            session__ot_source__in=ot.TRAVEL_SOURCES, session__status__in=ot.CLOSED_STATUSES,
-            review_status__in=ot.APPROVED,
-        )
-        .select_related('user', 'session', 'session__staff_task', 'session__project_task')
-    )
     for member in approved_travel:
         if not member.ot_minutes:
             continue
@@ -550,7 +556,7 @@ def build_board(year, month):
             'origin': 'travel',
             'review_status': 'approved',
             'session_ids': [session.id],
-            **_travel_fields(session, member),
+            **_travel_fields(session, member, routes),
         })
 
     # Ô nghỉ bù lấy OT của tháng này = ô có ngày liền trước nằm trong tháng (gồm ô đầu tháng sau;
