@@ -5,14 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "build": "vite build && vite build --config vite.invite.config.js",
+    "preview": "vite preview",
+    "dev:invite": "vite --config vite.invite.config.js",
+    "build:invite": "vite build --config vite.invite.config.js"
   },
   "dependencies": {
     "@ant-design/icons": "^5.2.6",
     "antd": "^5.11.0",
     "axios": "^1.6.2",
     "dayjs": "^1.11.10",
+    "qrcode-generator": "1.4.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.20.0",

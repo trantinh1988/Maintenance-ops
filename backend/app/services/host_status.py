@@ -217,6 +217,11 @@ MODULE_SPECS = [
         ],
     },
     {
+        'key': 'events', 'label': 'Sự kiện', 'section': _MANAGE,
+        'tables': ['invite_events', 'invite_guests'],
+        'note': 'Thiệp mời, khách mời, phản hồi tham dự, check-in',
+    },
+    {
         'key': 'resources_operation', 'label': 'Hướng dẫn vận hành', 'section': _MANAGE,
         'subgroup': 'Tài nguyên', 'tables': [],
     },

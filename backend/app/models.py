@@ -5202,3 +5202,98 @@ class WorkCompletion(models.Model):
 
     def __str__(self):
         return f'{self.source_type}#{self.source_id} @ {self.completed_at}'
+
+
+# =====================================================
+# SỰ KIỆN & THIỆP MỜI — services/invite_events.py
+# =====================================================
+class InviteEvent(models.Model):
+    """Sự kiện có thiệp mời online (Tất niên, Team building, Sinh nhật công ty, Gala, tiệc mini).
+
+    Thiệp công khai ở tên miền riêng (thiepmoi.…) qua `api/public/invite/<mã>/` — chỉ đọc 2 bảng này.
+    `content` = nội dung các khối (lời mời, chương trình, hành trình…), kiểm tra bằng
+    invite_events.clean_content. Link chỉ mở khi `is_active` và trong [valid_from, valid_to];
+    trước đó = «Thiệp sẽ mở…», sau đó = trang cảm ơn.
+    """
+
+    LAYOUT_CHOICES = [
+        ('led', 'Màn hình LED'),
+        ('pass', 'Access Pass'),
+        ('iot', 'Mạng IoT'),
+        ('classic', 'Gala cổ điển'),
+        ('mini', 'Tiệc mini'),
+    ]
+    EFFECT_CHOICES = [('strong', 'Mạnh'), ('soft', 'Nhẹ'), ('off', 'Tắt')]
+
+    slug = models.CharField(max_length=60, unique=True, help_text='Đường dẫn link chung')
+    title = models.CharField(max_length=200)
+    layout = models.CharField(max_length=20, choices=LAYOUT_CHOICES, default='led')
+    palette = models.CharField(max_length=30, blank=True, default='')
+    effects = models.CharField(max_length=10, choices=EFFECT_CHOICES, default='strong')
+    is_active = models.BooleanField(default=False, help_text='Bật = link hoạt động trong thời gian hiệu lực')
+    valid_from = models.DateTimeField(null=True, blank=True, help_text='Link mở từ')
+    valid_to = models.DateTimeField(null=True, blank=True, help_text='Sau mốc này link thành trang cảm ơn')
+    rsvp_deadline = models.DateTimeField(null=True, blank=True)
+    start_at = models.DateTimeField(null=True, blank=True, help_text='Giờ đón khách / bắt đầu')
+    end_at = models.DateTimeField(null=True, blank=True)
+    venue = models.CharField(max_length=200, blank=True, default='')
+    address = models.CharField(max_length=300, blank=True, default='')
+    map_url = models.CharField(max_length=500, blank=True, default='')
+    dress_code = models.CharField(max_length=200, blank=True, default='')
+    content = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'invite_events'
+        ordering = ['-start_at', '-id']
+
+    def __str__(self):
+        return self.title
+
+
+class InviteGuest(models.Model):
+    """Khách mời của một sự kiện: link + QR riêng theo `code` (ngẫu nhiên, không đoán được)."""
+
+    GROUP_CHOICES = [
+        ('internal', 'Nội bộ'),
+        ('customer', 'Khách hàng'),
+        ('partner', 'Đối tác'),
+        ('vip', 'VIP'),
+    ]
+    RSVP_CHOICES = [('pending', 'Chưa trả lời'), ('yes', 'Tham dự'), ('no', 'Không tham dự')]
+
+    event = models.ForeignKey(InviteEvent, on_delete=models.CASCADE, related_name='guests')
+    code = models.CharField(max_length=16, unique=True)
+    salutation = models.CharField(max_length=20, blank=True, default='')
+    name = models.CharField(max_length=150)
+    title = models.CharField(max_length=150, blank=True, default='', help_text='Chức vụ')
+    company = models.CharField(max_length=200, blank=True, default='')
+    phone = models.CharField(max_length=30, blank=True, default='')
+    group = models.CharField(max_length=20, choices=GROUP_CHOICES, default='customer')
+    table_no = models.CharField(max_length=20, blank=True, default='')
+    staff = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='Hồ sơ nhân viên (khách nội bộ)',
+    )
+    internal_note = models.CharField(max_length=300, blank=True, default='', help_text='Ghi chú của ban tổ chức')
+    first_viewed_at = models.DateTimeField(null=True, blank=True)
+    last_viewed_at = models.DateTimeField(null=True, blank=True)
+    view_count = models.PositiveIntegerField(default=0)
+    rsvp = models.CharField(max_length=10, choices=RSVP_CHOICES, default='pending')
+    rsvp_at = models.DateTimeField(null=True, blank=True)
+    rsvp_answers = models.JSONField(default=dict, blank=True)
+    rsvp_note = models.CharField(max_length=500, blank=True, default='')
+    checkin_at = models.DateTimeField(null=True, blank=True)
+    checkin_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'invite_guests'
+        ordering = ['id']
+        # MySQL cho nhiều dòng staff = NULL trong unique → khách ngoài không vướng
+        unique_together = [('event', 'staff')]
+
+    def __str__(self):
+        return f'{self.name} @ {self.event_id}'

@@ -366,6 +366,17 @@ export const NAVIGATION_TREE = [
         // Vai trò Thủ kho (warehouse_keeper): dashboard + materials CRUD
       },
       {
+        key: 'events',
+        label: 'Sự kiện',
+        path: '/events',
+        iconName: 'GiftOutlined',
+        module: 'events',
+        // Sửa = sửa thiệp, thêm khách, check-in; mặc định admin, manager, hr (backend EVENTS_DEFAULT_ROLES)
+        actions: CRUD_ACTIONS,
+        routes: ['/events'],
+        adminOnly: true,
+      },
+      {
         key: 'resources-group',
         label: 'Tài nguyên',
         iconName: 'FolderOpenOutlined',

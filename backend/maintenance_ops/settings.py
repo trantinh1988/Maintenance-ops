@@ -294,6 +294,9 @@ REST_FRAMEWORK = {
         'first_setup': os.getenv('FIRST_SETUP_THROTTLE_RATE', '10/hour'),
         # Trợ lý tra cứu: mỗi câu tốn 2–4 request Gemini (Flash-Lite miễn phí 15 / phút cho cả công ty)
         'assistant': os.getenv('ASSISTANT_THROTTLE_RATE', '6/minute'),
+        # Thiệp mời công khai (thiepmoi.…): xem theo IP, xác nhận tham dự chặt hơn
+        'invite_view': os.getenv('INVITE_VIEW_THROTTLE_RATE', '120/minute'),
+        'invite_rsvp': os.getenv('INVITE_RSVP_THROTTLE_RATE', '30/hour'),
     },
 }
 
@@ -402,3 +405,5 @@ LOGS_DIR.mkdir(exist_ok=True)
 PM_RECALC_SYNC_MAX_TASKS = int(os.getenv('PM_RECALC_SYNC_MAX_TASKS', '500'))
 # none | celery — async queue not wired yet; architecture-ready
 PM_RECALC_ASYNC_BACKEND = os.getenv('PM_RECALC_ASYNC_BACKEND', 'none')
+# --- Thiệp mời: địa chỉ tên miền thiệp công khai (link + QR khách mời) ---
+INVITE_PUBLIC_BASE_URL = os.getenv('INVITE_PUBLIC_BASE_URL', 'https://thiepmoi.giabaosecurity.vn')

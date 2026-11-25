@@ -1,0 +1,82 @@
+/* Sự kiện & Thiệp mời — trang quản trị. Màu theo biến --app-* (Sáng / Tối); ô mẫu thiệp dùng màu thật của thiệp. */
+.ev-page, .ev-workspace { display: flex; flex-direction: column; gap: 16px; }
+.ev-hint { font-size: 12.5px; color: var(--app-text-45); }
+.ev-sub { font-size: 12.5px; color: var(--app-text-45); margin-top: 2px; }
+.ev-note { font-style: italic; }
+.ev-field-label { font-size: 14px; margin-bottom: 8px; color: var(--app-text-88); }
+
+.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.ev-card {
+  appearance: none; text-align: left; cursor: pointer; display: flex; gap: 14px; align-items: flex-start;
+  background: var(--app-surface); border: 1px solid var(--app-border-split); border-radius: 12px; padding: 14px; color: var(--app-text);
+}
+.ev-card:hover { border-color: var(--app-primary); }
+.ev-card-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.ev-card-title { font-weight: 600; font-size: 15px; }
+.ev-card-sub { font-size: 12.5px; color: var(--app-text-45); }
+.ev-card-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--app-text-65); margin-top: 4px; }
+
+/* Ô mẫu thiệp: nền / chữ lấy từ bảng màu thật của thiệp (giống nhau ở Sáng và Tối) */
+.ev-swatch { display: inline-flex; align-items: center; justify-content: center; border: 1px solid; border-radius: 8px; font-weight: 700; letter-spacing: .04em; text-align: center; flex: none; }
+.ev-swatch-md { width: 92px; height: 64px; font-size: 11.5px; padding: 4px; }
+.ev-swatch-sm { width: 100%; height: 44px; font-size: 12px; }
+.ev-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.ev-layout { appearance: none; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--app-border-split); background: var(--app-surface); color: var(--app-text-65); }
+.ev-layout small { font-size: 11.5px; }
+.ev-layout.is-on { border-color: var(--app-primary); box-shadow: inset 0 0 0 1px var(--app-primary); }
+.ev-palettes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.ev-pal { appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--app-border-split); background: var(--app-surface); color: var(--app-text); font-size: 13px; }
+.ev-pal.is-on { border-color: var(--app-primary); box-shadow: inset 0 0 0 1px var(--app-primary); }
+.ev-pal-dot { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--app-border-strong); }
+.ev-pal-preview { border: 1px solid; border-radius: 10px; padding: 14px 16px; font-size: 13px; }
+
+.ev-head { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.ev-head-main { flex: 1; min-width: 220px; }
+.ev-head-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ev-head-title h1 { font-size: 20px; margin: 0; line-height: 1.3; }
+.ev-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ev-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--app-text-65); margin-right: 4px; }
+
+.ev-preview-list { display: flex; flex-direction: column; gap: 8px; }
+.ev-preview-item { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--app-border-split); color: var(--app-text); text-decoration: none; }
+.ev-preview-item:hover { border-color: var(--app-primary); }
+.ev-preview-item span { font-size: 12.5px; color: var(--app-text-45); }
+
+.ev-editor { max-width: 920px; }
+.ev-rows, .ev-days { display: flex; flex-direction: column; gap: 8px; }
+.ev-row { display: grid; grid-template-columns: 90px minmax(0, 1.4fr) minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.ev-row-stat { grid-template-columns: 110px minmax(0, 1fr) 32px; }
+.ev-day { border: 1px solid var(--app-border-split); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ev-day-head { display: flex; gap: 8px; }
+.ev-show { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 16px; }
+.ev-show-item { display: flex; align-items: center; gap: 10px; font-size: 13.5px; cursor: pointer; }
+.ev-savebar {
+  position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: flex-end; align-items: center; gap: 8px;
+  padding: 10px 0; background: var(--app-bg-layout); border-top: 1px solid var(--app-border-split); margin-top: 8px;
+}
+.ev-savebar .ev-hint { margin-right: auto; }
+
+.ev-guests { display: flex; flex-direction: column; gap: 12px; }
+.ev-guest-cards { display: flex; flex-direction: column; gap: 10px; }
+.ev-guest-card { background: var(--app-surface); border: 1px solid var(--app-border-split); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.ev-guest-top { display: flex; justify-content: space-between; gap: 10px; }
+.ev-guest-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; }
+.ev-staff-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ev-staff-filters > * { flex: 1; min-width: 180px; }
+.ev-staff-bar { padding: 6px 0; border-bottom: 1px solid var(--app-border-split); }
+.ev-staff-list { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; }
+.ev-staff-item { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--app-border-split); cursor: pointer; }
+.ev-staff-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ev-staff-name small { color: var(--app-text-45); font-size: 12px; }
+.ev-qr { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.ev-qr-box { width: 240px; height: 240px; background: #fff; padding: 8px; border-radius: 10px; }
+.ev-qr-box svg { width: 100%; height: 100%; display: block; }
+.ev-qr code { font-size: 12px; word-break: break-all; }
+
+@media (max-width: 767px) {
+  .ev-grid { grid-template-columns: 1fr; }
+  .ev-row { grid-template-columns: 74px minmax(0, 1fr) 32px; }
+  .ev-row > :nth-child(3) { grid-column: 2 / 3; }
+  .ev-row-stat > :nth-child(3) { grid-column: auto; }
+  .ev-savebar { bottom: var(--app-bottom-nav-h, 0px); }
+}

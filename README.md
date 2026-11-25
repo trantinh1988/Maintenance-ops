@@ -403,6 +403,17 @@ Khi bot Telegram đang bật và công tắc **Mượn / trả vật tư** (tran
 
 Thủ kho (`warehouse_keeper`) vào thẳng trang này sau đăng nhập.
 
+### Sự kiện & Thiệp mời — `/events`
+
+Thiệp mời online cho Tất niên, Team building, Sinh nhật công ty, Gala, tiệc mini. Quyền module **Sự kiện** (mặc định Admin, Quản lý, HR).
+
+- **Danh sách sự kiện** → bấm để mở. Mỗi sự kiện có công tắc **Bật / Tắt** (tắt = link ngừng hoạt động ngay), nút **Xem thử** (cả khi đang tắt: thiệp đang mở / trước ngày mở / trang cảm ơn) và **Link chung**.
+- **Khách mời**: thẻ số liệu bấm để lọc (Đã mời · Đã xem thiệp · Tham dự · Không tham dự · Chưa trả lời · Đã check-in), thêm khách ngoài (danh xưng, chức vụ, công ty, nhóm, số bàn) hoặc **Thêm nhân sự** (chọn người / phòng ban / tất cả hồ sơ đang làm). Mỗi khách có **link + mã QR riêng**: copy gửi Zalo / email hoặc in lên thiệp; check-in tay; sửa phản hồi thay khách.
+- **Nội dung thiệp**: phần đầu, lời mời, thông tin sự kiện, chương trình, hành trình nhiều ngày, đồ cần mang, các mốc năm, số liệu «Nhìn lại năm», câu hỏi xác nhận tham dự (số người đi cùng, ăn chay, size áo, điểm đón), lời nhắn trước ngày mở và trang cảm ơn.
+- **Giao diện & hiệu lực**: 5 mẫu (Màn hình LED · Access Pass · Mạng IoT · Gala cổ điển · Tiệc mini) × bảng màu, hiệu ứng Mạnh / Nhẹ / Tắt, bật / tắt từng khối, thời gian **Mở từ … Hết hiệu lực** (trước = «Thiệp sẽ mở vào…», sau = trang cảm ơn), đường dẫn link chung.
+
+Thiệp công khai nằm ở tên miền riêng **`thiepmoi.giabaosecurity.vn`** (`INVITE_PUBLIC_BASE_URL`): link chung `/<đường-dẫn>` (chỉ xem), link riêng `/<mã 10 ký tự>` (chào theo tên, xác nhận tham dự, QR check-in). Tên miền này chỉ mở trang thiệp + API thiệp, không truy cập được app quản lý (xem «Tên miền thiệp mời» ở phần Vận hành).
+
 ### Tài nguyên
 
 Ba thư viện file dùng chung một màn hình (`ResourcesPage`), khác phạm vi lọc. Route và mã module giữ như cũ, chỉ đổi tên hiển thị:
@@ -608,6 +619,11 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `work-schedule/settings/`, `work-schedule/project-entries/`
 - `work-schedule/staff-assignment-stats/` · `…/details/`
 
+### Sự kiện & Thiệp mời
+
+- `invite-events/` (+ `<id>/preview-link/`, `<id>/add-staff/`, `staff-options/`), `invite-guests/?event=` (+ `<id>/checkin/`)
+- Công khai (không JWT): `public/invite/<mã>/` (GET), `public/invite/<mã>/rsvp/` (POST)
+
 Media: `/media/…` · Admin: `/admin/`.
 
 ---
@@ -696,6 +712,18 @@ Chưa tạo user này trợ lý vẫn chỉ đọc (router + chặn câu lệnh 
 VITE_API_URL=http://localhost:8000/api
 ```
 
+### Tên miền thiệp mời (thiepmoi.giabaosecurity.vn)
+
+Làm một lần trên máy chủ:
+
+1. DNS: bản ghi `A` `thiepmoi` → IP VPS (cùng IP với `baotri`).
+2. Proxy HTTPS ngoài của VPS (nơi đang cấp chứng chỉ cho `baotri`): thêm tên miền `thiepmoi.giabaosecurity.vn`, chuyển vào cổng `3001` như `baotri`, cấp chứng chỉ (vd. certbot).
+3. Nếu `.env` có `ALLOWED_HOSTS`: thêm `thiepmoi.giabaosecurity.vn`. Đổi tên miền khác: đặt `INVITE_PUBLIC_BASE_URL` (link + QR) và sửa `server_name` khối thiệp trong `nginx/default.conf`.
+4. `docker compose build frontend && docker compose up -d frontend nginx` (frontend có thêm bản build `dist-invite`, phục vụ ở cổng nội bộ 8081).
+   VPS chạy `scripts/deploy-vps.sh` (build trên host, không build image): `npm run build` đã tạo cả `frontend/dist-invite`; file `docker-compose.vps.yml` trên VPS phải mount thêm cho service `frontend`: `./frontend/dist-invite:/usr/share/nginx/invite:ro` và `./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro` (khối cổng 8081 nằm trong file này).
+
+Khối nginx của tên miền thiệp chỉ cho `/api/public/invite/`, logo công ty và trang thiệp; mọi `/api/`, `/admin/`, `/media/`, `/static/` khác trả 404, có giới hạn tần suất theo IP. Dev: `cd frontend && npm run dev:invite` (cổng 5174, mở `http://localhost:5174/<mã>`).
+
 ### Cập nhật code
 
 ```bash
@@ -766,6 +794,11 @@ docker-compose up -d
 ---
 
 ## Changelog
+
+### Version 1.6 — Sự kiện & Thiệp mời
+
+- Trang **Sự kiện** (`/events`): tạo sự kiện, 5 mẫu thiệp × bảng màu × hiệu ứng, sửa toàn bộ nội dung, bật / tắt, thời gian hiệu lực, khách mời (nội bộ + khách ngoài) với link + QR riêng, xác nhận tham dự, check-in tay
+- Thiệp công khai ở tên miền riêng, bản build riêng (~20 KB gzip), cách ly với app quản lý
 
 ### Version 1.5 — Trợ lý tra cứu
 
