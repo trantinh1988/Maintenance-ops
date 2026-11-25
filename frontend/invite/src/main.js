@@ -46,7 +46,8 @@ function renderError() {
 }
 
 function previewBar(data) {
-  if (!data.preview) return ''
+  // ?bare=1: ảnh thu nhỏ trong trang quản trị — bỏ dải «Bản xem thử»
+  if (!data.preview || new URLSearchParams(window.location.search).get('bare') === '1') return ''
   return '<div class="preview-bar">Bản xem thử của ban tổ chức · khách chưa thấy trang này · phản hồi không được ghi</div>'
 }
 
@@ -83,7 +84,9 @@ function renderOpen(data, code, preview) {
   const ev = data.event
   const layout = RENDERERS[ev.layout] ? ev.layout : 'led'
   const pal = applyPalette(layout, ev.palette)
-  const fx = REDUCED ? 'off' : (ev.effects || 'strong')
+  // ?fx= (xem thử / ảnh thu nhỏ ở trang quản trị) — khách cũng có thể tắt hiệu ứng, vô hại
+  const fxParam = new URLSearchParams(window.location.search).get('fx')
+  const fx = REDUCED ? 'off' : (['strong', 'soft', 'off'].includes(fxParam) ? fxParam : (ev.effects || 'strong'))
   document.body.className = `t-${layout} fx-${fx}`
   document.title = data.guest ? `${ev.title} · ${[data.guest.salutation, data.guest.name].filter(Boolean).join(' ')}` : ev.title
 

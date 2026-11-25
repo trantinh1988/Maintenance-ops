@@ -86,3 +86,39 @@
   .ev-savebar { bottom: var(--app-bottom-nav-h, 0px); }
 }
 .ev-prefix { color: var(--app-text-45); }
+
+/* ===== Card «Mẫu thiệp»: ảnh thu nhỏ thật (iframe thiệp xem thử, thu nhỏ 390px → 176px) ===== */
+.tg { display: flex; flex-direction: column; gap: 12px; }
+.tg-current { display: flex; gap: 16px; align-items: flex-start; padding: 12px; border: 1px solid var(--app-border-split); border-radius: 12px; background: var(--app-fill-quaternary); }
+.tg-current-thumb { width: 150px; flex: none; }
+.tg-current-info { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+.tg-current-name { font-size: 18px; font-weight: 600; }
+.tg-seg { display: inline-flex; align-items: center; gap: 6px; }
+.tg-seg small { font-size: 11px; color: var(--app-text-45); }
+.tg-seg-star { color: var(--app-tone-warning); font-size: 11px; }
+.tg-suggest .anticon { color: var(--app-tone-warning); }
+.tg-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+.tg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
+.tg-card { display: flex; flex-direction: column; border: 1px solid var(--app-border-split); border-radius: 12px; overflow: hidden; background: var(--app-surface); }
+.tg-card.is-on { border-color: var(--app-primary); box-shadow: 0 0 0 2px var(--app-primary-soft); }
+.tg-pick { position: relative; appearance: none; border: 0; padding: 0; cursor: pointer; background: transparent; display: block; width: 100%; }
+.tg-pick:disabled { cursor: default; }
+.tg-thumb { position: relative; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.tg-thumb iframe { position: absolute; top: 0; left: 0; width: 390px; height: 585px; border: 0; pointer-events: none; transform-origin: 0 0; transform: scale(var(--s, .45)); }
+.tg-current .tg-thumb { border-radius: 8px; }
+.tg-badge { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--app-primary); color: #fff; }
+.tg-badge.sug { background: var(--app-tone-warning); }
+.tg-info { padding: 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.tg-name { font-weight: 600; font-size: 14px; }
+.tg-use { font-size: 12px; color: var(--app-text-45); line-height: 1.35; min-height: 32px; }
+.tg-tags { display: flex; flex-wrap: wrap; gap: 2px; }
+.tg-tags .ant-tag { margin: 0; font-size: 11px; line-height: 18px; padding: 0 6px; }
+.tg-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; }
+.tg-dots { display: flex; gap: 6px; }
+.tg-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--app-surface); box-shadow: 0 0 0 1px var(--app-border-strong); cursor: pointer; padding: 0; }
+.tg-dot.is-on { box-shadow: 0 0 0 2px var(--app-primary); }
+.tg-dot.is-used::after { content: ""; display: block; width: 6px; height: 6px; margin: auto; border-radius: 50%; background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, .6); }
+@media (max-width: 767px) {
+  .tg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tg-current { flex-direction: column; }
+}

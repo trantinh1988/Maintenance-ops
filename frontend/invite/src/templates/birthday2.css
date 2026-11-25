@@ -1,0 +1,47 @@
+.bd2-kick { font-family: var(--f-mono); font-size: 11px; letter-spacing: .28em; text-transform: uppercase; color: var(--accent); }
+.bd2-tag { margin: 6px 0 0; color: var(--muted); }
+
+/* Bóng bay số */
+.bl { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.bl-svg { width: min(100%, 380px); height: auto; overflow: visible; }
+.bl-digit { font: 700 150px/1 var(--f-serif); fill: url(#blFoil); stroke: var(--metal3); stroke-width: 1.5; paint-order: stroke; }
+.bl-str { stroke: color-mix(in srgb, var(--fg) 45%, transparent); stroke-width: 1; }
+body.fx-strong .bl-num, body.fx-strong .bl-round { animation: float 3.2s ease-in-out infinite alternate; animation-delay: calc(var(--d) * -1); }
+body.fx-soft .bl-num { animation: float 2s ease-out 1 both; }
+@keyframes float { from { transform: translateY(6px); } to { transform: translateY(-8px); } }
+.bl-title, .gb-title, .st-title, .lr-title { font-family: var(--f-serif); font-weight: 700; font-size: clamp(32px, 9vw, 50px); line-height: 1.05; margin: 6px 0 0; text-wrap: balance; }
+.bl-title { font-style: italic; color: var(--accent); }
+
+/* Hộp quà */
+.gb { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.gb-svg { width: min(100%, 320px); height: auto; cursor: pointer; overflow: visible; margin-top: 30px; }
+.gb-b { fill: var(--box); stroke: color-mix(in srgb, var(--bow) 60%, transparent); stroke-width: 1; }
+.gb-b.l { fill: color-mix(in srgb, var(--box) 85%, #fff); }
+.gb-r { fill: var(--bow); }
+.gb-bow { fill: var(--bow); }
+.gb-lid { transition: transform .9s cubic-bezier(.3, 1.4, .5, 1); transform-origin: 40px 110px; }
+.gb.open .gb-lid { transform: translate(-6px, -34px) rotate(-10deg); }
+.gb-num { font: 700 64px var(--f-serif); fill: var(--accent); opacity: 0; transition: opacity .6s .4s, transform .8s .3s; transform: translateY(40px); }
+.gb.open .gb-num { opacity: 1; transform: translateY(-6px); }
+.gb-glow circle { fill: var(--accent); opacity: 0; transition: opacity .8s .3s; filter: blur(18px); }
+.gb.open .gb-glow circle { opacity: .35; }
+.gb-open { margin-top: -6px; }
+
+/* Bầu trời sao */
+.st { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.st-sky { width: 100%; height: 300px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--accent2) 18%, var(--bg)), var(--bg) 70%); }
+@media (min-width: 960px) { .st-sky { height: 380px; } }
+.st-sky canvas { width: 100%; height: 100%; display: block; }
+.st-title { color: var(--accent); }
+
+/* Vòng nguyệt quế */
+.lr { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.lr-svg { width: min(100%, 320px); height: auto; }
+.lr-leaf { fill: var(--accent); }
+body.fx-strong .lr-leaf, body.fx-soft .lr-leaf { animation: leaf-in .5s ease-out both; animation-delay: var(--d); }
+@keyframes leaf-in { from { opacity: 0; } }
+.lr-num { font: 700 84px var(--f-serif); fill: var(--fg); }
+.lr-lbl { font: 600 13px var(--f-mono); letter-spacing: .5em; fill: var(--accent); }
+.lr-ban { fill: var(--accent); }
+.lr-ban-t { font: 700 10px var(--f-mono); letter-spacing: .06em; fill: var(--bg); }
+.lr-title { font-style: italic; }

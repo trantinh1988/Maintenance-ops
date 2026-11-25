@@ -4,10 +4,10 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { DateTimeField, FormSection } from '../../../components/ui'
 import useModulePermission from '../../../hooks/useModulePermission'
 import { getApiErrorMessage } from '../../../utils/api'
-import { LAYOUTS, paletteOf } from '../../../../invite/src/palettes.js'
+import { LAYOUTS } from '../../../../invite/src/palettes.js'
 import { EFFECT_OPTIONS, LAYOUT_BLOCKS, SHOW_OPTIONS, fromFormValues, toFormValues } from '../eventModel'
 import { eventApi } from '../eventApi'
-import { LayoutPicker } from './LayoutPicker'
+import TemplateGallery from './TemplateGallery'
 
 const DT = { showTime: { format: 'HH:mm', minuteStep: 5 }, format: 'HH:mm DD/MM/YYYY', style: { width: '100%' } }
 
@@ -170,9 +170,8 @@ function ContentPart({ layout, disabled }) {
   )
 }
 
-function SettingsPart({ form, layout, disabled, markDirty, onPreview }) {
+function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBase }) {
   const palette = Form.useWatch('palette', form)
-  const palettes = LAYOUTS[layout]?.palettes || {}
   return (
     <>
       <FormSection title="Bật / tắt & thời gian hiệu lực"
@@ -192,25 +191,17 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview }) {
           <Input maxLength={200} disabled={disabled} />
         </Form.Item>
       </FormSection>
-      <FormSection title="Mẫu thiệp" description="Đổi mẫu không mất nội dung đã nhập; khối không dùng tới sẽ ẩn. «Xem thử» mở thiệp bằng mẫu đó với nội dung đã lưu, chưa đổi gì.">
-        <Form.Item name="layout" noStyle><LayoutPicker onPreview={onPreview} disabled={disabled} /></Form.Item>
-      </FormSection>
-      <FormSection title="Bảng màu & hiệu ứng">
+      <FormSection title="Mẫu thiệp" description="Ảnh thu nhỏ dùng nội dung đã lưu của sự kiện. Bấm ảnh hoặc «Dùng mẫu này» để chọn, chấm màu để đổi bảng màu; nhớ bấm Lưu thiệp. Đổi mẫu không mất nội dung.">
+        <Form.Item name="layout" hidden><Input /></Form.Item>
         <Form.Item name="palette" hidden><Input /></Form.Item>
-        <div className="ev-field-label">Bảng màu</div>
-          <div className="ev-palettes">
-            {Object.entries(palettes).map(([key, p]) => (
-              <button key={key} type="button" disabled={disabled} className={`ev-pal${palette === key ? ' is-on' : ''}`} onClick={() => { form.setFieldValue('palette', key); markDirty() }}>
-                <span className="ev-pal-dot" style={{ background: `conic-gradient(${p.v.accent} 0 50%, ${p.v.bg} 50% 100%)` }} />{p.n}
-              </button>
-            ))}
-          </div>
+        <TemplateGallery layout={layout} palette={palette} disabled={disabled} previewBase={previewBase} onOpen={onPreview}
+          eventTitle={form.getFieldValue('title')}
+          onPick={(l, p) => { form.setFieldsValue({ layout: l, palette: p }); markDirty() }} />
+      </FormSection>
+      <FormSection title="Hiệu ứng">
         <Form.Item name="effects" label="Hiệu ứng" extra="Nhẹ: chỉ hiệu ứng lúc mở thiệp. Tắt: hợp máy yếu, khách lớn tuổi. Máy khách bật «giảm chuyển động» thì luôn tắt.">
           <Select options={EFFECT_OPTIONS} style={{ maxWidth: 200 }} disabled={disabled} />
         </Form.Item>
-        <div className="ev-pal-preview" style={{ background: paletteOf(layout, palette).v.bg, color: paletteOf(layout, palette).v.fg, borderColor: paletteOf(layout, palette).v.line }}>
-          <span style={{ color: paletteOf(layout, palette).v.accent }}>{LAYOUTS[layout]?.name}</span> · màu chữ, nền, điểm nhấn
-        </div>
       </FormSection>
       <FormSection title="Hiển thị trên thiệp">
         <div className="ev-show">
@@ -247,9 +238,8 @@ export default function EventEditor({ event, part, onSaved }) {
     if (part !== 'settings') return
     eventApi.previewLink(event.id).then((r) => setPreviewToken(r)).catch(() => setPreviewToken(null))
   }, [part, event.id])
-  const previewLayout = (key) => {
+  const previewLayout = (key, pal) => {
     if (!previewToken) { message.info('Đang chuẩn bị link xem thử, thử lại sau giây lát'); return }
-    const pal = key === layout ? form.getFieldValue('palette') : ''
     window.open(`${previewToken.url}&layout=${encodeURIComponent(key)}${pal ? `&palette=${encodeURIComponent(pal)}` : ''}`, '_blank', 'noopener')
   }
 
@@ -283,7 +273,7 @@ export default function EventEditor({ event, part, onSaved }) {
 
   return (
     <Form form={form} layout="vertical" initialValues={initial} onValuesChange={() => setDirty(true)} className="ev-editor">
-      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} onPreview={previewLayout} />}
+      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} onPreview={previewLayout} previewBase={previewToken ? previewToken.url : null} />}
       {!disabled ? (
         <div className="ev-savebar">
           <span className="ev-hint">{dirty ? 'Có thay đổi chưa lưu' : 'Đã lưu'}</span>

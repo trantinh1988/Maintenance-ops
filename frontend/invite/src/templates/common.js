@@ -121,3 +121,12 @@ export function confetti(ctx, colors, { count = 120, duration = 4200 } = {}) {
   })
   return () => { h.stop = true; cv.remove() }
 }
+
+/** Thẻ lời mời dùng chung cho các mẫu sang trọng: «Trân trọng kính mời» + tên + chức vụ + số bàn. */
+export function inviteCard(ctx, cls = 'lux-card', kicker = 'Trân trọng kính mời') {
+  const g = ctx.guest
+  const seat = g && g.table_no ? `<div class="lux-seat"><span>${esc(ctx.content.seat_label || 'Bàn số')}</span><b>${esc(g.table_no)}</b></div>` : ''
+  const name = g ? [g.salutation, g.name].filter(Boolean).join(' ') : 'Quý khách'
+  const role = g ? [g.title, g.company].filter((x) => x && x.trim()).map(esc).join(' · ') : ''
+  return `<section class="${cls}"><div class="lux-main"><div class="lux-kick">${esc(kicker)}</div><div class="lux-name">${esc(name)}</div>${role ? `<div class="lux-role">${role}</div>` : ''}</div>${seat}</section>`
+}

@@ -410,7 +410,7 @@ Thiệp mời online cho Tất niên, Team building, Sinh nhật công ty, Gala,
 - **Danh sách sự kiện** → bấm để mở. Mỗi sự kiện có công tắc **Bật / Tắt** (tắt = link ngừng hoạt động ngay), nút **Xem thử** (cả khi đang tắt: thiệp đang mở / trước ngày mở / trang cảm ơn) và **Link chung**.
 - **Khách mời**: thẻ số liệu bấm để lọc (Đã mời · Đã xem thiệp · Tham dự · Không tham dự · Chưa trả lời · Đã check-in), thêm khách ngoài (danh xưng, chức vụ, công ty, nhóm, số bàn) hoặc **Thêm nhân sự** (chọn người / phòng ban / tất cả hồ sơ đang làm). Mỗi khách có **link + mã QR riêng**: copy gửi Zalo / email hoặc in lên thiệp; check-in tay; sửa phản hồi thay khách.
 - **Nội dung thiệp**: phần đầu, lời mời, thông tin sự kiện, chương trình, hành trình nhiều ngày, đồ cần mang, các mốc năm, số liệu «Nhìn lại năm», câu hỏi xác nhận tham dự (số người đi cùng, ăn chay, size áo, điểm đón), lời nhắn trước ngày mở và trang cảm ơn.
-- **Giao diện & hiệu lực**: 19 mẫu chia theo loại — Tất niên (Màn hình LED, Chuyến bay năm mới, Pháo hoa giao thừa, Bảng giờ lật, Đêm vinh quang), Team building (Access Pass, Bản đồ kho báu, Hộ chiếu đồng đội, Màn chơi, Bưu thiếp biển, Radar nhiệm vụ), Sinh nhật công ty (Mạng IoT, Thổi nến, Bảng mạch, Ảnh kỷ niệm, Số báo đặc biệt, Kỷ niệm chương), Gala cổ điển, Tiệc mini — mỗi mẫu có nút «Xem thử» (chưa cần lưu) × bảng màu, hiệu ứng Mạnh / Nhẹ / Tắt, bật / tắt từng khối, thời gian **Mở từ … Hết hiệu lực** (trước = «Thiệp sẽ mở vào…», sau = trang cảm ơn), đường dẫn link chung.
+- **Giao diện & hiệu lực**: 40 mẫu, mỗi loại 10 — Tất niên, Team building (biển, núi, rừng…), Sinh nhật công ty, Gala & tiệc khác (tri ân, khai trương, đêm nhạc, tiệc vườn…); card «Mẫu thiệp» hiện ảnh thu nhỏ thật của từng mẫu bằng nội dung sự kiện, lọc theo nhãn (Trang trọng, Vui tươi, Biển, Núi, Tết, Nền sáng…), chọn bảng màu ngay trên mẫu, «Xem lớn» chưa cần lưu × bảng màu, hiệu ứng Mạnh / Nhẹ / Tắt, bật / tắt từng khối, thời gian **Mở từ … Hết hiệu lực** (trước = «Thiệp sẽ mở vào…», sau = trang cảm ơn), đường dẫn link chung.
 
 Thiệp công khai nằm ở tên miền riêng **`thiepmoi.giabaosecurity.vn`** (`INVITE_PUBLIC_BASE_URL`): link chung `/<đường-dẫn>` (chỉ xem), link riêng `/<mã 10 ký tự>` (chào theo tên, xác nhận tham dự, QR check-in). Tên miền này chỉ mở trang thiệp + API thiệp, không truy cập được app quản lý (xem «Tên miền thiệp mời» ở phần Vận hành).
 
@@ -797,8 +797,8 @@ docker-compose up -d
 
 ### Version 1.6 — Sự kiện & Thiệp mời
 
-- Trang **Sự kiện** (`/events`): tạo sự kiện, 19 mẫu thiệp × bảng màu × hiệu ứng, sửa toàn bộ nội dung, bật / tắt, thời gian hiệu lực, khách mời (nội bộ + khách ngoài) với link + QR riêng, xác nhận tham dự, check-in tay
-- 19 mẫu thiệp theo loại sự kiện; thiệp công khai ở tên miền riêng, bản build riêng (~40 KB gzip), cách ly với app quản lý
+- Trang **Sự kiện** (`/events`): tạo sự kiện, 40 mẫu thiệp × bảng màu × hiệu ứng, sửa toàn bộ nội dung, bật / tắt, thời gian hiệu lực, khách mời (nội bộ + khách ngoài) với link + QR riêng, xác nhận tham dự, check-in tay
+- 40 mẫu thiệp (4 loại × 10) có ảnh thu nhỏ khi chọn; thiệp công khai ở tên miền riêng, bản build riêng (~56 KB gzip), cách ly với app quản lý
 
 ### Version 1.5 — Trợ lý tra cứu
 

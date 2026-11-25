@@ -1,0 +1,81 @@
+/* Chinh phục đỉnh núi */
+.mt { position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--sky) 55%, var(--bg)), var(--bg) 80%); }
+.mt-svg { display: block; width: 100%; height: auto; }
+
+.mt-sun { fill: var(--sky); }
+body.fx-strong .mt-sun, body.fx-soft .mt-sun { animation: rise 3s ease-out both; }
+@keyframes rise { from { transform: translateY(40px); opacity: .3; } }
+.mt-m3 { fill: var(--m3); } .mt-m2 { fill: var(--m2); } .mt-m1 { fill: var(--m1); }
+.mt-snow { fill: color-mix(in srgb, var(--fg) 85%, transparent); }
+.mt-trail { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 5; }
+.mt-stop circle { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.mt-stop text { font: 600 10.5px var(--f-body); fill: var(--fg); paint-order: stroke; stroke: var(--m1); stroke-width: 3px; }
+.mt-flag line { stroke: var(--fg); stroke-width: 2; }
+.mt-flag path { fill: var(--accent2); transform-box: fill-box; transform-origin: left center; }
+body.fx-strong .mt-flag path { animation: flutter .8s ease-in-out infinite alternate; }
+@keyframes flutter { to { transform: scaleX(.75) skewY(6deg); } }
+.mt-over, .cpg-over { position: absolute; top: 0; left: 0; right: 0; padding: 18px 20px; }
+.mt-title, .cpg-title, .sl-title { font-family: var(--f-serif); font-weight: 700; font-size: clamp(34px, 10vw, 54px); line-height: 1.03; margin: 6px 0 4px; text-wrap: balance; }
+.mt-title { color: var(--accent); }
+.mt-head { margin-top: -8px; }
+
+/* Lửa trại */
+.cpg { position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(180deg, var(--bg), color-mix(in srgb, var(--accent2) 12%, var(--bg))); }
+.cpg-svg { display: block; width: 100%; height: 320px; }
+@media (min-width: 960px) { .cpg-svg { height: 400px; } }
+.cpg-star { fill: var(--fg); opacity: .75; }
+body.fx-strong .cpg-star { animation: twinkle 2.2s ease-in-out infinite alternate; animation-delay: var(--d); transform-box: fill-box; transform-origin: center; }
+.cpg-moon { fill: color-mix(in srgb, var(--fg) 90%, var(--accent)); }
+.cpg-ground { fill: var(--tree); }
+.cpg-tree { fill: var(--tree); stroke: color-mix(in srgb, var(--fg) 12%, transparent); stroke-width: .6; }
+.cpg-tent { fill: var(--accent); }
+.cpg-door { fill: color-mix(in srgb, var(--accent2) 60%, #000); }
+.cpg-log { stroke: #5a3a22; stroke-width: 5; stroke-linecap: round; }
+.cpg-f1 { fill: var(--accent2); } .cpg-f2 { fill: var(--accent); }
+.cpg-fire { filter: drop-shadow(0 0 14px var(--accent2)); }
+.cpg-f1, .cpg-f2 { transform-box: fill-box; transform-origin: 50% 100%; }
+body.fx-strong .cpg-f1, body.fx-soft .cpg-f1 { animation: flicker .45s ease-in-out infinite alternate; }
+body.fx-strong .cpg-f2, body.fx-soft .cpg-f2 { animation: flicker .3s ease-in-out infinite alternate-reverse; }
+.cpg-spark { fill: var(--accent); opacity: 0; }
+body.fx-strong .cpg-spark { animation: spark 1.8s ease-out infinite; animation-delay: var(--d); }
+@keyframes spark { 0% { opacity: 1; transform: translate(0, 0); } 100% { opacity: 0; transform: translate(6px, -40px); } }
+
+/* Nhiệt đới */
+.tp { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.tp-svg { width: 100%; height: auto; display: block; border-radius: 18px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.tp-sun { fill: var(--accent); opacity: .9; }
+.tp-leaf path:first-child { fill: var(--leaf); }
+.tp-leaf.b path:first-child { fill: var(--leaf2); }
+.tp-vein { fill: none; stroke: color-mix(in srgb, var(--fg) 30%, transparent); stroke-width: 1.2; }
+.tp-leaf { transform-box: fill-box; transform-origin: 0 0; }
+body.fx-strong .tp-leaf.a { animation: leaf 4s ease-in-out infinite alternate; }
+body.fx-strong .tp-leaf.b { animation: leaf 5s ease-in-out infinite alternate-reverse; }
+@keyframes leaf { to { rotate: 4deg; } }
+.tp-hib path { fill: var(--accent2); }
+.tp-hib-c { fill: var(--accent); }
+.tp-title-wrap { position: absolute; left: 50%; top: 53.6%; transform: translate(-50%, -50%); width: 34%; text-align: center; }
+.tp-kick { font-family: var(--f-mono); font-size: clamp(8px, 2.2vw, 10.5px); letter-spacing: .24em; text-transform: uppercase; color: var(--bg); }
+.tp-title { font-family: var(--f-tech); font-weight: 700; font-size: clamp(15px, 4.6vw, 26px); overflow-wrap: anywhere; line-height: 1; margin: 4px 0; color: var(--bg); text-transform: uppercase; text-wrap: balance; }
+.tp-where { font-size: clamp(9px, 2.4vw, 12px); line-height: 1.25; color: var(--bg); font-weight: 600; }
+.tp-card { border-color: var(--accent2); }
+
+/* Ra khơi */
+.sl { display: flex; flex-direction: column; gap: 6px; }
+.sl-svg { width: 100%; height: auto; display: block; border-radius: 18px; background: linear-gradient(180deg, color-mix(in srgb, var(--sea) 25%, var(--bg)), var(--bg)); border: 1px solid var(--line); margin-bottom: 10px; }
+.sl-rope { fill: none; stroke: color-mix(in srgb, var(--fg) 60%, transparent); stroke-width: 1; }
+.sl-flag { transform-box: fill-box; transform-origin: top center; }
+body.fx-strong .sl-flag { animation: sway 1.8s ease-in-out infinite alternate; animation-delay: var(--d); }
+.sl-tower { fill: var(--sail); } .sl-band { fill: var(--accent2); }
+.sl-beam { fill: var(--accent); opacity: .35; }
+body.fx-strong .sl-beam { animation: blink 2.4s ease-in-out infinite; }
+.sl-mast { stroke: var(--fg); stroke-width: 3; }
+.sl-sail { fill: var(--sail); stroke: color-mix(in srgb, var(--sea) 40%, transparent); stroke-width: 1; }
+.sl-sail.b { fill: color-mix(in srgb, var(--sail) 85%, var(--accent)); }
+.sl-hull { fill: var(--accent2); }
+.sl-pennant { fill: var(--accent); }
+body.fx-strong .sl-boat { animation: bob 3s ease-in-out infinite alternate; }
+@keyframes bob { from { transform: translateY(0) rotate(-1deg); } to { transform: translateY(5px) rotate(1.5deg); } }
+.sl-sea path { fill: var(--sea); }
+.sl-sea path.b { opacity: .7; }
+body.fx-strong .sl-sea { animation: pc-wave 6s linear infinite; }
+.sl-title { color: var(--accent); }

@@ -100,6 +100,24 @@ class PublicInviteTests(TestCase):
         self.assertEqual(res.data['event']['layout'], 'led')
         self.assertEqual(_event(slug='mo', is_active=True) and self.client.get('/api/public/invite/mo/', {'layout': 'cake'}).data['event']['layout'], 'led')
 
+    def test_catalog_matches_frontend(self):
+        """Danh mục mẫu frontend (invite/src/palettes.js) phải khớp LAYOUT_PALETTES — thêm mẫu ở cả hai nơi."""
+        import re
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[3] / 'frontend' / 'invite' / 'src' / 'palettes.js'
+        if not path.exists():
+            self.skipTest('Không có mã frontend')
+        text = path.read_text(encoding='utf-8')
+        body = text[text.index('export const LAYOUTS = {'):text.index('export const LAYOUT_ORDER')]
+        found = {}
+        for block in re.split(r'\n  (?=[a-z]+: \{\s*\n\s*name:)', body)[1:]:
+            key = block.split(':', 1)[0]
+            found[key] = re.findall(r'\n      ([a-z]+): P\(', block)
+        self.assertEqual(found, ie.LAYOUT_PALETTES)
+        for cat in ('year_end', 'team', 'birthday'):
+            self.assertEqual(sum(1 for v in ie.LAYOUT_CATEGORY.values() if v == cat), 10)
+
     def test_every_layout_has_category_and_defaults(self):
         for layout, palettes in ie.LAYOUT_PALETTES.items():
             self.assertIn(layout, ie.LAYOUT_CATEGORY)

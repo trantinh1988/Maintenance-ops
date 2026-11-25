@@ -1,0 +1,96 @@
+/* Thẻ lời mời chung của các mẫu sang trọng */
+.lux-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.lux-main { min-width: 0; }
+.lux-kick { font-family: var(--f-serif); font-style: italic; font-size: 15px; color: var(--muted); }
+.lux-name { font-family: var(--f-serif); font-size: clamp(24px, 7vw, 32px); font-weight: 600; line-height: 1.15; margin-top: 2px; text-wrap: balance; }
+.lux-role { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+.lux-seat { flex: none; text-align: center; border: 1px solid var(--accent); padding: 8px 14px; border-radius: 4px; }
+.lux-seat span { display: block; font-family: var(--f-mono); font-size: 9.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.lux-seat b { font-family: var(--f-serif); font-size: 28px; color: var(--accent); line-height: 1.1; }
+
+/* Thiệp mạ vàng */
+.gf { position: relative; text-align: center; padding: 34px 24px 32px; border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: var(--panel); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.gf .brand { justify-content: center; }
+.gf-c { position: absolute; width: 46px; height: 46px; color: var(--accent); }
+.gf-c svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.gf-c svg circle { fill: currentColor; stroke: none; }
+.gf-tl { top: 8px; left: 8px; } .gf-tr { top: 8px; right: 8px; transform: scaleX(-1); }
+.gf-bl { bottom: 8px; left: 8px; transform: scaleY(-1); } .gf-br { bottom: 8px; right: 8px; transform: scale(-1, -1); }
+.gf-kick { font-family: var(--f-mono); font-size: 11px; letter-spacing: .32em; text-transform: uppercase; color: var(--accent); margin-top: 14px; }
+.gf-title { font-family: var(--f-serif); font-weight: 700; font-size: clamp(38px, 11vw, 62px); line-height: 1.02; margin: 8px 0 0; text-wrap: balance;
+  background: linear-gradient(110deg, var(--accent) 20%, var(--accent2) 40%, var(--accent) 55%, var(--accent2) 75%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
+body.fx-strong .gf-title { animation: foil 5s linear infinite; }
+body.fx-soft .gf-title { animation: foil 2.4s ease-out 1 both; }
+@keyframes foil { from { background-position: 100% 0; } to { background-position: -120% 0; } }
+.gf-rule { display: flex; align-items: center; gap: 10px; width: min(260px, 70%); color: var(--accent); margin: 12px 0 8px; font-size: 10px; }
+.gf-rule i { flex: 1; height: 1px; background: var(--accent); opacity: .7; }
+.gf-to { font-family: var(--f-serif); font-style: italic; color: var(--muted); }
+.gf-name { font-family: var(--f-serif); font-size: clamp(26px, 8vw, 36px); font-weight: 600; line-height: 1.15; text-wrap: balance; }
+.gf-role { font-size: 13.5px; color: var(--muted); }
+.gf-when { font-family: var(--f-mono); font-size: 13px; letter-spacing: .16em; text-transform: uppercase; margin-top: 12px; }
+.gf-seat { margin-top: 10px; border: 1px solid var(--accent); color: var(--accent); padding: 5px 14px; font-family: var(--f-serif); }
+.gf-tag { margin: 12px 0 0; color: var(--muted); font-style: italic; font-family: var(--f-serif); }
+
+/* Ly sâm panh */
+.cp-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.cp-svg { width: min(100%, 300px); height: auto; margin-top: 6px; }
+.cp-glass { fill: color-mix(in srgb, var(--fg) 8%, transparent); stroke: color-mix(in srgb, var(--fg) 55%, transparent); stroke-width: 1.4; }
+.cp-glass-s { fill: color-mix(in srgb, var(--fg) 35%, transparent); }
+.cp-wine { fill: var(--accent); opacity: .85; }
+.cp-bub { fill: color-mix(in srgb, var(--fg) 80%, transparent); opacity: 0; }
+body.fx-strong .cp-bub, body.fx-soft .cp-bub { animation: bubble 2.4s ease-in infinite; animation-delay: var(--d); }
+@keyframes bubble { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-46px); opacity: 0; } }
+.cp-spark path { fill: var(--accent2); }
+body.fx-strong .cp-spark path { animation: twinkle 1.6s ease-in-out infinite alternate; animation-delay: var(--d); transform-box: fill-box; transform-origin: center; }
+@keyframes twinkle { from { opacity: .2; transform: scale(.6); } to { opacity: 1; transform: scale(1.1); } }
+.cp-kick, .clk-kick, .lnt-kick { font-family: var(--f-mono); font-size: 11px; letter-spacing: .28em; text-transform: uppercase; color: var(--accent); }
+.cp-title, .clk-title, .lnt-title { font-family: var(--f-serif); font-style: italic; font-weight: 700; font-size: clamp(36px, 10vw, 56px); line-height: 1.04; margin: 4px 0 0; text-wrap: balance; }
+.cp-tag, .clk-tag, .lnt-tag { margin: 6px 0 0; color: var(--muted); }
+
+/* Đồng hồ */
+.clk { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.clk-svg { width: min(78%, 280px); height: auto; margin: 6px 0; }
+.cl-ring { fill: none; stroke: var(--accent); stroke-width: 3; }
+.cl-face { fill: var(--panel); stroke: color-mix(in srgb, var(--accent) 35%, transparent); stroke-width: 1; }
+.cl-tick { stroke: color-mix(in srgb, var(--fg) 45%, transparent); stroke-width: 1; }
+.cl-tick.big { stroke: var(--accent); stroke-width: 2.4; }
+.cl-num { font: 600 12px var(--f-serif); fill: var(--fg); dominant-baseline: middle; }
+.cl-year { font: 700 18px var(--f-serif); fill: var(--accent); letter-spacing: .1em; }
+.cl-h { stroke: var(--fg); stroke-width: 5; stroke-linecap: round; }
+.cl-m { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; transform-origin: 120px 120px; transform: rotate(-30deg); }
+body.fx-strong .cl-m, body.fx-soft .cl-m { animation: to-midnight 4s cubic-bezier(.6, 0, .3, 1) .5s forwards; }
+body.fx-off .cl-m { transform: rotate(-4deg); }
+@keyframes to-midnight { to { transform: rotate(-2deg); } }
+.cl-pin { fill: var(--accent); }
+
+/* Đèn lồng */
+.lnt { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.lnt-svg { width: 100%; height: auto; }
+.ln-str { stroke: var(--accent); stroke-width: 1.2; }
+.ln-cap { fill: var(--accent); }
+.ln-body { fill: var(--accent2); }
+.ln-rib { fill: none; stroke: color-mix(in srgb, var(--accent) 70%, transparent); stroke-width: 1.2; }
+.ln-tas { stroke: var(--accent); stroke-width: 1.6; }
+.ln { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent2) 60%, transparent)); }
+body.fx-strong .ln { animation: sway 3.4s ease-in-out infinite alternate; animation-delay: calc(var(--d) * -1); }
+body.fx-soft .ln { animation: sway 3.4s ease-in-out 2 alternate; }
+@keyframes sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+.mai-br { fill: none; stroke: color-mix(in srgb, var(--fg) 45%, #5a3a24); stroke-width: 3; stroke-linecap: round; }
+.mai ellipse { fill: var(--blossom); }
+.mai-c { fill: var(--accent2); }
+.lnt-title { color: var(--accent); }
+.lnt-card { border-color: var(--accent); }
+
+/* Thành phố lên đèn */
+.sky { display: flex; flex-direction: column; gap: 12px; }
+.sky-scene { position: relative; height: 240px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(180deg, var(--bg), color-mix(in srgb, var(--accent2) 18%, var(--bg))); }
+@media (min-width: 960px) { .sky-scene { height: 320px; } }
+.sky-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sk-moon { fill: var(--accent); }
+.sk-moon-cut { fill: var(--bg); }
+.sk-star { fill: var(--fg); opacity: .7; }
+.sk-b { fill: var(--city); stroke: color-mix(in srgb, var(--accent2) 25%, transparent); stroke-width: .6; }
+.sk-w { fill: color-mix(in srgb, var(--fg) 8%, transparent); transition: fill .6s; }
+.sk-w.on { fill: var(--accent); }
+.sky-over { position: absolute; left: 0; right: 0; top: 0; padding: 20px; }
+.sky-title { font-family: var(--f-serif); font-weight: 700; font-size: clamp(36px, 10vw, 56px); line-height: 1.02; margin: 0; text-wrap: balance; color: var(--accent); }
