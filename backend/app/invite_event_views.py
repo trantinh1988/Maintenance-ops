@@ -23,6 +23,7 @@ from rest_framework.views import APIView
 from .models import InviteEvent, InviteGuest
 from .permissions import HasModulePermission, user_has_module_action
 from .services import invite_events as ie
+from .services import invite_telegram as it
 
 
 class InviteEventSerializer(serializers.ModelSerializer):
@@ -36,6 +37,7 @@ class InviteEventSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'slug', 'title', 'layout', 'palette', 'effects', 'is_active', 'valid_from', 'valid_to',
             'rsvp_deadline', 'start_at', 'end_at', 'venue', 'address', 'map_url', 'dress_code', 'content',
+            'remind_rsvp_days', 'remind_event_days', 'notify_user_ids', 'daily_summary',
             'created_by_name', 'created_at', 'updated_at', 'stats', 'state', 'public_url',
         ]
         read_only_fields = ['created_at', 'updated_at']
@@ -78,6 +80,14 @@ class InviteEventSerializer(serializers.ModelSerializer):
         valid_to = attrs.get('valid_to', instance.valid_to if instance else None)
         if valid_from and valid_to and valid_to <= valid_from:
             raise serializers.ValidationError({'valid_to': 'Ngày hết hiệu lực phải sau ngày bắt đầu.'})
+        if 'notify_user_ids' in attrs:
+            try:
+                attrs['notify_user_ids'] = it.clean_notify_ids(attrs['notify_user_ids'])
+            except ValueError as exc:
+                raise serializers.ValidationError({'notify_user_ids': str(exc)})
+        for field, top in (('remind_rsvp_days', 30), ('remind_event_days', 14)):
+            if field in attrs and attrs[field] > top:
+                raise serializers.ValidationError({field: f'Tối đa {top} ngày.'})
         start_at = attrs.get('start_at', instance.start_at if instance else None)
         end_at = attrs.get('end_at', instance.end_at if instance else None)
         if start_at and end_at and end_at < start_at:
@@ -92,6 +102,10 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         'preview_link': 'view',
         'add_staff': 'edit',
         'staff_options': 'view',
+        'send_telegram': 'edit',
+        'remind': 'edit',
+        'import_guests': 'edit',
+        'notify_options': 'view',
     }
     serializer_class = InviteEventSerializer
     pagination_class = None
@@ -104,7 +118,82 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         return ctx
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        extra = {}
+        if 'notify_user_ids' not in serializer.validated_data:
+            extra['notify_user_ids'] = it.default_notify_ids(self.request.user)
+        serializer.save(created_by=self.request.user, **extra)
+
+    @action(detail=True, methods=['post'], url_path='send-telegram')
+    def send_telegram(self, request, pk=None):
+        """Gửi thiệp qua Telegram. {guest_ids} | {departments} | {} = mọi khách nội bộ; resend; dry_run = chỉ xem trước."""
+        event = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        guest_ids = data.get('guest_ids')
+        departments = data.get('departments') or None
+        if guest_ids is not None and not isinstance(guest_ids, list):
+            return Response({'detail': 'Danh sách khách không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+        send, already, missing = it.plan_send(event, guest_ids=guest_ids, departments=departments, resend=bool(data.get('resend')))
+        body = {
+            'bot_ready': it.can_deliver(),
+            'send': len(send),
+            'already': len(already),
+            'missing': [
+                {'id': g.id, 'name': ' '.join(x for x in (g.salutation, g.name) if x), 'internal': bool(g.staff_id), 'url': ie.guest_url(g)}
+                for g in missing
+            ],
+        }
+        if data.get('dry_run'):
+            return Response(body)
+        if not body['bot_ready']:
+            return Response({**body, 'detail': 'Bot Telegram đang tắt hoặc chưa có token (Hệ thống → Telegram).'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        body['queued'] = it.queue_send(send)
+        return Response(body)
+
+    @action(detail=True, methods=['post'])
+    def remind(self, request, pk=None):
+        """Nhắc ngay khách nội bộ chưa xác nhận (có Telegram). dry_run = chỉ đếm."""
+        event = self.get_object()
+        pairs = it.pending_reminders(event)
+        if (request.data or {}).get('dry_run') if isinstance(request.data, dict) else False:
+            return Response({'count': len(pairs), 'bot_ready': it.can_deliver()})
+        if not it.can_deliver():
+            return Response({'detail': 'Bot Telegram đang tắt hoặc chưa có token (Hệ thống → Telegram).'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response({'sent': it.send_rsvp_reminders(event, pairs), 'count': len(pairs)})
+
+    @action(detail=True, methods=['post'], url_path='import-guests')
+    def import_guests(self, request, pk=None):
+        """Nhập khách từ Excel (file mẫu tải ở trang). dry_run=1 → chỉ kiểm tra, trả từng dòng."""
+        from .services import invite_import
+
+        event = self.get_object()
+        upload = request.FILES.get('file')
+        if upload is None:
+            return Response({'detail': 'Chưa chọn file Excel.'}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > invite_import.MAX_BYTES:
+            return Response({'detail': 'File tối đa 5 MB.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            rows = invite_import.parse(upload.read(), event)
+        except invite_import.ImportError_ as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        dry = str(request.data.get('dry_run', '')).lower() in ('1', 'true', 'yes')
+        created = 0 if dry else invite_import.commit(rows, event)
+        return Response({'rows': rows, 'created': created, 'dry_run': dry})
+
+    @action(detail=False, methods=['get'], url_path='notify-options')
+    def notify_options(self, request):
+        """Tài khoản có quyền Xem Sự kiện (người nhận báo cáo phản hồi), kèm trạng thái Telegram."""
+        from .models import User
+        from .services.people import profile_q
+
+        rows = []
+        for u in User.objects.filter(status='active', is_terminated=False).exclude(profile_q()).order_by('full_name'):
+            if not user_has_module_action(u, 'events', 'view'):
+                continue
+            rows.append({'id': u.id, 'name': u.full_name or u.username, 'role': u.role,
+                         'telegram_linked': it.chat_user(u) is not None})
+        return Response(rows)
 
     @action(detail=True, methods=['get'], url_path='preview-link')
     def preview_link(self, request, pk=None):
@@ -147,6 +236,7 @@ class InviteEventViewSet(viewsets.ModelViewSet):
 class InviteGuestSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
     staff_telegram = serializers.SerializerMethodField()
+    department = serializers.SerializerMethodField()
     checkin_by_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -154,18 +244,23 @@ class InviteGuestSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'event', 'code', 'salutation', 'name', 'title', 'company', 'phone', 'group', 'table_no', 'staff',
             'internal_note', 'first_viewed_at', 'last_viewed_at', 'view_count', 'rsvp', 'rsvp_at', 'rsvp_answers',
-            'rsvp_note', 'checkin_at', 'checkin_by_name', 'created_at', 'url', 'staff_telegram',
+            'rsvp_note', 'checkin_at', 'checkin_by_name', 'created_at', 'url', 'staff_telegram', 'department',
+            'sent_at', 'sent_channel', 'send_status', 'send_error', 'send_count', 'reminded_rsvp_at', 'reminded_event_at',
         ]
         read_only_fields = [
             'code', 'staff', 'first_viewed_at', 'last_viewed_at', 'view_count', 'rsvp_at', 'rsvp_answers',
-            'rsvp_note', 'checkin_at', 'created_at',
+            'rsvp_note', 'checkin_at', 'created_at', 'sent_at', 'sent_channel', 'send_status', 'send_error',
+            'send_count', 'reminded_rsvp_at', 'reminded_event_at',
         ]
 
     def get_url(self, obj):
         return ie.guest_url(obj)
 
     def get_staff_telegram(self, obj):
-        return bool(obj.staff and obj.staff.telegram_chat_id)
+        return bool(obj.staff_id and it.guest_chat_user(obj) is not None)
+
+    def get_department(self, obj):
+        return (obj.staff.department or '') if obj.staff_id and obj.staff else ''
 
     def get_checkin_by_name(self, obj):
         user = obj.checkin_by
@@ -195,12 +290,12 @@ class InviteGuestViewSet(viewsets.ModelViewSet):
 
     permission_classes = [HasModulePermission]
     module_key = 'events'
-    module_action_map = {'checkin': 'edit'}
+    module_action_map = {'checkin': 'edit', 'mark_sent': 'edit', 'invite_text': 'view'}
     serializer_class = InviteGuestSerializer
     pagination_class = None
 
     def get_queryset(self):
-        qs = InviteGuest.objects.select_related('staff', 'checkin_by')
+        qs = InviteGuest.objects.select_related('staff', 'checkin_by', 'event')
         event_id = self.request.query_params.get('event')
         if self.action == 'list':
             if not (event_id or '').isdigit():
@@ -228,6 +323,19 @@ class InviteGuestViewSet(viewsets.ModelViewSet):
             guest.checkin_at, guest.checkin_by = timezone.now(), request.user
         guest.save(update_fields=['checkin_at', 'checkin_by'])
         return Response(self.get_serializer(guest).data)
+
+    @action(detail=True, methods=['get'], url_path='invite-text')
+    def invite_text(self, request, pk=None):
+        """Đoạn lời mời chữ thường (copy gửi Zalo / email)."""
+        guest = self.get_object()
+        return Response({'text': it.invite_message(guest.event, guest, plain=True)})
+
+    @action(detail=True, methods=['post'], url_path='mark-sent')
+    def mark_sent(self, request, pk=None):
+        """Đánh dấu đã gửi tay (Zalo / email); {undo: true} bỏ đánh dấu."""
+        guest = self.get_object()
+        undo = bool((request.data or {}).get('undo')) if isinstance(request.data, dict) else False
+        return Response(self.get_serializer(it.mark_manual(guest, undo=undo)).data)
 
 
 # ---------------------------------------------------------------- công khai

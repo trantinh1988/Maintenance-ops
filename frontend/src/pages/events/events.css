@@ -122,3 +122,12 @@
   .tg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .tg-current { flex-direction: column; }
 }
+
+/* GĐ2 — gửi Telegram */
+.ev-send { display: flex; flex-direction: column; gap: 12px; }
+.ev-send-modes { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.ev-send-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ev-send-sum > div { border: 1px solid var(--app-border-split); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; }
+.ev-send-sum b { font-size: 22px; }
+.ev-send-sum span { font-size: 12px; color: var(--app-text-45); }
+.ev-send-missing { max-height: 260px; overflow: auto; }

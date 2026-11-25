@@ -1761,7 +1761,15 @@ def tick():
     except Exception as exc:
         logger.exception('telegram warehouse reminder failed')
         errors.append(f'Nhắc trả vật tư: {exc}')
+    invites = {}
+    try:
+        # Thiệp mời: gửi nốt thiệp chờ, nhắc xác nhận / nhắc sự kiện, báo ban tổ chức (kiểm bảng bên trong)
+        from app.services.invite_telegram import run_due as invite_run_due
+        invites = invite_run_due()
+    except Exception as exc:
+        logger.exception('invite telegram run failed')
+        errors.append(f'Thiệp mời: {exc}')
     return {
         'poll': polled, 'digest': digest, 'watch': watch, 'reminders': reminders,
-        'overtime': overtime, 'errors': errors,
+        'overtime': overtime, 'invites': invites, 'errors': errors,
     }

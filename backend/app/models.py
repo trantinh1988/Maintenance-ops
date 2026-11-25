@@ -4654,6 +4654,7 @@ class TelegramMessageLog(models.Model):
     KIND_ACTION = 'action'
     KIND_WATCH = 'watch'
     KIND_ACCOUNT = 'account'
+    KIND_EVENT = 'event'
     KIND_CHOICES = [
         (KIND_SCHEDULED, 'Theo giờ'),
         (KIND_IMMEDIATE, 'Gửi ngay'),
@@ -4665,6 +4666,7 @@ class TelegramMessageLog(models.Model):
         (KIND_ACTION, 'Bấm nút trên tin'),
         (KIND_WATCH, 'Giám sát'),
         (KIND_ACCOUNT, 'Tài khoản / mật khẩu'),
+        (KIND_EVENT, 'Thiệp mời'),
     ]
     STATUS_SENT = 'sent'
     STATUS_SKIPPED = 'skipped'
@@ -5234,6 +5236,13 @@ class InviteEvent(models.Model):
     map_url = models.CharField(max_length=500, blank=True, default='')
     dress_code = models.CharField(max_length=200, blank=True, default='')
     content = models.JSONField(default=dict, blank=True)
+    # GĐ2 — gửi thiệp / nhắc / báo ban tổ chức qua Telegram (services/invite_telegram.py)
+    remind_rsvp_days = models.PositiveSmallIntegerField(default=2, help_text='Nhắc người chưa xác nhận N ngày trước hạn; 0 = tắt')
+    remind_event_days = models.PositiveSmallIntegerField(default=1, help_text='Nhắc người tham dự N ngày trước sự kiện; 0 = tắt')
+    notify_user_ids = models.JSONField(default=list, blank=True, help_text='Người nhận báo cáo phản hồi (Telegram)')
+    daily_summary = models.BooleanField(default=True, help_text='Tóm tắt phản hồi mỗi sáng cho ban tổ chức')
+    rsvp_notified_until = models.DateTimeField(null=True, blank=True)
+    summary_sent_on = models.DateField(null=True, blank=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -5280,6 +5289,15 @@ class InviteGuest(models.Model):
     rsvp_note = models.CharField(max_length=500, blank=True, default='')
     checkin_at = models.DateTimeField(null=True, blank=True)
     checkin_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    # Gửi thiệp: telegram = bot gửi · manual = nhân sự copy lời mời gửi Zalo / email
+    SEND_CHANNEL_CHOICES = [('telegram', 'Telegram'), ('manual', 'Gửi tay')]
+    sent_at = models.DateTimeField(null=True, blank=True)
+    sent_channel = models.CharField(max_length=10, blank=True, default='')
+    send_status = models.CharField(max_length=10, blank=True, default='', help_text='queued | sending | sent | failed')
+    send_error = models.CharField(max_length=200, blank=True, default='')
+    send_count = models.PositiveSmallIntegerField(default=0)
+    reminded_rsvp_at = models.DateTimeField(null=True, blank=True)
+    reminded_event_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

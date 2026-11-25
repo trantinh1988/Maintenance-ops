@@ -14,4 +14,16 @@ export const eventApi = {
   updateGuest: (id, data) => api.patch(`/invite-guests/${id}/`, data).then((r) => r.data),
   removeGuest: (id) => api.delete(`/invite-guests/${id}/`),
   checkin: (id, undo = false) => api.post(`/invite-guests/${id}/checkin/`, { undo }).then((r) => r.data),
+  // GĐ2 — gửi / nhắc / nhập Excel / báo cáo
+  sendTelegram: (id, data) => api.post(`/invite-events/${id}/send-telegram/`, data).then((r) => r.data),
+  remind: (id, data = {}) => api.post(`/invite-events/${id}/remind/`, data).then((r) => r.data),
+  importGuests: (id, file, dryRun) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (dryRun) form.append('dry_run', '1')
+    return api.post(`/invite-events/${id}/import-guests/`, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
+  },
+  notifyOptions: () => api.get('/invite-events/notify-options/').then((r) => r.data),
+  inviteText: (guestId) => api.get(`/invite-guests/${guestId}/invite-text/`).then((r) => r.data.text),
+  markSent: (guestId, undo = false) => api.post(`/invite-guests/${guestId}/mark-sent/`, { undo }).then((r) => r.data),
 }

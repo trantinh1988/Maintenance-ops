@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Checkbox, Col, Empty, Form, Input, Modal, Row, Select, Skeleton, Table, Tag, Tooltip, message } from 'antd'
+import { Button, Checkbox, Col, Empty, Form, Input, Modal, Row, Select, Skeleton, Table, Tag, Tooltip, message, Dropdown } from 'antd'
 import {
-  CheckCircleOutlined, CopyOutlined, DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, QrcodeOutlined, TeamOutlined,
+  BellOutlined, CheckCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, MessageOutlined,
+  MoreOutlined, PlusOutlined, QrcodeOutlined, SendOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import qrcode from 'qrcode-generator'
 import { PageToolbar, ReloadButton, RowActions, StatCards, StatusTag } from '../../../components/ui'
@@ -14,6 +15,11 @@ import {
   filterGuests, fmtDateTime, foldText, guestName, guestStats, rsvpSummary,
 } from '../eventModel'
 import { copyText } from './copyText'
+import { copyGuestInvite } from './copyInvite'
+import SendTelegramModal from './SendTelegramModal'
+import ImportGuestsModal from './ImportGuestsModal'
+import NotifySettingsModal from './NotifySettingsModal'
+import { exportGuestsExcel } from '../guestExport'
 
 function GuestFormModal({ open, guest, eventId, onClose, onSaved }) {
   const [form] = Form.useForm()
@@ -163,6 +169,9 @@ export default function GuestsPanel({ event, onChanged }) {
   const [staffOpen, setStaffOpen] = useState(false)
   const [qrGuest, setQrGuest] = useState(null)
   const [previewToken, setPreviewToken] = useState(null)
+  const [selected, setSelected] = useState([])
+  const [dialog, setDialog] = useState(null) // send | import | notify
+  const [pendingRemind, setPendingRemind] = useState(null)
 
   const load = useCallback(() => {
     eventApi.guests(event.id).then(setGuests).catch((err) => { setGuests([]); message.error(getApiErrorMessage(err, 'Không tải được khách mời')) })
@@ -170,6 +179,36 @@ export default function GuestsPanel({ event, onChanged }) {
   useEffect(() => { load() }, [load])
 
   const refresh = () => { load(); onChanged?.() }
+  // Gửi Telegram chạy nền: tải lại vài lần để cột «Đã gửi» cập nhật
+  const refreshAfterSend = () => { refresh(); [2500, 7000, 15000].forEach((ms) => setTimeout(load, ms)) }
+  useEffect(() => {
+    if (!perm.canEdit) return
+    eventApi.remind(event.id, { dry_run: true }).then((r) => setPendingRemind(r.count)).catch(() => setPendingRemind(null))
+  }, [event.id, guests, perm.canEdit])
+  const remindNow = () => {
+    Modal.confirm({
+      title: `Nhắc ${pendingRemind} người chưa xác nhận?`,
+      content: 'Gửi tin Telegram nhắc xác nhận tham dự cho nhân sự nội bộ chưa trả lời (có liên kết Telegram).',
+      okText: 'Gửi nhắc', cancelText: 'Hủy',
+      onOk: async () => {
+        try {
+          const r = await eventApi.remind(event.id)
+          message.success(`Đã nhắc ${r.sent} người`)
+          load()
+        } catch (err) {
+          message.error(getApiErrorMessage(err, 'Chưa gửi được'))
+        }
+      },
+    })
+  }
+  const exportExcel = async () => {
+    try {
+      const r = await exportGuestsExcel(event, shown)
+      if (r?.ok === false) message.info('Không có khách để xuất')
+    } catch (err) {
+      message.error(err?.message || 'Chưa xuất được')
+    }
+  }
   const stats = useMemo(() => guestStats(guests || []), [guests])
   const shown = useMemo(() => filterGuests(guests || [], filters), [guests, filters])
   const existingStaff = useMemo(() => new Set((guests || []).map((g) => g.staff).filter(Boolean)), [guests])
@@ -205,6 +244,7 @@ export default function GuestsPanel({ event, onChanged }) {
   }
 
   const actions = (g) => [
+    { key: 'invite', label: 'Copy lời mời (Zalo / email)', icon: <MessageOutlined />, onClick: () => copyGuestInvite(g, load), hidden: !perm.canEdit },
     { key: 'copy', label: 'Copy link riêng', icon: <CopyOutlined />, onClick: () => copyText(g.url, message, 'link của khách') },
     { key: 'qr', label: 'Mã QR', icon: <QrcodeOutlined />, onClick: () => setQrGuest(g) },
     { key: 'view', label: 'Xem thử thiệp của khách', icon: <EyeOutlined />, onClick: () => previewGuest(g) },
@@ -225,10 +265,25 @@ export default function GuestsPanel({ event, onChanged }) {
     )
   }
 
+  const sentCell = (g) => {
+    if (g.send_status === 'queued' || g.send_status === 'sending') return <StatusTag tone="info">Đang gửi…</StatusTag>
+    if (g.send_status === 'failed') {
+      return <Tooltip title={g.send_error}><StatusTag tone="danger">Gửi lỗi</StatusTag><div className="ev-sub">{g.send_error?.slice(0, 40)}</div></Tooltip>
+    }
+    if (!g.sent_at) return <span className="ev-sub">{g.staff && !g.staff_telegram ? 'Chưa liên kết Telegram' : 'Chưa gửi'}</span>
+    return (
+      <div>
+        <StatusTag tone={g.sent_channel === 'telegram' ? 'success' : 'neutral'}>{g.sent_channel === 'telegram' ? 'Telegram' : 'Gửi tay'}</StatusTag>
+        <div className="ev-sub">{fmtDateTime(g.sent_at)}{g.reminded_rsvp_at ? ' · đã nhắc' : ''}</div>
+      </div>
+    )
+  }
+
   const columns = [
     { title: 'Khách mời', key: 'name', render: (_, g) => (<div><b>{guestName(g)}</b><div className="ev-sub">{[g.title, g.company].filter(Boolean).join(' · ')}</div>{g.internal_note ? <div className="ev-sub ev-note">{g.internal_note}</div> : null}</div>) },
     { title: 'Nhóm', dataIndex: 'group', width: 110, render: (v) => <Tag bordered={false} color={v === 'vip' ? 'gold' : undefined}>{GROUP_LABEL[v] || v}</Tag> },
     { title: 'Bàn', dataIndex: 'table_no', width: 80, render: (v) => v || '—' },
+    { title: 'Đã gửi', key: 'sent', width: 150, render: (_, g) => sentCell(g) },
     { title: 'Thiệp', key: 'view', width: 150, render: (_, g) => (g.first_viewed_at ? <span className="ev-sub">Đã xem {fmtDateTime(g.first_viewed_at)}{g.view_count > 1 ? ` · ${g.view_count} lần` : ''}</span> : <span className="ev-sub">Chưa mở</span>) },
     { title: 'Phản hồi', key: 'rsvp', width: 220, render: (_, g) => rsvpCell(g) },
     { title: 'Check-in', key: 'checkin', width: 120, render: (_, g) => (g.checkin_at ? <StatusTag tone="success">{fmtDateTime(g.checkin_at).slice(0, 5)}</StatusTag> : <span className="ev-sub">—</span>) },
@@ -257,6 +312,15 @@ export default function GuestsPanel({ event, onChanged }) {
         right={(
           <>
             <ReloadButton onClick={load} />
+            {perm.canEdit && pendingRemind ? <Button icon={<BellOutlined />} onClick={remindNow}>Nhắc {pendingRemind} người</Button> : null}
+            {perm.canEdit ? <Button icon={<SendOutlined />} onClick={() => setDialog('send')}>Gửi Telegram{selected.length ? ` (${selected.length})` : ''}</Button> : null}
+            <Dropdown menu={{ items: [
+              perm.canEdit && { key: 'import', icon: <UploadOutlined />, label: 'Nhập khách từ Excel', onClick: () => setDialog('import') },
+              { key: 'export', icon: <DownloadOutlined />, label: `Xuất Excel (${shown.length} khách)`, onClick: exportExcel },
+              perm.canEdit && { key: 'notify', icon: <SettingOutlined />, label: 'Cài đặt gửi & nhắc', onClick: () => setDialog('notify') },
+            ].filter(Boolean) }}>
+              <Button icon={<MoreOutlined />}>Thêm</Button>
+            </Dropdown>
             {perm.canEdit ? <Button icon={<TeamOutlined />} onClick={() => setStaffOpen(true)}>Thêm nhân sự</Button> : null}
             {perm.canEdit ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing(null)}>Thêm khách</Button> : null}
           </>
@@ -269,13 +333,15 @@ export default function GuestsPanel({ event, onChanged }) {
               <div className="ev-guest-top"><div><b>{guestName(g)}</b><div className="ev-sub">{[g.title, g.company].filter(Boolean).join(' · ')}</div></div><span className="ev-sub">{g.table_no ? `Bàn ${g.table_no}` : ''}</span></div>
               <div className="ev-guest-tags"><Tag bordered={false}>{GROUP_LABEL[g.group]}</Tag>{rsvpCell(g)}{g.checkin_at ? <StatusTag tone="success">Đã vào {fmtDateTime(g.checkin_at).slice(0, 5)}</StatusTag> : null}</div>
               <div className="ev-sub">{g.first_viewed_at ? `Đã xem thiệp ${fmtDateTime(g.first_viewed_at)}` : 'Chưa mở thiệp'}</div>
+              <div>{sentCell(g)}</div>
               <RowActions actions={actions(g)} max={4} />
             </div>
           ))}
           {!shown.length ? <Empty description={guests.length ? 'Không có khách khớp bộ lọc' : 'Chưa có khách mời'} /> : null}
         </div>
       ) : (
-        <Table rowKey="id" size="middle" columns={columns} dataSource={shown} scroll={{ x: 980 }}
+        <Table rowKey="id" size="middle" columns={columns} dataSource={shown} scroll={{ x: 1130 }}
+          rowSelection={perm.canEdit ? { selectedRowKeys: selected, onChange: setSelected, preserveSelectedRowKeys: true } : undefined}
           pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
           locale={{ emptyText: guests.length ? 'Không có khách khớp bộ lọc' : 'Chưa có khách mời. Bấm «Thêm khách» hoặc «Thêm nhân sự».' }} />
       )}
@@ -284,6 +350,10 @@ export default function GuestsPanel({ event, onChanged }) {
         onSaved={(saved, created) => { setEditing(undefined); if (created) refresh(); else { setGuests((list) => list.map((x) => (x.id === saved.id ? saved : x))); onChanged?.() } }} />
       <StaffModal open={staffOpen} eventId={event.id} existing={existingStaff} onClose={() => setStaffOpen(false)} onAdded={() => { setStaffOpen(false); refresh() }} />
       <QrModal guest={qrGuest} onClose={() => setQrGuest(null)} />
+      <SendTelegramModal open={dialog === 'send'} event={event} guests={guests || []} selectedIds={selected}
+        onClose={() => setDialog(null)} onDone={(keepOpen) => { if (!keepOpen) { setDialog(null); setSelected([]) } refreshAfterSend() }} />
+      <ImportGuestsModal open={dialog === 'import'} event={event} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refresh() }} />
+      <NotifySettingsModal open={dialog === 'notify'} event={event} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onChanged?.() }} />
     </div>
   )
 }
