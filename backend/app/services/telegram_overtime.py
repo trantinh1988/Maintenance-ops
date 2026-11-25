@@ -1438,12 +1438,19 @@ def _remind(token, session):
         ot.mark_reminded(session)
         return 0
     text, markup = _panel(session)
-    text = (
-        f'⏰ Phiên OT mở từ {_hm(session.started_at)} đã {get_ot_settings().remind_idle_hours} giờ không có ảnh / ghi chú.\n'
-        f'Đội đã nghỉ thì bấm ⏹ Kết thúc OT (kèm ảnh). Không có ảnh Xong việc trước '
-        f'{ot._as_time(ot._policy_of(session).end_photo_deadline):%H:%M} sáng mai thì phiếu chuyển quản lý xem lại, '
-        f'không tự tính giờ.\n\n{text}'
-    )
+    if ot.is_travel(session):
+        text = (
+            f'⏰ Đang di chuyển từ {_hm(session.started_at)}. Tới nơi bấm 📍 Đã đến nơi và gửi ảnh. '
+            f'Không có ảnh đến nơi trước {timezone.localtime(ot.end_deadline(session)):%H:%M %d/%m} thì phiếu '
+            f'chuyển quản lý xem lại, không tự tính giờ.\n\n{text}'
+        )
+    else:
+        text = (
+            f'⏰ Phiên OT mở từ {_hm(session.started_at)} đã {get_ot_settings().remind_idle_hours} giờ không có ảnh / ghi chú.\n'
+            f'Đội đã nghỉ thì bấm ⏹ Kết thúc OT (kèm ảnh). Không có ảnh Xong việc trước '
+            f'{ot._as_time(ot._policy_of(session).end_photo_deadline):%H:%M} sáng mai thì phiếu chuyển quản lý xem lại, '
+            f'không tự tính giờ.\n\n{text}'
+        )
     try:
         _send(token, chat_id, text, markup)
         _log(target, f'nhắc kết thúc phiên #{session.id}', session=session)

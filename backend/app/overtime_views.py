@@ -99,10 +99,16 @@ def serialize_member(member):
     }
 
 
-def ticket_fields(session):
-    """Phần phiếu OT dùng chung (đặc tả 10.1): nguồn, duyệt, trạng thái tổng hợp, giờ dự kiến."""
+def ticket_fields(session, members=None):
+    """Phần phiếu OT dùng chung (đặc tả 10.1): nguồn, duyệt, trạng thái tổng hợp, giờ dự kiến.
+    members (đã tải sẵn) → phiếu di chuyển kèm chặng «A → B» + người chưa ghi chặng về (ot_travel.trip_fields)."""
+    from app.services import ot_travel
+
     summary = ot.summary_status(session)
     return {
+        'travel_route': '',
+        'no_return': [],
+        **(ot_travel.trip_fields(session, members) if members is not None else {}),
         'ot_source': session.ot_source,
         'ot_source_label': session.get_ot_source_display(),
         'approval': session.approval,
@@ -145,7 +151,7 @@ def serialize_session(session, *, viewer=None):
             {'id': person.id, 'name': (person.full_name or person.username or '').strip()}
             for person in ot.join_candidates(session)
         ] if is_lead and session.status == OvertimeSession.STATUS_OPEN else [],
-        **ticket_fields(session),
+        **ticket_fields(session, members),
     }
 
 
@@ -236,25 +242,11 @@ class OvertimeActionsMixin:
         return Response(payload)
 
     def _travel_payload(self, user, source_type, source_id, lead_task):
-        """Khối «Di chuyển» của chi tiết việc: ai lập / đi được, có chiều đi chưa, người chọn sẵn mỗi chiều."""
+        """Khối «Di chuyển» của chi tiết việc (ot_travel.panel_state): ai lập / đi được, chiều nào được (đi = việc
+        đang mở; về = người đang ở ngoài, việc đang mở hoặc xong hôm nay), nơi xuất phát, người chọn sẵn mỗi chiều."""
         from app.services import ot_travel
 
-        is_lead = lead_task is not None and lead_allowed(user)
-        can_plan = ot_travel.can_plan(user, source_type, source_id)
-        out = {'can_start': is_lead, 'can_plan': can_plan, 'has_outbound': False, 'candidates': [], 'defaults': {}}
-        if not (is_lead or can_plan):
-            return out
-        lead = lead_task.assignee if lead_task is not None else ot_requests.lead_for_source(source_type, source_id)
-        if lead is None:
-            return out
-        people = ot_travel.candidates(source_type, source_id, lead)
-        out['has_outbound'] = ot_travel.has_outbound(source_type, source_id)
-        out['candidates'] = [{'id': p.id, 'name': (p.full_name or p.username or '').strip()} for p in people]
-        out['defaults'] = {
-            key: ot_travel.default_members(source_type, source_id, direction, lead, people=people)
-            for key, direction in (('out', ot_travel.OUT), ('back', ot_travel.BACK))
-        }
-        return out
+        return ot_travel.panel_state(user, source_type, source_id)
 
     @action(detail=False, methods=['post'], url_path='overtime/travel')
     def overtime_travel(self, request):
@@ -291,6 +283,18 @@ class OvertimeActionsMixin:
             except Exception:
                 logger.warning('notify travel ticket failed', exc_info=True)
         return Response(serialize_session(ticket, viewer=request.user), status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['get'], url_path='overtime/travel-next')
+    def overtime_travel_next(self, request):
+        """Sau Xác nhận hoàn thành (web): đội còn ở công trình → gợi ý Về công ty / Đi tiếp (ot_travel.next_options)."""
+        from app.services import ot_travel
+
+        if not enabled():
+            return Response({'here': [], 'can_back': False, 'next_jobs': []})
+        source_type, source_id, error = _source(request)
+        if error:
+            return error
+        return Response(ot_travel.next_options(request.user, source_type, source_id))
 
     @action(detail=False, methods=['post'], url_path=r'overtime/(?P<session_id>[0-9]+)/travel-members')
     def overtime_travel_members(self, request, session_id=None):
@@ -656,7 +660,7 @@ def _queue_ticket(session, members, events, own_ids, *, year, month):
         'start_photo_id': session.start_photo_id,
         'end_photo_id': session.end_photo_id,
         'escalated': session.escalated_at is not None,
-        **ticket_fields(session),
+        **ticket_fields(session, members),
         **_queue_timing(session, bucket),
         'bucket': bucket,
         'ot_minutes': sum(m.ot_minutes or 0 for m in members),

@@ -16,6 +16,7 @@ from app.models import (
     ConstructionWorkDailyStaffing,
     OvertimeRecord,
     OvertimeSession,
+    OvertimeSessionMember,
     StaffTask,
     User,
 )
@@ -226,6 +227,186 @@ class TravelTicketTests(TestCase):
         self.assertEqual(rules._load_session_days(), set())
 
 
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class TravelChainTests(TravelTicketTests):
+    """Chuyến nhiều chặng (người dùng chốt 2026-11-25).
+    Ví dụ 1: Công ty → A → (xong A) → B → (xong B) → Về. Ví dụ 2: Công ty → A → (xong A) → Về.
+    Lỗi 1: đi đêm 22:00 → 06:30 không bị tự đóng lúc 06:00. Lỗi 2: xong việc rồi vẫn ghi được chặng về (trong ngày)."""
+
+    # Không chạy lại các test của lớp cha
+    test_user_example_lead_goes_now_and_arrives = None
+    test_pending_travel_not_counted_as_ot = None
+    test_trip_inside_business_hours_is_cancelled = None
+    test_return_needs_outbound = None
+    test_manager_plans_pre_approved_and_lead_starts_by_ticket = None
+    test_only_lead_or_manager_and_grid_people = None
+    test_travel_does_not_suppress_schedule_ot_or_count_in_sync_rules = None
+
+    def setUp(self):
+        super().setUp()
+        self.task_a = StaffTask.objects.get(source_type='construction', source_id=self.work.id)
+        self.work_b = ConstructionWork.objects.create(
+            name='Lắp camera', building_name='CT Nam Định', leader=self.lead,
+            start_date=FIRST + timedelta(days=1), end_date=FIRST + timedelta(days=1), status='pending',
+        )
+        for person in (self.lead, self.worker):
+            ConstructionWorkDailyStaffing.objects.create(construction_work=self.work_b, user=person,
+                                                         work_date=FIRST + timedelta(days=1))
+        self.task_b = StaffTask.objects.create(
+            source_type='construction', source_id=self.work_b.id, assignee=self.lead, role=StaffTask.ROLE_LEAD,
+            status=StaffTask.STATUS_ASSIGNED, title='Lắp camera', site_name='CT Nam Định',
+        )
+
+    def _trip(self, work, direction, start, **extra):
+        return ot_travel.create_trip(self.lead, source_type='construction', source_id=work.id, direction=direction,
+                                     member_ids=[], start_now=True, photo=self._photo(), now=start, **extra)
+
+    def _arrive(self, trip, end):
+        return ot.close_session(self.lead, trip.id, photo=self._photo(), now=end)
+
+    def _done(self, task, when):
+        task.status = StaffTask.STATUS_DONE
+        task.completed_at = when
+        task.save(update_fields=['status', 'completed_at', 'updated_at'])
+
+    def _members(self, trip):
+        return set(trip.members.values_list('user_id', flat=True))
+
+    def test_overnight_trip_not_auto_closed_at_six(self):
+        trip = self._trip(self.work, 'out', at(EVE, 22, 0))
+        self.assertEqual(ot._missing_end(at(FIRST, 6, 5)), [], 'Đi đêm chưa tới nơi lúc 06:00 — không tự đóng')
+        trip = self._arrive(trip, at(FIRST, 6, 30))
+        self.assertEqual(trip.status, OvertimeSession.STATUS_CLOSED)
+        self.assertEqual(trip.members.get(user=self.lead).ot_minutes, 8 * 60 + 30)
+
+    def test_travel_without_arrival_closes_after_a_day(self):
+        trip = self._trip(self.work, 'out', at(EVE, 22, 0))
+        self.assertEqual(ot._missing_end(at(FIRST, 21, 59)), [])
+        self.assertEqual(ot._missing_end(at(FIRST, 22, 1)), [trip.id])
+        planned = ot_travel.create_trip(self.manager, source_type='construction', source_id=self.work_b.id,
+                                        direction='out', member_ids=[self.lead.id], planned_start=at(FIRST, 23),
+                                        planned_end=at(FIRST + timedelta(days=1), 3), now=at(FIRST, 22, 30))
+        ot._start_ticket(self.lead, planned.id, photo=self._photo(), channel='web', now=at(FIRST, 23))
+        self.assertEqual(ot._missing_end(at(FIRST + timedelta(days=1), 14, 59)), [], 'Giờ đến dự kiến 03:00 + 12h')
+        self.assertEqual(ot._missing_end(at(FIRST + timedelta(days=1), 15, 1)), [planned.id])
+
+    def test_example_2_return_after_job_done_same_day_only(self):
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        self._done(self.task_a, at(FIRST, 16))
+        with self.assertRaises(ot.OvertimeError):  # việc đã xong → không đi tới được nữa
+            self._trip(self.work, 'out', at(FIRST, 17))
+        back = self._trip(self.work, 'back', at(FIRST, 17, 30))
+        self.assertEqual(back.ot_source, OvertimeSession.SOURCE_TRAVEL_BACK)
+        self.assertEqual(self._members(back), {self.lead.id, self.worker.id}, 'Người đang ở A')
+        back = self._arrive(back, at(FIRST, 20, 30))
+        self.assertEqual(back.members.get(user=self.lead).ot_minutes, 3 * 60, '17:30 → 20:30, sau giờ hành chính')
+        # Đã về → không ghi chặng về lần nữa
+        with self.assertRaises(ot.OvertimeError):
+            self._trip(self.work, 'back', at(FIRST, 21))
+
+    def test_example_2_next_day_return_blocked(self):
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        self._done(self.task_a, at(FIRST, 16))
+        with self.assertRaises(ot.OvertimeError):
+            self._trip(self.work, 'back', at(FIRST + timedelta(days=1), 7))
+
+    def test_example_1_chain_a_then_b_then_home(self):
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        self._done(self.task_a, at(FIRST, 16))
+        state = ot_travel.panel_state(self.lead, 'construction', self.work_b.id, now=at(FIRST, 16, 30))
+        self.assertEqual(state['origin'], 'CT Thái Bình')
+        self.assertEqual(set(state['defaults']['out']), {self.lead.id, self.worker.id}, 'Cả nhóm đang ở A đi tiếp')
+
+        leg2 = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 17)), at(FIRST, 19))
+        self.assertEqual(leg2.members.get(user=self.lead).ot_minutes, 2 * 60)
+        self._done(self.task_b, at(FIRST + timedelta(days=1), 16))
+        home = self._arrive(self._trip(self.work_b, 'back', at(FIRST + timedelta(days=1), 17)),
+                            at(FIRST + timedelta(days=1), 20))
+        self.assertEqual(self._members(home), {self.lead.id, self.worker.id})
+
+        routes = ot_travel.routes_for(OvertimeSessionMember.objects.filter(user=self.lead).select_related('session'))
+        self.assertEqual(sorted(routes.values()), sorted([
+            ('Công ty', 'CT Thái Bình'), ('CT Thái Bình', 'CT Nam Định'), ('CT Nam Định', 'Công ty'),
+        ]))
+        for trip in OvertimeSession.objects.filter(ot_source__in=ot.TRAVEL_SOURCES):
+            for member in trip.members.all():
+                ot.confirm(member.user, member.id, agreed=True)
+            ot.approve_ticket(self.manager, trip.id, approve=True)
+        from app.services.overtime_board import build_board
+        lead_rows = next(e for e in build_board(2026, 11)['employees'] if e['employee_id'] == self.lead.id)['rows']
+        self.assertEqual({row['building_name'] for row in lead_rows},
+                         {'Công ty → CT Thái Bình', 'CT Thái Bình → CT Nam Định', 'CT Nam Định → Công ty'})
+
+    def test_leg_inside_business_hours_still_counts_as_arrived(self):
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        leg = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 9)), at(FIRST, 11))
+        self.assertEqual((leg.status, leg.cancel_reason), (OvertimeSession.STATUS_CANCELLED, ot.TRAVEL_NONE_REASON))
+        back = self._trip(self.work_b, 'back', at(FIRST, 17))
+        self.assertEqual(self._members(back), {self.lead.id, self.worker.id}, 'Đội đang ở B dù chặng A → B 0 giờ')
+
+    def test_return_needs_person_outside(self):
+        with self.assertRaises(ot.OvertimeError):
+            self._trip(self.work, 'back', at(FIRST, 17))
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        with self.assertRaises(ot.OvertimeError):  # quá STALE_DAYS ngày = coi như đã về
+            self._trip(self.work, 'back', at(FIRST + timedelta(days=ot_travel.STALE_DAYS + 1), 17))
+
+    def test_route_and_no_return_for_review(self):
+        leg1 = self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        info = ot_travel.trip_fields(leg1, now=at(FIRST, 15))
+        self.assertEqual(info['travel_route'], 'Công ty → CT Thái Bình')
+        self.assertEqual(info['no_return'], [], 'Việc còn mở → chưa nhắc chiều về')
+        self._done(self.task_a, at(FIRST, 16))
+        info = ot_travel.trip_fields(leg1, now=at(FIRST, 18))
+        self.assertEqual(set(info['no_return']), {'Trưởng nhóm', 'Thợ A'})
+
+        options = ot_travel.next_options(self.lead, 'construction', self.work.id, now=at(FIRST, 16, 5))
+        self.assertEqual(set(options['here']), {'Trưởng nhóm', 'Thợ A'})
+        self.assertEqual([j['source_id'] for j in options['next_jobs']], [self.work_b.id])
+        self.assertEqual(ot_travel.next_options(self.worker, 'construction', self.work.id, now=at(FIRST, 16, 5))['here'],
+                         [], 'Chỉ người phụ trách')
+
+        leg2 = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 17)), at(FIRST, 19))
+        self.assertEqual(ot_travel.trip_fields(leg2, now=at(FIRST, 19, 5))['travel_route'],
+                         'CT Thái Bình → CT Nam Định')
+        self.assertEqual(ot_travel.trip_fields(leg1, now=at(FIRST, 19, 5))['no_return'], [], 'Đã đi tiếp sang B')
+
+    def test_go_now_reuses_planned_ticket(self):
+        planned = ot_travel.create_trip(self.manager, source_type='construction', source_id=self.work.id,
+                                        direction='out', member_ids=[self.lead.id, self.worker.id],
+                                        planned_start=at(EVE, 22), now=at(EVE, 9))
+        started = self._trip(self.work, 'out', at(EVE, 22, 5))
+        self.assertEqual(started.id, planned.id)
+        self.assertEqual(started.approval, OvertimeSession.APPROVAL_PRE)
+        self.assertEqual(OvertimeSession.objects.filter(ot_source=OvertimeSession.SOURCE_TRAVEL_OUT).count(), 1)
+
+    def test_web_lead_must_be_in_pilot_list(self):
+        from unittest.mock import patch
+        with patch('app.services.overtime_settings.lead_allowed', return_value=False):
+            with self.assertRaises(ot.OvertimeError):
+                self._trip(self.work, 'out', at(EVE, 22))
+
+    @override_settings(CACHES=TG_LOCMEM)
+    def test_after_done_prompt_offers_return_and_next_job(self):
+        from unittest.mock import patch
+        from app.services import telegram_overtime as tgo
+        from app.services.telegram_travel import prompt_after_done
+
+        now = timezone.now()
+        self._arrive(self._trip(self.work, 'out', now - timedelta(hours=10)), now - timedelta(hours=4))
+        self._done(self.task_a, now)
+        sent = []
+        with patch.object(tgo, 'enabled', return_value=True), patch.object(tgo, '_bot', return_value='tok'), \
+                patch.object(tgo, '_chat_of', return_value=(self.lead, 111)), \
+                patch.object(tgo, '_send', side_effect=lambda *a, **k: sent.append(a)), \
+                patch.object(tgo, '_log'):
+            self.assertTrue(prompt_after_done(self.task_a.id))
+            self.assertFalse(prompt_after_done(self.task_a.id), 'Một lần / việc')
+        buttons = [b['callback_data'] for row in sent[0][3]['inline_keyboard'] for b in row]
+        self.assertIn(f'tv:v:{self.task_a.id}:0', buttons)
+        self.assertIn(f'tv:n:{self.task_a.id}:0', buttons)
+
+
 class TravelTelegramRoutingTests(TestCase):
     def test_callback_and_command_patterns(self):
         from app.services.telegram_actions import CALLBACK_RE
@@ -260,7 +441,23 @@ class TravelApiTests(OvertimeApiBase):
         self.assertEqual(ended.status_code, 200, ended.data)
         self.assertEqual(ended.data['members'][0]['ot_minutes'], 150)
         self.assertTrue(ended.data['members'][0]['is_travel'])
-        self.assertTrue(self._as(self.lead).get('/api/staff-tasks/overtime/', self.source).data['travel']['has_outbound'])
+        state = self._as(self.lead).get('/api/staff-tasks/overtime/', self.source).data
+        self.assertTrue(state['travel']['has_outbound'])
+        self.assertTrue(state['recent'][0]['travel_route'].startswith('Công ty → '))
+        nxt = self._as(self.lead).get('/api/staff-tasks/overtime/travel-next/', self.source)
+        self.assertEqual(nxt.status_code, 200, nxt.data)
+        self.assertTrue(nxt.data['here'], 'Đội đang ở công trình → gợi ý Về / Đi tiếp')
+        key = uuid4().hex[:6]
+        reviewer = User.objects.create_user(
+            username=f'tvrev_{key}', email=f'r{key}@t.com', password='x', full_name='Quản lý',
+            role=f'tvrev_{key}', permissions={'hr_attendance': {'view': True, 'edit': True}},
+        )
+        local = timezone.localtime(self.now)
+        queue = self._as(reviewer).get('/api/hr/overtime-review/queue/', {'year': local.year, 'month': local.month})
+        self.assertEqual(queue.status_code, 200, queue.data)
+        travel = [t for t in queue.data['tickets'] if t['is_travel']]
+        self.assertTrue(travel and travel[0]['travel_route'].startswith('Công ty → '))
+        self.assertEqual(travel[0]['no_return'], [], 'Việc còn mở')
 
     def test_stranger_cannot_create(self):
         response = self._as(self.stranger).post('/api/staff-tasks/overtime/travel/', {

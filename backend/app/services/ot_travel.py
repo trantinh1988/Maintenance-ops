@@ -1,23 +1,35 @@
-"""Phiếu di chuyển: giờ đi tới công trình ở xa / về lại sau khi xong việc (người dùng chốt 2026-11-19).
+"""Phiếu di chuyển: giờ đi tới công trình ở xa / đi tiếp công trình khác / về lại công ty
+(người dùng chốt 2026-11-19, chuyến nhiều chặng 2026-11-25).
 
 Ví dụ: công trình ở tỉnh bắt đầu 20/11, đội đi từ 22:00 tối 19/11 tới 06:00 sáng 20/11 → 8 giờ di chuyển × 1.
+Hai mô hình chính: Công ty → A → (xong A) → Về; Công ty → A → (xong A) → B → (xong B) → … → Về.
 
 Luật:
-- Là một phiếu OT nguồn T1 (Di chuyển đi) / T2 (Di chuyển về) gắn với việc (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ,
-  Dự án — dự án không bắt buộc chọn Công việc). Cùng vòng đời phiếu OT: Chưa bắt đầu → 🚐 Bắt đầu di chuyển (ảnh)
-  → 📍 Đã đến nơi (ảnh) → từng người xác nhận → duyệt. Giờ = lúc máy chủ nhận ảnh.
-- Giờ tính (ot_calc.travel_split): ngày làm việc chỉ phần trước giờ vào ca sáng / sau giờ hết ca chiều; ngày nghỉ
-  hằng tuần / lễ tính cả khoảng; hệ số 1 mọi loại ngày; không phụ cấp đêm; làm tròn như OT.
+- Mỗi CHẶNG là một phiếu OT nguồn T1 (Di chuyển đi — từ công ty hoặc đi tiếp từ công trình trước) / T2 (Di chuyển
+  về công ty) gắn với việc (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ, Dự án — dự án không bắt buộc chọn Công việc).
+  Cùng vòng đời phiếu OT: Chưa bắt đầu → 🚐 Bắt đầu di chuyển (ảnh) → 📍 Đã đến nơi (ảnh) → từng người xác nhận →
+  duyệt. Giờ = lúc máy chủ nhận ảnh.
+- Giờ tính (ot_calc.travel_split), áp cho từng chặng: ngày làm việc chỉ phần trước giờ vào ca sáng / sau giờ hết ca
+  chiều; ngày nghỉ hằng tuần / lễ tính cả khoảng; hệ số 1 mọi loại ngày; không phụ cấp đêm; làm tròn như OT.
+  Thời gian làm ở công trình giữa hai chặng không phải giờ di chuyển (làm ngoài giờ = phiếu OT thường của việc đó).
 - Đi ngay, duyệt sau: người phụ trách tự lập / tự bắt đầu → Duyệt sau. Quản lý (người duyệt OT / Sửa Bảng công việc /
-  Sửa module nguồn) lập trước → Đã duyệt trước.
-- Có chiều đi mới có chiều về: T2 chỉ lập được khi việc đã có phiếu T1 (không hủy / không bị từ chối).
-- Người đi = người có tên trên lưới của việc (mọi ngày) + người phụ trách, còn làm việc, phòng được tính OT.
-  Mặc định: chiều đi = người của ngày đầu có lịch, chiều về = người của chiều đi.
+  Sửa module nguồn) lập trước → Đã duyệt trước. Bấm đi ngay mà đã có phiếu lập trước cùng chiều → bắt đầu phiếu đó.
+- Vị trí TỪNG NGƯỜI suy từ chặng mới nhất của chính họ (`last_legs`): không có / chặng cuối là T2 = ở công ty;
+  chặng cuối là T1 = ở ngoài (đã lập, đang đi, hoặc ở công trình của việc đó). T1 khi đang ở công trình A = «Đi
+  tiếp» A → B (điểm xuất phát lấy từ chặng trước — `routes_for`). Chặng hủy vì nằm trọn giờ hành chính vẫn tính là
+  đã đến nơi (0 giờ). Chặng đi quá STALE_DAYS ngày mà chưa có chặng về = coi như đã về (không tính giờ).
+- Chặng Về chỉ cho người đang ở ngoài, gắn với việc cuối; việc đã Hoàn thành vẫn được trong NGÀY hoàn thành
+  (`lead_task(allow_done=True)`). Chặng đi chỉ tới việc đang mở.
+- Người đi = người có tên trên lưới của việc (mọi ngày) + người phụ trách + người đang ở công trình của việc, còn
+  làm việc, phòng được tính OT. Đội tách nhóm = mỗi nhóm một phiếu, người phụ trách việc tương ứng bấm.
 - Không ghi OvertimeRecord → không quy đổi nghỉ bù, không cộng điểm KPI Tăng ca; Bảng OT có cột Giờ di chuyển riêng.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from app.models import (
@@ -37,7 +49,10 @@ BACK = OvertimeSession.SOURCE_TRAVEL_BACK
 DIRECTIONS = {'out': OUT, 'back': BACK, OUT: OUT, BACK: BACK}
 DIRECTION_LABELS = {OUT: 'Di chuyển đi', BACK: 'Di chuyển về'}
 DIRECTION_TARGET = {OUT: 'đến công trình', BACK: 'về công ty'}
-LIVE_EXCLUDE = (OvertimeSession.STATUS_CANCELLED,)
+OFFICE = 'Công ty'
+STALE_DAYS = 7          # chặng đi quá số ngày này mà chưa có chặng về = coi như đã về
+LOOKBACK_DAYS = 60      # chỉ đọc chặng trong khoảng này (giới hạn truy vấn)
+REUSE_HOURS = 12        # bấm đi ngay: phiếu lập trước cùng chiều có giờ dự kiến trong ±12 giờ = dùng phiếu đó
 
 
 def direction_of(value):
@@ -71,12 +86,44 @@ def _grid_days(source_type, source_id, project_task=None):
     return days
 
 
-def lead_task(user, source_type, source_id):
-    """StaffTask đang mở của người phụ trách (người xem) trên việc, hoặc None."""
-    return StaffTask.objects.filter(
-        source_type=source_type, source_id=source_id, assignee_id__in=task_subject_ids(user),
-        status__in=StaffTask.OPEN_STATUSES,
-    ).order_by('-id').first()
+# ---------------------------------------------------------------- việc + người phụ trách
+
+def done_today(task, now=None):
+    """Việc đã Hoàn thành trong hôm nay (mốc cho chặng Về công ty sau khi xong — người dùng chốt 2026-11-25)."""
+    if task is None or task.status != StaffTask.STATUS_DONE:
+        return False
+    at = task.completed_at or task.updated_at
+    return at is not None and timezone.localtime(at).date() == timezone.localtime(now or timezone.now()).date()
+
+
+def _pick_task(qs, allow_done, now):
+    task = qs.filter(status__in=StaffTask.OPEN_STATUSES).order_by('-id').first()
+    if task is not None or not allow_done:
+        return task
+    task = qs.filter(status=StaffTask.STATUS_DONE).order_by('-completed_at', '-id').first()
+    return task if done_today(task, now) else None
+
+
+def lead_task(user, source_type, source_id, *, allow_done=False, now=None):
+    """StaffTask của người phụ trách (người xem) trên việc: đang mở, hoặc (allow_done) đã xong hôm nay."""
+    qs = StaffTask.objects.filter(source_type=source_type, source_id=source_id, assignee_id__in=task_subject_ids(user))
+    return _pick_task(qs, allow_done, now)
+
+
+def source_lead(source_type, source_id, *, allow_done=False, now=None):
+    """Người phụ trách của việc (StaffTask đang mở, hoặc đã xong hôm nay khi allow_done)."""
+    qs = StaffTask.objects.filter(source_type=source_type, source_id=source_id).select_related('assignee')
+    task = _pick_task(qs, allow_done, now)
+    return task.assignee if task is not None else None
+
+
+def usable_task(task, direction, now=None):
+    """StaffTask dùng được cho chiều này: đi = việc đang mở; về = đang mở hoặc đã xong hôm nay."""
+    if task is None:
+        return False
+    if task.status in StaffTask.OPEN_STATUSES:
+        return True
+    return direction == BACK and done_today(task, now)
 
 
 def can_plan(user, source_type, source_id):
@@ -100,89 +147,248 @@ def trips(source_type, source_id, project_task_id=None):
     return qs
 
 
-def _outbound(source_type, source_id):
-    return trips(source_type, source_id).filter(ot_source=OUT).exclude(status__in=LIVE_EXCLUDE) \
-        .exclude(approval=OvertimeSession.APPROVAL_REJECTED).order_by('-id').first()
+# ---------------------------------------------------------------- vị trí từng người (chặng)
+
+def _leg_time(member):
+    session = member.session
+    return member.started_at or session.started_at or session.planned_start or session.created_at
 
 
-def has_outbound(source_type, source_id):
-    return _outbound(source_type, source_id) is not None
+def _leg_key(member):
+    return (_leg_time(member), member.session_id)
 
 
-def candidates(source_type, source_id, lead, *, project_task=None):
-    """Người được chọn đi: lưới của việc (mọi ngày) + người phụ trách + người của chiều đi, còn làm việc, tính OT."""
+def _counts(member):
+    """Chặng còn hiệu lực cho vị trí: bỏ phiếu hủy thật (trừ hủy vì nằm trọn giờ hành chính — vẫn đã đến nơi),
+    phiếu chưa bắt đầu bị từ chối, và người bị cờ «Quên bấm Bắt đầu» (chuyến không diễn ra)."""
+    session = member.session
+    if session.status == OvertimeSession.STATUS_CANCELLED and session.cancel_reason != ot.TRAVEL_NONE_REASON:
+        return False
+    if session.status == OvertimeSession.STATUS_PLANNED and session.approval == OvertimeSession.APPROVAL_REJECTED:
+        return False
+    return ot.FLAG_MISSING_START not in (member.flags or [])
+
+
+def _legs(user_ids, since):
+    """{user_id: [chặng, mới nhất trước]} — chặng = thành viên phiếu T1 / T2 tạo từ `since`."""
+    rows = OvertimeSessionMember.objects.filter(
+        user_id__in=set(user_ids), session__ot_source__in=ot.TRAVEL_SOURCES, session__created_at__gte=since,
+    ).select_related('session', 'session__staff_task', 'session__project_task')
+    out = {}
+    for member in rows:
+        if _counts(member):
+            out.setdefault(member.user_id, []).append(member)
+    for legs in out.values():
+        legs.sort(key=_leg_key, reverse=True)
+    return out
+
+
+def _latest(legs, *, before=None, now=None):
+    """Chặng mới nhất (trước mốc `before` nếu có); chặng đi quá STALE_DAYS so với mốc = coi như đã về (None)."""
+    anchor = before[0] if before is not None else (now or timezone.now())
+    for leg in legs or ():
+        if before is not None and _leg_key(leg) >= before:
+            continue
+        if leg.session.ot_source == OUT and _leg_time(leg) < anchor - timedelta(days=STALE_DAYS):
+            return None
+        return leg
+    return None
+
+
+def last_legs(user_ids, now=None):
+    """{user_id: chặng cuối hoặc None (ở công ty)}."""
+    now = now or timezone.now()
+    ids = {pk for pk in user_ids if pk}
+    legs = _legs(ids, now - timedelta(days=LOOKBACK_DAYS)) if ids else {}
+    return {pk: _latest(legs.get(pk), now=now) for pk in ids}
+
+
+def is_outside(leg):
+    """Đang ở ngoài: chặng cuối là chặng đi (đã lập chưa đi, đang đi, hoặc đã đến)."""
+    return leg is not None and leg.session.ot_source == OUT
+
+
+def _job_of(leg):
+    return (leg.session.source_type, leg.session.source_id) if leg is not None else None
+
+
+def at_job(leg, source_type, source_id):
+    """Đang ở ngoài và chặng cuối đi tới chính việc này."""
+    return is_outside(leg) and _job_of(leg) == (source_type, source_id)
+
+
+def place_of(session):
+    """Tên ngắn của nơi đến (công trình / tên việc) cho chuỗi chặng «A → B»."""
+    task = session.staff_task
+    place = (getattr(task, 'site_name', '') or getattr(task, 'title', '') or '').strip()
+    return place or ot.source_label(session)
+
+
+def routes_for(members):
+    """{member.id: (từ, đến)}: đến = nơi của việc (chặng đi) / Công ty (chặng về); từ = nơi đến của chặng đi liền
+    trước của chính người đó (chưa có chặng về), không có = Công ty."""
+    members = [m for m in members if m.session.ot_source in ot.TRAVEL_SOURCES]
+    if not members:
+        return {}
+    since = min(_leg_time(m) for m in members) - timedelta(days=LOOKBACK_DAYS)
+    legs = _legs({m.user_id for m in members}, since)
+    out = {}
+    for member in members:
+        previous = _latest(legs.get(member.user_id), before=_leg_key(member))
+        origin = place_of(previous.session) if is_outside(previous) else OFFICE
+        target = place_of(member.session) if member.session.ot_source == OUT else OFFICE
+        out[member.id] = (origin, target)
+    return out
+
+
+def route_text(route):
+    return f'{route[0]} → {route[1]}' if route else ''
+
+
+def _people_at_job(source_type, source_id, now=None):
+    """Người đang ở ngoài mà chặng cuối đi tới việc này."""
+    now = now or timezone.now()
+    ids = set(OvertimeSessionMember.objects.filter(
+        session__source_type=source_type, session__source_id=source_id, session__ot_source=OUT,
+        session__created_at__gte=now - timedelta(days=LOOKBACK_DAYS),
+    ).values_list('user_id', flat=True))
+    return {pk for pk, leg in last_legs(ids, now).items() if at_job(leg, source_type, source_id)}
+
+
+def candidates(source_type, source_id, lead, *, project_task=None, direction=OUT, now=None):
+    """Người được chọn: lưới của việc (mọi ngày) + người phụ trách + người đang ở công trình của việc, còn làm việc,
+    tính OT. Chiều về chỉ người đang ở ngoài."""
+    now = now or timezone.now()
     days = _grid_days(source_type, source_id, project_task)
     ids = set().union(*days.values()) if days else set()
     if lead is not None:
         ids.add(ot._person_id(lead))
-    outbound = _outbound(source_type, source_id)
-    if outbound is not None:
-        ids |= set(outbound.members.values_list('user_id', flat=True))
+    ids |= _people_at_job(source_type, source_id, now)
+    if direction == BACK:
+        legs = last_legs(ids, now)
+        ids = {pk for pk in ids if is_outside(legs.get(pk))}
     people = User.objects.filter(pk__in=ids, status='active', is_terminated=False).order_by('full_name', 'id')
     return [person for person in people if ot._ot_eligible(person)]
 
 
-def default_members(source_type, source_id, direction, lead, *, project_task=None, people=None):
-    """Chọn sẵn: chiều đi = người ngày đầu có lịch (từ hôm nay trở đi, không có thì ngày đầu); chiều về = người của
-    chiều đi (không có thì người ngày cuối có lịch). Luôn gồm người phụ trách; chỉ trong danh sách ứng viên."""
-    allowed = {p.id for p in (people if people is not None else candidates(source_type, source_id, lead,
-                                                                          project_task=project_task))}
-    days = _grid_days(source_type, source_id, project_task)
+def origin_of(lead, now=None):
+    """Nơi người phụ trách đang ở (điểm xuất phát của chặng đi kế tiếp): tên công trình hoặc Công ty."""
+    if lead is None:
+        return OFFICE
+    pk = ot._person_id(lead)
+    leg = last_legs([pk], now).get(pk)
+    return place_of(leg.session) if is_outside(leg) else OFFICE
+
+
+def default_members(source_type, source_id, direction, lead, *, project_task=None, people=None, now=None):
+    """Chọn sẵn. Đi: người phụ trách đang ở công trình khác = cả nhóm đang ở đó (đi tiếp); không thì người ngày đầu
+    có lịch từ hôm nay (không có thì ngày đầu). Về: người đang ở công trình của việc này (không có thì mọi người đang
+    ở ngoài trong danh sách). Luôn gồm người phụ trách nếu hợp lệ; chỉ trong danh sách ứng viên."""
+    now = now or timezone.now()
+    if people is None:
+        people = candidates(source_type, source_id, lead, project_task=project_task, direction=direction, now=now)
+    allowed = {p.id for p in people}
+    lead_id = ot._person_id(lead) if lead is not None else None
     picked = set()
     if direction == BACK:
-        outbound = _outbound(source_type, source_id)
-        if outbound is not None:
-            picked = set(outbound.members.values_list('user_id', flat=True))
-        elif days:
-            picked = days[max(days)]
-    elif days:
-        today = timezone.localdate()
-        upcoming = [day for day in days if day >= today]
-        picked = days[min(upcoming)] if upcoming else days[min(days)]
-    if lead is not None:
-        picked.add(ot._person_id(lead))
+        picked = (_people_at_job(source_type, source_id, now) & allowed) or set(allowed)
+    else:
+        lead_leg = last_legs([lead_id], now).get(lead_id) if lead_id else None
+        if is_outside(lead_leg) and _job_of(lead_leg) != (source_type, source_id):
+            picked = _people_at_job(*_job_of(lead_leg), now) & allowed
+        if not picked:
+            days = _grid_days(source_type, source_id, project_task)
+            if days:
+                today = timezone.localtime(now).date()
+                upcoming = [day for day in days if day >= today]
+                picked = set(days[min(upcoming)] if upcoming else days[min(days)])
+    if lead_id is not None:
+        picked.add(lead_id)
     return [pk for pk in sorted(picked) if pk in allowed]
+
+
+# ---------------------------------------------------------------- lập / sửa phiếu
+
+def _reusable_planned(actor, source_type, source_id, source, now):
+    """Phiếu lập trước cùng việc + cùng chiều của người phụ trách, giờ dự kiến quanh lúc bấm đi ngay."""
+    window = timedelta(hours=REUSE_HOURS)
+    return trips(source_type, source_id).filter(
+        ot_source=source, status=OvertimeSession.STATUS_PLANNED, lead_id__in=task_subject_ids(actor),
+    ).exclude(approval=OvertimeSession.APPROVAL_REJECTED).filter(
+        Q(work_date=timezone.localtime(now).date())
+        | Q(planned_start__gte=now - window, planned_start__lte=now + window)
+    ).order_by('planned_start', 'id').first()
+
+
+def _names(ids):
+    return ', '.join(sorted((u.full_name or u.username) for u in User.objects.filter(pk__in=ids)))
+
+
+def _check_members(source, picked, allowed, source_type, source_id, now):
+    outside = [pk for pk in picked if pk not in allowed]
+    if outside:
+        if source == BACK:
+            raise ot.OvertimeError(
+                f'Chặng về chỉ ghi cho người đang ở ngoài (đã có chặng đi, chưa về): {_names(outside)}.'
+            )
+        raise ot.OvertimeError('Có người không có tên trên lưới phân công của việc hoặc không được tính OT.')
+    if source == OUT:
+        legs = last_legs(picked, now)
+        dup = [pk for pk, leg in legs.items() if at_job(leg, source_type, source_id)
+               and leg.session.status in (OvertimeSession.STATUS_PLANNED, OvertimeSession.STATUS_OPEN)]
+        if dup:
+            raise ot.OvertimeError(f'Đã có chặng đi tới việc này chưa xong: {_names(dup)}.')
 
 
 def create_trip(actor, *, source_type, source_id, direction, member_ids, planned_start=None, planned_end=None,
                 note='', project_task_id=None, start_now=False, photo=None, channel=OvertimeSession.CHANNEL_WEB,
                 now=None):
-    """Lập phiếu di chuyển. start_now (người phụ trách, kèm ảnh) = bắt đầu ngay; không thì cần giờ khởi hành dự kiến.
-    Trả phiếu (đã bắt đầu nếu start_now)."""
-    from app.services import ot_requests
-    from app.services.overtime_settings import get_ot_settings
+    """Lập phiếu di chuyển (một chặng). start_now (người phụ trách, kèm ảnh) = bắt đầu ngay; không thì cần giờ khởi
+    hành dự kiến. Trả phiếu (đã bắt đầu nếu start_now)."""
+    from app.services.overtime_settings import get_ot_settings, lead_allowed
 
     now = now or timezone.now()
     if not get_ot_settings().enabled:
         raise ot.OvertimeError('Ghi nhận OT chưa bật (Nhân sự → Cài đặt OT).')
     source = direction_of(direction)
     ptask = _project_task(source_type, source_id, project_task_id)
-    own = lead_task(actor, source_type, source_id)
+    allow_done = source == BACK
+    own = lead_task(actor, source_type, source_id, allow_done=allow_done, now=now)
     manager = can_plan(actor, source_type, source_id)
+    if own is not None and not lead_allowed(actor) and not (manager and not start_now):
+        raise ot.OvertimeError('Bạn chưa thuộc danh sách người phụ trách được ghi OT (Cài đặt OT).')
     if own is None and not manager:
+        if source == OUT and lead_task(actor, source_type, source_id, allow_done=True, now=now) is not None:
+            raise ot.OvertimeError('Việc đã hoàn thành — chỉ ghi được chặng Về công ty (trong ngày hoàn thành).')
         raise ot.OvertimeError('Chỉ người phụ trách việc hoặc quản lý mới lập phiếu di chuyển.')
     if start_now and own is None:
         raise ot.OvertimeError('Chỉ người phụ trách đang đi mới bắt đầu di chuyển (gửi ảnh lúc khởi hành).')
     if start_now and photo is None:
         raise ot.OvertimeError('Chụp ảnh lúc khởi hành để bắt đầu di chuyển.')
-    lead = own.assignee if own is not None else ot_requests.lead_for_source(source_type, source_id)
+    if start_now:
+        planned = _reusable_planned(actor, source_type, source_id, source, now)
+        if planned is not None:
+            # Đã có phiếu lập trước cùng chiều: bắt đầu đúng phiếu đó, không tạo phiếu trùng
+            if member_ids:
+                set_members(actor, planned.id, member_ids, now=now)
+            return ot._start_ticket(actor, planned.id, photo=photo, channel=channel, now=now)
+    lead = own.assignee if own is not None else source_lead(source_type, source_id, allow_done=allow_done, now=now)
     if lead is None:
-        raise ot.OvertimeError('Việc chưa có người phụ trách đang mở.')
-    if source == BACK and not has_outbound(source_type, source_id):
-        raise ot.OvertimeError('Việc này chưa có phiếu di chuyển đi — chỉ tính chiều về khi đã có chiều đi.')
+        raise ot.OvertimeError('Việc chưa có người phụ trách đang mở.' if source == OUT else
+                               'Việc không có người phụ trách đang mở hoặc vừa hoàn thành hôm nay.')
     if not start_now:
         if planned_start is None:
             raise ot.OvertimeError('Chọn giờ khởi hành dự kiến.')
         if planned_end is not None and planned_end <= planned_start:
             raise ot.OvertimeError('Giờ đến dự kiến phải sau giờ khởi hành.')
-    people = candidates(source_type, source_id, lead, project_task=ptask)
+    people = candidates(source_type, source_id, lead, project_task=ptask, direction=source, now=now)
     allowed = {p.id for p in people}
     picked = [int(pk) for pk in dict.fromkeys(member_ids or [])] or \
-        default_members(source_type, source_id, source, lead, project_task=ptask, people=people)
+        default_members(source_type, source_id, source, lead, project_task=ptask, people=people, now=now)
     if not picked:
-        raise ot.OvertimeError('Chọn ít nhất một người đi.')
-    if any(pk not in allowed for pk in picked):
-        raise ot.OvertimeError('Có người không có tên trên lưới phân công của việc hoặc không được tính OT.')
+        raise ot.OvertimeError('Chọn ít nhất một người đi.' if source == OUT else
+                               'Không ai đang ở ngoài — chặng về chỉ ghi cho người đã có chặng đi.')
+    _check_members(source, picked, allowed, source_type, source_id, now)
     work_date = timezone.localtime(now if start_now else planned_start).date()
     ot._check_planned_overlap(picked, work_date, None if start_now else planned_start, planned_end)
     # Người duyệt lập trước = đã duyệt; người phụ trách tự lập / tự đi = duyệt sau
@@ -206,8 +412,9 @@ def create_trip(actor, *, source_type, source_id, direction, member_ids, planned
     return ticket
 
 
-def set_members(actor, ticket_id, member_ids):
+def set_members(actor, ticket_id, member_ids, now=None):
     """Sửa người đi của phiếu Chưa bắt đầu (người phụ trách hoặc người lập / quản lý)."""
+    now = now or timezone.now()
     with transaction.atomic():
         ticket = OvertimeSession.objects.select_for_update().filter(pk=ticket_id, ot_source__in=ot.TRAVEL_SOURCES).first()
         if ticket is None:
@@ -216,27 +423,119 @@ def set_members(actor, ticket_id, member_ids):
             raise ot.OvertimeError('Phiếu đã bắt đầu — không đổi người được nữa.')
         if not (ticket.lead_id in task_subject_ids(actor) or can_plan(actor, ticket.source_type, ticket.source_id)):
             raise ot.OvertimeError('Không có quyền sửa phiếu di chuyển này.')
+        have = set(ticket.members.values_list('user_id', flat=True))
+        # Người đã có trong phiếu luôn giữ được (chặng cuối của họ chính là phiếu này)
         allowed = {p.id for p in candidates(ticket.source_type, ticket.source_id, ticket.lead,
-                                            project_task=ticket.project_task)}
+                                            project_task=ticket.project_task, direction=ticket.ot_source,
+                                            now=now)} | have
         picked = [int(pk) for pk in dict.fromkeys(member_ids or [])]
         if not picked:
             raise ot.OvertimeError('Chọn ít nhất một người đi.')
-        if any(pk not in allowed for pk in picked):
-            raise ot.OvertimeError('Có người không có tên trên lưới phân công của việc hoặc không được tính OT.')
+        new = [pk for pk in picked if pk not in have]
+        _check_members(ticket.ot_source, new, allowed, ticket.source_type, ticket.source_id, now)
         ticket.members.exclude(user_id__in=picked).delete()
-        have = set(ticket.members.values_list('user_id', flat=True))
-        for pk in picked:
-            if pk not in have:
-                OvertimeSessionMember.objects.create(session=ticket, user_id=pk)
+        for pk in new:
+            OvertimeSessionMember.objects.create(session=ticket, user_id=pk)
         ot._event(ticket, OvertimeSessionEvent.KIND_REPLAN, actor=actor, members=picked)
     return ticket
+
+
+def panel_state(user, source_type, source_id, now=None):
+    """Khối «Di chuyển» của chi tiết việc (web): ai lập / đi được, chiều nào được, người chọn sẵn mỗi chiều."""
+    from app.services.overtime_settings import lead_allowed
+
+    now = now or timezone.now()
+    own = lead_task(user, source_type, source_id, allow_done=True, now=now)
+    is_lead = own is not None and lead_allowed(user)
+    manager = can_plan(user, source_type, source_id)
+    out = {'can_start': is_lead, 'can_plan': manager, 'can_go': False, 'has_outbound': False, 'candidates': [],
+           'candidates_back': [], 'defaults': {}, 'origin': OFFICE}
+    if not (is_lead or manager):
+        return out
+    lead = own.assignee if own is not None else source_lead(source_type, source_id, allow_done=True, now=now)
+    if lead is None:
+        return out
+    open_now = own.status in StaffTask.OPEN_STATUSES if own is not None else \
+        source_lead(source_type, source_id, now=now) is not None
+    people = {
+        OUT: candidates(source_type, source_id, lead, direction=OUT, now=now) if open_now else [],
+        BACK: candidates(source_type, source_id, lead, direction=BACK, now=now),
+    }
+    serial = lambda rows: [{'id': p.id, 'name': (p.full_name or p.username or '').strip()} for p in rows]  # noqa: E731
+    out.update({
+        'can_go': open_now,
+        'has_outbound': bool(people[BACK]),
+        'candidates': serial(people[OUT]),
+        'candidates_back': serial(people[BACK]),
+        'origin': origin_of(lead, now),
+        'defaults': {
+            key: default_members(source_type, source_id, direction, lead, people=people[direction], now=now)
+            for key, direction in (('out', OUT), ('back', BACK))
+        },
+    })
+    return out
+
+
+def _name(user):
+    return (user.full_name or user.username or '').strip()
+
+
+def _job_open(source_type, source_id):
+    return StaffTask.objects.filter(source_type=source_type, source_id=source_id,
+                                    status__in=StaffTask.OPEN_STATUSES).exists()
+
+
+def trip_fields(session, members=None, now=None):
+    """Phần riêng của phiếu di chuyển cho giao diện (chi tiết việc, Duyệt OT):
+    - travel_route: chặng «A → B» (theo người phụ trách nếu có trong phiếu; người khác chặng khác thì nối «; »);
+    - no_return: tên người đã đến công trình của chặng đi này, việc đã xong mà chưa ghi chặng về (vẫn đang ở đó).
+    Phiếu không phải di chuyển → {}."""
+    if session.ot_source not in ot.TRAVEL_SOURCES:
+        return {}
+    members = list(members) if members is not None else list(session.members.select_related('user'))
+    for member in members:
+        member.session = session
+    routes = routes_for(members)
+    lead_ids = task_subject_ids(session.lead) if session.lead_id else set()
+    ordered = sorted(members, key=lambda m: (m.user_id not in lead_ids, m.id))
+    texts = list(dict.fromkeys(route_text(routes[m.id]) for m in ordered if m.id in routes))
+    no_return = []
+    arrived = session.status in (OvertimeSession.STATUS_CLOSED, OvertimeSession.STATUS_AUTO_CLOSED) or (
+        session.status == OvertimeSession.STATUS_CANCELLED and session.cancel_reason == ot.TRAVEL_NONE_REASON)
+    if session.ot_source == OUT and arrived and not _job_open(session.source_type, session.source_id):
+        legs = last_legs([m.user_id for m in members], now)
+        no_return = [_name(m.user) for m in ordered if legs.get(m.user_id) is not None
+                     and legs[m.user_id].id == m.id]
+    return {'travel_route': '; '.join(texts), 'no_return': no_return}
+
+
+def next_options(user, source_type, source_id, now=None):
+    """Sau khi Xác nhận hoàn thành (web): đội còn ở công trình của việc này → gợi ý Về công ty / Đi tiếp việc khác.
+    Chỉ cho người phụ trách việc (đang mở hoặc vừa xong hôm nay) thuộc danh sách được ghi OT."""
+    from app.services.overtime_settings import get_ot_settings, lead_allowed
+
+    empty = {'here': [], 'can_back': False, 'next_jobs': []}
+    now = now or timezone.now()
+    if not get_ot_settings().enabled or not lead_allowed(user):
+        return empty
+    if lead_task(user, source_type, source_id, allow_done=True, now=now) is None:
+        return empty
+    here = _people_at_job(source_type, source_id, now)
+    if not here:
+        return empty
+    jobs = [task for task in open_jobs(user, now=now, exclude=(source_type, source_id))
+            if task.status in StaffTask.OPEN_STATUSES]
+    return {
+        'here': sorted(_name(p) for p in User.objects.filter(pk__in=here)),
+        'can_back': True,
+        'next_jobs': [{'source_type': t.source_type, 'source_id': t.source_id, 'label': ot.source_label(t)}
+                      for t in jobs],
+    }
 
 
 def due_reminders(now=None, *, last_call=False):
     """Phiếu di chuyển Chưa bắt đầu sắp tới giờ khởi hành: lần 1 trước remind_planned_minutes (Cài đặt OT),
     lần 2 trước 10 phút. Cửa sổ tới 2 giờ sau giờ dự kiến."""
-    from datetime import timedelta
-
     from app.services import ot_policy
     from app.services.ot_plan import LAST_CALL_MINUTES
 
@@ -257,10 +556,13 @@ def due_reminders(now=None, *, last_call=False):
     return out
 
 
-def open_jobs(user, limit=8):
-    """Việc đang mở mà người này phụ trách, gần hôm nay trước — danh sách chọn của lệnh /dichuyen."""
-    today = timezone.localdate()
-    tasks = list(StaffTask.objects.filter(assignee_id__in=task_subject_ids(user), status__in=StaffTask.OPEN_STATUSES)
+def open_jobs(user, limit=8, now=None, *, exclude=None):
+    """Việc người này phụ trách cho lệnh /dichuyen: đang mở (gần hôm nay trước), rồi việc đã xong hôm nay (chỉ để
+    ghi chặng về). exclude = (source_type, source_id) bỏ khỏi danh sách (đi tiếp sang việc khác)."""
+    now = now or timezone.now()
+    today = timezone.localtime(now).date()
+    subjects = task_subject_ids(user)
+    tasks = list(StaffTask.objects.filter(assignee_id__in=subjects, status__in=StaffTask.OPEN_STATUSES)
                  .order_by('-id')[:60])
 
     def distance(task):
@@ -271,8 +573,12 @@ def open_jobs(user, limit=8):
         anchor = start or due
         return abs((anchor - today).days) if anchor else 999
 
-    seen, out = set(), []
-    for task in sorted(tasks, key=distance):
+    done = [task for task in StaffTask.objects.filter(
+        assignee_id__in=subjects, status=StaffTask.STATUS_DONE,
+        completed_at__gte=now - timedelta(days=1),
+    ).order_by('-completed_at')[:20] if done_today(task, now)]
+    seen, out = {exclude} if exclude else set(), []
+    for task in [*sorted(tasks, key=distance), *done]:
         key = (task.source_type, task.source_id)
         if key in seen:
             continue
@@ -284,6 +590,9 @@ def open_jobs(user, limit=8):
 
 
 __all__ = [
-    'BACK', 'DIRECTION_LABELS', 'DIRECTION_TARGET', 'OUT', 'can_plan', 'candidates', 'create_trip', 'default_members',
-    'direction_of', 'due_reminders', 'has_outbound', 'lead_task', 'open_jobs', 'set_members', 'trips',
+    'BACK', 'DIRECTION_LABELS', 'DIRECTION_TARGET', 'OFFICE', 'OUT', 'at_job', 'can_plan', 'candidates',
+    'create_trip', 'default_members', 'direction_of', 'done_today', 'due_reminders', 'is_outside', 'last_legs',
+    'lead_task', 'next_options', 'open_jobs', 'origin_of', 'panel_state', 'place_of', 'route_text', 'routes_for',
+    'set_members', 'trip_fields',
+    'source_lead', 'trips', 'usable_task',
 ]

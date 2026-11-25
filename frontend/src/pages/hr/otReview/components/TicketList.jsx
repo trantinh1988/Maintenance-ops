@@ -59,6 +59,11 @@ function Signals({ ticket, showBucket }) {
     <div className="otr-tags">
       {showBucket ? <StatusTag tone={BUCKET_TONE[ticket.bucket]}>{BUCKET_LABEL[ticket.bucket]}</StatusTag> : null}
       {ticket.disputed ? <StatusTag tone="danger">NV báo sai</StatusTag> : null}
+      {ticket.no_return?.length ? (
+        <Tooltip title={`Đã đến công trình, việc đã xong mà chưa ghi chặng về: ${ticket.no_return.join(', ')}`}>
+          <span><StatusTag tone="warning">Chưa ghi chiều về</StatusTag></span>
+        </Tooltip>
+      ) : null}
       {flags.slice(0, 1).map((label) => (
         <Tooltip key={label} title={flags.join(' · ')}>
           <span><StatusTag tone="warning">{label.split(' — ')[0]}</StatusTag></span>
@@ -129,6 +134,7 @@ export default function TicketList({
               {hoursOf(ticket) ? <span className="otr-card__hours">{hoursOf(ticket)}h</span> : null}
             </div>
             <div className="otr-muted">{timeWindow(ticket)} · {ticket.members.length} người · {ticket.ot_source_label}</div>
+            {ticket.travel_route ? <div className="otr-muted">Chặng: {ticket.travel_route}</div> : null}
             <div className="otr-card__foot">
               <Signals ticket={ticket} showBucket={showBucket} />
               <Wait ticket={ticket} />
@@ -160,6 +166,7 @@ export default function TicketList({
           <div className="otr-muted otr-clamp">
             {compact ? `${timeWindow(ticket)} · ` : ''}{ticket.ot_source_label} · PT: {ticket.lead_name || '—'}
           </div>
+          {ticket.travel_route ? <div className="otr-muted otr-clamp">Chặng: {ticket.travel_route}</div> : null}
         </div>
       ),
     },
