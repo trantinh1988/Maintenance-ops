@@ -88,7 +88,7 @@ def parse(data, event):
             errors.append('Thiếu họ tên')
         sal = next((s for s in ie.SALUTATIONS if _fold(s) == _fold(item['salutation'])), None)
         if sal is None:
-            errors.append(f'Danh xưng «{item["salutation"]}» không hợp lệ (Anh, Chị, Ông, Bà, Bạn…)')
+            errors.append(f'Danh xưng «{item["salutation"]}» không hợp lệ (Anh, Chị, Ông, Bà, Bạn, Em…)')
         else:
             item['salutation'] = sal
         group = GROUP_WORDS.get(_fold(rec.get('group', '')))

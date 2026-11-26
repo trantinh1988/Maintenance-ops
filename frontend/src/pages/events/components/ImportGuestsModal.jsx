@@ -21,7 +21,7 @@ async function downloadTemplate() {
   const guide = XLSX.utils.aoa_to_sheet([
     ['Hướng dẫn'],
     ['• Mỗi dòng một khách. Chỉ «Họ tên» là bắt buộc.'],
-    ['• Danh xưng: Anh, Chị, Ông, Bà, Bạn, Anh/Chị, Quý khách (để trống = không ghi).'],
+    ['• Danh xưng: Anh, Chị, Ông, Bà, Bạn, Em, Anh/Chị, Quý khách (để trống = không ghi).'],
     ['• Nhóm: Nội bộ, Khách hàng, Đối tác, VIP (để trống = Khách hàng).'],
     ['• Trùng họ tên + số điện thoại (hoặc họ tên + công ty) với khách đã có → bỏ qua.'],
     ['• Nhân sự nội bộ nên thêm bằng nút «Thêm nhân sự» để gửi được Telegram.'],
