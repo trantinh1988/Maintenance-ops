@@ -330,7 +330,9 @@ class StatsAndProgramTests(TestCase):
         building = Building.objects.create(organization=org, name='CT thiệp', code='INV-1', building_type='building')
         system = SystemType.objects.create(code='INV-CAM', name='Camera')
         for i in range(3):
-            Incident.objects.create(building=building, system_type=system, title=f'SC-{i}', status='resolved')
+            Incident.objects.create(building=building, system_type=system, title=f'SC-{i}', status='resolved',
+                                    resolved_at=timezone.now())
+        Incident.objects.create(building=building, system_type=system, title='SC-mo', status='open')
         event = _event(content={
             'stats': [{'value': '999', 'label': 'sự cố xử lý', 'source': 'incidents_resolved'},
                       {'value': '7', 'label': 'nhập tay', 'source': ''}],
@@ -353,3 +355,20 @@ class StatsAndProgramTests(TestCase):
         self.assertTrue(all('value' in o for o in res.data['options']))
         res = self.client.get(f'/api/invite-events/{event.id}/stats-options/?year=2025')
         self.assertEqual(res.data['year'], 2025)
+
+    def test_maintenance_rounds_counts_done_plan_rounds(self):
+        """Lượt bảo trì = đợt xong của Kế hoạch (ngày bắt đầu đợt trong năm), không phải MaintenanceHistory."""
+        from unittest import mock
+
+        from app.services import invite_stats
+
+        batches = [
+            {'so_thu_tu_dot': 1, 'trang_thai': 'done', 'ngay_bat_dau': '2026-03-01'},
+            {'so_thu_tu_dot': 2, 'trang_thai': 'completed', 'ngay_bat_dau': '2026-09-01'},
+            {'so_thu_tu_dot': 3, 'trang_thai': 'planned', 'ngay_bat_dau': '2026-12-01'},
+            {'so_thu_tu_dot': 1, 'trang_thai': 'done', 'ngay_bat_dau': '2025-05-01'},
+            {'so_thu_tu_dot': 0, 'trang_thai': 'done', 'ngay_bat_dau': '2026-01-01'},
+        ]
+        with mock.patch('app.services.maintenance_overview.load_batches', return_value=batches):
+            self.assertEqual(invite_stats._count('maintenance_rounds', 2026), 2)
+            self.assertEqual(invite_stats._count('maintenance_rounds', 2025), 1)

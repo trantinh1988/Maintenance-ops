@@ -177,7 +177,7 @@ def default_content(layout):
             'stats': [
                 {'value': '', 'label': 'lượt bảo trì hệ thống', 'source': 'maintenance_rounds'},
                 {'value': '', 'label': 'dự án bàn giao', 'source': 'projects_done'},
-                {'value': '', 'label': 'sự cố xử lý kịp thời', 'source': 'incidents_resolved'},
+                {'value': '', 'label': 'sự cố xử lý kịp thời', 'source': 'incidents_on_time'},
             ],
         })
     elif category == 'team':
