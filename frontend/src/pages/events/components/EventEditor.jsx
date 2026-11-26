@@ -1,41 +1,176 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Col, Form, Input, InputNumber, Row, Select, Switch, message, Slider, Upload } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
+import { AutoComplete, Button, Col, Form, Input, InputNumber, Row, Select, Switch, Tag, Tooltip, message, Slider, Upload } from 'antd'
+import { DeleteOutlined, EditOutlined, FieldTimeOutlined, PlusOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { DateTimeField, FormSection } from '../../../components/ui'
 import useModulePermission from '../../../hooks/useModulePermission'
 import { getApiErrorMessage } from '../../../utils/api'
 import { LAYOUTS } from '../../../../invite/src/palettes.js'
-import { EFFECT_OPTIONS, LAYOUT_BLOCKS, SHOW_OPTIONS, fromFormValues, toFormValues } from '../eventModel'
+import { EFFECT_OPTIONS, LAYOUT_BLOCKS, SHOW_OPTIONS, fillProgramEnds, foldText, fromFormValues, toFormValues } from '../eventModel'
 import { eventApi } from '../eventApi'
 import TemplateGallery from './TemplateGallery'
 
 const DT = { showTime: { format: 'HH:mm', minuteStep: 5 }, format: 'HH:mm DD/MM/YYYY', style: { width: '100%' } }
 
-function TimeRows({ name, addLabel = 'Thêm dòng', disabled }) {
+/** Dòng theo giờ: Từ – Đến (không bắt buộc) · nội dung · ghi chú. `listPath` = đường dẫn đầy đủ của danh sách trong form. */
+function TimeRows({ name, listPath, addLabel = 'Thêm dòng', disabled, lastEnd }) {
+  const form = Form.useFormInstance()
+  const fill = () => {
+    const path = listPath || name
+    const { rows, filled } = fillProgramEnds(form.getFieldValue(path) || [], lastEnd)
+    if (!filled) { message.info('Các dòng đã có giờ kết thúc, hoặc thiếu giờ bắt đầu của dòng sau.'); return }
+    form.setFieldValue(path, rows)
+    form.setFieldsValue({})
+    message.success(`Đã điền giờ kết thúc cho ${filled} dòng`)
+  }
   return (
     <Form.List name={name}>
       {(fields, { add, remove }) => (
         <div className="ev-rows">
           {fields.map(({ key, name: idx }) => (
             <div className="ev-row" key={key}>
-              <Form.Item name={[idx, 'time']} noStyle><Input placeholder="17:30" maxLength={10} className="ev-row-time" disabled={disabled} /></Form.Item>
+              <div className="ev-time-pair">
+                <Form.Item name={[idx, 'time']} noStyle><Input placeholder="18:00" maxLength={10} disabled={disabled} aria-label="Từ" /></Form.Item>
+                <span aria-hidden="true">–</span>
+                <Form.Item name={[idx, 'end']} noStyle><Input placeholder="Đến" maxLength={10} disabled={disabled} aria-label="Đến (không bắt buộc)" /></Form.Item>
+              </div>
               <Form.Item name={[idx, 'title']} noStyle><Input placeholder="Nội dung" maxLength={150} disabled={disabled} /></Form.Item>
               <Form.Item name={[idx, 'note']} noStyle><Input placeholder="Ghi chú (không bắt buộc)" maxLength={200} disabled={disabled} /></Form.Item>
               <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(idx)} aria-label="Xóa dòng" disabled={disabled} />
             </div>
           ))}
-          {!disabled ? <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ time: '', title: '', note: '' })}>{addLabel}</Button> : null}
+          {!disabled ? (
+            <div className="ev-rows-actions">
+              <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ time: '', end: '', title: '', note: '' })}>{addLabel}</Button>
+              {fields.length > 1 ? (
+                <Tooltip title="Ô «Đến» còn trống lấy giờ bắt đầu của dòng kế tiếp; dòng cuối lấy giờ kết thúc sự kiện (nếu có).">
+                  <Button icon={<FieldTimeOutlined />} onClick={fill}>Điền giờ kết thúc theo dòng sau</Button>
+                </Tooltip>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
     </Form.List>
   )
 }
 
-function ContentPart({ layout, disabled }) {
+const YEAR_OPTIONS = (() => {
+  const now = new Date().getFullYear()
+  return Array.from({ length: 8 }, (_, i) => now + 1 - i).map((y) => ({ value: y, label: `Năm ${y}` }))
+})()
+
+/** «Nhìn lại một năm»: chọn chỉ số của hệ thống (số thật, tự cập nhật trên thiệp) hoặc nhập tay. */
+function StatsEditor({ eventId, disabled }) {
+  const form = Form.useFormInstance()
+  const year = Form.useWatch(['content', 'stats_year'], form)
+  const [data, setData] = useState({ options: [], default_year: null, year: null })
+  useEffect(() => {
+    let alive = true
+    eventApi.statsOptions(eventId, year).then((r) => { if (alive) setData(r) }).catch(() => {})
+    return () => { alive = false }
+  }, [eventId, year])
+  const byKey = useMemo(() => Object.fromEntries(data.options.map((o) => [o.key, o])), [data.options])
+  const options = data.options.map((o) => ({
+    value: o.label,
+    statKey: o.key,
+    label: (
+      <div className="ev-stat-opt">
+        <span><b>{o.value}</b> {o.label}</span>
+        <small>{o.hint}</small>
+      </div>
+    ),
+  }))
+  const setRow = (idx, patch) => {
+    const path = ['content', 'stats', idx]
+    form.setFieldValue(path, { ...(form.getFieldValue(path) || {}), ...patch })
+    form.setFieldsValue({})
+  }
+  return (
+    <FormSection title="Nhìn lại một năm"
+      description="Bấm ô nội dung để chọn số liệu của hệ thống (⚡ số thật, tự cập nhật trên thiệp tới ngày sự kiện) hoặc tự gõ nội dung + số. Ô số trống = không hiện dòng đó.">
+      <div className="ev-stats-year">
+        <span>Số liệu của</span>
+        <Form.Item name={['content', 'stats_year']} noStyle>
+          <Select options={YEAR_OPTIONS} allowClear disabled={disabled} style={{ width: 230 }}
+            placeholder={data.default_year ? `Năm ${data.default_year} (theo ngày sự kiện)` : 'Theo ngày sự kiện'} />
+        </Form.Item>
+      </div>
+      <Form.List name={['content', 'stats']}>
+        {(fields, { add, remove }) => (
+          <div className="ev-rows">
+            {fields.map(({ key, name: idx }) => (
+              <Form.Item key={key} noStyle shouldUpdate>
+                {() => {
+                  const row = form.getFieldValue(['content', 'stats', idx]) || {}
+                  const auto = row.source ? byKey[row.source] : null
+                  return (
+                    <div className="ev-row-stat">
+                      <Form.Item name={[idx, 'source']} hidden><Input /></Form.Item>
+                      {row.source ? (
+                        <Tooltip title={auto ? `${auto.hint} — số tự cập nhật trên thiệp` : 'Số liệu của hệ thống'}>
+                          <div className="ev-stat-auto">
+                            <ThunderboltOutlined />
+                            <b>{auto ? auto.value : '…'}</b>
+                            {!disabled ? (
+                              <Button type="text" size="small" icon={<EditOutlined />} aria-label="Nhập số tay"
+                                onClick={() => setRow(idx, { source: '', value: auto ? auto.value : row.value })} />
+                            ) : null}
+                          </div>
+                        </Tooltip>
+                      ) : (
+                        <Form.Item name={[idx, 'value']} noStyle>
+                          <Input placeholder="1.248" maxLength={20} disabled={disabled} />
+                        </Form.Item>
+                      )}
+                      <Form.Item name={[idx, 'label']} noStyle>
+                        <AutoComplete options={options} disabled={disabled} maxLength={80} popupMatchSelectWidth={false}
+                          placeholder="Chọn số liệu hệ thống hoặc gõ nội dung"
+                          filterOption={(input, opt) => !input || Boolean(row.source) || foldText(opt.value).includes(foldText(input))}
+                          onSelect={(_, opt) => setRow(idx, { source: opt.statKey, label: opt.value, value: byKey[opt.statKey]?.value || '' })} />
+                      </Form.Item>
+                      <div className="ev-stat-tail">
+                        {row.source ? <Tag color="blue" bordered={false}>Hệ thống</Tag> : <Tag bordered={false}>Nhập tay</Tag>}
+                        <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(idx)} disabled={disabled} aria-label="Xóa số liệu" />
+                      </div>
+                    </div>
+                  )
+                }}
+              </Form.Item>
+            ))}
+            {!disabled && fields.length < 8 ? <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ value: '', label: '', source: '' })}>Thêm số liệu</Button> : null}
+          </div>
+        )}
+      </Form.List>
+    </FormSection>
+  )
+}
+
+/** Bật / tắt khối trên thiệp — chỉ hiện các khối mẫu đang chọn có dùng. */
+function ShowSection({ layout, disabled }) {
+  const blocks = LAYOUT_BLOCKS[layout] || []
+  const items = SHOW_OPTIONS.filter((o) => !o.block || blocks.includes(o.block))
+  return (
+    <FormSection title="Hiển thị trên thiệp" description="Tắt = khối đó không hiện trên thiệp của mọi khách (nội dung vẫn giữ).">
+      <div className="ev-show">
+        {items.map((o) => (
+          <Form.Item key={o.key} name={['content', 'show', o.key]} valuePropName="checked" noStyle>
+            <ShowSwitch label={o.label} disabled={disabled} />
+          </Form.Item>
+        ))}
+      </div>
+    </FormSection>
+  )
+}
+
+function ContentPart({ layout, disabled, eventId }) {
   const blocks = LAYOUT_BLOCKS[layout] || []
   const has = (b) => blocks.includes(b)
+  const endAt = Form.useWatch('end_at', Form.useFormInstance())
+  const lastEnd = endAt && dayjs(endAt).isValid() ? dayjs(endAt).format('HH:mm') : ''
   return (
     <>
+      <ShowSection layout={layout} disabled={disabled} />
       <FormSection title="Phần đầu thiệp" description="Chữ lớn trên thiệp. Lời chào theo tên khách tự thêm.">
         <Row gutter={12}>
           <Col xs={24} md={12}><Form.Item name={['content', 'eyebrow']} label="Dòng nhỏ phía trên"><Input maxLength={80} disabled={disabled} /></Form.Item></Col>
@@ -73,8 +208,8 @@ function ContentPart({ layout, disabled }) {
         </Row>
       </FormSection>
 
-      <FormSection title="Chương trình" description="Từng dòng theo giờ. Bỏ trống nội dung = dòng bị bỏ khi lưu.">
-        <TimeRows name={['content', 'program']} disabled={disabled} />
+      <FormSection title="Chương trình" description="Từng dòng theo giờ. Ô «Đến» không bắt buộc: có giờ kết thúc thì thiệp hiện khoảng «18:00 – 18:30». Bỏ trống nội dung = dòng bị bỏ khi lưu.">
+        <TimeRows name={['content', 'program']} disabled={disabled} lastEnd={lastEnd} />
       </FormSection>
 
       {has('itinerary') ? (
@@ -88,7 +223,7 @@ function ContentPart({ layout, disabled }) {
                       <Form.Item name={[d, 'day']} noStyle><Input placeholder="Ngày 1 · 13.03" maxLength={60} disabled={disabled} /></Form.Item>
                       <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(d)} disabled={disabled}>Xóa ngày</Button>
                     </div>
-                    <TimeRows name={[d, 'items']} disabled={disabled} />
+                    <TimeRows name={[d, 'items']} listPath={['content', 'itinerary', d, 'items']} disabled={disabled} />
                   </div>
                 ))}
                 {!disabled ? <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ day: '', items: [] })}>Thêm ngày</Button> : null}
@@ -126,24 +261,7 @@ function ContentPart({ layout, disabled }) {
         </FormSection>
       ) : null}
 
-      {has('stats') ? (
-        <FormSection title="Nhìn lại một năm" description="Số liệu nổi bật. Ô số trống = không hiện dòng đó.">
-          <Form.List name={['content', 'stats']}>
-            {(fields, { add, remove }) => (
-              <div className="ev-rows">
-                {fields.map(({ key, name: idx }) => (
-                  <div className="ev-row ev-row-stat" key={key}>
-                    <Form.Item name={[idx, 'value']} noStyle><Input placeholder="1.248" maxLength={20} className="ev-row-time" disabled={disabled} /></Form.Item>
-                    <Form.Item name={[idx, 'label']} noStyle><Input placeholder="lượt bảo trì hệ thống" maxLength={80} disabled={disabled} /></Form.Item>
-                    <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(idx)} disabled={disabled} aria-label="Xóa số liệu" />
-                  </div>
-                ))}
-                {!disabled && fields.length < 8 ? <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ value: '', label: '' })}>Thêm số liệu</Button> : null}
-              </div>
-            )}
-          </Form.List>
-        </FormSection>
-      ) : null}
+      {has('stats') ? <StatsEditor eventId={eventId} disabled={disabled} /> : null}
 
       <FormSection title="Xác nhận tham dự (RSVP)" description="Câu hỏi khách trả lời khi bấm «Tôi sẽ tham dự».">
         <Row gutter={12}>
@@ -208,15 +326,6 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
         <Form.Item name="effects" label="Hiệu ứng" extra="Nhẹ: chỉ hiệu ứng lúc mở thiệp. Tắt: hợp máy yếu, khách lớn tuổi. Máy khách bật «giảm chuyển động» thì luôn tắt.">
           <Select options={EFFECT_OPTIONS} style={{ maxWidth: 200 }} disabled={disabled} />
         </Form.Item>
-      </FormSection>
-      <FormSection title="Hiển thị trên thiệp">
-        <div className="ev-show">
-          {SHOW_OPTIONS.map((o) => (
-            <Form.Item key={o.key} name={['content', 'show', o.key]} valuePropName="checked" noStyle>
-              <ShowSwitch label={o.label} disabled={disabled} />
-            </Form.Item>
-          ))}
-        </div>
       </FormSection>
     </>
   )
@@ -321,7 +430,7 @@ export default function EventEditor({ event, part, onSaved }) {
 
   return (
     <Form form={form} layout="vertical" initialValues={initial} onValuesChange={() => setDirty(true)} className="ev-editor">
-      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} onPreview={previewLayout} previewBase={previewToken ? previewToken.url : null} event={event} dirty={dirty} onSaved={onSaved} />}
+      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} eventId={event.id} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} onPreview={previewLayout} previewBase={previewToken ? previewToken.url : null} event={event} dirty={dirty} onSaved={onSaved} />}
       {!disabled ? (
         <div className="ev-savebar">
           <span className="ev-hint">{dirty ? 'Có thay đổi chưa lưu' : 'Đã lưu'}</span>

@@ -50,7 +50,20 @@
 .ev-editor { max-width: 920px; }
 .ev-rows, .ev-days { display: flex; flex-direction: column; gap: 8px; }
 .ev-row { display: grid; grid-template-columns: 90px minmax(0, 1.4fr) minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
-.ev-row-stat { grid-template-columns: 110px minmax(0, 1fr) 32px; }
+.ev-row { grid-template-columns: 172px minmax(0, 1.4fr) minmax(0, 1fr) 32px; }
+.ev-time-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 4px; align-items: center; color: var(--app-text-45); }
+.ev-rows-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ev-rows-actions > .ant-btn-dashed { flex: 1; min-width: 160px; }
+.ev-row-stat { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ev-stat-auto { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-radius: 6px;
+  border: 1px solid var(--app-border-split); background: var(--app-fill-quaternary); color: var(--app-primary); min-width: 0; }
+.ev-stat-auto b { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; color: var(--app-text); overflow: hidden; text-overflow: ellipsis; }
+.ev-stat-tail { display: flex; align-items: center; gap: 2px; }
+.ev-stat-tail .ant-tag { margin: 0; }
+.ev-stat-opt { display: flex; flex-direction: column; line-height: 1.35; padding: 2px 0; }
+.ev-stat-opt b { font-variant-numeric: tabular-nums; }
+.ev-stat-opt small { color: var(--app-text-45); font-size: 12px; }
+.ev-stats-year { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13.5px; color: var(--app-text-65); }
 .ev-day { border: 1px solid var(--app-border-split); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .ev-day-head { display: flex; gap: 8px; }
 .ev-show { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 16px; }
@@ -80,9 +93,12 @@
 
 @media (max-width: 767px) {
   .ev-grid { grid-template-columns: 1fr; }
-  .ev-row { grid-template-columns: 74px minmax(0, 1fr) 32px; }
-  .ev-row > :nth-child(3) { grid-column: 2 / 3; }
-  .ev-row-stat > :nth-child(3) { grid-column: auto; }
+  .ev-row { grid-template-columns: minmax(0, 1fr) 32px; }
+  .ev-row > :nth-child(1) { grid-column: 1; grid-row: 1; max-width: 220px; }
+  .ev-row > :nth-child(4) { grid-column: 2; grid-row: 1; }
+  .ev-row > :nth-child(2), .ev-row > :nth-child(3) { grid-column: 1 / -1; }
+  .ev-row-stat { grid-template-columns: 112px minmax(0, 1fr); }
+  .ev-row-stat > .ev-stat-tail { grid-column: 1 / -1; justify-content: space-between; }
   .ev-savebar { bottom: var(--app-bottom-nav-h, 0px); }
 }
 .ev-prefix { color: var(--app-text-45); }

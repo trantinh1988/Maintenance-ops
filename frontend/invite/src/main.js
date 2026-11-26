@@ -43,7 +43,14 @@ function applyBackground(ev) {
 
 function brand(company) {
   if (!company || (!company.name && !company.logo_url)) return ''
-  return `<div class="brand">${company.logo_url ? `<img src="${esc(company.logo_url)}" alt="">` : ''}<span>${esc(company.name)}</span></div>`
+  return `<div class="brand">${company.logo_url ? `<span class="brand-logo"><img src="${esc(company.logo_url)}" alt=""></span>` : ''}${company.name ? `<span class="brand-name">${esc(company.name)}</span>` : ''}</div>`
+}
+
+/** Tên công ty dùng đúng font tiêu đề của mẫu đang mở (serif cho gala, chữ kỹ thuật cho LED…). */
+function syncBrandFont() {
+  const head = app.querySelector('.stage h1, .stage [class$="-title"], .stage .cl-name, .stage .name')
+  if (head) document.body.style.setProperty('--f-brand', getComputedStyle(head).fontFamily)
+  else document.body.style.removeProperty('--f-brand')
 }
 
 function statePage(html) {
@@ -162,6 +169,7 @@ function renderOpen(data, code, preview) {
   const [render, init] = RENDERERS[layout]
   const parts = render(ctx)
   app.innerHTML = `${previewBar(data)}<div class="layout"><div class="stage">${parts.stage}</div><div class="content">${parts.content}</div></div>`
+  syncBrandFont()
   const start = () => { try { init(ctx) } catch (e) { console.error(e) } }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(start)
   else start()
