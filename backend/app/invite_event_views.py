@@ -130,6 +130,7 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         'notify_options': 'view',
         'stats_options': 'view',
         'background': 'edit',
+        'background_image': 'view',
         'album': 'view',
         'album_photo': 'edit',
         'checkin_code': 'edit',
@@ -253,6 +254,17 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         except im.MediaError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(self.get_serializer(event).data)
+
+    @action(detail=True, methods=['get'], url_path='background-image')
+    def background_image(self, request, pk=None):
+        """Ảnh nền riêng cho trang quản trị (in thiệp / xuất JPG vẽ trên canvas cần ảnh cùng nguồn, có JWT)."""
+        event = self.get_object()
+        if not event.background_version:
+            return HttpResponse(status=404)
+        row = InviteEvent.objects.only('background', 'background_version').get(pk=event.pk)
+        response = _image_response(request, row.background, row.background_version)
+        response['Cache-Control'] = 'private, no-cache'
+        return response
 
     @action(detail=True, methods=['get', 'post'])
     def album(self, request, pk=None):
