@@ -483,3 +483,36 @@ def run_due(now=None):
         except Exception:
             logger.exception('invite run_due failed event=%s', event.pk)
     return out
+
+
+# ---------------------------------------------------------------- check-in khách VIP (GĐ3)
+def _vip_message(guest):
+    event = guest.event
+    who = _guest_name(guest) + (f' ({guest.company})' if guest.company else '')
+    at = timezone.localtime(guest.checkin_at).strftime('%H:%M') if guest.checkin_at else ''
+    seat = f' · {(event.content or {}).get("seat_label") or "Bàn"} {guest.table_no}' if guest.table_no else ''
+    return f'🎟️ <b>Khách VIP đã đến · {_e(event.title)}</b>\n{_e(who)}{_e(seat)}{f" · {at}" if at else ""}'
+
+
+def _vip_run(guest_id):
+    from app.models import InviteGuest
+
+    try:
+        row = _settings()
+        guest = InviteGuest.objects.select_related('event').filter(pk=guest_id).first()
+        if row is not None and guest is not None:
+            _broadcast(row, guest.event, _vip_message(guest))
+    except Exception:
+        logger.exception('invite vip notice failed')
+    finally:
+        if not RUN_INLINE:
+            close_old_connections()
+            connection.close()
+
+
+def notify_vip_checkin(guest):
+    """Báo người nhận báo cáo khi khách VIP check-in. Chạy nền; lỗi không ảnh hưởng check-in."""
+    if RUN_INLINE:
+        _vip_run(guest.pk)
+    else:
+        threading.Thread(target=_vip_run, args=(guest.pk,), daemon=False, name='invite-vip').start()

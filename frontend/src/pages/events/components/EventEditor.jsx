@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Col, Form, Input, InputNumber, Row, Select, Switch, message } from 'antd'
+import { Button, Col, Form, Input, InputNumber, Row, Select, Switch, message, Slider, Upload } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { DateTimeField, FormSection } from '../../../components/ui'
 import useModulePermission from '../../../hooks/useModulePermission'
@@ -164,13 +164,18 @@ function ContentPart({ layout, disabled }) {
       <FormSection title="Trước ngày mở & trang cảm ơn">
         <Form.Item name={['content', 'upcoming_message']} label="Lời nhắn khi chưa tới ngày mở"><Input maxLength={300} disabled={disabled} /></Form.Item>
         <Form.Item name={['content', 'thanks_title']} label="Tiêu đề trang cảm ơn"><Input maxLength={120} disabled={disabled} /></Form.Item>
+        <Form.Item name={['content', 'album_url']} label="Link album ảnh (Google Photos / Drive, không bắt buộc)"
+          rules={[{ pattern: /^$|^https?:\/\//i, message: 'Link phải bắt đầu bằng http:// hoặc https://' }]}
+          extra="Hiện nút «Xem toàn bộ album» trên trang cảm ơn. Ảnh tải trực tiếp: tab «Sau sự kiện».">
+          <Input maxLength={500} disabled={disabled} />
+        </Form.Item>
         <Form.Item name={['content', 'thanks_message']} label="Lời cảm ơn"><Input.TextArea rows={3} maxLength={1500} showCount disabled={disabled} /></Form.Item>
       </FormSection>
     </>
   )
 }
 
-function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBase }) {
+function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBase, event, dirty, onSaved }) {
   const palette = Form.useWatch('palette', form)
   return (
     <>
@@ -198,6 +203,7 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
           eventTitle={form.getFieldValue('title')}
           onPick={(l, p) => { form.setFieldsValue({ layout: l, palette: p }); markDirty() }} />
       </FormSection>
+      <BackgroundSection event={event} disabled={disabled} dirty={dirty} previewBase={previewBase} onSaved={onSaved} />
       <FormSection title="Hiệu ứng">
         <Form.Item name="effects" label="Hiệu ứng" extra="Nhẹ: chỉ hiệu ứng lúc mở thiệp. Tắt: hợp máy yếu, khách lớn tuổi. Máy khách bật «giảm chuyển động» thì luôn tắt.">
           <Select options={EFFECT_OPTIONS} style={{ maxWidth: 200 }} disabled={disabled} />
@@ -213,6 +219,48 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
         </div>
       </FormSection>
     </>
+  )
+}
+
+/** Ảnh nền riêng (GĐ3): tải lên lưu ngay; độ tối lưu cùng nút «Lưu thiệp». */
+function BackgroundSection({ event, disabled, dirty, previewBase, onSaved }) {
+  const [busy, setBusy] = useState(false)
+  const origin = previewBase ? new URL(previewBase).origin : ''
+  const token = previewBase ? new URL(previewBase).searchParams.get('preview') : ''
+  const src = event.has_background && origin
+    ? `${origin}/api/public/invite/${event.slug}/background/?v=${event.updated_at ? Date.parse(event.updated_at) : 1}&preview=${encodeURIComponent(token || '')}`
+    : null
+  const upload = async (file) => {
+    setBusy(true)
+    try {
+      onSaved(await eventApi.uploadBackground(event.id, file))
+      message.success('Đã đặt ảnh nền')
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Chưa tải được ảnh'))
+    } finally {
+      setBusy(false)
+    }
+    return false
+  }
+  const clear = async () => {
+    try { onSaved(await eventApi.clearBackground(event.id)); message.success('Đã về nền mặc định của mẫu') } catch (err) { message.error(getApiErrorMessage(err, 'Chưa xóa được')) }
+  }
+  return (
+    <FormSection title="Ảnh nền" description="Không có ảnh = nền mặc định của mẫu. Ảnh (sân khấu, công trình, phong cảnh…) nằm sau toàn bộ thiệp; tăng độ tối nếu chữ khó đọc.">
+      <div className="bg-sec">
+        <div className="bg-prev" style={{ backgroundImage: src ? `url("${src}")` : undefined }}>{src ? null : <span>Nền mặc định của mẫu</span>}</div>
+        <div className="bg-actions">
+          <Upload accept="image/png,image/jpeg,image/webp" showUploadList={false} beforeUpload={upload} disabled={disabled || busy || dirty}>
+            <Button loading={busy} disabled={disabled || dirty}>{src ? 'Đổi ảnh nền' : 'Tải ảnh nền'}</Button>
+          </Upload>
+          {src ? <Button danger disabled={disabled || dirty} onClick={clear}>Dùng nền mặc định</Button> : null}
+          {dirty ? <span className="ev-hint">Lưu thay đổi trước khi đổi ảnh nền.</span> : <span className="ev-hint">PNG / JPG / WEBP ≤ 10 MB, nén còn ≤ 1920 px.</span>}
+          <Form.Item name="background_dim" label="Độ tối lớp phủ" style={{ marginBottom: 0, minWidth: 220 }}>
+            <Slider min={0} max={90} step={5} disabled={disabled} tooltip={{ formatter: (v) => `${v}%` }} />
+          </Form.Item>
+        </div>
+      </div>
+    </FormSection>
   )
 }
 
@@ -273,7 +321,7 @@ export default function EventEditor({ event, part, onSaved }) {
 
   return (
     <Form form={form} layout="vertical" initialValues={initial} onValuesChange={() => setDirty(true)} className="ev-editor">
-      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} onPreview={previewLayout} previewBase={previewToken ? previewToken.url : null} />}
+      {part === 'content' ? <ContentPart layout={layout} disabled={disabled} /> : <SettingsPart form={form} layout={layout} disabled={disabled} markDirty={() => setDirty(true)} onPreview={previewLayout} previewBase={previewToken ? previewToken.url : null} event={event} dirty={dirty} onSaved={onSaved} />}
       {!disabled ? (
         <div className="ev-savebar">
           <span className="ev-hint">{dirty ? 'Có thay đổi chưa lưu' : 'Đã lưu'}</span>

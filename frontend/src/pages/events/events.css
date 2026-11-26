@@ -131,3 +131,44 @@
 .ev-send-sum b { font-size: 22px; }
 .ev-send-sum span { font-size: 12px; color: var(--app-text-45); }
 .ev-send-missing { max-height: 260px; overflow: auto; }
+
+/* GĐ3 — ảnh nền */
+.bg-sec { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.bg-prev { width: 220px; aspect-ratio: 16 / 10; border-radius: 10px; border: 1px dashed var(--app-border-strong); background: var(--app-fill-quaternary) center / cover no-repeat; display: grid; place-items: center; font-size: 12.5px; color: var(--app-text-45); flex: none; }
+.bg-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; flex: 1; }
+
+/* GĐ3 — check-in tại cửa */
+.ck-panel { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.ck-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ck-stats > div { border: 1px solid var(--app-border-split); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; background: var(--app-surface); }
+.ck-stats b { font-size: 26px; line-height: 1.1; }
+.ck-stats span { font-size: 12px; color: var(--app-text-45); }
+.ck-cam { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 60vh; border-radius: 14px; overflow: hidden; background: #000; display: grid; place-items: center; }
+.ck-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+.ck-cam.on video { display: block; }
+.ck-aim { position: absolute; width: 58%; aspect-ratio: 1; border: 3px solid rgba(255, 255, 255, .85); border-radius: 16px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35); }
+.ck-result { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 14px; border: 2px solid; }
+.ck-result.ok { border-color: var(--app-tone-success); background: var(--app-tone-success-bg); }
+.ck-result.warn { border-color: var(--app-tone-warning); background: var(--app-tone-warning-bg); }
+.ck-result.bad { border-color: var(--app-tone-danger); background: var(--app-tone-danger-bg); }
+.ck-result-icon { font-size: 34px; line-height: 1; }
+.ck-result.ok .ck-result-icon { color: var(--app-tone-success); }
+.ck-result.warn .ck-result-icon { color: var(--app-tone-warning); }
+.ck-result.bad .ck-result-icon { color: var(--app-tone-danger); }
+.ck-result-title { font-weight: 600; }
+.ck-result-name { font-size: 22px; font-weight: 700; line-height: 1.2; margin-top: 2px; }
+.ck-result-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+.ck-list { display: flex; flex-direction: column; border: 1px solid var(--app-border-split); border-radius: 12px; overflow: hidden; background: var(--app-surface); }
+.ck-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--app-border-split); }
+.ck-row:last-child { border-bottom: 0; }
+
+/* GĐ4 — sau sự kiện, mẫu của công ty */
+.af { display: flex; flex-direction: column; gap: 12px; }
+.af-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.af-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.af-item { margin: 0; border: 1px solid var(--app-border-split); border-radius: 10px; overflow: hidden; background: var(--app-surface); }
+.af-item img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.af-item figcaption { display: flex; gap: 4px; padding: 6px; }
+.tpl-list { display: flex; flex-direction: column; gap: 8px; }
+.tpl-row { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--app-border-split); border-radius: 12px; }
+.tpl-main { flex: 1; min-width: 0; }

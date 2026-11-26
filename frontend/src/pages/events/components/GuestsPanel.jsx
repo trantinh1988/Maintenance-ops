@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Checkbox, Col, Empty, Form, Input, Modal, Row, Select, Skeleton, Table, Tag, Tooltip, message, Dropdown } from 'antd'
 import {
   BellOutlined, CheckCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, MessageOutlined,
-  MoreOutlined, PlusOutlined, QrcodeOutlined, SendOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
+  MoreOutlined, PlusOutlined, PrinterOutlined, QrcodeOutlined, SendOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import qrcode from 'qrcode-generator'
 import { PageToolbar, ReloadButton, RowActions, StatCards, StatusTag } from '../../../components/ui'
@@ -19,6 +19,7 @@ import { copyGuestInvite } from './copyInvite'
 import SendTelegramModal from './SendTelegramModal'
 import ImportGuestsModal from './ImportGuestsModal'
 import NotifySettingsModal from './NotifySettingsModal'
+import PrintModal from './PrintModal'
 import { exportGuestsExcel } from '../guestExport'
 
 function GuestFormModal({ open, guest, eventId, onClose, onSaved }) {
@@ -315,6 +316,7 @@ export default function GuestsPanel({ event, onChanged }) {
             {perm.canEdit && pendingRemind ? <Button icon={<BellOutlined />} onClick={remindNow}>Nhắc {pendingRemind} người</Button> : null}
             {perm.canEdit ? <Button icon={<SendOutlined />} onClick={() => setDialog('send')}>Gửi Telegram{selected.length ? ` (${selected.length})` : ''}</Button> : null}
             <Dropdown menu={{ items: [
+              { key: 'print', icon: <PrinterOutlined />, label: `In thiệp${selected.length ? ` (${selected.length} đang chọn)` : ''}`, onClick: () => setDialog('print') },
               perm.canEdit && { key: 'import', icon: <UploadOutlined />, label: 'Nhập khách từ Excel', onClick: () => setDialog('import') },
               { key: 'export', icon: <DownloadOutlined />, label: `Xuất Excel (${shown.length} khách)`, onClick: exportExcel },
               perm.canEdit && { key: 'notify', icon: <SettingOutlined />, label: 'Cài đặt gửi & nhắc', onClick: () => setDialog('notify') },
@@ -352,6 +354,7 @@ export default function GuestsPanel({ event, onChanged }) {
       <QrModal guest={qrGuest} onClose={() => setQrGuest(null)} />
       <SendTelegramModal open={dialog === 'send'} event={event} guests={guests || []} selectedIds={selected}
         onClose={() => setDialog(null)} onDone={(keepOpen) => { if (!keepOpen) { setDialog(null); setSelected([]) } refreshAfterSend() }} />
+      <PrintModal open={dialog === 'print'} event={event} guests={guests || []} selectedIds={selected} onClose={() => setDialog(null)} />
       <ImportGuestsModal open={dialog === 'import'} event={event} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refresh() }} />
       <NotifySettingsModal open={dialog === 'notify'} event={event} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onChanged?.() }} />
     </div>

@@ -410,6 +410,11 @@ Thiệp mời online cho Tất niên, Team building, Sinh nhật công ty, Gala,
 - **Danh sách sự kiện** → bấm để mở. Mỗi sự kiện có công tắc **Bật / Tắt** (tắt = link ngừng hoạt động ngay), nút **Xem thử** (cả khi đang tắt: thiệp đang mở / trước ngày mở / trang cảm ơn) và **Link chung**.
 - **Khách mời**: thẻ số liệu bấm để lọc (Đã mời · Đã xem thiệp · Tham dự · Không tham dự · Chưa trả lời · Đã check-in), thêm khách ngoài (danh xưng, chức vụ, công ty, nhóm, số bàn) hoặc **Thêm nhân sự** (chọn người / phòng ban / tất cả hồ sơ đang làm). Mỗi khách có **link + mã QR riêng**: copy gửi Zalo / email hoặc in lên thiệp; check-in tay; sửa phản hồi thay khách.
 - **Gửi thiệp** (GĐ2): **Gửi Telegram** cho nhân sự nội bộ (tất cả / theo phòng ban / các dòng đang chọn; xem trước ai nhận được, ai chưa liên kết Telegram); khách ngoài dùng **Copy lời mời** (đoạn tin có link riêng, dán Zalo / email) và tự đánh dấu «Gửi tay». Cột «Đã gửi» cho biết kênh, giờ, lỗi. **Nhắc N người** chưa xác nhận; **Cài đặt gửi & nhắc**: nhắc tự động trước hạn xác nhận / trước sự kiện (số ngày), người nhận báo cáo phản hồi qua Telegram (mặc định người tạo + HR), tóm tắt mỗi sáng 07:30. **Nhập khách từ Excel** (file mẫu, kiểm tra trước khi nhập) và **Xuất Excel** danh sách kèm phản hồi, số người, món ăn, check-in.
+- **In thiệp**: menu «Thêm» → In thiệp — khách đang chọn / theo nhóm / đã xác nhận / tất cả, khổ A5 hoặc 10×20 cm, nền theo mẫu hoặc nền trắng, tùy chọn lề xén 3 mm + dấu cắt cho nhà in; mỗi khách một trang có QR riêng (In / Lưu PDF).
+- **Check-in** (tab riêng): quét QR trên thiệp bằng camera điện thoại (cần https) hoặc tìm tên; hiện tên, số bàn, người đi cùng, cảnh báo quét trùng; khách VIP vào → báo Telegram ban tổ chức.
+- **Ảnh nền** (tab Giao diện & hiệu lực): tải ảnh riêng cho sự kiện + độ tối lớp phủ; không có ảnh = nền mặc định của mẫu.
+- **Sau sự kiện**: khi hết hiệu lực, link thành trang cảm ơn — lời cảm ơn (theo tên nếu khách đã check-in), album ảnh tải lên (tối đa 40) và nút link album Google Photos / Drive.
+- **Mẫu của công ty**: «⋯ → Lưu làm mẫu của công ty» (khung, màu, nội dung, ảnh nền); «Tạo sự kiện → Bắt đầu từ» để dùng lại; quản lý ở nút «Mẫu của công ty» trên danh sách sự kiện.
 - **Nội dung thiệp**: phần đầu, lời mời, thông tin sự kiện, chương trình, hành trình nhiều ngày, đồ cần mang, các mốc năm, số liệu «Nhìn lại năm», câu hỏi xác nhận tham dự (số người đi cùng, ăn chay, size áo, điểm đón), lời nhắn trước ngày mở và trang cảm ơn.
 - **Giao diện & hiệu lực**: 40 mẫu, mỗi loại 10 — Tất niên, Team building (biển, núi, rừng…), Sinh nhật công ty, Gala & tiệc khác (tri ân, khai trương, đêm nhạc, tiệc vườn…); card «Mẫu thiệp» hiện ảnh thu nhỏ thật của từng mẫu bằng nội dung sự kiện, lọc theo nhãn (Trang trọng, Vui tươi, Biển, Núi, Tết, Nền sáng…), chọn bảng màu ngay trên mẫu, «Xem lớn» chưa cần lưu × bảng màu, hiệu ứng Mạnh / Nhẹ / Tắt, bật / tắt từng khối, thời gian **Mở từ … Hết hiệu lực** (trước = «Thiệp sẽ mở vào…», sau = trang cảm ơn), đường dẫn link chung.
 
@@ -622,8 +627,8 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 
 ### Sự kiện & Thiệp mời
 
-- `invite-events/` (+ `<id>/preview-link/`, `<id>/add-staff/`, `<id>/send-telegram/`, `<id>/remind/`, `<id>/import-guests/`, `staff-options/`, `notify-options/`), `invite-guests/?event=` (+ `<id>/checkin/`, `<id>/invite-text/`, `<id>/mark-sent/`)
-- Công khai (không JWT): `public/invite/<mã>/` (GET), `public/invite/<mã>/rsvp/` (POST)
+- `invite-events/` (+ `<id>/preview-link/`, `<id>/add-staff/`, `<id>/send-telegram/`, `<id>/remind/`, `<id>/import-guests/`, `<id>/background/`, `<id>/album/`, `<id>/checkin-code/`, `<id>/save-template/`, `staff-options/`, `notify-options/`), `invite-templates/`, `invite-guests/?event=` (+ `<id>/checkin/`, `<id>/invite-text/`, `<id>/mark-sent/`)
+- Công khai (không JWT): `public/invite/<mã>/` (GET), `public/invite/<mã>/rsvp/` (POST), `public/invite/<mã>/background/`, `public/invite/<mã>/album/<id>/`
 
 Media: `/media/…` · Admin: `/admin/`.
 

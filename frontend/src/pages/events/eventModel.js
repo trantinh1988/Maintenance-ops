@@ -100,6 +100,7 @@ export function fromFormValues(values) {
     address: values.address || '',
     map_url: values.map_url || '',
     dress_code: values.dress_code || '',
+    background_dim: values.background_dim ?? 55,
     content,
   }
 }

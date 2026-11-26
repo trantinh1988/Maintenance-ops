@@ -12,6 +12,8 @@ Công khai (không JWT, giới hạn theo IP — tên miền thiepmoi.… chỉ 
 - POST /api/public/invite/<code>/rsvp/   xác nhận tham dự (chỉ link riêng)
 """
 from django.db import transaction
+from django.http import HttpResponse, HttpResponseNotModified
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from django.utils import timezone
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
@@ -20,10 +22,11 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .models import InviteEvent, InviteGuest
+from .models import InviteAlbumPhoto, InviteEvent, InviteGuest, InviteTemplate
 from .permissions import HasModulePermission, user_has_module_action
 from .services import invite_events as ie
 from .services import invite_telegram as it
+from .services import invite_media as im
 
 
 class InviteEventSerializer(serializers.ModelSerializer):
@@ -31,6 +34,9 @@ class InviteEventSerializer(serializers.ModelSerializer):
     state = serializers.SerializerMethodField()
     public_url = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
+    has_background = serializers.SerializerMethodField()
+    album_count = serializers.SerializerMethodField()
+    template_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
 
     class Meta:
         model = InviteEvent
@@ -38,6 +44,7 @@ class InviteEventSerializer(serializers.ModelSerializer):
             'id', 'slug', 'title', 'layout', 'palette', 'effects', 'is_active', 'valid_from', 'valid_to',
             'rsvp_deadline', 'start_at', 'end_at', 'venue', 'address', 'map_url', 'dress_code', 'content',
             'remind_rsvp_days', 'remind_event_days', 'notify_user_ids', 'daily_summary',
+            'background_dim', 'has_background', 'album_count', 'template_id',
             'created_by_name', 'created_at', 'updated_at', 'stats', 'state', 'public_url',
         ]
         read_only_fields = ['created_at', 'updated_at']
@@ -47,6 +54,12 @@ class InviteEventSerializer(serializers.ModelSerializer):
         if obj.pk in stats:
             return stats[obj.pk]
         return ie.guest_stats([obj.pk]).get(obj.pk, dict(ie.EMPTY_STATS))
+
+    def get_has_background(self, obj):
+        return bool(obj.background_version)
+
+    def get_album_count(self, obj):
+        return InviteAlbumPhoto.objects.filter(event_id=obj.pk).count()
 
     def get_state(self, obj):
         if not obj.is_active:
@@ -62,6 +75,15 @@ class InviteEventSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         instance = self.instance
+        template_id = attrs.pop('template_id', None)
+        if template_id and instance is None:
+            template = InviteTemplate.objects.filter(pk=template_id).first()
+            if template is None:
+                raise serializers.ValidationError({'template_id': 'Không tìm thấy mẫu của công ty.'})
+            attrs = im.apply_template(template, attrs)
+            self.context['template'] = template
+        if 'background_dim' in attrs:
+            attrs['background_dim'] = im.clean_dim(attrs['background_dim'])
         layout = attrs.get('layout', instance.layout if instance else 'led')
         palette = attrs.get('palette', instance.palette if instance else '')
         try:
@@ -106,10 +128,16 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         'remind': 'edit',
         'import_guests': 'edit',
         'notify_options': 'view',
+        'background': 'edit',
+        'album': 'view',
+        'album_photo': 'edit',
+        'checkin_code': 'edit',
+        'save_template': 'create',
     }
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
     serializer_class = InviteEventSerializer
     pagination_class = None
-    queryset = InviteEvent.objects.select_related('created_by').all()
+    queryset = InviteEvent.objects.select_related('created_by').defer('background').all()
 
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
@@ -121,6 +149,10 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         extra = {}
         if 'notify_user_ids' not in serializer.validated_data:
             extra['notify_user_ids'] = it.default_notify_ids(self.request.user)
+        template = serializer.context.get('template')
+        if template is not None and template.background_version:
+            full = InviteTemplate.objects.get(pk=template.pk)
+            extra.update(background=full.background, background_version=full.background_version)
         serializer.save(created_by=self.request.user, **extra)
 
     @action(detail=True, methods=['post'], url_path='send-telegram')
@@ -194,6 +226,82 @@ class InviteEventViewSet(viewsets.ModelViewSet):
             rows.append({'id': u.id, 'name': u.full_name or u.username, 'role': u.role,
                          'telegram_linked': it.chat_user(u) is not None})
         return Response(rows)
+
+    @action(detail=True, methods=['post', 'delete'])
+    def background(self, request, pk=None):
+        """POST ảnh (multipart `image`) = đặt ảnh nền riêng · DELETE = về nền mặc định của mẫu."""
+        event = self.get_object()
+        if request.method == 'DELETE':
+            im.clear_background(event)
+            return Response(self.get_serializer(event).data)
+        upload = request.FILES.get('image')
+        if upload is None:
+            return Response({'detail': 'Chưa chọn ảnh.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            im.set_background(event, upload.read())
+        except im.MediaError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(event).data)
+
+    @action(detail=True, methods=['get', 'post'])
+    def album(self, request, pk=None):
+        """GET = ảnh album (link ảnh công khai kèm token xem thử) · POST nhiều file `images` (+ `caption`)."""
+        event = self.get_object()
+        if request.method == 'POST':
+            if not user_has_module_action(request.user, 'events', 'edit'):
+                return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
+            files = request.FILES.getlist('images')
+            if not files:
+                return Response({'detail': 'Chưa chọn ảnh.'}, status=status.HTTP_400_BAD_REQUEST)
+            added, errors = 0, []
+            for f in files:
+                try:
+                    im.add_album_photo(event, f.read(), request.data.get('caption', ''))
+                    added += 1
+                except im.MediaError as exc:
+                    errors.append(f'{f.name}: {exc}')
+            return Response({'added': added, 'errors': errors, 'photos': im.album_payload(event, event.slug, ie.preview_token(event))})
+        return Response({'photos': im.album_payload(event, event.slug, ie.preview_token(event)), 'max': im.MAX_ALBUM})
+
+    @action(detail=True, methods=['delete', 'patch'], url_path=r'album/(?P<photo_id>\d+)')
+    def album_photo(self, request, pk=None, photo_id=None):
+        event = self.get_object()
+        photo = InviteAlbumPhoto.objects.defer('image', 'thumb').filter(event=event, pk=photo_id).first()
+        if photo is None:
+            return Response({'detail': 'Không tìm thấy ảnh.'}, status=status.HTTP_404_NOT_FOUND)
+        if request.method == 'DELETE':
+            photo.delete()
+        else:
+            photo.caption = str((request.data or {}).get('caption', '')).strip()[:200]
+            photo.save(update_fields=['caption'])
+        return Response({'photos': im.album_payload(event, event.slug, ie.preview_token(event))})
+
+    @action(detail=True, methods=['post'], url_path='checkin-code')
+    def checkin_code(self, request, pk=None):
+        """Quét QR tại cửa: {code: link hoặc mã khách} → kết quả + thông tin khách."""
+        event = self.get_object()
+        raw = (request.data or {}).get('code', '') if isinstance(request.data, dict) else ''
+        result, guest = im.checkin_by_code(event, raw, request.user)
+        body = {'result': result}
+        if guest is not None:
+            body['guest'] = InviteGuestSerializer(guest, context=self.get_serializer_context()).data
+        return Response(body, status=status.HTTP_200_OK if guest else status.HTTP_404_NOT_FOUND)
+
+    @action(detail=True, methods=['post'], url_path='save-template')
+    def save_template(self, request, pk=None):
+        """Lưu khung + màu + nội dung + ảnh nền của sự kiện thành «Mẫu của công ty». {name, template_id?: ghi đè}."""
+        event = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        current = None
+        if data.get('template_id'):
+            current = InviteTemplate.objects.filter(pk=data['template_id']).first()
+            if current is None:
+                return Response({'detail': 'Không tìm thấy mẫu.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            tpl = im.save_template(event, data.get('name') or (current.name if current else ''), request.user, current)
+        except im.MediaError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(InviteTemplateSerializer(tpl).data, status=status.HTTP_201_CREATED if current is None else 200)
 
     @action(detail=True, methods=['get'], url_path='preview-link')
     def preview_link(self, request, pk=None):
@@ -374,7 +482,7 @@ class PublicInviteView(APIView):
                     pass
         elif guest is not None and state == 'open':
             ie.record_view(guest)
-        return _no_store(Response(ie.public_payload(event, guest, state=state, preview=is_preview)))
+        return _no_store(Response(ie.public_payload(event, guest, state=state, preview=is_preview, preview_token=preview)))
 
 
 class PublicInviteRsvpView(APIView):
@@ -394,3 +502,83 @@ class PublicInviteRsvpView(APIView):
         return _no_store(Response({
             'rsvp': guest.rsvp, 'rsvp_answers': guest.rsvp_answers, 'rsvp_note': guest.rsvp_note,
         }))
+
+
+class InviteTemplateSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    has_background = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InviteTemplate
+        fields = ['id', 'name', 'layout', 'palette', 'effects', 'background_dim', 'has_background', 'created_by_name', 'created_at', 'updated_at']
+        read_only_fields = ['layout', 'palette', 'effects', 'background_dim', 'created_at', 'updated_at']
+
+    def get_created_by_name(self, obj):
+        user = obj.created_by
+        return (user.full_name or user.username) if user else ''
+
+    def get_has_background(self, obj):
+        return bool(obj.background_version)
+
+    def validate_name(self, value):
+        value = ' '.join((value or '').split())
+        if not value:
+            raise serializers.ValidationError('Nhập tên mẫu.')
+        return value[:100]
+
+
+class InviteTemplateViewSet(viewsets.ModelViewSet):
+    """«Mẫu của công ty»: xem danh sách / đổi tên / xóa. Tạo = action save-template của sự kiện."""
+
+    permission_classes = [HasModulePermission]
+    module_key = 'events'
+    serializer_class = InviteTemplateSerializer
+    pagination_class = None
+    http_method_names = ['get', 'patch', 'delete', 'head', 'options']
+    queryset = InviteTemplate.objects.select_related('created_by').defer('background').all()
+
+
+def _image_response(request, data, version, content_type='image/webp'):
+    etag = f'"{version}"'
+    if request.headers.get('If-None-Match') == etag:
+        return HttpResponseNotModified()
+    response = HttpResponse(bytes(data), content_type=content_type)
+    response['ETag'] = etag
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['X-Robots-Tag'] = 'noindex, nofollow'
+    if request.query_params.get('v') == version:
+        response['Cache-Control'] = 'public, max-age=31536000, immutable'
+    else:
+        response['Cache-Control'] = 'no-cache'
+    return response
+
+
+class PublicInviteBackgroundView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'invite_view'
+
+    def get(self, request, code):
+        event, _ = ie.resolve(code, request.query_params.get('preview') or '')
+        if event is None or not event.background_version:
+            return HttpResponse(status=404)
+        row = InviteEvent.objects.only('background', 'background_version').get(pk=event.pk)
+        return _image_response(request, row.background, row.background_version)
+
+
+class PublicInviteAlbumView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'invite_view'
+
+    def get(self, request, code, photo_id):
+        event, _ = ie.resolve(code, request.query_params.get('preview') or '')
+        if event is None:
+            return HttpResponse(status=404)
+        thumb = request.query_params.get('size') == 'thumb'
+        photo = InviteAlbumPhoto.objects.filter(event=event, pk=photo_id).only('thumb' if thumb else 'image', 'version').first()
+        if photo is None:
+            return HttpResponse(status=404)
+        return _image_response(request, photo.thumb if thumb else photo.image, photo.version)

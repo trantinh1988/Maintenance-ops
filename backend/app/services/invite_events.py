@@ -121,7 +121,7 @@ FOODS = ('normal', 'veg')
 
 TEXT_LIMITS = {
     'eyebrow': 80, 'headline': 40, 'marquee': 200, 'tagline': 200, 'intro': 1500, 'contact': 200,
-    'team_label': 60, 'seat_label': 40, 'thanks_title': 120, 'thanks_message': 1500, 'upcoming_message': 300,
+    'team_label': 60, 'seat_label': 40, 'album_url': 500, 'thanks_title': 120, 'thanks_message': 1500, 'upcoming_message': 300,
 }
 SHOW_KEYS = ('seat', 'qr', 'countdown', 'program', 'itinerary', 'checklist', 'milestones', 'stats', 'map', 'calendar')
 MAX_PROGRAM = 30
@@ -152,7 +152,7 @@ def event_url(event):
 # ---------------------------------------------------------------- nội dung
 def default_content(layout):
     base = {
-        'eyebrow': '', 'headline': '', 'marquee': '', 'tagline': '', 'intro': '', 'contact': '', 'team_label': '', 'seat_label': 'Bàn số',
+        'eyebrow': '', 'headline': '', 'marquee': '', 'tagline': '', 'intro': '', 'contact': '', 'team_label': '', 'seat_label': 'Bàn số', 'album_url': '',
         'thanks_title': 'Cảm ơn bạn đã đồng hành',
         'thanks_message': 'Sự kiện đã khép lại. Cảm ơn bạn đã dành thời gian cho chúng tôi.',
         'upcoming_message': 'Thiệp mời sẽ mở trong ít ngày tới.',
@@ -247,6 +247,8 @@ def clean_content(raw, layout):
     out = {}
     for key, limit in TEXT_LIMITS.items():
         out[key] = _text(raw.get(key, base[key]), limit)
+    if out['album_url'] and not re.match(r'^https?://[^\s]+$', out['album_url'], re.IGNORECASE):
+        raise InviteError('Link album phải bắt đầu bằng http:// hoặc https://')
     out['program'] = _rows(raw.get('program', base['program']), PROGRAM_FIELDS, MAX_PROGRAM, 'Chương trình')
 
     days = raw.get('itinerary', base['itinerary'])
@@ -379,8 +381,8 @@ def resolve(code, preview=None):
     code = (code or '').strip()
     if not code or len(code) > 60:
         return None, None
-    guest = InviteGuest.objects.select_related('event').filter(code=code.lower()).first()
-    event = guest.event if guest else InviteEvent.objects.filter(slug=code.lower()).first()
+    guest = InviteGuest.objects.select_related('event').defer('event__background').filter(code=code.lower()).first()
+    event = guest.event if guest else InviteEvent.objects.defer('background').filter(slug=code.lower()).first()
     if event is None:
         return None, None
     if not event.is_active and preview_event_id(preview) != event.pk:
@@ -400,9 +402,13 @@ def _company():
     return {'name': payload.get('name') or '', 'short': payload.get('app_short') or '', 'logo_url': payload.get('logo_url')}
 
 
-def public_payload(event, guest=None, *, state=None, preview=False):
+def public_payload(event, guest=None, *, state=None, preview=False, preview_token=None):
+    from app.services import invite_media
+
     state = state or event_state(event)
     content = clean_content(event.content, event.layout)
+    code = guest.code if guest is not None else event.slug
+    token = preview_token if preview else None
     base = {
         'state': state,
         'preview': bool(preview),
@@ -410,6 +416,8 @@ def public_payload(event, guest=None, *, state=None, preview=False):
             'title': event.title, 'layout': event.layout, 'palette': event.palette or LAYOUT_PALETTES[event.layout][0],
             'effects': event.effects, 'start_at': _iso(event.start_at), 'end_at': _iso(event.end_at),
             'valid_from': _iso(event.valid_from),
+            'background_url': invite_media.background_url(event, code, token),
+            'background_dim': event.background_dim,
         },
         'company': _company(),
         'server_now': _iso(timezone.now()),
@@ -418,9 +426,12 @@ def public_payload(event, guest=None, *, state=None, preview=False):
         base['message'] = content['upcoming_message']
         return base
     if state == 'ended':
-        base['thanks'] = {'title': content['thanks_title'], 'message': content['thanks_message']}
+        base['thanks'] = {
+            'title': content['thanks_title'], 'message': content['thanks_message'], 'album_url': content['album_url'],
+            'album': invite_media.album_payload(event, code, token),
+        }
         if guest is not None:
-            base['guest'] = {'salutation': guest.salutation, 'name': guest.name}
+            base['guest'] = {'salutation': guest.salutation, 'name': guest.name, 'checked_in': bool(guest.checkin_at)}
         return base
 
     show = content['show']

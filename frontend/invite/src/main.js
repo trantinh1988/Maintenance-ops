@@ -24,6 +24,23 @@ function applyPalette(layout, key) {
   return pal
 }
 
+/** Ảnh nền riêng của sự kiện (GĐ3): lớp cố định sau trang + lớp phủ màu nền theo độ tối. */
+function applyBackground(ev) {
+  let layer = document.getElementById('bgPhoto')
+  if (!ev.background_url) { if (layer) layer.remove(); return }
+  if (!layer) {
+    layer = document.createElement('div')
+    layer.id = 'bgPhoto'
+    layer.className = 'bg-photo'
+    layer.setAttribute('aria-hidden', 'true')
+    document.body.prepend(layer)
+  }
+  const dim = Math.max(0, Math.min(90, Number(ev.background_dim ?? 55)))
+  layer.style.setProperty('--dim', `${dim}%`)
+  layer.style.backgroundImage = `url("${ev.background_url.replace(/"/g, '%22')}")`
+  document.body.classList.add('has-bg-photo')
+}
+
 function brand(company) {
   if (!company || (!company.name && !company.logo_url)) return ''
   return `<div class="brand">${company.logo_url ? `<img src="${esc(company.logo_url)}" alt="">` : ''}<span>${esc(company.name)}</span></div>`
@@ -59,9 +76,43 @@ function renderUpcoming(data) {
 
 function renderEnded(data) {
   const t = data.thanks || {}
-  const name = data.guest ? [data.guest.salutation, data.guest.name].filter(Boolean).join(' ') : ''
-  statePage(`${previewBar(data)}${brand(data.company)}<div class="kicker">${esc(data.event.title)}</div><h1>${esc(t.title || 'Cảm ơn bạn')}</h1>
-    <div class="state-rule"></div>${name ? `<p style="color:var(--fg)">Gửi ${esc(name)},</p>` : ''}<p>${esc(t.message || '')}</p>`)
+  const g = data.guest
+  const name = g ? [g.salutation, g.name].filter(Boolean).join(' ') : ''
+  const personal = g && g.checked_in ? `<p class="thanks-personal">Cảm ơn ${esc(name)} đã có mặt cùng chúng tôi.</p>` : (name ? `<p style="color:var(--fg)">Gửi ${esc(name)},</p>` : '')
+  const photos = t.album || []
+  const album = photos.length
+    ? `<div class="album">${photos.map((p, i) => `<button type="button" class="album-item" data-i="${i}" aria-label="Xem ảnh ${i + 1}"><img src="${esc(p.thumb_url)}" alt="${esc(p.caption || '')}" loading="lazy"></button>`).join('')}</div>`
+    : ''
+  const link = t.album_url && /^https?:\/\//i.test(t.album_url) ? `<a class="btn solid" href="${esc(t.album_url)}" target="_blank" rel="noopener">Xem toàn bộ album</a>` : ''
+  app.innerHTML = `${previewBar(data)}<main class="thanks-page"><div class="state-card thanks-card">${brand(data.company)}<div class="kicker">${esc(data.event.title)}</div>
+    <h1>${esc(t.title || 'Cảm ơn bạn')}</h1><div class="state-rule"></div>${personal}<p>${esc(t.message || '')}</p>${link}</div>${album}</main>`
+  if (!photos.length) return
+  const box = document.createElement('div')
+  box.className = 'lightbox'
+  box.hidden = true
+  box.innerHTML = '<button type="button" class="lb-close" aria-label="Đóng">×</button><button type="button" class="lb-prev" aria-label="Ảnh trước">‹</button><figure><img alt=""><figcaption></figcaption></figure><button type="button" class="lb-next" aria-label="Ảnh sau">›</button>'
+  document.body.appendChild(box)
+  let at = 0
+  const show = (i) => {
+    at = (i + photos.length) % photos.length
+    box.querySelector('img').src = photos[at].url
+    box.querySelector('figcaption').textContent = photos[at].caption || `${at + 1} / ${photos.length}`
+    box.hidden = false
+  }
+  app.querySelectorAll('.album-item').forEach((b) => b.addEventListener('click', () => show(Number(b.dataset.i))))
+  box.querySelector('.lb-close').onclick = () => { box.hidden = true }
+  box.querySelector('.lb-prev').onclick = () => show(at - 1)
+  box.querySelector('.lb-next').onclick = () => show(at + 1)
+  box.addEventListener('click', (e) => { if (e.target === box) box.hidden = true })
+  document.addEventListener('keydown', (e) => {
+    if (box.hidden) return
+    if (e.key === 'Escape') box.hidden = true
+    if (e.key === 'ArrowLeft') show(at - 1)
+    if (e.key === 'ArrowRight') show(at + 1)
+  })
+  let x0 = null
+  box.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX }, { passive: true })
+  box.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) show(at + (dx < 0 ? 1 : -1)); x0 = null })
 }
 
 function makeLoop(handles) {
@@ -87,7 +138,7 @@ function renderOpen(data, code, preview) {
   // ?fx= (xem thử / ảnh thu nhỏ ở trang quản trị) — khách cũng có thể tắt hiệu ứng, vô hại
   const fxParam = new URLSearchParams(window.location.search).get('fx')
   const fx = REDUCED ? 'off' : (['strong', 'soft', 'off'].includes(fxParam) ? fxParam : (ev.effects || 'strong'))
-  document.body.className = `t-${layout} fx-${fx}`
+  document.body.className = `t-${layout} fx-${fx}${ev.background_url ? ' has-bg-photo' : ''}`
   document.title = data.guest ? `${ev.title} · ${[data.guest.salutation, data.guest.name].filter(Boolean).join(' ')}` : ev.title
 
   const timers = []
@@ -141,6 +192,7 @@ async function load() {
   const data = await res.json()
   const layout = LAYOUTS[data.event.layout] ? data.event.layout : 'led'
   applyPalette(layout, data.event.palette)
+  applyBackground(data.event)
   if (data.state === 'upcoming') renderUpcoming(data)
   else if (data.state === 'ended') renderEnded(data)
   else renderOpen(data, code, params.get('preview'))

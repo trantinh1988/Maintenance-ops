@@ -5243,6 +5243,10 @@ class InviteEvent(models.Model):
     daily_summary = models.BooleanField(default=True, help_text='Tóm tắt phản hồi mỗi sáng cho ban tổ chức')
     rsvp_notified_until = models.DateTimeField(null=True, blank=True)
     summary_sent_on = models.DateField(null=True, blank=True)
+    # GĐ3 — ảnh nền riêng (WebP trong CSDL, nằm trong backup); trống = nền mặc định của mẫu
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=55, help_text='Độ tối lớp phủ trên ảnh nền (%)')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -5308,3 +5312,43 @@ class InviteGuest(models.Model):
 
     def __str__(self):
         return f'{self.name} @ {self.event_id}'
+
+
+class InviteTemplate(models.Model):
+    """«Mẫu của công ty» (GĐ4): khung + bảng màu + hiệu ứng + nội dung + ảnh nền lưu từ một sự kiện,
+    dùng lại khi tạo sự kiện mới. Không chứa khách mời, ngày giờ, địa điểm."""
+
+    name = models.CharField(max_length=100)
+    layout = models.CharField(max_length=20, default='led')
+    palette = models.CharField(max_length=30, blank=True, default='')
+    effects = models.CharField(max_length=10, default='strong')
+    content = models.JSONField(default=dict, blank=True)
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=55)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'invite_templates'
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class InviteAlbumPhoto(models.Model):
+    """Album ảnh trang cảm ơn sau sự kiện (GĐ4). WebP trong CSDL: bản xem ≤ 1600 px + ảnh nhỏ ≤ 480 px."""
+
+    event = models.ForeignKey(InviteEvent, on_delete=models.CASCADE, related_name='album')
+    image = models.BinaryField()
+    thumb = models.BinaryField()
+    version = models.CharField(max_length=32)
+    caption = models.CharField(max_length=200, blank=True, default='')
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'invite_album_photos'
+        ordering = ['position', 'id']

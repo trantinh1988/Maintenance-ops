@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Button, Drawer, Dropdown, Empty, Form, Input, Modal, Skeleton, Switch, Tabs, Tooltip, message } from 'antd'
+import { Button, Drawer, Dropdown, Empty, Form, Input, Modal, Select, Skeleton, Switch, Tabs, Tooltip, message } from 'antd'
 import {
-  ArrowLeftOutlined, CopyOutlined, DeleteOutlined, EyeOutlined, MoreOutlined, PlusOutlined,
+  AppstoreAddOutlined, ArrowLeftOutlined, CopyOutlined, DeleteOutlined, EyeOutlined, MoreOutlined, PlusOutlined, SaveOutlined,
 } from '@ant-design/icons'
 import { DateTimeField, FormDrawerFooter, PageToolbar, ReloadButton, StatusTag } from '../../components/ui'
 import useModulePermission from '../../hooks/useModulePermission'
@@ -14,6 +14,9 @@ import { eventApi } from './eventApi'
 import { STATE_META, fmtDateTime, slugify } from './eventModel'
 import EventEditor from './components/EventEditor'
 import GuestsPanel from './components/GuestsPanel'
+import CheckinPanel from './components/CheckinPanel'
+import AfterEventPanel from './components/AfterEventPanel'
+import { SaveTemplateModal, TemplatesDrawer } from './components/TemplatesDrawer'
 import { copyText } from './components/copyText'
 import './events.css'
 
@@ -40,12 +43,15 @@ function CreateDrawer({ open, onClose, onCreated }) {
   const [saving, setSaving] = useState(false)
   const [slugTouched, setSlugTouched] = useState(false)
   const layout = Form.useWatch('layout', form) || 'led'
+  const templateId = Form.useWatch('template_id', form)
   const isMobile = useIsMobile()
+  const [templates, setTemplates] = useState([])
 
   useEffect(() => {
     if (open) {
       form.resetFields()
       setSlugTouched(false)
+      eventApi.templates().then(setTemplates).catch(() => setTemplates([]))
     }
   }, [open, form])
 
@@ -56,7 +62,7 @@ function CreateDrawer({ open, onClose, onCreated }) {
       const created = await eventApi.create({
         title: values.title.trim(),
         slug: values.slug,
-        layout: values.layout,
+        ...(values.template_id ? { template_id: values.template_id } : { layout: values.layout }),
         start_at: values.start_at ? values.start_at.toISOString() : null,
         venue: values.venue || '',
       })
@@ -98,10 +104,19 @@ function CreateDrawer({ open, onClose, onCreated }) {
         >
           <Input prefix={<span className="ev-prefix">thiepmoi…/</span>} maxLength={60} onChange={() => setSlugTouched(true)} />
         </Form.Item>
-        <Form.Item name="layout" label="Mẫu thiệp">
-          <LayoutPicker />
-        </Form.Item>
-        <div className="ev-hint">{LAYOUTS[layout]?.use}</div>
+        {templates.length ? (
+          <Form.Item name="template_id" label="Bắt đầu từ" extra={templateId ? 'Dùng khung, màu, nội dung và ảnh nền của mẫu; chỉ cần đổi ngày giờ, địa điểm, khách mời.' : 'Chọn mẫu của công ty để khỏi nhập lại nội dung.'}>
+            <Select allowClear placeholder="Mẫu trống (chọn khung bên dưới)" options={templates.map((t) => ({ value: t.id, label: `${t.name} · ${LAYOUTS[t.layout]?.name || t.layout}` }))} />
+          </Form.Item>
+        ) : null}
+        {!templateId ? (
+          <>
+            <Form.Item name="layout" label="Mẫu thiệp">
+              <LayoutPicker />
+            </Form.Item>
+            <div className="ev-hint">{LAYOUTS[layout]?.use}</div>
+          </>
+        ) : null}
         <Form.Item name="start_at" label="Giờ đón khách / bắt đầu">
           <DateTimeField showTime={{ format: 'HH:mm', minuteStep: 5 }} format="HH:mm DD/MM/YYYY" style={{ width: '100%' }} />
         </Form.Item>
@@ -146,6 +161,7 @@ function Workspace({ eventId, onBack, onDeleted, onChanged }) {
   const [event, setEvent] = useState(null)
   const [error, setError] = useState(null)
   const [preview, setPreview] = useState(false)
+  const [savingTpl, setSavingTpl] = useState(false)
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') || 'guests'
 
@@ -203,8 +219,11 @@ function Workspace({ eventId, onBack, onDeleted, onChanged }) {
           </Tooltip>
           <Button icon={<EyeOutlined />} onClick={() => setPreview(true)}>Xem thử</Button>
           <Button icon={<CopyOutlined />} onClick={() => copyText(event.public_url, message)}>Link chung</Button>
-          {perm.canDelete ? (
-            <Dropdown menu={{ items: [{ key: 'del', danger: true, icon: <DeleteOutlined />, label: 'Xóa sự kiện', onClick: remove }] }}>
+          {perm.canCreate || perm.canDelete ? (
+            <Dropdown menu={{ items: [
+              perm.canCreate && { key: 'tpl', icon: <SaveOutlined />, label: 'Lưu làm mẫu của công ty', onClick: () => setSavingTpl(true) },
+              perm.canDelete && { key: 'del', danger: true, icon: <DeleteOutlined />, label: 'Xóa sự kiện', onClick: remove },
+            ].filter(Boolean) }}>
               <Button icon={<MoreOutlined />} aria-label="Thêm thao tác" />
             </Dropdown>
           ) : null}
@@ -217,9 +236,12 @@ function Workspace({ eventId, onBack, onDeleted, onChanged }) {
           { key: 'guests', label: `Khách mời (${event.stats?.total || 0})`, children: <GuestsPanel event={event} onChanged={load} /> },
           { key: 'content', label: 'Nội dung thiệp', children: <EventEditor event={event} part="content" onSaved={saved} /> },
           { key: 'settings', label: 'Giao diện & hiệu lực', children: <EventEditor event={event} part="settings" onSaved={saved} /> },
+          { key: 'checkin', label: `Check-in (${event.stats?.checked || 0})`, children: <CheckinPanel event={event} onChanged={load} /> },
+          { key: 'after', label: 'Sau sự kiện', children: <AfterEventPanel event={event} /> },
         ]}
       />
       <PreviewModal event={event} open={preview} onClose={() => setPreview(false)} />
+      <SaveTemplateModal open={savingTpl} event={event} onClose={() => setSavingTpl(false)} />
     </div>
   )
 }
@@ -230,6 +252,7 @@ export default function EventsPage() {
   const [events, setEvents] = useState(null)
   const [creating, setCreating] = useState(params.get('create') === '1')
   const [q, setQ] = useState('')
+  const [tplOpen, setTplOpen] = useState(false)
   const openId = Number(params.get('id')) || null
 
   const load = useCallback(() => {
@@ -257,6 +280,7 @@ export default function EventsPage() {
         right={(
           <>
             <ReloadButton onClick={load} />
+            <Button icon={<AppstoreAddOutlined />} onClick={() => setTplOpen(true)}>Mẫu của công ty</Button>
             {perm.canCreate ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>Tạo sự kiện</Button> : null}
           </>
         )}
@@ -275,6 +299,7 @@ export default function EventsPage() {
         onClose={() => { setCreating(false); if (params.get('create')) setParams({}) }}
         onCreated={(ev) => { setCreating(false); load(); setParams({ id: String(ev.id), tab: 'content' }) }}
       />
+      <TemplatesDrawer open={tplOpen} onClose={() => setTplOpen(false)} />
     </div>
   )
 }
