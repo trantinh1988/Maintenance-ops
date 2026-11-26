@@ -4,10 +4,13 @@ Một dòng số liệu của thiệp = {value, label, source}. `source` trống
 theo năm `content.stats_year` mỗi lần mở thiệp (cache `CACHE_SECONDS`), nên số trên thiệp luôn khớp app tới
 ngày diễn ra sự kiện. Mỗi chỉ số đếm toàn công ty (không theo người xem), chỉ dữ liệu đã chốt:
 
-- maintenance_rounds — đợt bảo trì đã làm (`MaintenanceHistory.ngay_thuc_hien` trong năm)
-- incidents_resolved — sự cố đã xử lý (báo trong năm, trạng thái resolved / closed)
+- maintenance_rounds — đợt bảo trì đã làm: đợt của Kế hoạch bảo trì (`maintenance_overview.load_batches`, bỏ đợt
+  của HĐ cũ đã gia hạn) có Ngày bắt đầu đợt trong năm và trạng thái xong — đúng số «đã làm» của Tổng quan Bảo trì.
+  Không dùng `MaintenanceHistory` (bảng gần như trống, 2026-11-26: 3 dòng so với 928 đợt)
+- incidents_resolved — sự cố xử lý xong trong năm (`resolved_at`, cùng luật Tổng quan Sự cố & Sửa chữa)
+- incidents_on_time — trong số đó, xong trước hạn xử lý (`incident_deadline`: giờ hẹn hoặc SLA theo mức độ)
 - incidents_total — sự cố tiếp nhận (báo trong năm)
-- repairs_done — phiếu sửa chữa hoàn thành (bắt đầu trong năm, completed / returned)
+- repairs_done — phiếu sửa chữa hoàn thành trong năm (ngày hoàn thành, không có thì ngày cập nhật — như Tổng quan)
 - projects_done — dự án bàn giao (nghiệm thu / đóng, ngày kết thúc thực tế — không có thì dự kiến — trong năm)
 - construction_done — hạng mục nhỏ hoàn thành (kết thúc trong năm)
 - photos — ảnh hiện trường đã gửi (ngày làm trong năm)
@@ -24,7 +27,8 @@ CACHE_SECONDS = 600
 
 METRICS = (
     ('maintenance_rounds', 'lượt bảo trì hệ thống', 'Đợt bảo trì đã làm trong năm'),
-    ('incidents_resolved', 'sự cố xử lý kịp thời', 'Sự cố báo trong năm đã xử lý xong'),
+    ('incidents_on_time', 'sự cố xử lý kịp thời', 'Sự cố xử lý xong trong năm, trước hạn xử lý'),
+    ('incidents_resolved', 'sự cố được xử lý', 'Sự cố xử lý xong trong năm'),
     ('incidents_total', 'sự cố được tiếp nhận', 'Sự cố báo trong năm'),
     ('repairs_done', 'thiết bị sửa chữa hoàn tất', 'Phiếu sửa chữa hoàn thành trong năm'),
     ('projects_done', 'dự án bàn giao', 'Dự án nghiệm thu / đóng trong năm'),
@@ -51,20 +55,42 @@ def fmt(n):
     return f'{int(n or 0):,}'.replace(',', '.')
 
 
+def _maintenance_rounds_done(year):
+    from app.services import maintenance_overview as mo
+
+    active = [b for b in mo._active_batches(mo.load_batches()) if mo._int(b.get('so_thu_tu_dot')) > 0]
+    return sum(
+        1 for b in active
+        if mo._status(b.get('trang_thai')) == 'done' and mo._in_period(mo._d(b.get('ngay_bat_dau')), year, None)
+    )
+
+
 def _count(key, year):
     from app.models import (
-        Building, ConstructionWork, Equipment, Incident, MaintenanceHistory, Project, Repair, WorkPhoto,
+        Building, ConstructionWork, Equipment, Incident, Project, Repair, WorkPhoto,
     )
     from app.services.people import staff_profiles
 
     if key == 'maintenance_rounds':
-        return MaintenanceHistory.objects.filter(ngay_thuc_hien__year=year).count()
-    if key == 'incidents_resolved':
-        return Incident.objects.filter(reported_at__year=year, status__in=('resolved', 'closed')).count()
+        return _maintenance_rounds_done(year)
+    if key in ('incidents_resolved', 'incidents_on_time'):
+        from app.services.incidents_repairs_kpi import CLOSED_INCIDENT_STATUSES, incident_deadline
+
+        done = Incident.objects.filter(status__in=CLOSED_INCIDENT_STATUSES, resolved_at__year=year)
+        if key == 'incidents_resolved':
+            return done.count()
+        rows = done.only('id', 'reported_at', 'resolved_at', 'execution_end', 'priority')
+        return sum(1 for i in rows.iterator() if incident_deadline(i) is None or i.resolved_at <= incident_deadline(i))
     if key == 'incidents_total':
         return Incident.objects.filter(reported_at__year=year).count()
     if key == 'repairs_done':
-        return Repair.objects.filter(receive_date__year=year, status__in=('completed', 'returned')).count()
+        from django.db.models.functions import Coalesce
+
+        from app.services.incidents_repairs_kpi import DONE_REPAIR_STATUSES
+
+        return Repair.objects.filter(status__in=DONE_REPAIR_STATUSES).annotate(
+            done_at=Coalesce('actual_return_date', 'updated_at'),
+        ).filter(done_at__year=year).count()
     if key == 'projects_done':
         return Project.objects.filter(status__in=('accepted', 'closed')).filter(
             Q(actual_end_date__year=year) | Q(actual_end_date__isnull=True, planned_end_date__year=year)
