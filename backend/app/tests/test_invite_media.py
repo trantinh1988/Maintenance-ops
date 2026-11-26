@@ -73,6 +73,16 @@ class MediaTests(TestCase):
         self.assertEqual(APIClient().get(url).status_code, 404)
         self.assertEqual(APIClient().get(url + f'&preview={ie.preview_token(self.event)}').status_code, 200)
 
+    def test_admin_background_image_for_print(self):
+        url = f'/api/invite-events/{self.event.pk}/background-image/'
+        self.assertEqual(self.client.get(url).status_code, 404)  # chưa có ảnh nền
+        im.set_background(self.event, _png((200, 200)))
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res['Content-Type'], 'image/webp')
+        self.assertEqual(bytes(res.content), bytes(self.event.background))
+        self.assertIn(APIClient().get(url).status_code, (401, 403))  # cần đăng nhập, kể cả khi sự kiện tắt link
+
     def test_album_on_thank_you_page(self):
         res = self.client.post(f'/api/invite-events/{self.event.pk}/album/',
                                {'images': [SimpleUploadedFile('1.png', _png()), SimpleUploadedFile('2.png', b'xx')]}, format='multipart')

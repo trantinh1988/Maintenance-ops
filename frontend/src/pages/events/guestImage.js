@@ -8,6 +8,7 @@ import { COMPANY_NAME } from '../../utils/companyInfo'
 import { buildZip } from '../../utils/zipStore'
 import { slugify, guestName } from './eventModel'
 import { PRINT_SIZES } from './guestPrint'
+import { backgroundDim, loadEventBackground } from './eventBackground'
 
 export const IMAGE_QUALITIES = {
   zalo: { label: 'Gửi tin nhắn (rộng 1080 px)' },
@@ -78,7 +79,7 @@ function wrap(ctx, text, maxW, spacing) {
   return lines
 }
 
-export function renderCard(event, guest, { size, bleed, crops, ink, quality }) {
+export function renderCard(event, guest, { size, bleed, crops, ink, quality, photo = null }) {
   const S = PRINT_SIZES[size] || PRINT_SIZES.a5
   const pad = bleed ? BLEED : 0
   const W = S.w + 2 * pad
@@ -100,6 +101,17 @@ export function renderCard(event, guest, { size, bleed, crops, ink, quality }) {
   ctx.scale(k, k) // từ đây mọi số đo theo mm
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, W, H)
+  if (photo && !white) {
+    // Ảnh nền riêng phủ kín trang (kể cả lề xén), cắt giữa như `background-size: cover`, rồi phủ màu nền theo độ tối
+    const r = Math.max(W / photo.width, H / photo.height)
+    const dw = photo.width * r
+    const dh = photo.height * r
+    ctx.drawImage(photo, (W - dw) / 2, (H - dh) / 2, dw, dh)
+    ctx.globalAlpha = backgroundDim(event)
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, W, H)
+    ctx.globalAlpha = 1
+  }
 
   // Khung đôi
   const p = narrow ? 7 : 10
@@ -252,6 +264,17 @@ export function renderCard(event, guest, { size, bleed, crops, ink, quality }) {
   return canvas
 }
 
+async function loadPhoto(event) {
+  const src = await loadEventBackground(event)
+  if (!src) return null
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
+}
+
 const toBlob = (canvas) => new Promise((resolve, reject) => {
   canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Không tạo được ảnh'))), 'image/jpeg', 0.92)
 })
@@ -284,7 +307,8 @@ const isTouch = () => typeof window !== 'undefined' && window.matchMedia?.('(poi
  */
 export async function exportCardImages(event, guests, opts = {}, onProgress) {
   const options = { size: 'a5', bleed: false, crops: true, ink: 'theme', quality: 'zalo', ...opts }
-  await loadFonts()
+  const [, photo] = await Promise.all([loadFonts(), options.ink === 'white' ? null : loadPhoto(event)])
+  options.photo = photo
   const used = new Set()
   if (guests.length === 1) {
     const blob = await toBlob(renderCard(event, guests[0], options))

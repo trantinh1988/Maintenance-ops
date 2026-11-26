@@ -4,6 +4,7 @@
 import qrcode from 'qrcode-generator'
 import { paletteOf } from '../../../invite/src/palettes.js'
 import { COMPANY_NAME } from '../../utils/companyInfo'
+import { backgroundDim } from './eventBackground'
 
 export const PRINT_SIZES = {
   a5: { label: 'A5 (148 × 210 mm)', w: 148, h: 210 },
@@ -49,7 +50,8 @@ function card(event, guest, opts) {
   </div></div></section>`
 }
 
-export function printCards(event, guests, { size = 'a5', bleed = false, crops = true, ink = 'theme' } = {}) {
+/** `background` = data URL ảnh nền riêng (loadEventBackground — tải trước khi bấm In vì cửa sổ in phải mở ngay). */
+export function printCards(event, guests, { size = 'a5', bleed = false, crops = true, ink = 'theme', background = null } = {}) {
   const S = PRINT_SIZES[size] || PRINT_SIZES.a5
   const pad = bleed ? BLEED : 0
   const pal = paletteOf(event.layout, event.palette).v
@@ -59,6 +61,8 @@ export function printCards(event, guests, { size = 'a5', bleed = false, crops = 
   const accent = white ? (pal.light ? pal.accent : '#9a7432') : pal.accent
   const muted = white ? '#6b6b6b' : pal.muted
   const narrow = S.w < 120
+  const photo = !white && background && /^data:image\//.test(background) ? background : ''
+  const dimPct = Math.round(backgroundDim(event) * 100)
   const win = window.open('', '_blank')
   if (!win) return false
   win.document.open()
@@ -69,6 +73,8 @@ export function printCards(event, guests, { size = 'a5', bleed = false, crops = 
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; font-family: 'Be Vietnam Pro', Arial, sans-serif; background: #888; }
 .page { position: relative; width: ${S.w + 2 * pad}mm; height: ${S.h + 2 * pad}mm; page-break-after: always; break-after: page; overflow: hidden; background: ${bg}; margin: 0 auto; }
+${photo ? `.page { background-image: url("${photo}"); background-size: cover; background-position: center; }
+.page::before { content: ""; position: absolute; inset: 0; background: ${bg}; opacity: ${dimPct / 100}; }` : ''}
 .paper { position: absolute; inset: ${pad}mm; padding: ${narrow ? 7 : 10}mm; color: ${fg}; }
 .frame { height: 100%; border: 0.4mm solid ${accent}; outline: 0.2mm solid ${accent}; outline-offset: -1.6mm; padding: ${narrow ? '7mm 5mm' : '10mm 9mm'}; display: flex; flex-direction: column; align-items: center; text-align: center; gap: ${narrow ? 2.2 : 3}mm; }
 .company { font-size: ${narrow ? 7.5 : 9}pt; letter-spacing: .12em; text-transform: uppercase; color: ${muted}; }

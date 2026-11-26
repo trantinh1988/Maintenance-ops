@@ -3,6 +3,7 @@ import { Alert, Checkbox, Modal, Progress, Radio, Select, message } from 'antd'
 import { GROUP_OPTIONS } from '../eventModel'
 import { PRINT_SIZES, printCards } from '../guestPrint'
 import { IMAGE_QUALITIES, exportCardImages } from '../guestImage'
+import { loadEventBackground } from '../eventBackground'
 
 /**
  * In thiệp giấy hoặc xuất ảnh JPG: chọn khách (đang chọn / theo nhóm / đã xác nhận / tất cả), khổ, lề xén, nền.
@@ -13,10 +14,20 @@ export default function PrintModal({ open, event, guests, selectedIds, onClose, 
   const [quality, setQuality] = useState('zalo')
   const [busy, setBusy] = useState(null) // { done, total }
   const [scope, setScope] = useState('all')
+  const [background, setBackground] = useState(null) // undefined = đang tải
   const [group, setGroup] = useState('vip')
   const [size, setSize] = useState('a5')
   const [bleed, setBleed] = useState(false)
   const [ink, setInk] = useState('theme')
+
+  // Ảnh nền riêng tải sẵn khi mở hộp: cửa sổ in phải mở ngay trong cú bấm (trình duyệt chặn cửa sổ mở muộn)
+  useEffect(() => {
+    if (!open || !event?.has_background) { setBackground(null); return undefined }
+    let alive = true
+    setBackground(undefined)
+    loadEventBackground(event).then((src) => { if (alive) setBackground(src) })
+    return () => { alive = false }
+  }, [open, event])
 
   useEffect(() => {
     if (!open) return
@@ -50,7 +61,7 @@ export default function PrintModal({ open, event, guests, selectedIds, onClose, 
       }
       return
     }
-    if (!printCards(event, list, { size, bleed, crops: true, ink })) {
+    if (!printCards(event, list, { size, bleed, crops: true, ink, background: background || null })) {
       message.error('Trình duyệt chặn cửa sổ in. Cho phép cửa sổ bật lên rồi thử lại.')
       return
     }
@@ -58,7 +69,8 @@ export default function PrintModal({ open, event, guests, selectedIds, onClose, 
   }
 
   return (
-    <Modal open={open} onCancel={busy ? undefined : onClose} onOk={go} confirmLoading={Boolean(busy)} closable={!busy}
+    <Modal open={open} onCancel={busy ? undefined : onClose} onOk={go} closable={!busy}
+      confirmLoading={Boolean(busy) || (!image && ink === 'theme' && background === undefined)}
       okText={image ? (list.length > 1 ? `Tải ${list.length} ảnh (.zip)` : 'Tải ảnh JPG') : `In ${list.length} thiệp`}
       cancelText="Đóng" cancelButtonProps={{ disabled: Boolean(busy) }}
       title={onlyGuest ? 'Ảnh thiệp của khách' : 'In thiệp / Xuất ảnh'} width={560} destroyOnHidden>
@@ -90,7 +102,7 @@ export default function PrintModal({ open, event, guests, selectedIds, onClose, 
           options={Object.entries(PRINT_SIZES).map(([value, s]) => ({ value, label: s.label }))} />
         <div className="ev-field-label">Nền thiệp</div>
         <Radio.Group value={ink} onChange={(e) => setInk(e.target.value)} className="ev-send-modes">
-          <Radio value="theme">Màu theo mẫu thiệp</Radio>
+          <Radio value="theme">{event?.has_background ? 'Giống thiệp online (ảnh nền riêng + màu mẫu)' : 'Màu theo mẫu thiệp'}</Radio>
           <Radio value="white">Nền trắng (tiết kiệm mực, in giấy màu / giấy mỹ thuật)</Radio>
         </Radio.Group>
         {image && quality === 'zalo' ? null : <Checkbox checked={bleed} onChange={(e) => setBleed(e.target.checked)}>Gửi nhà in: thêm lề xén 3 mm + dấu cắt</Checkbox>}
