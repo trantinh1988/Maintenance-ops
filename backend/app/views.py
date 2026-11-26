@@ -744,6 +744,17 @@ def _count_expired_hd_current_year(today=None):
     return len(unique_names)
 
 
+def _plan_item_state(item):
+    """(trạng thái, ngày thực hiện, ngày dự kiến) của đợt, chuẩn hóa như lúc DateField lưu
+    (datetime có múi giờ → giờ địa phương rồi lấy ngày)."""
+    def norm(name):
+        try:
+            return MaintenancePlanItem._meta.get_field(name).to_python(getattr(item, name))
+        except Exception:
+            return _to_date(getattr(item, name))
+    return (item.trang_thai, norm('ngay_thuc_hien'), norm('ngay_du_kien'))
+
+
 def _sync_plan_contract_dates(plan, schedule):
     """Đồng bộ plan.start_date/end_date từ schedule khi khác nhau (tránh lệch sinh thêm đợt)."""
     if not plan or not schedule:
@@ -9460,8 +9471,15 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             for key, tasks in active_tasks_map.items():
                 active_tasks_dot_map[key] = _build_task_dot_lookup(tasks)
         
+        # Giá trị đợt đọc từ DB — cuối mỗi HĐ chỉ ghi đợt thật sự đổi (trước đây mỗi lần tính lại
+        # đều UPDATE lại mọi đợt có việc ~465 dòng, làm chậm số Điều phối sau mỗi lần lưu và khóa dòng).
+        plan_item_db_state = {
+            item.id: _plan_item_state(item)
+            for plan in plans
+            for item in plan.items.all()
+        }
         plan_items_to_update = []
-        
+
         for plan in plans:
             if plan.schedule_id not in schedule_ids:
                 continue
@@ -10006,12 +10024,18 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 # Tăng số đợt để tiếp tục vòng lặp
                 dot_num += 1
 
-            if existing_items_dirty:
+            changed_items = [
+                item for item in existing_items_dirty.values()
+                if plan_item_db_state.get(item.id) != _plan_item_state(item)
+            ]
+            if changed_items:
                 MaintenancePlanItem.objects.bulk_update(
-                    list(existing_items_dirty.values()),
+                    changed_items,
                     ['trang_thai', 'ngay_thuc_hien', 'ngay_du_kien'],
                     batch_size=200,
                 )
+                for item in changed_items:
+                    plan_item_db_state[item.id] = _plan_item_state(item)
         
         return Response(batches_data)
 
