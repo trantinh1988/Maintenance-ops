@@ -307,6 +307,11 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG  # True trên production (HTTPS), False trên dev (HTTP)
 
+# Chạy sau proxy HTTPS (proxy ngoài VPS → nginx → gunicorn): request.is_secure() / build_absolute_uri
+# theo header X-Forwarded-Proto do nginx chuyền vào (nginx/default.conf, map $mo_forwarded_proto).
+# Thiếu dòng này thì link file / ảnh ra http:// trong trang https → trình duyệt báo «Not secure».
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 # JWT Settings
 # ACCESS_TOKEN: 8h - đủ cho một ca làm việc, nếu token bị lộ vẫn hết hạn nhanh.
 # REFRESH_TOKEN: 1 ngày - frontend dùng sessionStorage nên token mất khi đóng browser anyway.
