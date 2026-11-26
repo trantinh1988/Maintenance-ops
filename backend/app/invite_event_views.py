@@ -128,6 +128,7 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         'remind': 'edit',
         'import_guests': 'edit',
         'notify_options': 'view',
+        'stats_options': 'view',
         'background': 'edit',
         'album': 'view',
         'album_photo': 'edit',
@@ -226,6 +227,16 @@ class InviteEventViewSet(viewsets.ModelViewSet):
             rows.append({'id': u.id, 'name': u.full_name or u.username, 'role': u.role,
                          'telegram_linked': it.chat_user(u) is not None})
         return Response(rows)
+
+    @action(detail=True, methods=['get'], url_path='stats-options')
+    def stats_options(self, request, pk=None):
+        """Gợi ý «Nhìn lại một năm»: các chỉ số của hệ thống kèm số thật theo năm (`?year=`)."""
+        from .services import invite_stats
+
+        event = self.get_object()
+        raw = request.query_params.get('year') or ''
+        year = int(raw) if raw.isdigit() and 2000 <= int(raw) <= 2100 else invite_stats.default_year(event)
+        return Response({'year': year, 'default_year': invite_stats.default_year(event), 'options': invite_stats.options(year)})
 
     @action(detail=True, methods=['post', 'delete'])
     def background(self, request, pk=None):

@@ -175,9 +175,9 @@ def default_content(layout):
                 {'time': '20:30', 'title': 'Bốc thăm may mắn', 'note': ''},
             ],
             'stats': [
-                {'value': '', 'label': 'lượt bảo trì hệ thống'},
-                {'value': '', 'label': 'dự án bàn giao'},
-                {'value': '', 'label': 'sự cố xử lý kịp thời'},
+                {'value': '', 'label': 'lượt bảo trì hệ thống', 'source': 'maintenance_rounds'},
+                {'value': '', 'label': 'dự án bàn giao', 'source': 'projects_done'},
+                {'value': '', 'label': 'sự cố xử lý kịp thời', 'source': 'incidents_resolved'},
             ],
         })
     elif category == 'team':
@@ -234,7 +234,7 @@ def _rows(value, fields, max_rows, label):
     return [r for r in rows if any(r.values()) and (r.get('title') or r.get(first) or r.get('label'))]
 
 
-PROGRAM_FIELDS = {'time': 10, 'title': 150, 'note': 200}
+PROGRAM_FIELDS = {'time': 10, 'end': 10, 'title': 150, 'note': 200}
 
 
 def clean_content(raw, layout):
@@ -275,7 +275,20 @@ def clean_content(raw, layout):
     out['milestones'] = _rows(
         raw.get('milestones', base['milestones']), {'year': 10, 'title': 120, 'note': 200}, MAX_MILESTONES, 'Các mốc',
     )
-    out['stats'] = _rows(raw.get('stats', base['stats']), {'value': 20, 'label': 80}, MAX_STATS, 'Số liệu')
+    from app.services.invite_stats import KEYS as STAT_KEYS
+    stats = _rows(raw.get('stats', base['stats']), {'value': 20, 'label': 80, 'source': 40}, MAX_STATS, 'Số liệu')
+    for row in stats:
+        if row['source'] not in STAT_KEYS:
+            row['source'] = ''
+    out['stats'] = stats
+    year = raw.get('stats_year', base.get('stats_year'))
+    try:
+        year = int(year) if year not in (None, '') else None
+    except (TypeError, ValueError):
+        raise InviteError('Năm số liệu phải là số.')
+    if year is not None and not 2000 <= year <= 2100:
+        raise InviteError('Năm số liệu không hợp lệ.')
+    out['stats_year'] = year
 
     show_raw = raw.get('show', base['show'])
     show_raw = show_raw if isinstance(show_raw, dict) else {}
@@ -434,6 +447,8 @@ def public_payload(event, guest=None, *, state=None, preview=False, preview_toke
             base['guest'] = {'salutation': guest.salutation, 'name': guest.name, 'checked_in': bool(guest.checkin_at)}
         return base
 
+    from app.services.invite_stats import fill_stats
+    fill_stats(content, event)
     show = content['show']
     if not show['seat']:
         content.pop('team_label', None)

@@ -7,6 +7,7 @@ export const eventApi = {
   update: (id, data) => api.patch(`/invite-events/${id}/`, data).then((r) => r.data),
   remove: (id) => api.delete(`/invite-events/${id}/`),
   previewLink: (id) => api.get(`/invite-events/${id}/preview-link/`).then((r) => r.data),
+  statsOptions: (id, year) => api.get(`/invite-events/${id}/stats-options/`, { params: year ? { year } : {} }).then((r) => r.data),
   addStaff: (id, data) => api.post(`/invite-events/${id}/add-staff/`, data).then((r) => r.data),
   staffOptions: () => api.get('/invite-events/staff-options/').then((r) => r.data),
   guests: (eventId) => api.get('/invite-guests/', { params: { event: eventId } }).then((r) => r.data),

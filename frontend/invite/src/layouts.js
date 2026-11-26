@@ -66,7 +66,7 @@ export const brandShort = (ctx) => esc(ctx.company.short || 'GBC')
 export function brandHTML(ctx) {
   const c = ctx.company
   if (!c.name && !c.logo_url) return ''
-  return `<div class="brand">${c.logo_url ? `<img src="${esc(c.logo_url)}" alt="">` : ''}<span>${esc(c.name)}</span></div>`
+  return `<div class="brand">${c.logo_url ? `<span class="brand-logo"><img src="${esc(c.logo_url)}" alt=""></span>` : ''}${c.name ? `<span class="brand-name">${esc(c.name)}</span>` : ''}</div>`
 }
 export function detailsHTML(ctx, timeLabel = 'Đón khách') {
   const ev = ctx.event
@@ -85,8 +85,13 @@ export function detailsHTML(ctx, timeLabel = 'Đón khách') {
   if (!rows.length && !buttons.length) return ''
   return `<section><div class="details">${rows.join('')}</div>${buttons.length ? `<div class="btn-row">${buttons.join('')}</div>` : ''}</section>`
 }
+/** Giờ một dòng chương trình: «18:00» hoặc khoảng «18:00 – 18:30» khi có giờ kết thúc. */
+export function programTime(i) {
+  return i.end ? (i.time ? `${i.time} – ${i.end}` : `→ ${i.end}`) : (i.time || '')
+}
 export function programHTML(items) {
-  return `<ol class="timeline">${items.map((i) => `<li><div class="tm">${esc(i.time)}</div><div><div class="tt">${esc(i.title)}</div>${i.note ? `<div class="td">${esc(i.note)}</div>` : ''}</div></li>`).join('')}</ol>`
+  const ranged = items.some((i) => i.end)
+  return `<ol class="timeline${ranged ? ' ranged' : ''}">${items.map((i) => `<li><div class="tm">${esc(programTime(i))}</div><div><div class="tt">${esc(i.title)}</div>${i.note ? `<div class="td">${esc(i.note)}</div>` : ''}</div></li>`).join('')}</ol>`
 }
 export function programSection(ctx, title) {
   const items = ctx.content.program || []
@@ -475,8 +480,9 @@ function initIot(ctx) {
 function renderClassic(ctx) {
   const { content: c, guest, event: ev } = ctx
   const mono = ctx.company.logo_url ? `<img src="${esc(ctx.company.logo_url)}" alt="">` : brandShort(ctx)
+  const company = ctx.company.name ? `<div class="cl-company">${esc(ctx.company.name)}</div>` : ''
   return {
-    stage: `<section class="cl-frame"><div class="cl-mono">${mono}</div><div class="cl-kicker">${esc(c.eyebrow || 'Trân trọng kính mời')}</div>
+    stage: `<section class="cl-frame"><div class="cl-mono${ctx.company.logo_url ? ' has-img' : ''}">${mono}</div>${company}<div class="cl-kicker">${esc(c.eyebrow || 'Trân trọng kính mời')}</div>
         <div class="cl-name">${esc(guestName(guest))}</div>${roleLine(guest) ? `<div class="cl-role">${roleLine(guest)}</div>` : ''}
         <div class="cl-rule"><span></span>◆<span></span></div><div class="cl-to">tới dự</div>
         <h1 class="cl-title">${esc(c.headline || ev.title)}</h1>

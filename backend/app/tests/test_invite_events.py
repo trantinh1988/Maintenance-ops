@@ -174,7 +174,7 @@ class ContentTests(TestCase):
         out = ie.clean_content(raw, 'led')
         self.assertNotIn('evil', out)
         self.assertEqual(len(out['headline']), ie.TEXT_LIMITS['headline'])
-        self.assertEqual(out['program'], [{'time': '17:30', 'title': 'Đón khách', 'note': ''}])
+        self.assertEqual(out['program'], [{'time': '17:30', 'end': '', 'title': 'Đón khách', 'note': ''}])
         self.assertFalse(out['show']['seat'])
         self.assertNotIn('bogus', out['show'])
         self.assertEqual(out['rsvp']['plus'], ie.MAX_PLUS)
@@ -294,3 +294,62 @@ class PermissionTests(TestCase):
         hr = APIClient()
         hr.force_authenticate(_user('ev_hr', role='hr'))
         self.assertEqual(hr.get('/api/invite-events/').status_code, 200)
+
+
+@override_settings(CACHES=LOCMEM)
+class StatsAndProgramTests(TestCase):
+    """«Nhìn lại một năm» lấy số từ hệ thống + giờ kết thúc của dòng chương trình."""
+
+    def setUp(self):
+        cache.clear()
+        self.admin = _user('ev_stats_admin')
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def test_program_keeps_end_time_and_stats_source(self):
+        content = ie.clean_content({
+            'program': [{'time': '18:00', 'end': '18:30', 'title': 'Khai mạc'}],
+            'stats': [
+                {'value': '', 'label': 'sự cố', 'source': 'incidents_total'},
+                {'value': '12', 'label': 'tự nhập', 'source': 'khong-co'},
+            ],
+            'stats_year': 2026,
+        }, 'led')
+        self.assertEqual(content['program'][0]['end'], '18:30')
+        self.assertEqual(content['stats'][0]['source'], 'incidents_total')
+        self.assertEqual(content['stats'][1]['source'], '')
+        self.assertEqual(content['stats_year'], 2026)
+        with self.assertRaises(ie.InviteError):
+            ie.clean_content({'stats_year': 1990}, 'led')
+
+    def test_public_invite_shows_live_system_number(self):
+        from app.models import Building, Incident, Organization, SystemType
+
+        year = timezone.localdate().year
+        org = Organization.objects.create(name='Org thiệp', code='ORG-INV')
+        building = Building.objects.create(organization=org, name='CT thiệp', code='INV-1', building_type='building')
+        system = SystemType.objects.create(code='INV-CAM', name='Camera')
+        for i in range(3):
+            Incident.objects.create(building=building, system_type=system, title=f'SC-{i}', status='resolved')
+        event = _event(content={
+            'stats': [{'value': '999', 'label': 'sự cố xử lý', 'source': 'incidents_resolved'},
+                      {'value': '7', 'label': 'nhập tay', 'source': ''}],
+            'stats_year': year,
+        }, start_at=timezone.now() + timedelta(days=5))
+        guest = _guest(event)
+        res = APIClient().get(f'/api/public/invite/{guest.code}/')
+        self.assertEqual(res.status_code, 200, res.data)
+        stats = res.data['event']['content']['stats']
+        self.assertEqual(stats[0]['value'], '3')
+        self.assertEqual(stats[1]['value'], '7')
+
+    def test_stats_options_api(self):
+        event = _event(start_at=timezone.make_aware(timezone.datetime(2027, 1, 20, 18, 0)))
+        res = self.client.get(f'/api/invite-events/{event.id}/stats-options/')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['default_year'], 2026)  # sự kiện tháng 1 nhìn lại năm trước
+        keys = {o['key'] for o in res.data['options']}
+        self.assertIn('maintenance_rounds', keys)
+        self.assertTrue(all('value' in o for o in res.data['options']))
+        res = self.client.get(f'/api/invite-events/{event.id}/stats-options/?year=2025')
+        self.assertEqual(res.data['year'], 2025)

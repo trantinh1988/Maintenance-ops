@@ -29,19 +29,32 @@ export const EFFECT_OPTIONS = [
   { value: 'off', label: 'Tắt' },
 ]
 export const SHOW_OPTIONS = [
+  { key: 'qr', label: 'Mã check-in (QR riêng của khách)' },
   { key: 'seat', label: 'Số bàn / xe & phòng của khách' },
-  { key: 'qr', label: 'Mã QR riêng của khách' },
   { key: 'countdown', label: 'Đếm ngược' },
   { key: 'program', label: 'Chương trình' },
-  { key: 'itinerary', label: 'Hành trình nhiều ngày' },
-  { key: 'checklist', label: 'Đồ cần mang' },
-  { key: 'milestones', label: 'Các mốc năm' },
-  { key: 'stats', label: 'Số liệu «Nhìn lại năm»' },
+  { key: 'itinerary', label: 'Hành trình nhiều ngày', block: 'itinerary' },
+  { key: 'checklist', label: 'Đồ cần mang', block: 'checklist' },
+  { key: 'milestones', label: 'Các mốc năm', block: 'milestones' },
+  { key: 'stats', label: 'Số liệu «Nhìn lại một năm»', block: 'stats' },
   { key: 'map', label: 'Nút Chỉ đường' },
   { key: 'calendar', label: 'Nút Thêm vào lịch' },
 ]
 // Khối nội dung mỗi mẫu dùng (ẩn ô nhập không dùng tới) — khai báo trong danh mục mẫu
 export const LAYOUT_BLOCKS = Object.fromEntries(Object.entries(LAYOUTS).map(([k, v]) => [k, v.blocks || []]))
+
+/** Ô «Đến» còn trống = giờ bắt đầu dòng kế tiếp; dòng cuối = `lastEnd` (giờ kết thúc sự kiện). */
+export function fillProgramEnds(rows, lastEnd = '') {
+  let filled = 0
+  const out = rows.map((r, i) => {
+    if (!r || (r.end || '').trim() || !(r.time || '').trim()) return r
+    const next = i + 1 < rows.length ? (rows[i + 1]?.time || '').trim() : (lastEnd || '')
+    if (!next || next === r.time.trim()) return r
+    filled += 1
+    return { ...r, end: next }
+  })
+  return { rows: out, filled }
+}
 
 const FOOD_LABEL = { normal: 'Bình thường', veg: 'Ăn chay' }
 
