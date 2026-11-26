@@ -8,6 +8,8 @@ import json
 import logging
 import re
 import secrets
+import sys
+import threading
 import urllib.error
 import urllib.request
 from collections import defaultdict
@@ -31,6 +33,9 @@ from app.models import (
 from app.secret_box import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
+
+# Tin tức thì khi lưu lưới gửi ở luồng nền; test (`manage.py test`) gửi ngay để kiểm được kết quả.
+RUN_INLINE = len(sys.argv) > 1 and sys.argv[1] == 'test'
 
 SHIFT_LABEL = {'full': 'Cả ngày', 'am': 'Sáng', 'pm': 'Chiều'}
 SHIFT_PHRASE = {'full': 'Cả ngày', 'am': 'Ca sáng', 'pm': 'Ca chiều'}
@@ -104,17 +109,48 @@ def queue_staffing_delta(kind, source_id, before, actor_id):
         logger.exception('ot prune after staffing failed kind=%s id=%s', kind, source_id)
 
     def _run():
+        # Chụp lưới ngay sau commit (lần lưu kế tiếp không lẫn vào), gửi tin ở luồng nền:
+        # mỗi tin là một lượt gọi Bot API (~0,5–1 giây), gửi trong request làm nút Lưu chờ vài giây.
         try:
-            notify_staffing_delta(kind, source_id, before, actor_id, reason=reason)
+            after = _current_snapshot(kind, source_id)
         except Exception:
-            logger.exception('telegram staffing notify failed kind=%s id=%s', kind, source_id)
+            logger.exception('telegram staffing snapshot failed kind=%s id=%s', kind, source_id)
+            return
         try:
             from app.services.telegram_watch import record_staffing
-            record_staffing(kind, source_id, before, _current_snapshot(kind, source_id), actor_id, reason=reason)
+            record_staffing(kind, source_id, before, after, actor_id, reason=reason)
         except Exception:
             logger.exception('telegram watch staffing failed kind=%s id=%s', kind, source_id)
+        if before == after:
+            return
+        if RUN_INLINE:
+            _notify_staffing_safe(kind, source_id, before, actor_id, reason, after)
+        else:
+            threading.Thread(
+                target=_notify_staffing_thread,
+                args=(kind, source_id, before, actor_id, reason, after),
+                daemon=False,
+                name='telegram-staffing',
+            ).start()
 
     transaction.on_commit(_run)
+
+
+def _notify_staffing_safe(kind, source_id, before, actor_id, reason, after):
+    try:
+        notify_staffing_delta(kind, source_id, before, actor_id, reason=reason, after=after)
+    except Exception:
+        logger.exception('telegram staffing notify failed kind=%s id=%s', kind, source_id)
+
+
+def _notify_staffing_thread(*args):
+    from django.db import close_old_connections, connection
+
+    try:
+        _notify_staffing_safe(*args)
+    finally:
+        close_old_connections()
+        connection.close()
 
 
 def get_settings():
@@ -1360,12 +1396,13 @@ def _sends_immediately(row, kind):
     return bool(getattr(row, switch, True)) if switch else True
 
 
-def notify_staffing_delta(kind, source_id, before, actor_id, reason=''):
+def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=None):
     row = get_settings()
     if not row.is_active or not bot_token(row) or not _enabled(row, kind):
         return {'sent': 0}
     before = before or {}
-    after = _current_snapshot(kind, source_id)
+    if after is None:
+        after = _current_snapshot(kind, source_id)
     if before == after:
         return {'sent': 0}
     meta = _meta(kind, source_id)
