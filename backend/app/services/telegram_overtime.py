@@ -1156,6 +1156,9 @@ def _presence_action(token, user, chat_id, message, member_id):
         OvertimeSessionMember.objects.filter(pk=member.pk).update(presence_confirmed=True)
         ot._event(member.session, OvertimeSessionEvent.KIND_CONFIRM, actor=user, member=member, presence=True)
     _edit(token, chat_id, message.get('message_id'), f'{(message.get("text") or "").strip()}\n\n👍 Đã xác nhận có mặt.')
+    # Tin «👍 Có mặt» đã bấm: tin tạm, xóa sau 1 phút.
+    from app.services.telegram_cleanup import schedule_junk
+    schedule_junk(chat_id, message.get('message_id'), user=user)
     return 'Đã ghi nhận có mặt.', False
 
 

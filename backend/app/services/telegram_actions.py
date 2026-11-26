@@ -551,9 +551,13 @@ def _answer(token, callback_id, text, alert, *, chat_id=None, fallback_key=''):
         first = True
     if first:
         try:
-            telegram_api(token, 'sendMessage', {'chat_id': chat_id, 'text': text[:4000]}, timeout=10)
+            body = telegram_api(token, 'sendMessage', {'chat_id': chat_id, 'text': text[:4000]}, timeout=10)
         except Exception:
             logger.warning('telegram callback fallback message failed', exc_info=True)
+            return
+        # Tin thay cho câu trả lời lượt bấm: tin tạm, tự xóa sau 1 phút.
+        from app.services.telegram_cleanup import message_id_of, schedule_junk
+        schedule_junk(chat_id, message_id_of(body))
 
 
 def _refresh_keyboard(token, message, user, *, confirming=None):
@@ -636,11 +640,15 @@ def handle_callback(row, callback):
 
     from app.middleware.current_user import get_current_user, set_current_user
 
+    from app.services.telegram_cleanup import via_telegram
+
     handler = apply_action if prefix == 'st' else HANDLERS[prefix]
     previous_user = get_current_user()
     set_current_user(user)
     try:
-        outcome = handler(user, obj_id, action)
+        # Việc xong bằng nút Telegram: chờ 1 phút rồi mới dọn tin (người bấm kịp thấy kết quả).
+        with via_telegram():
+            outcome = handler(user, obj_id, action)
     except Exception:
         logger.exception('telegram task action failed %s#%s', prefix, obj_id)
         _answer(token, callback_id, 'Không cập nhật được việc. Thử lại hoặc mở Bảng công việc.', True)

@@ -113,6 +113,18 @@ class TelegramPhotoTests(TestCase):
         self.assertEqual(first.staff_task_id, self.task.id)
         # Một tin trạng thái được sửa, không trả lời từng ảnh.
         self.assertIn('Đã lưu 2 ảnh', self._texts('editMessageText')[-1])
+        # Dọn khi việc xong: tin phiên + ảnh đã lưu được ghi lại (telegram_cleanup).
+        from app.models import TelegramSentMessage
+        tracked = TelegramSentMessage.objects.filter(source_type='construction', source_id=self.work.id)
+        self.assertEqual(
+            sorted(tracked.values_list('purpose', flat=True)),
+            ['session', 'user_photo'],  # cả hai ảnh mang message_id 1 → một dòng
+        )
+
+    def test_unsaved_photo_is_never_tracked(self):
+        self.assertFalse(self._photo())
+        from app.models import TelegramSentMessage
+        self.assertFalse(TelegramSentMessage.objects.filter(purpose='user_photo').exists())
 
     def test_after_completion_camera_stays_120_minutes_with_complete_phase(self):
         from app.services.staff_task_service import set_task_status

@@ -4737,6 +4737,97 @@ class TelegramWatchEvent(models.Model):
         return f'{self.event} {self.source_type}#{self.source_id}'
 
 
+class TelegramCleanupSettings(models.Model):
+    """Tự dọn tin Telegram khi việc hoàn thành (singleton pk=1, services/telegram_cleanup.py).
+
+    Bảng riêng, không thêm cột vào TelegramSettings: worker đọc bảng đó, chạy code mới trước migrate sẽ lỗi."""
+
+    MODE_DELETE = 'delete'
+    MODE_MARK = 'mark'
+    MODE_CHOICES = [
+        (MODE_DELETE, 'Xóa tin (quá 48 giờ thì đánh dấu đã xong)'),
+        (MODE_MARK, 'Chỉ đánh dấu đã xong, bỏ nút'),
+    ]
+
+    is_active = models.BooleanField(default=True)
+    kinds = models.JSONField(
+        default=list, blank=True,
+        help_text='Loại việc được dọn: incident, repair, maintenance, construction, project',
+    )
+    mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_DELETE)
+    delete_user_media = models.BooleanField(
+        default=True, help_text='Xóa ảnh / ghi chú nhân viên đã gửi khi máy chủ đã lưu thành công',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'telegram_cleanup_settings'
+
+    def __str__(self):
+        return 'Cài đặt dọn tin Telegram'
+
+
+class TelegramSentMessage(models.Model):
+    """Một tin trong chat riêng gắn với một việc, để dọn khi việc xong (services/telegram_cleanup.py)."""
+
+    PURPOSE_CARD = 'card'
+    PURPOSE_LEAD_CARD = 'lead_card'
+    PURPOSE_SESSION = 'session'
+    PURPOSE_USER_PHOTO = 'user_photo'
+    PURPOSE_USER_NOTE = 'user_note'
+    PURPOSE_JUNK = 'junk'
+    PURPOSE_CHOICES = [
+        (PURPOSE_CARD, 'Thẻ việc'),
+        (PURPOSE_LEAD_CARD, 'Thẻ việc có nút (phụ trách)'),
+        (PURPOSE_SESSION, 'Phiên ảnh / ghi chú'),
+        (PURPOSE_USER_PHOTO, 'Ảnh nhân viên gửi'),
+        (PURPOSE_USER_NOTE, 'Ghi chú nhân viên gửi'),
+        (PURPOSE_JUNK, 'Tin tạm'),
+    ]
+    STATE_ACTIVE = 'active'
+    STATE_DUE = 'due'
+    STATE_DELETED = 'deleted'
+    STATE_EDITED = 'edited'
+    STATE_KEPT = 'kept'
+    STATE_FAILED = 'failed'
+    STATE_CHOICES = [
+        (STATE_ACTIVE, 'Đang dùng'),
+        (STATE_DUE, 'Chờ dọn'),
+        (STATE_DELETED, 'Đã xóa'),
+        (STATE_EDITED, 'Đã đánh dấu xong'),
+        (STATE_KEPT, 'Giữ lại'),
+        (STATE_FAILED, 'Lỗi'),
+    ]
+
+    chat_id = models.BigIntegerField()
+    message_id = models.BigIntegerField()
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    purpose = models.CharField(max_length=12, choices=PURPOSE_CHOICES, default=PURPOSE_CARD)
+    source_type = models.CharField(max_length=20, blank=True, default='')
+    source_id = models.PositiveIntegerField(null=True, blank=True)
+    sent_at = models.DateTimeField(default=timezone.now)
+    state = models.CharField(max_length=10, choices=STATE_CHOICES, default=STATE_ACTIVE)
+    due_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    error = models.CharField(max_length=255, blank=True, default='')
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'telegram_sent_messages'
+        indexes = [
+            models.Index(fields=['source_type', 'source_id'], name='tg_sent_source_idx'),
+            models.Index(fields=['state', 'due_at'], name='tg_sent_due_idx'),
+            models.Index(fields=['sent_at'], name='tg_sent_at_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=['chat_id', 'message_id'], name='tg_sent_chat_msg_uniq'),
+        ]
+
+    def __str__(self):
+        return f'{self.purpose} {self.source_type}#{self.source_id} {self.state}'
+
+
 # =====================================================
 # TÁC VỤ NỀN – Nhật ký chạy job và trạng thái cảnh báo hệ thống
 # =====================================================

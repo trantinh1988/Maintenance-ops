@@ -666,7 +666,7 @@ def send_text(row, chat_id, text, *, parse_mode=None, reply_markup=None):
     if reply_markup:
         payload['reply_markup'] = reply_markup
     try:
-        telegram_api(token, 'sendMessage', payload)
+        return telegram_api(token, 'sendMessage', payload)
     except RuntimeError:
         if parse_mode != 'HTML':
             raise
@@ -678,7 +678,7 @@ def send_text(row, chat_id, text, *, parse_mode=None, reply_markup=None):
         }
         if reply_markup:
             fallback['reply_markup'] = reply_markup
-        telegram_api(token, 'sendMessage', fallback)
+        return telegram_api(token, 'sendMessage', fallback)
 
 
 def _task_keyboard(user, items, *, numbered=True):
@@ -697,7 +697,9 @@ def _log_headline(text):
     return ' — '.join(lines[:2])
 
 
-def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date=None, reply_markup=None):
+def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date=None, reply_markup=None,
+             track=False):
+    """Gửi một tin cho user. track=True = thẻ việc: ghi message_id để dọn khi việc xong (telegram_cleanup)."""
     if user is None:
         return False
     if getattr(user, 'is_terminated', False) or (user.status or '') != 'active':
@@ -709,7 +711,7 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
              source_type=source_type, source_id=source_id, work_date=work_date)
         return False
     try:
-        send_text(row, user.telegram_chat_id, text, parse_mode='HTML', reply_markup=reply_markup)
+        body = send_text(row, user.telegram_chat_id, text, parse_mode='HTML', reply_markup=reply_markup)
     except Exception as exc:
         logger.warning('telegram send failed user=%s: %s', user.id, exc)
         _log(user, kind=kind, status=TelegramMessageLog.STATUS_FAILED, detail=str(exc),
@@ -717,6 +719,13 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
         return False
     _log(user, kind=kind, status=TelegramMessageLog.STATUS_SENT, detail=_log_headline(text),
          source_type=source_type, source_id=source_id, work_date=work_date)
+    if track:
+        try:
+            from app.services.telegram_cleanup import register_card
+            register_card(user.telegram_chat_id, body, kind=source_type, source_id=source_id, user=user,
+                          with_buttons=bool(reply_markup))
+        except Exception:
+            logger.warning('telegram cleanup register failed', exc_info=True)
     return True
 
 
@@ -1069,16 +1078,18 @@ def _send_digest_messages(row, user, day, items, notified):
     messages = []
     if len(ordered) > 1 or already:
         first = ordered[0]
+        # Tin tóm tắt gồm nhiều việc: không dọn theo một việc.
         messages.append((
             format_digest(day, ordered, already_sent=already, with_cards=bool(cards)),
-            None, first['kind'], first['source_id'],
+            None, first['kind'], first['source_id'], False,
         ))
     for item in cards:
         messages.append((
             format_card(day, item), _task_keyboard(user, [item], numbered=False), item['kind'], item['source_id'],
+            True,
         ))
     delivered = False
-    for text, markup, source_type, source_id in messages:
+    for text, markup, source_type, source_id, track in messages:
         ok = _deliver(
             row, user, text,
             kind=TelegramMessageLog.KIND_SCHEDULED,
@@ -1086,6 +1097,7 @@ def _send_digest_messages(row, user, day, items, notified):
             source_id=source_id,
             work_date=day,
             reply_markup=markup,
+            track=track,
         )
         if not ok:
             break
@@ -1449,6 +1461,8 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason=''):
             source_id=source_id,
             work_date=_first_day(shown),
             reply_markup=markup,
+            # Tin «rút khỏi phân công» là bằng chứng đã báo: không dọn.
+            track=kind_log != TelegramMessageLog.KIND_REMOVAL,
         ):
             sent += 1
             sent_ids.add(uid)
@@ -1481,6 +1495,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason=''):
             reply_markup=_task_keyboard(
                 lead_user, [{'kind': kind, 'source_id': source_id, 'role': 'lead'}], numbered=False,
             ),
+            track=True,
         ):
             sent += 1
     return {'sent': sent}
@@ -1761,6 +1776,13 @@ def tick():
     except Exception as exc:
         logger.exception('telegram warehouse reminder failed')
         errors.append(f'Nhắc trả vật tư: {exc}')
+    cleanup = {}
+    try:
+        from app.services.telegram_cleanup import run_due as cleanup_run_due
+        cleanup = cleanup_run_due()
+    except Exception as exc:
+        logger.exception('telegram cleanup failed')
+        errors.append(f'Dọn tin: {exc}')
     invites = {}
     try:
         # Thiệp mời: gửi nốt thiệp chờ, nhắc xác nhận / nhắc sự kiện, báo ban tổ chức (kiểm bảng bên trong)
@@ -1771,5 +1793,5 @@ def tick():
         errors.append(f'Thiệp mời: {exc}')
     return {
         'poll': polled, 'digest': digest, 'watch': watch, 'reminders': reminders,
-        'overtime': overtime, 'invites': invites, 'errors': errors,
+        'overtime': overtime, 'invites': invites, 'cleanup': cleanup, 'errors': errors,
     }

@@ -93,6 +93,15 @@ export default function HealthTab({ health, loading, onOpenLogs, onOpenConnectio
             {health.pending_watch != null ? (
               <Row2 label="Tin giám sát chờ gom">{health.pending_watch} sự kiện</Row2>
             ) : null}
+            {health.cleanup ? (
+              <Row2 label="Dọn tin 7 ngày">
+                {health.cleanup.deleted} đã xóa · {health.cleanup.edited} đánh dấu xong
+                {health.cleanup.failed ? <>{' '}<StatusTag tone="danger">{health.cleanup.failed} lỗi</StatusTag></> : null}
+                <div className="tg-setting-desc">
+                  Đang theo dõi {health.cleanup.tracked} tin · chờ dọn {health.cleanup.pending}
+                </div>
+              </Row2>
+            ) : null}
           </Card>
         </Col>
         <Col xs={24} lg={14}>

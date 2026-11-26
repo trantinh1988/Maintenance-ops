@@ -392,3 +392,13 @@
 .tg-desc {
   margin-bottom: 12px;
 }
+
+/* Tự dọn tin khi việc hoàn thành (CleanupCard) */
+.tg-cleanup-card {
+  margin-top: 16px;
+}
+
+.tg-setting-block {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
