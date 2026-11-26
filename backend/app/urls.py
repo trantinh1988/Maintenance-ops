@@ -71,6 +71,7 @@ from .host_status_views import HostStatusView, JobListView, JobRunNowView, JobRu
 from .telegram_views import (
     TelegramAlertTestView,
     TelegramCheckView,
+    TelegramCleanupView,
     TelegramHealthView,
     TelegramLogView,
     TelegramSendNowView,
@@ -407,6 +408,7 @@ urlpatterns = [
     path('hr/ot-settings/policy/', OvertimePolicySaveView.as_view(), name='hr-ot-settings-policy'),
     path('hr/ot-settings/pay/', OvertimePayRateSaveView.as_view(), name='hr-ot-settings-pay'),
     path('system/telegram/health/', TelegramHealthView.as_view(), name='system-telegram-health'),
+    path('system/telegram/cleanup/', TelegramCleanupView.as_view(), name='system-telegram-cleanup'),
     path('system/telegram/watchers/', TelegramWatchersView.as_view(), name='system-telegram-watchers'),
     path('system/telegram/watchers/test/', TelegramWatcherTestView.as_view(), name='system-telegram-watchers-test'),
     path('telegram/webhook/', TelegramWebhookView.as_view(), name='telegram-webhook'),

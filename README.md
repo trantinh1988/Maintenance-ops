@@ -473,6 +473,7 @@ Mặc định chỉ Quản trị viên; vai trò khác vào được khi đượ
 - **Đã làm hôm nay / Ghi chú**: việc nhiều ngày có nút **🗓️ Đã làm hôm nay** (= «Đã làm ngày này» trên Bảng công việc; ngày cuối bấm Hoàn thành). Nút **📝 Ghi chú**: gửi nội dung vào chat → nối thêm vào ghi chú ngày hôm nay (mỗi dòng kèm giờ).
 - **Gửi ảnh hiện trường**: người phụ trách bấm **📷 Ảnh** trên tin việc rồi gửi ảnh (một hoặc nhiều, thường hoặc dạng File) trong 10 phút → ảnh vào Bảng công việc, ngày hôm nay, giai đoạn Đang làm; chú thích ảnh = ghi chú.
 - **Cập nhật việc ngay trên tin**: tin gửi người phụ trách có nút **▶️ Đang làm** → **✅ Hoàn thành** (hỏi xác nhận) cho từng việc trên Bảng công việc. **Dự án** theo tiến độ Công việc: QL dự án bấm Bắt đầu (25%) → 50% / 75% → Hoàn thành (100%), người thực hiện bấm **Đã làm hôm nay**; khi mọi Công việc xong, QL dự án được gợi ý chuyển dự án sang **Chờ nghiệm thu** (nghiệm thu vẫn trên web). Chưa bấm Đang làm thì không Hoàn thành được; việc đã Hoàn thành thì bấm lại không đổi gì. Chỉ đúng người được giao (theo chat đã liên kết) mới cập nhật được. Bật **Webhook** ở khu Kết nối bot để nút phản hồi ngay (cần địa chỉ https); khi tắt, bot nhận lượt bấm mỗi phút.
+- **Tự dọn tin khi việc hoàn thành** (tab Gửi việc, lưu riêng): phiếu sang trạng thái xong (dự án: Nghiệm thu / Đóng) → bot xóa thẻ việc đã gửi người phụ trách + người thực hiện, tin phiên Ảnh / Ghi chú và ảnh / ghi chú nhân viên gửi mà máy chủ **đã lưu** (ảnh vẫn còn trên máy chủ). Bấm nút trên Telegram thì chờ 1 phút, xác nhận trên web thì dọn ngay; thẻ có nút của người phụ trách và tin ảnh chờ thêm 120 phút (còn gửi ảnh Hoàn thành bằng nút 📷). Telegram chỉ cho xóa tin trong 48 giờ: tin cũ hơn được sửa thành «✅ … đã hoàn thành» và bỏ nút. Chọn loại việc, cách dọn (Xóa / Chỉ đánh dấu), bật / tắt xóa ảnh. Không đụng tin tóm tắt nhiều việc và tin «rút khỏi phân công». Tin tạm (trả lời lượt bấm quá hạn, «👍 Có mặt» đã bấm, «Tiếp theo?» không ai bấm) tự xóa.
 - **Cảnh báo hệ thống** cho người được chọn:
   - backup lỗi, trễ lịch hoặc treo;
   - tác vụ nền ngừng chạy hoặc lỗi 3 lần liên tiếp;
@@ -584,6 +585,7 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 | GET | `/api/system/telegram/logs/` | Nhật ký gửi tin (`?kind=&status=&q=&from=&to=`) |
 | GET | `/api/system/telegram/health/` | Tình trạng bot (tab Giám sát) |
 | GET · PUT | `/api/system/telegram/watchers/` · POST `…/test/` | Người nhận giám sát |
+| GET · PUT | `/api/system/telegram/cleanup/` | Tự dọn tin khi việc hoàn thành (`is_active`, `kinds`, `mode` delete \| mark, `delete_user_media`) |
 | GET · POST | `/api/system/telegram/webhook/` | Trạng thái webhook · `{action: "set" \| "delete"}` |
 | POST | `/api/telegram/webhook/` | Telegram đẩy update (không JWT; chỉ nhận khi header `X-Telegram-Bot-Api-Secret-Token` đúng) |
 | GET · PUT | `/api/system/settings/` | Cài đặt Gemini (`gemini_api_key` trống = giữ, `clear_gemini_key`, `gemini_model` / `gemini_ocr_model` / `gemini_chat_model` = `auto` hoặc tên model, `assistant_enabled`, `assistant_user_daily_limit`, `assistant_daily_budget`) |

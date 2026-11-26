@@ -198,7 +198,47 @@ class TelegramHealthView(APIView):
     module_key = 'system_telegram'
 
     def get(self, request):
-        return Response(build_health())
+        from .services.telegram_cleanup import summary as cleanup_summary
+
+        payload = build_health()
+        try:
+            payload['cleanup'] = cleanup_summary()
+        except Exception:
+            logger.warning('telegram cleanup summary failed', exc_info=True)
+            payload['cleanup'] = None
+        return Response(payload)
+
+
+class TelegramCleanupView(APIView):
+    """Tự dọn tin khi việc hoàn thành (tab Gửi việc). GET = Xem, PUT = Sửa. None = chưa migrate."""
+
+    permission_classes = [HasModulePermission]
+    module_key = 'system_telegram'
+
+    def get(self, request):
+        from .services.telegram_cleanup import settings_payload as cleanup_payload
+
+        return Response({'settings': cleanup_payload()})
+
+    def put(self, request):
+        from .services.telegram_cleanup import apply_settings as cleanup_apply, settings_payload as cleanup_payload
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            row = cleanup_apply(data)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        payload = cleanup_payload(row)
+        try:
+            from .models import ActivityLog
+            ActivityLog.log(
+                action='update', module='system_telegram', object_name='Tự dọn tin Telegram', object_id=1,
+                description=f'Bật: {payload["is_active"]} · loại: {", ".join(payload["kinds"]) or "—"} · '
+                            f'cách: {payload["mode"]} · xóa ảnh đã lưu: {payload["delete_user_media"]}',
+            )
+        except Exception:
+            logger.warning('telegram cleanup audit failed', exc_info=True)
+        return Response({'settings': payload})
 
 
 class TelegramWatchersView(APIView):

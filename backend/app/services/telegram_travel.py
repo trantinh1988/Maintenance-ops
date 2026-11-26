@@ -255,6 +255,13 @@ def handle_callback(token, callback_id, user, chat, message, action, obj_id):
     if not tgo.enabled():
         _answer(token, callback_id, tgo.DISABLED, True)
         return
+    from app.services.telegram_cleanup import forget, schedule_junk
+    if action == 'x':
+        # Để sau / Hủy: tin tạm, xóa sau 1 phút.
+        schedule_junk(chat_id, message.get('message_id'), user=user)
+    else:
+        # Tin «Tiếp theo?» trở thành bảng chọn chuyến đi: không tự xóa nữa.
+        forget(chat_id, message.get('message_id'))
     try:
         if action == 'j':
             text, alert = _choose_job(token, user, chat_id, message, obj_id)
@@ -412,8 +419,12 @@ def prompt_after_done(task_id):
     text = (f'✅ Đã xong {_job_label(task)}.\n👥 Đang ở công trình: {names}\n'
             'Tiếp theo đội đi đâu? Bấm nút rồi gửi ảnh lúc khởi hành (chặng về ghi được trong hôm nay).')
     try:
-        tgo._send(token, chat_id, text, {'inline_keyboard': rows})
+        message_id = tgo._send(token, chat_id, text, {'inline_keyboard': rows})
         tgo._log(target, f'hỏi chặng tiếp sau khi xong việc #{task.id}')
+        # Không ai bấm thì tin tạm này tự xóa cuối ngày (chặng về chỉ ghi được trong hôm nay).
+        from app.services.telegram_cleanup import end_of_today_seconds, schedule_junk
+        if isinstance(message_id, int):
+            schedule_junk(chat_id, message_id, user=target, seconds=end_of_today_seconds())
         return True
     except Exception:
         logger.warning('telegram travel after-done prompt failed', exc_info=True)

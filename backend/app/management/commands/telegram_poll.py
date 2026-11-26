@@ -12,6 +12,7 @@ from django.db import close_old_connections
 from app.services.telegram_service import mark_poller_alive, poll_once
 from app.services.telegram_photos import close_expired
 from app.services.telegram_watch import dispatch_due
+from app.services.telegram_cleanup import run_due as cleanup_due
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,12 @@ class Command(BaseCommand):
                     self.stdout.write(f'watch {watch}')
             except Exception:
                 logger.exception('telegram watch dispatch failed')
+            try:
+                cleaned = cleanup_due()
+                if cleaned.get('done') or cleaned.get('failed'):
+                    self.stdout.write(f'cleanup {cleaned}')
+            except Exception:
+                logger.exception('telegram cleanup failed')
             if options['once']:
                 return
             if pause:

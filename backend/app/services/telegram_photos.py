@@ -244,6 +244,26 @@ def _show(token, chat_id, session, *, final=False):
         session['message_id'] = ((body or {}).get('result') or {}).get('message_id')
     except Exception:
         logger.warning('telegram photo prompt failed', exc_info=True)
+        return
+    _track(chat_id, session.get('message_id'), session, 'session')
+
+
+def _track(chat_id, message_id, session, purpose):
+    """Ghi tin để dọn khi việc xong (telegram_cleanup). Không raise."""
+    try:
+        from app.models import TelegramSentMessage
+        from app.services.telegram_cleanup import register
+        register(
+            chat_id, message_id,
+            purpose={
+                'session': TelegramSentMessage.PURPOSE_SESSION,
+                'photo': TelegramSentMessage.PURPOSE_USER_PHOTO,
+                'note': TelegramSentMessage.PURPOSE_USER_NOTE,
+            }[purpose],
+            source_type=session.get('source_type') or '', source_id=session.get('source_id'),
+        )
+    except Exception:
+        logger.warning('telegram cleanup track failed', exc_info=True)
 
 
 def _close(token, chat_id, session):
@@ -425,6 +445,8 @@ def handle_photo_message(row, message):
     else:
         saved_now = True
         session['saved'] += 1
+        # Máy chủ đã lưu ảnh → được phép xóa tin ảnh trong chat khi việc xong.
+        _track(chat_id, message.get('message_id'), session, 'photo')
         _log(user, kind=TelegramMessageLog.KIND_ACTION, status=TelegramMessageLog.STATUS_SENT,
              detail=f'Lưu ảnh hiện trường: {session["label"]}',
              source_type=session['source_type'], source_id=session['source_id'], work_date=timezone.localdate())
@@ -492,6 +514,8 @@ def handle_note_message(row, message):
     else:
         saved_now = True
         session['saved'] += 1
+        # Máy chủ đã lưu ghi chú → được phép xóa tin chữ trong chat khi việc xong.
+        _track(chat_id, message.get('message_id'), session, 'note')
         session['last'] = text[:150]
         _log(user, kind=TelegramMessageLog.KIND_ACTION, status=TelegramMessageLog.STATUS_SENT,
              detail=f'Lưu ghi chú ngày: {session["label"]}',
