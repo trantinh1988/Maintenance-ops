@@ -16,7 +16,7 @@ export const GROUP_OPTIONS = [
   { value: 'vip', label: 'VIP' },
 ]
 export const GROUP_LABEL = Object.fromEntries(GROUP_OPTIONS.map((g) => [g.value, g.label]))
-export const SALUTATION_OPTIONS = ['', 'Anh', 'Chị', 'Ông', 'Bà', 'Bạn', 'Anh/Chị', 'Quý khách']
+export const SALUTATION_OPTIONS = ['', 'Anh', 'Chị', 'Ông', 'Bà', 'Bạn', 'Em', 'Anh/Chị', 'Quý khách']
   .map((v) => ({ value: v, label: v || '(Không ghi)' }))
 export const RSVP_META = {
   pending: { label: 'Chưa trả lời', tone: 'neutral' },

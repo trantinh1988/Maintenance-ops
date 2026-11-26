@@ -115,7 +115,7 @@ LAYOUT_CATEGORY = {
     'minimal': 'classic',
 }
 GROUPS = ('internal', 'customer', 'partner', 'vip')
-SALUTATIONS = ('', 'Anh', 'Chị', 'Ông', 'Bà', 'Bạn', 'Anh/Chị', 'Quý khách')
+SALUTATIONS = ('', 'Anh', 'Chị', 'Ông', 'Bà', 'Bạn', 'Em', 'Anh/Chị', 'Quý khách')
 SIZES = ('S', 'M', 'L', 'XL', 'XXL', 'XXXL')
 FOODS = ('normal', 'veg')
 
