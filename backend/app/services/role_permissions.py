@@ -30,6 +30,8 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'system_settings',
     # Trợ lý tra cứu đọc được mọi module mà người dùng có quyền xem → không tự cấp cho office / sale
     'data_assistant',
+    # Sự kiện & Thiệp mời (2026-11-25): chỉ admin, manager, hr
+    'events',
 })
 
 # Mỗi mục menu = 1 module — khớp NAVIGATION_TREE
@@ -70,6 +72,8 @@ MODULE_ACTIONS = {
     'ot_board': ['view', 'edit'],
     'hr_kpi': ['view', 'create', 'edit', 'delete'],
     'materials': ['view', 'create', 'edit', 'delete'],
+    # Sự kiện & Thiệp mời: Sửa = sửa thiệp, thêm khách, check-in (gửi thiệp ở GĐ2)
+    'events': ['view', 'create', 'edit', 'delete'],
     'resources_operation': ['view', 'create', 'edit', 'delete'],
     'resources_technical': ['view', 'create', 'edit', 'delete'],
     'resources_system': ['view', 'create', 'edit', 'delete'],
@@ -198,6 +202,7 @@ def hr_permissions():
         'edit': True,
         'delete': True,
     }
+    perms['events'] = {'view': True, 'create': True, 'edit': True, 'delete': True}
     return perms
 
 
@@ -232,6 +237,8 @@ DATA_ASSISTANT_DEFAULT_ROLES = frozenset({'admin', 'manager'})
 # Thông báo đẩy (2026-11-07): trước khi có ô này mọi người dùng web đều bật được → giữ nguyên,
 # trừ thủ kho (chuông không có việc) và kỹ thuật viên (không vào web).
 WEB_PUSH_DENIED_DEFAULT_ROLES = frozenset({'warehouse_keeper', 'technician'})
+# Sự kiện & Thiệp mời (2026-11-25): người dùng chốt chỉ admin, manager, hr tạo / gửi thiệp.
+EVENTS_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr'})
 OT_SETTINGS_DEFAULTS = {
     'admin': {'view': True, 'edit': True, 'edit_pay': True},
     'manager': {'view': True, 'edit': True, 'edit_pay': False},
@@ -269,6 +276,9 @@ def apply_permission_defaults(role_code, perms):
             'view': bool(attendance.get('view')),
             'edit': bool(attendance.get('edit') or attendance.get('create')),
         }
+    if isinstance(perms, dict) and perms and 'events' not in perms:
+        allowed = role_code in EVENTS_DEFAULT_ROLES
+        perms['events'] = {action: allowed for action in MODULE_ACTIONS['events']}
     return perms
 
 

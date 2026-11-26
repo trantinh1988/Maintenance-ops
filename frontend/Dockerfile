@@ -41,6 +41,8 @@ FROM ${NGINX_IMAGE}
 
 # Copy built files from builder
 COPY --from=builder /app/dist /usr/share/nginx/html
+# Trang thiệp mời công khai — bản build riêng, phục vụ ở cổng 8081 (tên miền thiepmoi.…)
+COPY --from=builder /app/dist-invite /usr/share/nginx/invite
 
 # Copy nginx config
 COPY nginx.conf /etc/nginx/conf.d/default.conf
@@ -49,10 +51,10 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 RUN echo "OK" > /usr/share/nginx/html/healthcheck.html
 
 # Expose port
-EXPOSE 80
+EXPOSE 80 8081
 
 # Healthcheck (dùng file check — nginx:alpine không có wget/curl mặc định)
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
-  CMD test -f /usr/share/nginx/html/healthcheck.html && test -f /usr/share/nginx/html/index.html
+  CMD test -f /usr/share/nginx/html/healthcheck.html && test -f /usr/share/nginx/html/index.html && test -f /usr/share/nginx/invite/index.html
 
 CMD ["nginx", "-g", "daemon off;"]

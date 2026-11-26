@@ -217,6 +217,11 @@ MODULE_SPECS = [
         ],
     },
     {
+        'key': 'events', 'label': 'Sự kiện', 'section': _MANAGE,
+        'tables': ['invite_events', 'invite_guests', 'invite_templates', 'invite_album_photos'],
+        'note': 'Thiệp mời, khách mời, phản hồi, check-in, mẫu của công ty, album ảnh (ảnh lưu trong CSDL)',
+    },
+    {
         'key': 'resources_operation', 'label': 'Hướng dẫn vận hành', 'section': _MANAGE,
         'subgroup': 'Tài nguyên', 'tables': [],
     },

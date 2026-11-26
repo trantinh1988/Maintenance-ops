@@ -4654,6 +4654,7 @@ class TelegramMessageLog(models.Model):
     KIND_ACTION = 'action'
     KIND_WATCH = 'watch'
     KIND_ACCOUNT = 'account'
+    KIND_EVENT = 'event'
     KIND_CHOICES = [
         (KIND_SCHEDULED, 'Theo giờ'),
         (KIND_IMMEDIATE, 'Gửi ngay'),
@@ -4665,6 +4666,7 @@ class TelegramMessageLog(models.Model):
         (KIND_ACTION, 'Bấm nút trên tin'),
         (KIND_WATCH, 'Giám sát'),
         (KIND_ACCOUNT, 'Tài khoản / mật khẩu'),
+        (KIND_EVENT, 'Thiệp mời'),
     ]
     STATUS_SENT = 'sent'
     STATUS_SKIPPED = 'skipped'
@@ -5202,3 +5204,151 @@ class WorkCompletion(models.Model):
 
     def __str__(self):
         return f'{self.source_type}#{self.source_id} @ {self.completed_at}'
+
+
+# =====================================================
+# SỰ KIỆN & THIỆP MỜI — services/invite_events.py
+# =====================================================
+class InviteEvent(models.Model):
+    """Sự kiện có thiệp mời online (Tất niên, Team building, Sinh nhật công ty, Gala, tiệc mini).
+
+    Thiệp công khai ở tên miền riêng (thiepmoi.…) qua `api/public/invite/<mã>/` — chỉ đọc 2 bảng này.
+    `content` = nội dung các khối (lời mời, chương trình, hành trình…), kiểm tra bằng
+    invite_events.clean_content. Link chỉ mở khi `is_active` và trong [valid_from, valid_to];
+    trước đó = «Thiệp sẽ mở…», sau đó = trang cảm ơn.
+    """
+
+    EFFECT_CHOICES = [('strong', 'Mạnh'), ('soft', 'Nhẹ'), ('off', 'Tắt')]
+
+    slug = models.CharField(max_length=60, unique=True, help_text='Đường dẫn link chung')
+    title = models.CharField(max_length=200)
+    layout = models.CharField(max_length=20, default='led', help_text='Mẫu thiệp — invite_events.LAYOUT_PALETTES')
+    palette = models.CharField(max_length=30, blank=True, default='')
+    effects = models.CharField(max_length=10, choices=EFFECT_CHOICES, default='strong')
+    is_active = models.BooleanField(default=False, help_text='Bật = link hoạt động trong thời gian hiệu lực')
+    valid_from = models.DateTimeField(null=True, blank=True, help_text='Link mở từ')
+    valid_to = models.DateTimeField(null=True, blank=True, help_text='Sau mốc này link thành trang cảm ơn')
+    rsvp_deadline = models.DateTimeField(null=True, blank=True)
+    start_at = models.DateTimeField(null=True, blank=True, help_text='Giờ đón khách / bắt đầu')
+    end_at = models.DateTimeField(null=True, blank=True)
+    venue = models.CharField(max_length=200, blank=True, default='')
+    address = models.CharField(max_length=300, blank=True, default='')
+    map_url = models.CharField(max_length=500, blank=True, default='')
+    dress_code = models.CharField(max_length=200, blank=True, default='')
+    content = models.JSONField(default=dict, blank=True)
+    # GĐ2 — gửi thiệp / nhắc / báo ban tổ chức qua Telegram (services/invite_telegram.py)
+    remind_rsvp_days = models.PositiveSmallIntegerField(default=2, help_text='Nhắc người chưa xác nhận N ngày trước hạn; 0 = tắt')
+    remind_event_days = models.PositiveSmallIntegerField(default=1, help_text='Nhắc người tham dự N ngày trước sự kiện; 0 = tắt')
+    notify_user_ids = models.JSONField(default=list, blank=True, help_text='Người nhận báo cáo phản hồi (Telegram)')
+    daily_summary = models.BooleanField(default=True, help_text='Tóm tắt phản hồi mỗi sáng cho ban tổ chức')
+    rsvp_notified_until = models.DateTimeField(null=True, blank=True)
+    summary_sent_on = models.DateField(null=True, blank=True)
+    # GĐ3 — ảnh nền riêng (WebP trong CSDL, nằm trong backup); trống = nền mặc định của mẫu
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=55, help_text='Độ tối lớp phủ trên ảnh nền (%)')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'invite_events'
+        ordering = ['-start_at', '-id']
+
+    def __str__(self):
+        return self.title
+
+
+class InviteGuest(models.Model):
+    """Khách mời của một sự kiện: link + QR riêng theo `code` (ngẫu nhiên, không đoán được)."""
+
+    GROUP_CHOICES = [
+        ('internal', 'Nội bộ'),
+        ('customer', 'Khách hàng'),
+        ('partner', 'Đối tác'),
+        ('vip', 'VIP'),
+    ]
+    RSVP_CHOICES = [('pending', 'Chưa trả lời'), ('yes', 'Tham dự'), ('no', 'Không tham dự')]
+
+    event = models.ForeignKey(InviteEvent, on_delete=models.CASCADE, related_name='guests')
+    code = models.CharField(max_length=16, unique=True)
+    salutation = models.CharField(max_length=20, blank=True, default='')
+    name = models.CharField(max_length=150)
+    title = models.CharField(max_length=150, blank=True, default='', help_text='Chức vụ')
+    company = models.CharField(max_length=200, blank=True, default='')
+    phone = models.CharField(max_length=30, blank=True, default='')
+    group = models.CharField(max_length=20, choices=GROUP_CHOICES, default='customer')
+    table_no = models.CharField(max_length=20, blank=True, default='')
+    staff = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='Hồ sơ nhân viên (khách nội bộ)',
+    )
+    internal_note = models.CharField(max_length=300, blank=True, default='', help_text='Ghi chú của ban tổ chức')
+    first_viewed_at = models.DateTimeField(null=True, blank=True)
+    last_viewed_at = models.DateTimeField(null=True, blank=True)
+    view_count = models.PositiveIntegerField(default=0)
+    rsvp = models.CharField(max_length=10, choices=RSVP_CHOICES, default='pending')
+    rsvp_at = models.DateTimeField(null=True, blank=True)
+    rsvp_answers = models.JSONField(default=dict, blank=True)
+    rsvp_note = models.CharField(max_length=500, blank=True, default='')
+    checkin_at = models.DateTimeField(null=True, blank=True)
+    checkin_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    # Gửi thiệp: telegram = bot gửi · manual = nhân sự copy lời mời gửi Zalo / email
+    SEND_CHANNEL_CHOICES = [('telegram', 'Telegram'), ('manual', 'Gửi tay')]
+    sent_at = models.DateTimeField(null=True, blank=True)
+    sent_channel = models.CharField(max_length=10, blank=True, default='')
+    send_status = models.CharField(max_length=10, blank=True, default='', help_text='queued | sending | sent | failed')
+    send_error = models.CharField(max_length=200, blank=True, default='')
+    send_count = models.PositiveSmallIntegerField(default=0)
+    reminded_rsvp_at = models.DateTimeField(null=True, blank=True)
+    reminded_event_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'invite_guests'
+        ordering = ['id']
+        # MySQL cho nhiều dòng staff = NULL trong unique → khách ngoài không vướng
+        unique_together = [('event', 'staff')]
+
+    def __str__(self):
+        return f'{self.name} @ {self.event_id}'
+
+
+class InviteTemplate(models.Model):
+    """«Mẫu của công ty» (GĐ4): khung + bảng màu + hiệu ứng + nội dung + ảnh nền lưu từ một sự kiện,
+    dùng lại khi tạo sự kiện mới. Không chứa khách mời, ngày giờ, địa điểm."""
+
+    name = models.CharField(max_length=100)
+    layout = models.CharField(max_length=20, default='led')
+    palette = models.CharField(max_length=30, blank=True, default='')
+    effects = models.CharField(max_length=10, default='strong')
+    content = models.JSONField(default=dict, blank=True)
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=55)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'invite_templates'
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class InviteAlbumPhoto(models.Model):
+    """Album ảnh trang cảm ơn sau sự kiện (GĐ4). WebP trong CSDL: bản xem ≤ 1600 px + ảnh nhỏ ≤ 480 px."""
+
+    event = models.ForeignKey(InviteEvent, on_delete=models.CASCADE, related_name='album')
+    image = models.BinaryField()
+    thumb = models.BinaryField()
+    version = models.CharField(max_length=32)
+    caption = models.CharField(max_length=200, blank=True, default='')
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'invite_album_photos'
+        ordering = ['position', 'id']

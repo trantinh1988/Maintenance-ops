@@ -403,6 +403,23 @@ Khi bot Telegram đang bật và công tắc **Mượn / trả vật tư** (tran
 
 Thủ kho (`warehouse_keeper`) vào thẳng trang này sau đăng nhập.
 
+### Sự kiện & Thiệp mời — `/events`
+
+Thiệp mời online cho Tất niên, Team building, Sinh nhật công ty, Gala, tiệc mini. Quyền module **Sự kiện** (mặc định Admin, Quản lý, HR).
+
+- **Danh sách sự kiện** → bấm để mở. Mỗi sự kiện có công tắc **Bật / Tắt** (tắt = link ngừng hoạt động ngay), nút **Xem thử** (cả khi đang tắt: thiệp đang mở / trước ngày mở / trang cảm ơn) và **Link chung**.
+- **Khách mời**: thẻ số liệu bấm để lọc (Đã mời · Đã xem thiệp · Tham dự · Không tham dự · Chưa trả lời · Đã check-in), thêm khách ngoài (danh xưng, chức vụ, công ty, nhóm, số bàn) hoặc **Thêm nhân sự** (chọn người / phòng ban / tất cả hồ sơ đang làm). Mỗi khách có **link + mã QR riêng**: copy gửi Zalo / email hoặc in lên thiệp; check-in tay; sửa phản hồi thay khách.
+- **Gửi thiệp** (GĐ2): **Gửi Telegram** cho nhân sự nội bộ (tất cả / theo phòng ban / các dòng đang chọn; xem trước ai nhận được, ai chưa liên kết Telegram); khách ngoài dùng **Copy lời mời** (đoạn tin có link riêng, dán Zalo / email) và tự đánh dấu «Gửi tay». Cột «Đã gửi» cho biết kênh, giờ, lỗi. **Nhắc N người** chưa xác nhận; **Cài đặt gửi & nhắc**: nhắc tự động trước hạn xác nhận / trước sự kiện (số ngày), người nhận báo cáo phản hồi qua Telegram (mặc định người tạo + HR), tóm tắt mỗi sáng 07:30. **Nhập khách từ Excel** (file mẫu, kiểm tra trước khi nhập) và **Xuất Excel** danh sách kèm phản hồi, số người, món ăn, check-in.
+- **In thiệp**: menu «Thêm» → In thiệp — khách đang chọn / theo nhóm / đã xác nhận / tất cả, khổ A5 hoặc 10×20 cm, nền theo mẫu hoặc nền trắng, tùy chọn lề xén 3 mm + dấu cắt cho nhà in; mỗi khách một trang có QR riêng (In / Lưu PDF).
+- **Check-in** (tab riêng): quét QR trên thiệp bằng camera điện thoại (cần https) hoặc tìm tên; hiện tên, số bàn, người đi cùng, cảnh báo quét trùng; khách VIP vào → báo Telegram ban tổ chức.
+- **Ảnh nền** (tab Giao diện & hiệu lực): tải ảnh riêng cho sự kiện + độ tối lớp phủ; không có ảnh = nền mặc định của mẫu.
+- **Sau sự kiện**: khi hết hiệu lực, link thành trang cảm ơn — lời cảm ơn (theo tên nếu khách đã check-in), album ảnh tải lên (tối đa 40) và nút link album Google Photos / Drive.
+- **Mẫu của công ty**: «⋯ → Lưu làm mẫu của công ty» (khung, màu, nội dung, ảnh nền); «Tạo sự kiện → Bắt đầu từ» để dùng lại; quản lý ở nút «Mẫu của công ty» trên danh sách sự kiện.
+- **Nội dung thiệp**: phần đầu, lời mời, thông tin sự kiện, chương trình, hành trình nhiều ngày, đồ cần mang, các mốc năm, số liệu «Nhìn lại năm», câu hỏi xác nhận tham dự (số người đi cùng, ăn chay, size áo, điểm đón), lời nhắn trước ngày mở và trang cảm ơn.
+- **Giao diện & hiệu lực**: 40 mẫu, mỗi loại 10 — Tất niên, Team building (biển, núi, rừng…), Sinh nhật công ty, Gala & tiệc khác (tri ân, khai trương, đêm nhạc, tiệc vườn…); card «Mẫu thiệp» hiện ảnh thu nhỏ thật của từng mẫu bằng nội dung sự kiện, lọc theo nhãn (Trang trọng, Vui tươi, Biển, Núi, Tết, Nền sáng…), chọn bảng màu ngay trên mẫu, «Xem lớn» chưa cần lưu × bảng màu, hiệu ứng Mạnh / Nhẹ / Tắt, bật / tắt từng khối, thời gian **Mở từ … Hết hiệu lực** (trước = «Thiệp sẽ mở vào…», sau = trang cảm ơn), đường dẫn link chung.
+
+Thiệp công khai nằm ở tên miền riêng **`thiepmoi.giabaosecurity.vn`** (`INVITE_PUBLIC_BASE_URL`): link chung `/<đường-dẫn>` (chỉ xem), link riêng `/<mã 10 ký tự>` (chào theo tên, xác nhận tham dự, QR check-in). Tên miền này chỉ mở trang thiệp + API thiệp, không truy cập được app quản lý (xem «Tên miền thiệp mời» ở phần Vận hành).
+
 ### Tài nguyên
 
 Ba thư viện file dùng chung một màn hình (`ResourcesPage`), khác phạm vi lọc. Route và mã module giữ như cũ, chỉ đổi tên hiển thị:
@@ -608,6 +625,11 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `work-schedule/settings/`, `work-schedule/project-entries/`
 - `work-schedule/staff-assignment-stats/` · `…/details/`
 
+### Sự kiện & Thiệp mời
+
+- `invite-events/` (+ `<id>/preview-link/`, `<id>/add-staff/`, `<id>/send-telegram/`, `<id>/remind/`, `<id>/import-guests/`, `<id>/background/`, `<id>/album/`, `<id>/checkin-code/`, `<id>/save-template/`, `staff-options/`, `notify-options/`), `invite-templates/`, `invite-guests/?event=` (+ `<id>/checkin/`, `<id>/invite-text/`, `<id>/mark-sent/`)
+- Công khai (không JWT): `public/invite/<mã>/` (GET), `public/invite/<mã>/rsvp/` (POST), `public/invite/<mã>/background/`, `public/invite/<mã>/album/<id>/`
+
 Media: `/media/…` · Admin: `/admin/`.
 
 ---
@@ -696,6 +718,18 @@ Chưa tạo user này trợ lý vẫn chỉ đọc (router + chặn câu lệnh 
 VITE_API_URL=http://localhost:8000/api
 ```
 
+### Tên miền thiệp mời (thiepmoi.giabaosecurity.vn)
+
+Làm một lần trên máy chủ:
+
+1. DNS: bản ghi `A` `thiepmoi` → IP VPS (cùng IP với `baotri`).
+2. Proxy HTTPS ngoài của VPS (nơi đang cấp chứng chỉ cho `baotri`): thêm tên miền `thiepmoi.giabaosecurity.vn`, chuyển vào cổng `3001` như `baotri`, cấp chứng chỉ (vd. certbot).
+3. Nếu `.env` có `ALLOWED_HOSTS`: thêm `thiepmoi.giabaosecurity.vn`. Đổi tên miền khác: đặt `INVITE_PUBLIC_BASE_URL` (link + QR) và sửa `server_name` khối thiệp trong `nginx/default.conf`.
+4. `docker compose build frontend && docker compose up -d frontend nginx` (frontend có thêm bản build `dist-invite`, phục vụ ở cổng nội bộ 8081).
+   VPS chạy `scripts/deploy-vps.sh` (build trên host, không build image): `npm run build` đã tạo cả `frontend/dist-invite`; file `docker-compose.vps.yml` trên VPS phải mount thêm cho service `frontend`: `./frontend/dist-invite:/usr/share/nginx/invite:ro` và `./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro` (khối cổng 8081 nằm trong file này).
+
+Khối nginx của tên miền thiệp chỉ cho `/api/public/invite/`, logo công ty và trang thiệp; mọi `/api/`, `/admin/`, `/media/`, `/static/` khác trả 404, có giới hạn tần suất theo IP. Dev: `cd frontend && npm run dev:invite` (cổng 5174, mở `http://localhost:5174/<mã>`).
+
 ### Cập nhật code
 
 ```bash
@@ -766,6 +800,11 @@ docker-compose up -d
 ---
 
 ## Changelog
+
+### Version 1.6 — Sự kiện & Thiệp mời
+
+- Trang **Sự kiện** (`/events`): tạo sự kiện, 40 mẫu thiệp × bảng màu × hiệu ứng, sửa toàn bộ nội dung, bật / tắt, thời gian hiệu lực, khách mời (nội bộ + khách ngoài) với link + QR riêng, xác nhận tham dự, check-in tay
+- 40 mẫu thiệp (4 loại × 10) có ảnh thu nhỏ khi chọn; thiệp công khai ở tên miền riêng, bản build riêng (~56 KB gzip), cách ly với app quản lý
 
 ### Version 1.5 — Trợ lý tra cứu
 

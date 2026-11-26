@@ -24,6 +24,8 @@ const SYSTEM_SETTINGS_DEFAULT_ROLES = new Set(['admin', 'manager'])
 const DATA_ASSISTANT_DEFAULT_ROLES = new Set(['admin', 'manager'])
 // Thông báo đẩy: mọi vai trò dùng web, trừ thủ kho (khớp backend WEB_PUSH_DENIED_DEFAULT_ROLES)
 const WEB_PUSH_DENIED_DEFAULT_ROLES = new Set(['warehouse_keeper', 'technician'])
+// Sự kiện & Thiệp mời (khớp backend EVENTS_DEFAULT_ROLES)
+const EVENTS_DEFAULT_ROLES = new Set(['admin', 'manager', 'hr'])
 
 /** Roles that stay off the web until the role matrix grants at least one action. */
 export const NO_UI_ROLES = ['technician']
@@ -125,6 +127,7 @@ export function hasPermission(user, module, action = 'view') {
       if (module === 'web_push' && !WEB_PUSH_DENIED_DEFAULT_ROLES.has(user.role)) {
         return action === 'view'
       }
+      if (module === 'events' && EVENTS_DEFAULT_ROLES.has(user.role)) return true
       return false
     }
     return modulePerms[action] === true

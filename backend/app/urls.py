@@ -15,6 +15,15 @@ from .maintenance_overview_views import (
     MaintenanceRoundStatesView,
 )
 from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
+from .invite_event_views import (
+    InviteEventViewSet,
+    InviteGuestViewSet,
+    InviteTemplateViewSet,
+    PublicInviteAlbumView,
+    PublicInviteBackgroundView,
+    PublicInviteRsvpView,
+    PublicInviteView,
+)
 from .work_completion_views import (
     WorkCompletionFinalizeView,
     WorkCompletionInfoView,
@@ -234,6 +243,9 @@ def health_pm_schema(request):
 
 router = DefaultRouter()
 router.register(r'roles', RoleViewSet, basename='role')
+router.register(r'invite-events', InviteEventViewSet, basename='invite-event')
+router.register(r'invite-guests', InviteGuestViewSet, basename='invite-guest')
+router.register(r'invite-templates', InviteTemplateViewSet, basename='invite-template')
 router.register(r'departments', DepartmentViewSet, basename='department')
 router.register(r'users', UserViewSet, basename='user')
 router.register(r'organizations', OrganizationViewSet, basename='organization')
@@ -408,6 +420,10 @@ urlpatterns = [
     path('public/company/', PublicCompanyView.as_view(), name='public-company'),
     path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),
     path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),
+    path('public/invite/<str:code>/', PublicInviteView.as_view(), name='public-invite'),
+    path('public/invite/<str:code>/rsvp/', PublicInviteRsvpView.as_view(), name='public-invite-rsvp'),
+    path('public/invite/<str:code>/background/', PublicInviteBackgroundView.as_view(), name='public-invite-background'),
+    path('public/invite/<str:code>/album/<int:photo_id>/', PublicInviteAlbumView.as_view(), name='public-invite-album'),
     path('public/login-theme/image/<str:key>/', PublicLoginThemeImageView.as_view(), name='public-login-theme-image'),
     path('system/login-theme/', SystemLoginThemeView.as_view(), name='system-login-theme'),
     path('system/login-theme/themes/', SystemLoginThemeCreateView.as_view(), name='system-login-theme-create'),

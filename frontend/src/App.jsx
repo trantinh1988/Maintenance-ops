@@ -19,6 +19,7 @@ function LoginRoute() {
 
 // Mỗi trang tách thành chunk riêng — chỉ tải khi mở trang. <Suspense> đặt quanh <Outlet> trong AppLayout.
 const Dashboard = lazy(() => import('./pages/Dashboard'))
+const EventsPage = lazy(() => import('./pages/events/EventsPage'))
 const Buildings = lazy(() => import('./pages/Buildings'))
 const BuildingDashboard = lazy(() => import('./pages/BuildingDashboard'))
 const BuildingActivityPage = lazy(() => import('./pages/buildings/BuildingActivityPage'))
@@ -186,6 +187,7 @@ function App() {
           */}
 
           <Route path="materials" element={<MaterialsPage />} />
+          <Route path="events" element={<AdminRoute><EventsPage /></AdminRoute>} />
           <Route path="hr/materials" element={<Navigate to="/materials" replace />} />
           <Route path="resources/system-config" element={<SystemConfigPage />} />
           <Route path="resources/tools" element={<ToolsPage />} />

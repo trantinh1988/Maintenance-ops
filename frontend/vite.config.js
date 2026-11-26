@@ -46,6 +46,9 @@ export default defineConfig(({ mode }) => ({
           if (id.includes('node_modules/xlsx-js-style/')) {
             return 'xlsx'
           }
+          // Thiệp mời: tạo / đọc mã QR — chỉ tải ở trang Sự kiện
+          if (id.includes('node_modules/jsqr/')) return 'jsqr'
+          if (id.includes('node_modules/qrcode-generator/')) return 'qrgen'
           if (id.includes('node_modules/')) {
             return 'vendor'
           }
