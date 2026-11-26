@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Checkbox, Col, Empty, Form, Input, Modal, Row, Select, Skeleton, Table, Tag, Tooltip, message, Dropdown } from 'antd'
 import {
-  BellOutlined, CheckCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, MessageOutlined,
+  BellOutlined, CheckCircleOutlined, FileImageOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, MessageOutlined,
   MoreOutlined, PlusOutlined, PrinterOutlined, QrcodeOutlined, SendOutlined, SettingOutlined, TeamOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import qrcode from 'qrcode-generator'
@@ -154,7 +154,7 @@ function QrModal({ guest, onClose }) {
           {/* SVG do thư viện QR tạo từ link của khách — không chứa nội dung người dùng nhập */}
           <div className="ev-qr-box" dangerouslySetInnerHTML={{ __html: svg }} />
           <code>{guest.url}</code>
-          <p className="ev-hint">Chụp màn hình để gửi kèm, hoặc dùng cho thiệp in. In thiệp hàng loạt (A5, 10×20 cm) có ở giai đoạn sau.</p>
+          <p className="ev-hint">Chụp màn hình để gửi kèm. Ảnh thiệp có QR: «Tải ảnh thiệp (JPG)» trên dòng khách; in hàng loạt ở nút Thêm → In thiệp.</p>
         </div>
       ) : null}
     </Modal>
@@ -171,7 +171,8 @@ export default function GuestsPanel({ event, onChanged }) {
   const [qrGuest, setQrGuest] = useState(null)
   const [previewToken, setPreviewToken] = useState(null)
   const [selected, setSelected] = useState([])
-  const [dialog, setDialog] = useState(null) // send | import | notify
+  const [dialog, setDialog] = useState(null) // send | import | notify | print | image
+  const [imageGuest, setImageGuest] = useState(null)
   const [pendingRemind, setPendingRemind] = useState(null)
 
   const load = useCallback(() => {
@@ -248,6 +249,7 @@ export default function GuestsPanel({ event, onChanged }) {
     { key: 'invite', label: 'Copy lời mời (Zalo / email)', icon: <MessageOutlined />, onClick: () => copyGuestInvite(g, load), hidden: !perm.canEdit },
     { key: 'copy', label: 'Copy link riêng', icon: <CopyOutlined />, onClick: () => copyText(g.url, message, 'link của khách') },
     { key: 'qr', label: 'Mã QR', icon: <QrcodeOutlined />, onClick: () => setQrGuest(g) },
+    { key: 'image', label: 'Tải ảnh thiệp (JPG)', icon: <FileImageOutlined />, onClick: () => setImageGuest(g) },
     { key: 'view', label: 'Xem thử thiệp của khách', icon: <EyeOutlined />, onClick: () => previewGuest(g) },
     { key: 'checkin', label: g.checkin_at ? 'Hủy check-in' : 'Check-in', icon: <CheckCircleOutlined />, tone: 'success', onClick: () => toggleCheckin(g), hidden: !perm.canEdit || g.rsvp === 'no' },
     { key: 'edit', label: 'Sửa', icon: <EditOutlined />, onClick: () => setEditing(g), hidden: !perm.canEdit },
@@ -316,7 +318,8 @@ export default function GuestsPanel({ event, onChanged }) {
             {perm.canEdit && pendingRemind ? <Button icon={<BellOutlined />} onClick={remindNow}>Nhắc {pendingRemind} người</Button> : null}
             {perm.canEdit ? <Button icon={<SendOutlined />} onClick={() => setDialog('send')}>Gửi Telegram{selected.length ? ` (${selected.length})` : ''}</Button> : null}
             <Dropdown menu={{ items: [
-              { key: 'print', icon: <PrinterOutlined />, label: `In thiệp${selected.length ? ` (${selected.length} đang chọn)` : ''}`, onClick: () => setDialog('print') },
+              { key: 'print', icon: <PrinterOutlined />, label: `In thiệp / PDF${selected.length ? ` (${selected.length} đang chọn)` : ''}`, onClick: () => setDialog('print') },
+              { key: 'image', icon: <FileImageOutlined />, label: `Xuất ảnh thiệp JPG${selected.length ? ` (${selected.length} đang chọn)` : ''}`, onClick: () => setDialog('image') },
               perm.canEdit && { key: 'import', icon: <UploadOutlined />, label: 'Nhập khách từ Excel', onClick: () => setDialog('import') },
               { key: 'export', icon: <DownloadOutlined />, label: `Xuất Excel (${shown.length} khách)`, onClick: exportExcel },
               perm.canEdit && { key: 'notify', icon: <SettingOutlined />, label: 'Cài đặt gửi & nhắc', onClick: () => setDialog('notify') },
@@ -354,7 +357,10 @@ export default function GuestsPanel({ event, onChanged }) {
       <QrModal guest={qrGuest} onClose={() => setQrGuest(null)} />
       <SendTelegramModal open={dialog === 'send'} event={event} guests={guests || []} selectedIds={selected}
         onClose={() => setDialog(null)} onDone={(keepOpen) => { if (!keepOpen) { setDialog(null); setSelected([]) } refreshAfterSend() }} />
-      <PrintModal open={dialog === 'print'} event={event} guests={guests || []} selectedIds={selected} onClose={() => setDialog(null)} />
+      <PrintModal open={dialog === 'print' || dialog === 'image'} initialFormat={dialog === 'image' ? 'image' : 'print'}
+        event={event} guests={guests || []} selectedIds={selected} onClose={() => setDialog(null)} />
+      <PrintModal open={Boolean(imageGuest)} initialFormat="image" onlyGuest={imageGuest}
+        event={event} guests={guests || []} selectedIds={[]} onClose={() => setImageGuest(null)} />
       <ImportGuestsModal open={dialog === 'import'} event={event} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refresh() }} />
       <NotifySettingsModal open={dialog === 'notify'} event={event} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onChanged?.() }} />
     </div>
