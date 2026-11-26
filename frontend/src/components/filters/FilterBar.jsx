@@ -248,7 +248,11 @@ function FieldChip({ field, autoOpen }) {
     <Select
       {...common}
       mode={field.multiple ? 'multiple' : undefined}
-      maxTagCount={field.multiple ? 'responsive' : undefined}
+      // Không dùng 'responsive': chip rộng theo nội dung (min/maxWidth) nên antd đo chỗ trống
+      // → ẩn tag → chip co lại → hiện tag → nở ra… lặp mãi (ô Công trình nháy liên tục).
+      maxTagCount={field.multiple ? 1 : undefined}
+      maxTagTextLength={field.multiple ? 22 : undefined}
+      maxTagPlaceholder={(omitted) => `+${omitted.length}`}
       options={field.options || []}
       filterOption={searchFilter}
       optionFilterProp="label"
