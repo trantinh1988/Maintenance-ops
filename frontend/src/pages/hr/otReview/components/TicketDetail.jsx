@@ -117,7 +117,16 @@ function MemberRow({ ticket, row, canReview, busy, actions }) {
 
 /** Nút chân khung: một nút chính theo bước · Từ chối phiếu · ⋯ (Ghi giờ cả phiếu, Hủy phiếu). */
 function Footer({ ticket, canReview, busy, actions }) {
-  if (!canReview || ticket.bucket === 'done') return null
+  if (!canReview || ticket.status === 'cancelled') return null
+  if (ticket.bucket === 'done') {
+    // Đã duyệt / từ chối xong: chỉ còn Hủy phiếu (lập nhầm). Giờ đã duyệt bị gỡ khỏi Bảng OT — hộp thoại báo trước.
+    const menu = [{ key: 'cancel', icon: <DeleteOutlined />, danger: true, label: 'Hủy phiếu…', onClick: () => actions.cancel(ticket) }]
+    return (
+      <Dropdown menu={{ items: menu }} trigger={['click']} placement="topRight">
+        <Button icon={<MoreOutlined />} aria-label="Thao tác khác" className="otr-foot-more" disabled={Boolean(busy)} />
+      </Dropdown>
+    )
+  }
   const primary = primaryAction(ticket, canReview)
   const runPrimary = () => {
     if (primary.key === 'approveTicket') actions.approveTicket(ticket)
