@@ -18,6 +18,8 @@ from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
 from .announcement_views import (
     AnnouncementTemplateViewSet,
     AnnouncementViewSet,
+    AnnouncementCurrentPosterView,
+    AnnouncementCurrentView,
     PublicAnnouncementPosterView,
     PublicAnnouncementView,
 )
@@ -430,6 +432,10 @@ urlpatterns = [
     path('public/company/', PublicCompanyView.as_view(), name='public-company'),
     path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),
     path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),
+    # Dải thông báo trang Hôm nay (đường dẫn riêng — không đụng route chi tiết announcements/<id>/)
+    path('announcements-current/', AnnouncementCurrentView.as_view(), name='announcements-current'),
+    path('announcements-current/<int:pk>/poster/', AnnouncementCurrentPosterView.as_view(),
+         name='announcements-current-poster'),
     # Thông báo công khai (cùng tiền tố public/invite/ để tên miền thiệp chuyển vào; đặt trước đường dẫn thiệp)
     path('public/invite/tb/<str:code>/', PublicAnnouncementView.as_view(), name='public-announcement'),
     path('public/invite/tb/<str:code>/poster.jpg', PublicAnnouncementPosterView.as_view(),

@@ -430,6 +430,7 @@ Poster thông báo ngày nghỉ lễ và sự kiện trong năm, gửi nhân vi�
 - **Ảnh nền**: tải ảnh riêng (PNG / JPG / WEBP ≤ 10 MB) + chỉnh độ tối lớp phủ, dùng với 3 mẫu «Ảnh nền».
 - **Mẫu của công ty**: lưu mẫu poster, lời gửi, lời chúc, hotline, người trực, ảnh nền của một thông báo để dùng lại (cho dịp đó hoặc mọi dịp); khi tạo thông báo, ô **Bắt đầu từ** chọn mẫu của công ty hoặc **thông báo cùng dịp năm trước**. Quản lý ở nút «Mẫu của công ty».
 - **Gửi & chia sẻ**: **Gửi Telegram** cho nhân viên (tất cả / theo phòng ban / chọn người; xem trước ai nhận được, ai chưa liên kết; gửi lại) — mỗi người nhận ảnh poster bản nhân viên kèm ngày nghỉ, ngày đi làm lại, người trực; xem trạng thái từng người. **Link công khai cho khách** `thiepmoi…/tb/<mã>` (bật / tắt; trang có ảnh poster bản khách hàng, hotline bấm gọi, nút tải ảnh; dán vào Zalo / Facebook hiện ảnh xem trước) và **Copy lời nhắn cho khách**. Ảnh trên link / Telegram tự cập nhật sau mỗi lần Lưu.
+- **Trang Hôm nay**: thông báo «Đã chốt» hiện thành dải dưới lời chào từ 10 ngày trước kỳ nghỉ tới hết ngày nghỉ cuối (mọi người dùng; nút Xem poster, ẩn từng thông báo). **Trang Đăng nhập**: khi chủ đề ngày lễ đang chạy và dịp đó có thông báo «Đã chốt», lời chào lấy lời chúc của thông báo kèm một dòng lịch nghỉ.
 - **Nhắc HR**: khoảng 14 ngày và 5 ngày trước mỗi dịp có ngày nghỉ, nếu chưa có thông báo «Đã chốt», bot Telegram nhắc người có quyền tạo thông báo.
 - **Xuất**: ảnh JPG dọc 1080×1350, vuông 1080×1080, story 1080×1920 (điện thoại mở bảng Chia sẻ để gửi Zalo), hoặc In / lưu PDF khổ A4 — cho cả hai bản.
 
@@ -648,6 +649,7 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 ### Thông báo
 
 - `announcements/?year=` (CRUD; tạo kèm `template_id` / `copy_from`), `announcements/year/?year=` (Lịch năm), `announcements/prefill/?theme=&year=`, `announcements/calendar/?start=&end=&return=`, `announcements/<id>/background/` (POST / DELETE), `…/background-image/`, `…/save-template/`, `announcement-templates/` (list, đổi tên, xóa; `…/<id>/background-image/`), `…/<id>/publish/`, `…/<id>/share/`, `…/<id>/share-text/`, `…/<id>/send-plan/`, `…/<id>/send-telegram/`, `…/<id>/sends/`, `announcements/departments/`
+- `announcements-current/` (dải trang Hôm nay, mọi người đăng nhập) + `announcements-current/<id>/poster/`
 - Công khai (không JWT): `public/invite/tb/<mã>/` (trang HTML) + `…/poster.jpg` — trên tên miền thiệp là `/tb/<mã>`
 
 Media: `/media/…` · Admin: `/admin/`.
@@ -823,7 +825,7 @@ docker-compose up -d
 
 ### Version 1.7 — Thông báo nghỉ lễ & sự kiện
 
-- Trang **Thông báo** (`/announcements`): Lịch năm các ngày lễ theo luật Việt Nam + Team Building + chủ đề tự do, ngày nghỉ tự điền từ mục Ngày lễ / Điều 112, poster 2 bản (nhân viên / khách hàng), 46 mẫu (5 / dịp + Ảnh nền + mẫu chung), ảnh nền riêng, mẫu của công ty, dùng lại năm trước, gửi Telegram cho nhân viên, link công khai cho khách, nhắc HR trước lễ, xuất JPG 3 khổ và in A4
+- Trang **Thông báo** (`/announcements`): Lịch năm các ngày lễ theo luật Việt Nam + Team Building + chủ đề tự do, ngày nghỉ tự điền từ mục Ngày lễ / Điều 112, poster 2 bản (nhân viên / khách hàng), 46 mẫu (5 / dịp + Ảnh nền + mẫu chung), ảnh nền riêng, mẫu của công ty, dùng lại năm trước, gửi Telegram cho nhân viên, link công khai cho khách, nhắc HR trước lễ, dải thông báo trang Hôm nay, lời chúc trên trang Đăng nhập, xuất JPG 3 khổ và in A4
 
 ### Version 1.6 — Sự kiện & Thiệp mời
 

@@ -411,6 +411,31 @@ class AnnouncementTemplateViewSet(viewsets.ModelViewSet):
         return _background_of(request, self.get_object())
 
 
+class AnnouncementCurrentView(APIView):
+    """Dải thông báo trên trang Hôm nay: mọi người dùng đăng nhập đều xem được (không cần quyền module)."""
+
+    def get(self, request):
+        from .permissions import user_has_module_action
+
+        items = [an.banner_payload(row) for row in an.banner_rows()]
+        can_open = user_has_module_action(request.user, 'announcements', 'view')
+        return Response({'items': items, 'can_open': can_open})
+
+
+class AnnouncementCurrentPosterView(APIView):
+    """Ảnh poster bản nhân viên của thông báo đang hiện trên trang Hôm nay."""
+
+    def get(self, request, pk):
+        if pk not in {row.pk for row in an.banner_rows()}:
+            return HttpResponse(status=404)
+        image = Announcement.objects.only('image_staff', 'image_version').get(pk=pk)
+        if not image.image_version:
+            return HttpResponse(status=404)
+        response = _image_response(request, image.image_staff, image.image_version, content_type='image/jpeg')
+        response['Cache-Control'] = 'private, no-cache'
+        return response
+
+
 class _PublicBase(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]

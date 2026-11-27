@@ -459,3 +459,77 @@ def save_template(ann, name, user, template=None, all_themes=False):
     obj.save()
     copy_background(ann, obj)
     return obj
+
+
+# ---------------------------------------------------------------- GĐ4: dải trên trang Hôm nay, trang Đăng nhập
+
+BANNER_DAYS_BEFORE = 10  # hiện trên trang Hôm nay từ 10 ngày trước kỳ nghỉ (hoặc ngày kỷ niệm) tới hết ngày cuối
+# Chủ đề trang Đăng nhập (login_theme.BUILTIN) ↔ dịp thông báo
+LOGIN_THEME_MAP = {'tet': 'tet', 'hung': 'hung', 'reunify': 'reunify', 'national': 'national_day', 'culture': 'culture_day'}
+
+
+def _window(row):
+    """(từ, đến) hiển thị thông báo: kỳ nghỉ, không có thì ngày của dịp."""
+    first = row.start_date
+    last = row.end_date or row.start_date
+    if not first and row.theme in THEMES:
+        first = last = occurrence(row.theme, row.year)
+    if not first:
+        return None, None
+    return first - timedelta(days=BANNER_DAYS_BEFORE), last
+
+
+def short_span(row):
+    """«Nghỉ 30/04 → 02/05 · đi làm lại Thứ Hai 03/05» (hoặc một ngày / ngày kỷ niệm)."""
+    if row.start_date:
+        start = date_label(row.start_date)
+        end = date_label(row.end_date or row.start_date)
+        text = f"Nghỉ {start['dow']} {start['dm']}" if start['iso'] == end['iso'] else f"Nghỉ {start['dm']} → {end['dm']}"
+        if row.return_date:
+            ret = date_label(row.return_date)
+            text += f" · đi làm lại {ret['dow']} {ret['dm']}"
+        return text
+    occ = date_label(occurrence(row.theme, row.year)) if row.theme in THEMES else None
+    return f"{occ['dow']}, {occ['full']}" if occ else ''
+
+
+def banner_rows(today=None):
+    """Thông báo «Đã chốt» đang trong khoảng hiển thị hôm nay (mới nhất trước, tối đa 3)."""
+    today = today or timezone.localdate()
+    rows = (Announcement.objects.defer('background', 'image_staff', 'image_cust')
+            .filter(status='ready', year__in=(today.year - 1, today.year, today.year + 1)))
+    out = []
+    for row in rows:
+        first, last = _window(row)
+        if first and first <= today <= last:
+            out.append(row)
+    out.sort(key=lambda r: (r.start_date or occurrence(r.theme, r.year) or today))
+    return out[:3]
+
+
+def banner_payload(row):
+    c = row.content or {}
+    duty = '; '.join(' · '.join(x for x in (d.get('name'), d.get('phone')) if x) for d in (c.get('duty') or []))
+    wish = ' '.join(w for w in (c.get('wish_staff') or []) if w)
+    return {
+        'id': row.id, 'title': row.title, 'theme': row.theme, 'theme_name': THEMES.get(row.theme, {}).get('name', ''),
+        'span': short_span(row), 'duty': duty, 'note': c.get('note_staff') or '', 'wish': wish,
+        'has_poster': bool(row.image_version), 'image_version': row.image_version,
+        'start_date': row.start_date, 'end_date': row.end_date,
+    }
+
+
+def login_overlay(login_key, event_date):
+    """Lời chúc + dòng lịch nghỉ của thông báo «Đã chốt» cho chủ đề trang Đăng nhập đang chạy (None nếu không có)."""
+    theme = LOGIN_THEME_MAP.get(login_key)
+    if not theme or not event_date:
+        return None
+    try:
+        row = (Announcement.objects.defer('background', 'image_staff', 'image_cust')
+               .filter(theme=theme, year=event_date.year, status='ready').order_by('-updated_at').first())
+    except Exception:  # bảng chưa migrate
+        return None
+    if row is None:
+        return None
+    wish = ' '.join(w for w in ((row.content or {}).get('wish_staff') or []) if w)
+    return {'greeting': wish, 'notice': short_span(row)}
