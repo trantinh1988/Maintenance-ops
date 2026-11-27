@@ -292,24 +292,26 @@ export function useConstructionWork() {
     try {
       setLoading(true)
       const params = buildConstructionWorkQueryParams(filters, activeOperatingYear)
+      // 300 dòng / trang, trang sau gửi song song (trước: 50 dòng nối tiếp → 230 hạng mục = 5 vòng request)
+      const loadAll = (p) => getAllPaginatedData('/construction-works/', p, { pageSize: 300, concurrency: 4 })
 
-      let data = await getAllPaginatedData('/construction-works/', params)
-      data = sortConstructionWorks(data)
+      // Đếm trên cùng bộ lọc nhưng bỏ trạng thái / chuyển BH / cần xử lý, để thẻ thống kê không về 0 khi đang lọc.
+      // Tải cùng lúc với danh sách (trước đây chờ danh sách xong mới tải phần đếm).
+      const needsCount = Boolean(filters.status || filters.converted_to_warranty || filters.due)
+      const [listData, countData] = await Promise.all([
+        loadAll(params),
+        needsCount
+          ? loadAll(buildConstructionWorkQueryParams(
+            { ...filters, status: null, converted_to_warranty: null, due: null },
+            activeOperatingYear,
+          ))
+          : null,
+      ])
+      const data = sortConstructionWorks(listData)
 
       setConstructionWorks(data)
       if (!keepPage) setPagination((prev) => ({ ...prev, current: 1 }))
-
-      // Đếm trên cùng bộ lọc nhưng bỏ trạng thái / chuyển BH / cần xử lý, để thẻ thống kê không về 0 khi đang lọc
-      if (filters.status || filters.converted_to_warranty || filters.due) {
-        const countParams = buildConstructionWorkQueryParams(
-          { ...filters, status: null, converted_to_warranty: null, due: null },
-          activeOperatingYear
-        )
-        const countData = await getAllPaginatedData('/construction-works/', countParams)
-        setStatusCounts(countWorks(countData))
-      } else {
-        setStatusCounts(countWorks(data))
-      }
+      setStatusCounts(countWorks(countData || data))
     } catch (error) {
       console.error('[ConstructionWork] Error fetching construction works:', error)
       message.error('Lỗi khi tải danh sách công việc thi công')
@@ -322,7 +324,7 @@ export function useConstructionWork() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const response = await api.get('/users', { params: { status: 'active' } })
+      const response = await api.get('/users/', { params: { status: 'active' } })
       const allUsers = getResponseData(response) || []
       setUsers(filterTechDepartmentUsers(allUsers))
       setLeaderUsers(filterLeaderUsers(allUsers))

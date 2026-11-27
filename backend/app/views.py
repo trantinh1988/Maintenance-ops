@@ -179,6 +179,12 @@ class LargeResultsPagination(PageNumberPagination):
     max_page_size = 50
 
 
+class ConstructionWorkPagination(LargeResultsPagination):
+    """Trang Hạng mục nhỏ nạp cả danh sách để lọc / đếm thẻ ở trình duyệt — 300 dòng / trang,
+    các trang sau gửi song song (trước đây 50 dòng nối tiếp: 230 hạng mục = 5 vòng request)."""
+    max_page_size = 300
+
+
 class OptionalPaginationMixin:
     """
     Bật phân trang khi client gửi page hoặc page_size; không gửi thì trả toàn bộ (tương thích trang cũ).
@@ -11709,7 +11715,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     serializer_class = ConstructionWorkSerializer
     permission_classes = [IsAuthenticated, ModuleWritePermission]
     write_modules = ('assignments_construction',)
-    pagination_class = LargeResultsPagination
+    pagination_class = ConstructionWorkPagination
     search_fields = ['name', 'building_name', 'system', 'description', 'address', 'contact_person', 'contact_phone']
     # `employee` xử lý thủ công trong get_queryset (FK + employee_ids + assignments + staffing)
     filterset_fields = ['status', 'leader']

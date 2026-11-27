@@ -47,7 +47,7 @@ export const API_ENDPOINTS = {
   PLANS_FROM_SCHEDULES: '/maintenance/plans/from_schedules/',
   PLAN_ITEMS: '/maintenance/plan-items/',
   PLANS: '/maintenance/plans/',
-  BUILDINGS_TREE: '/buildings?tree=true',
+  BUILDINGS_TREE: '/buildings/?tree=true',
   BUILDINGS: '/buildings?building_type=building',
   SYSTEM_TYPES: '/system-types/',
 }

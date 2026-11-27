@@ -69,7 +69,7 @@ export async function exportRepairsListExcel(repairsOrFilters = {}, options = {}
         filters.search = filters.title
         delete filters.title
       }
-      const response = await api.get('/repairs/export', {
+      const response = await api.get('/repairs/export/', {
         params: filters,
         responseType: 'blob',
       })

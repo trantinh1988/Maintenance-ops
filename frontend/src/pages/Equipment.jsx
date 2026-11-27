@@ -237,7 +237,7 @@ const Equipment = () => {
 
   const fetchBuildingsTree = async () => {
     try {
-      const response = await api.get('/buildings?tree=true')
+      const response = await api.get('/buildings/?tree=true')
       setBuildingsTree(sortTreeByIdAsc(getResponseData(response) || []))
     } catch (error) {
       console.error('Error fetching buildings tree:', error)
@@ -247,7 +247,7 @@ const Equipment = () => {
 
   const fetchAllBuildings = async () => {
     try {
-      const response = await api.get('/buildings?building_type=building')
+      const response = await api.get('/buildings/?building_type=building')
       setAllBuildings(getResponseData(response))
     } catch (error) {
       console.error('Error fetching buildings:', error)
@@ -257,7 +257,7 @@ const Equipment = () => {
 
   const fetchSystemTypes = async () => {
     try {
-      const response = await api.get('/system-types')
+      const response = await api.get('/system-types/')
       setSystemTypes(getResponseData(response))
     } catch (error) {
       console.error('Error fetching system types:', error)

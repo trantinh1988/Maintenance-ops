@@ -101,7 +101,7 @@ const Reports = () => {
   // Tab Thống kê KPI lọc người theo phòng ban (Kỹ thuật / Đội ngoài) → cần department
   useEffect(() => {
     if (tab !== 'stats' || statsUserOptions.length) return
-    api.get('/users', { params: { role: 'technician', status: 'active' } })
+    api.get('/users/', { params: { role: 'technician', status: 'active' } })
       .then((res) => {
         setStatsUserOptions(filterTechDepartmentUsers(getResponseData(res) || []).map((u) => ({
           value: u.id,

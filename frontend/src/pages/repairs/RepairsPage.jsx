@@ -199,8 +199,8 @@ const RepairsPage = () => {
             building_type: 'building',
             cache_ttl: 300,
           }),
-          api.get('/system-types', { params: { cache_ttl: 300 } }),
-          api.get('/users', { params: { status: 'active', cache_ttl: 300 } }),
+          api.get('/system-types/', { params: { cache_ttl: 300 } }),
+          api.get('/users/', { params: { status: 'active', cache_ttl: 300 } }),
         ])
         setBuildingNames(
           (buildingsData || [])
@@ -316,7 +316,7 @@ const RepairsPage = () => {
         if (showLoading) setLoading(true)
         const page = overridePage ?? paginationRef.current.current
         const pageSize = overridePageSize ?? paginationRef.current.pageSize
-        const response = await api.get('/repairs', {
+        const response = await api.get('/repairs/', {
           params: buildParams(page, pageSize, bypassCache),
           timeout: 30000,
         })

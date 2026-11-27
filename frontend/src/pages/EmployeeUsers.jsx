@@ -23,7 +23,7 @@ const EmployeeUsers = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true)
-      const response = await api.get('/users')
+      const response = await api.get('/users/')
       setUsers(getResponseData(response))
     } catch (error) {
       console.error('Error fetching users:', error)

@@ -12,8 +12,8 @@ export const INCIDENT_QUEUE_LABELS = { waiting: 'Chờ phân công / thực hi�
 
 export async function fetchIncidentQueue() {
   const [open, done] = await Promise.all([
-    api.get('/incidents', { params: { attention: 'open', page: 1, page_size: 200, cache_ttl: 0 }, timeout: 30000 }),
-    api.get('/incidents', { params: { status_in: 'resolved,closed', page: 1, page_size: 20, cache_ttl: 0 }, timeout: 30000 }),
+    api.get('/incidents/', { params: { attention: 'open', page: 1, page_size: 200, cache_ttl: 0 }, timeout: 30000 }),
+    api.get('/incidents/', { params: { status_in: 'resolved,closed', page: 1, page_size: 20, cache_ttl: 0 }, timeout: 30000 }),
   ])
   const byId = new Map()
   ;[...parsePaginatedList(done).results, ...parsePaginatedList(open).results].forEach((r) => byId.set(r.id, r))

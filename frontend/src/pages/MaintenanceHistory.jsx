@@ -448,7 +448,7 @@ const MaintenanceHistory = () => {
     }
 
     try {
-      const promise = api.get('/buildings?building_type=zone', { params: { cache_ttl: 300 } }).then((response) => {
+      const promise = api.get('/buildings/?building_type=zone', { params: { cache_ttl: 300 } }).then((response) => {
         const list = getResponseData(response) || []
         const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
         zonesCacheRef.current = { fetchedAt: Date.now(), data: normalized }
@@ -488,7 +488,7 @@ const MaintenanceHistory = () => {
     }
 
     try {
-      const promise = api.get('/buildings?building_type=building', { params: { cache_ttl: 300 } }).then((response) => {
+      const promise = api.get('/buildings/?building_type=building', { params: { cache_ttl: 300 } }).then((response) => {
         const list = getResponseData(response) || []
         const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
         buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
@@ -517,7 +517,7 @@ const MaintenanceHistory = () => {
     if (systemTypesInflightRef.current) return systemTypesInflightRef.current
 
     try {
-      const promise = api.get('/system-types', { params: { cache_ttl: 300 } }).then((response) => {
+      const promise = api.get('/system-types/', { params: { cache_ttl: 300 } }).then((response) => {
         const normalized = getResponseData(response) || []
         systemTypesCacheRef.current = { fetchedAt: Date.now(), data: normalized }
         setSystemTypes(normalized)
@@ -545,7 +545,7 @@ const MaintenanceHistory = () => {
     if (usersInflightRef.current) return usersInflightRef.current
 
     try {
-      const promise = api.get('/users', { params: { role: 'technician', status: 'active', cache_ttl: 300 } }).then((response) => {
+      const promise = api.get('/users/', { params: { role: 'technician', status: 'active', cache_ttl: 300 } }).then((response) => {
         const normalized = filterTechnicianUsers(getResponseData(response) || [])
         usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
         setUsers(normalized)

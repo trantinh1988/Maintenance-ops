@@ -146,7 +146,7 @@ const BuildingsPage = () => {
 
   const fetchSystemTypes = async () => {
     try {
-      const response = await api.get('/system-types')
+      const response = await api.get('/system-types/')
       const data = response?.data
       const normalized = Array.isArray(data)
         ? data
@@ -166,7 +166,7 @@ const BuildingsPage = () => {
 
   const fetchUsers = async () => {
     try {
-      const response = await api.get('/users')
+      const response = await api.get('/users/')
       const allUsers = getResponseData(response)
       const employeeUsers = allUsers.filter((user) => {
         const role = user.role
@@ -182,7 +182,7 @@ const BuildingsPage = () => {
   const fetchBuildings = async () => {
     try {
       setLoading(true)
-      const treeResponse = await api.get('/buildings?tree=true')
+      const treeResponse = await api.get('/buildings/?tree=true')
       const treeData = getResponseData(treeResponse)
       const rawTree = Array.isArray(treeData) ? treeData : treeData?.results || []
       setBuildingsTree(sortTreeByIdAsc(rawTree))
@@ -203,7 +203,7 @@ const BuildingsPage = () => {
 
   const fetchOrganizations = async () => {
     try {
-      const response = await api.get('/organizations')
+      const response = await api.get('/organizations/')
       const data = response.data
       setOrganizations(Array.isArray(data) ? data : data.results || [])
     } catch (error) {

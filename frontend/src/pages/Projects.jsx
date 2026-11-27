@@ -239,7 +239,7 @@ const Projects = () => {
   useEffect(() => {
     const loadMeta = async () => {
       try {
-        const [treeRes, usersRes] = await Promise.all([api.get('/buildings?tree=true'), api.get('/users')])
+        const [treeRes, usersRes] = await Promise.all([api.get('/buildings/?tree=true'), api.get('/users/')])
         const treeData = treeRes.data
         setBuildingsTree(sortTreeByIdAsc(Array.isArray(treeData) ? treeData : treeData?.results || []))
         const userData = usersRes.data
