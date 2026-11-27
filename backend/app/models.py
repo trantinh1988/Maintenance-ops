@@ -5465,6 +5465,10 @@ class Announcement(models.Model):
     return_date = models.DateField(null=True, blank=True, help_text='Ngày làm việc lại')
     content = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='draft')
+    # GĐ2 — ảnh nền riêng (WebP trong CSDL, nằm trong backup) cho các mẫu «Ảnh nền»
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=45, help_text='Độ tối lớp phủ trên ảnh nền (%)')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -5476,3 +5480,26 @@ class Announcement(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class AnnouncementTemplate(models.Model):
+    """«Mẫu của công ty» cho trang Thông báo (GĐ2): mẫu poster + lời gửi / lời chúc / hotline / người trực + ảnh nền.
+    Không gồm ngày nghỉ, tiêu đề poster (theo năm). `theme` trống = dùng cho mọi dịp."""
+
+    name = models.CharField(max_length=100)
+    theme = models.CharField(max_length=30, blank=True, default='')
+    layout = models.CharField(max_length=30, blank=True, default='')
+    content = models.JSONField(default=dict, blank=True)
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=45)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'announcement_templates'
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return self.name

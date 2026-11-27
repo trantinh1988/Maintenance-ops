@@ -1,12 +1,13 @@
 """Trang Thông báo — services/announcements.py, announcement_views.py."""
 from datetime import date
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
 from rest_framework.test import APIClient
 
 from app.constants import UserRole
-from app.models import Announcement, PublicHoliday, User
+from app.models import Announcement, AnnouncementTemplate, PublicHoliday, User
 from app.services import announcements as an
 from app.services import ot_policy
 from app.services.lunar_calendar import solar_to_lunar
@@ -150,3 +151,82 @@ class AnnouncementApiTests(TestCase):
         saved = {'dashboard': {'view': True}}
         self.assertTrue(apply_permission_defaults('manager', dict(saved))['announcements']['delete'])
         self.assertFalse(apply_permission_defaults('office', dict(saved))['announcements']['view'])
+
+
+def _png(color=(200, 30, 30)):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new('RGB', (64, 48), color).save(buf, format='PNG')
+    buf.seek(0)
+    buf.name = 'nen.png'
+    return buf
+
+
+class ReuseAndMediaTests(TestCase):
+    """GĐ2: ảnh nền, «Mẫu của công ty», dùng lại thông báo năm trước."""
+
+    def setUp(self):
+        ot_policy.clear_cache()
+        self.client = APIClient()
+        self.admin = _user('ann_admin2')
+        self.client.force_authenticate(self.admin)
+        self.row = Announcement.objects.create(
+            theme='tet', year=2027, title='Tết 2027', layout='tet-mai',
+            content=an.clean_content({'head': 'NGHỈ TẾT', 'sub': 'XUÂN ĐINH MÙI 2027', 'hotline': '0909',
+                                      'duty': [{'name': 'An', 'phone': '0911'}], 'wish_cust': ['Chúc', 'Mừng']}),
+        )
+
+    def test_background_upload_and_clear(self):
+        res = self.client.post(f'/api/announcements/{self.row.id}/background/', {'image': _png()}, format='multipart')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data['background_version'])
+        img = self.client.get(f'/api/announcements/{self.row.id}/background-image/')
+        self.assertEqual(img.status_code, 200)
+        self.assertEqual(img['Content-Type'], 'image/webp')
+        res = self.client.post(f'/api/announcements/{self.row.id}/background/', {'image': SimpleUploadedFile('x.png', b'abc')}, format='multipart')
+        self.assertEqual(res.status_code, 400)
+        res = self.client.delete(f'/api/announcements/{self.row.id}/background/')
+        self.assertEqual(res.data['background_version'], '')
+        self.assertEqual(self.client.get(f'/api/announcements/{self.row.id}/background-image/').status_code, 404)
+
+    def test_template_save_and_create_from_it(self):
+        self.client.post(f'/api/announcements/{self.row.id}/background/', {'image': _png()}, format='multipart')
+        res = self.client.post(f'/api/announcements/{self.row.id}/save-template/', {'name': ' Tết  đỏ '}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        tpl = AnnouncementTemplate.objects.get()
+        self.assertEqual((tpl.name, tpl.theme, tpl.layout), ('Tết đỏ', 'tet', 'tet-mai'))
+        self.assertNotIn('head', tpl.content)  # tiêu đề theo năm không lưu vào mẫu
+        self.assertTrue(tpl.background_version)
+        # Prefill của Tết năm sau thấy mẫu + thông báo năm trước; dịp khác không thấy mẫu của Tết
+        pre = self.client.get('/api/announcements/prefill/', {'theme': 'tet', 'year': 2028}).data
+        self.assertEqual([t['id'] for t in pre['templates']], [tpl.id])
+        self.assertEqual(pre['previous']['id'], self.row.id)
+        self.assertEqual(self.client.get('/api/announcements/prefill/', {'theme': 'hung', 'year': 2028}).data['templates'], [])
+        res = self.client.post('/api/announcements/', {
+            'theme': 'tet', 'year': 2028, 'title': 'Tết 2028', 'template_id': tpl.id,
+            'content': pre['content'],
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['layout'], 'tet-mai')
+        self.assertEqual(res.data['content']['hotline'], '0909')
+        self.assertEqual(res.data['content']['sub'], 'XUÂN MẬU THÂN 2028')
+        self.assertEqual(res.data['background_version'], tpl.background_version)
+
+    def test_copy_from_previous_and_template_admin(self):
+        res = self.client.post('/api/announcements/', {
+            'theme': 'tet', 'year': 2028, 'title': 'Tết 2028', 'copy_from': self.row.id, 'layout': 'tet-doi',
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['layout'], 'tet-doi')  # mẫu chọn tay thắng
+        self.assertEqual(res.data['content']['duty'], [{'name': 'An', 'phone': '0911'}])
+        bad = self.client.post('/api/announcements/', {'theme': 'tet', 'year': 2028, 'title': 'x', 'template_id': 999999}, format='json')
+        self.assertEqual(bad.status_code, 400)
+        self.client.post(f'/api/announcements/{self.row.id}/save-template/', {'name': 'Chung', 'all_themes': True}, format='json')
+        tpl = AnnouncementTemplate.objects.get()
+        self.assertEqual(tpl.theme, '')
+        listed = self.client.get('/api/announcement-templates/', {'theme': 'hung'}).data
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(self.client.patch(f'/api/announcement-templates/{tpl.id}/', {'name': 'Mới'}, format='json').data['name'], 'Mới')
+        self.assertEqual(self.client.post('/api/announcement-templates/', {'name': 'x'}, format='json').status_code, 405)
+        self.assertEqual(self.client.delete(f'/api/announcement-templates/{tpl.id}/').status_code, 204)

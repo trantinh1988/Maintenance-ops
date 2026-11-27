@@ -408,3 +408,54 @@ def clean_layout(value):
     if value and not LAYOUT_RE.match(value):
         raise AnnouncementError('Mã mẫu poster không hợp lệ.')
     return value
+
+
+# ---------------------------------------------------------------- GĐ2: dùng lại nội dung, «Mẫu của công ty»
+
+# Khóa nội dung chép từ mẫu / thông báo năm trước. Tiêu đề poster (head, sub) theo năm → lấy mặc định của năm mới.
+REUSABLE_KEYS = ('greet_staff', 'greet_cust', 'wish_staff', 'wish_cust', 'note_staff', 'note_cust', 'hotline', 'duty', 'place')
+MAX_TEMPLATES = 50
+
+
+def reuse_content(base, source):
+    """Nội dung mặc định `base` + các khóa dùng lại được của `source` (bỏ ô trống)."""
+    out = dict(base or {})
+    source = source or {}
+    for key in REUSABLE_KEYS:
+        value = source.get(key)
+        if value not in (None, '', []):
+            out[key] = value
+    return clean_content(out)
+
+
+def previous_announcement(theme, year):
+    """Thông báo cùng dịp năm trước (bản cập nhật gần nhất) — gợi ý «Dùng lại thông báo năm trước»."""
+    return (Announcement.objects.defer('background')
+            .filter(theme=theme, year=year - 1).order_by('-updated_at').first())
+
+
+def copy_background(src, dst):
+    """Chép ảnh nền (đọc lại nguồn vì danh sách đã defer cột ảnh)."""
+    row = type(src).objects.only('background', 'background_version', 'background_dim').get(pk=src.pk)
+    dst.background = row.background
+    dst.background_version = row.background_version
+    dst.background_dim = row.background_dim
+    dst.save(update_fields=['background', 'background_version', 'background_dim'])
+
+
+def save_template(ann, name, user, template=None, all_themes=False):
+    from app.models import AnnouncementTemplate
+
+    name = ' '.join((name or '').split())[:100]
+    if not name:
+        raise AnnouncementError('Nhập tên mẫu.')
+    if template is None and AnnouncementTemplate.objects.count() >= MAX_TEMPLATES:
+        raise AnnouncementError(f'Tối đa {MAX_TEMPLATES} mẫu của công ty. Xóa bớt mẫu cũ.')
+    obj = template or AnnouncementTemplate(created_by=user if getattr(user, 'pk', None) else None)
+    obj.name = name
+    obj.theme = '' if all_themes else ann.theme
+    obj.layout = ann.layout
+    obj.content = {key: (ann.content or {}).get(key) for key in REUSABLE_KEYS if (ann.content or {}).get(key) not in (None, '', [])}
+    obj.save()
+    copy_background(ann, obj)
+    return obj

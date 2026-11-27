@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button, Dropdown, Empty, Select, Skeleton, message } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, PlusOutlined } from '@ant-design/icons'
 import { PageToolbar, ReloadButton, StatusTag } from '../../components/ui'
 import useModulePermission from '../../hooks/useModulePermission'
 import { getApiErrorMessage } from '../../utils/api'
 import { COMPANY_HOTLINE } from '../../utils/companyInfo'
 import { STATUS_META, announceApi } from './announceModel'
 import AnnouncementEditor from './components/AnnouncementEditor'
+import { TemplatesDrawer } from './components/CompanyTemplates'
 import './announcements.css'
 
 const KIND_LABEL = { holiday: 'Nghỉ lễ theo luật', observance: 'Ngày kỷ niệm', event: 'Công ty tổ chức', custom: 'Tự do' }
@@ -80,6 +81,7 @@ export default function AnnouncementsPage() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [showTemplates, setShowTemplates] = useState(false)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -155,6 +157,7 @@ export default function AnnouncementsPage() {
         right={(
           <>
             <ReloadButton onClick={load} loading={loading} />
+            <Button icon={<AppstoreOutlined />} onClick={() => setShowTemplates(true)}>Mẫu của công ty</Button>
             {perm.canCreate ? (
               <Dropdown menu={{ items: NEW_THEMES.map((t) => ({ key: t.theme, label: t.label, onClick: () => create(t.theme) })) }} trigger={['click']}>
                 <Button type="primary" icon={<PlusOutlined />}>Thêm thông báo</Button>
@@ -194,6 +197,8 @@ export default function AnnouncementsPage() {
           )}
         </>
       )}
+
+      <TemplatesDrawer open={showTemplates} onClose={() => setShowTemplates(false)} />
 
       {editing ? (
         <AnnouncementEditor

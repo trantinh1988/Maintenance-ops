@@ -101,7 +101,7 @@ export const REUNIFY_TEMPLATES = [
       const red = '#a3161a'
       const g = '#c49a2c'
       const ink = '#2b2320'
-      const rows = [['Nghỉ từ', `${P.from.dow}, ${P.from.full}`], ['Đến hết', `${P.to.dow}, ${P.to.full}`], P.keyRow].filter(Boolean)
+      const rows = [...P.dateRows, P.keyRow].filter(Boolean)
       const tbl = rows.map((r, i) => {
         const yy = 720 + i * 92
         return T(470, yy, r[0], { f: 'gara', it: true, w: 600, size: 38, fill: red, anchor: 'end' })

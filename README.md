@@ -426,7 +426,9 @@ Poster thông báo ngày nghỉ lễ và sự kiện trong năm, gửi nhân vi�
 
 - **Lịch năm** (chọn năm): mỗi dịp một thẻ — Tết Dương lịch, Tết Nguyên đán, Giỗ Tổ Hùng Vương, 30/4 – 1/5, 27/7, Quốc khánh 2/9, Ngày Văn hóa Việt Nam 24/11 — với ngày (kèm âm lịch), kỳ nghỉ dự kiến, ngày đi làm lại, số ngày còn lại và thông báo đã tạo (Nháp / Đã chốt). Mục **Team Building & thông báo khác** cho chuyến team building hằng năm và chủ đề tự do («Thêm thông báo»).
 - **Ngày nghỉ tự điền**: lấy từ mục Ngày lễ của Chấm công; năm chưa khai báo thì theo Điều 112 Bộ luật Lao động 2019 (kèm nghỉ bù khi ngày lễ trùng ngày nghỉ tuần) và nhắc HR khai báo. Kỳ nghỉ tự nối với ngày nghỉ hằng tuần liền kề; ngày đi làm lại tự tính (sửa tay được). 27/7 và 24/11 (khi chưa khai báo nghỉ) là thông báo dạng tri ân / lời chúc.
-- **Trình soạn**: xem trước poster, chuyển **Gửi nhân viên** (ngày đi làm lại, người trực sự cố) / **Gửi khách hàng** (hotline trực 24/7, lời chúc); sửa tiêu đề, lời gửi, lời chúc, ghi chú, người trực, hotline, điểm đến (Team Building). Chọn mẫu bằng ảnh thu nhỏ thật: Tết 5 mẫu, 30/4 – 1/5 5 mẫu, Team Building 5 mẫu, cộng 3 mẫu chung có màu theo từng dịp.
+- **Trình soạn**: xem trước poster, chuyển **Gửi nhân viên** (ngày đi làm lại, người trực sự cố) / **Gửi khách hàng** (hotline trực 24/7, lời chúc); sửa tiêu đề, lời gửi, lời chúc, ghi chú, người trực, hotline, điểm đến (Team Building). Chọn mẫu bằng ảnh thu nhỏ thật: mỗi dịp 5 mẫu riêng (Tết Dương lịch, Tết Nguyên đán, Giỗ Tổ, 30/4 – 1/5, 27/7, 2/9, 24/11, Team Building), 3 mẫu «Ảnh nền» và 3 mẫu chung có màu theo dịp.
+- **Ảnh nền**: tải ảnh riêng (PNG / JPG / WEBP ≤ 10 MB) + chỉnh độ tối lớp phủ, dùng với 3 mẫu «Ảnh nền».
+- **Mẫu của công ty**: lưu mẫu poster, lời gửi, lời chúc, hotline, người trực, ảnh nền của một thông báo để dùng lại (cho dịp đó hoặc mọi dịp); khi tạo thông báo, ô **Bắt đầu từ** chọn mẫu của công ty hoặc **thông báo cùng dịp năm trước**. Quản lý ở nút «Mẫu của công ty».
 - **Xuất**: ảnh JPG dọc 1080×1350, vuông 1080×1080, story 1080×1920 (điện thoại mở bảng Chia sẻ để gửi Zalo), hoặc In / lưu PDF khổ A4 — cho cả hai bản.
 
 ### Tài nguyên
@@ -643,7 +645,7 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 
 ### Thông báo
 
-- `announcements/?year=` (CRUD), `announcements/year/?year=` (Lịch năm), `announcements/prefill/?theme=&year=`, `announcements/calendar/?start=&end=&return=`
+- `announcements/?year=` (CRUD; tạo kèm `template_id` / `copy_from`), `announcements/year/?year=` (Lịch năm), `announcements/prefill/?theme=&year=`, `announcements/calendar/?start=&end=&return=`, `announcements/<id>/background/` (POST / DELETE), `…/background-image/`, `…/save-template/`, `announcement-templates/` (list, đổi tên, xóa; `…/<id>/background-image/`)
 
 Media: `/media/…` · Admin: `/admin/`.
 
@@ -818,7 +820,7 @@ docker-compose up -d
 
 ### Version 1.7 — Thông báo nghỉ lễ & sự kiện
 
-- Trang **Thông báo** (`/announcements`): Lịch năm các ngày lễ theo luật Việt Nam + Team Building + chủ đề tự do, ngày nghỉ tự điền từ mục Ngày lễ / Điều 112, poster 2 bản (nhân viên / khách hàng), 18 mẫu, xuất JPG 3 khổ và in A4
+- Trang **Thông báo** (`/announcements`): Lịch năm các ngày lễ theo luật Việt Nam + Team Building + chủ đề tự do, ngày nghỉ tự điền từ mục Ngày lễ / Điều 112, poster 2 bản (nhân viên / khách hàng), 46 mẫu (5 / dịp + Ảnh nền + mẫu chung), ảnh nền riêng, mẫu của công ty, dùng lại năm trước, xuất JPG 3 khổ và in A4
 
 ### Version 1.6 — Sự kiện & Thiệp mời
 

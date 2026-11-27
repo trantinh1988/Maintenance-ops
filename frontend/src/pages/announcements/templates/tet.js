@@ -77,7 +77,7 @@ export const TET_TEMPLATES = [
       const red = '#8e1b1b'
       const ink = '#2b2522'
       const g = '#c9a227'
-      const rows = [['Nghỉ từ', `${P.from.dow}, ${P.from.full}`, P.from.x], ['Đến hết', `${P.to.dow}, ${P.to.full}`, P.to.x], P.keyRow].filter(Boolean)
+      const rows = [...P.dateRows, P.keyRow].filter(Boolean)
       return `<rect width="1080" height="1350" fill="#fffcf5"/>
  <rect x="0" y="0" width="330" height="1350" fill="#fbf1dc"/>
  ${branch('M160 1350 C170 1180 120 1050 180 900 C230 780 170 640 220 500 C250 410 230 320 270 220 M180 900 C240 870 280 850 320 800 M200 640 C150 610 110 600 70 560 M230 400 C280 380 300 350 320 320', 10, '#4a2a12',

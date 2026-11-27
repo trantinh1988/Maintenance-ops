@@ -30,6 +30,37 @@ export const announceApi = {
   create: (data) => api.post('/announcements/', data).then((r) => r.data),
   update: (id, data) => api.patch(`/announcements/${id}/`, data).then((r) => r.data),
   remove: (id) => api.delete(`/announcements/${id}/`),
+  // GĐ2 — ảnh nền, «Mẫu của công ty»
+  uploadBackground: (id, file) => {
+    const form = new FormData()
+    form.append('image', file)
+    return api.post(`/announcements/${id}/background/`, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
+  },
+  clearBackground: (id) => api.delete(`/announcements/${id}/background/`).then((r) => r.data),
+  /** Ảnh nền dạng data URL (vẽ trong SVG / canvas). kind = 'announcements' | 'announcement-templates'. */
+  backgroundDataUrl: (kind, id) => api.get(`/${kind}/${id}/background-image/`, { responseType: 'blob' })
+    .then((r) => new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = reject
+      reader.readAsDataURL(r.data)
+    })),
+  saveTemplate: (id, data) => api.post(`/announcements/${id}/save-template/`, data).then((r) => r.data),
+  templates: (theme) => api.get('/announcement-templates/', { params: theme ? { theme } : {} }).then((r) => r.data),
+  renameTemplate: (id, name) => api.patch(`/announcement-templates/${id}/`, { name }).then((r) => r.data),
+  removeTemplate: (id) => api.delete(`/announcement-templates/${id}/`),
+}
+
+/** Khóa nội dung chép từ mẫu / thông báo năm trước — khớp backend announcements.REUSABLE_KEYS. */
+export const REUSABLE_KEYS = ['greet_staff', 'greet_cust', 'wish_staff', 'wish_cust', 'note_staff', 'note_cust', 'hotline', 'duty', 'place']
+
+export function reuseContent(base, source) {
+  const out = { ...(base || {}) }
+  REUSABLE_KEYS.forEach((key) => {
+    const v = source?.[key]
+    if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) out[key] = v
+  })
+  return out
 }
 
 const PLACEHOLDER = { dm: '--/--', full: '--/--/----', dow: 'Chưa chọn ngày', lunar: '', iso: '' }
@@ -64,17 +95,21 @@ function calendarCells(theme, weeks) {
     const tetDay = lunar && d.lunar_day === 1 && d.lunar_month === 1
     return { n: String(d.day), sub, off: d.off, fill: d.off && (d.weekday !== 6 || tetDay) }
   })
-  const months = [...new Set(rows.flat().map((d) => d.month))]
-  const year = rows[0]?.[0]?.iso?.slice(0, 4) || ''
-  const calTitle = months.length ? `THÁNG ${months.join(' – ')} · ${year}` : ''
+  // Tiêu đề lịch: «THÁNG 2 · 2027», «THÁNG 4 – 5 · 2027», vắt năm: «THÁNG 12/2026 – 1/2027»
+  const keys = [...new Set(rows.flat().map((d) => d.iso.slice(0, 7)))]
+  const years = [...new Set(keys.map((k) => k.slice(0, 4)))]
+  let calTitle = ''
+  if (keys.length && years.length === 1) calTitle = `THÁNG ${keys.map((k) => Number(k.slice(5))).join(' – ')} · ${years[0]}`
+  else if (keys.length) calTitle = `THÁNG ${keys.map((k) => `${Number(k.slice(5))}/${k.slice(0, 4)}`).join(' – ')}`
   return { days, rows: rows.length, calTitle }
 }
 
 /**
  * Dữ liệu poster. rec = bản ghi đang sửa (content, theme, year, place…), cal = kết quả calendar_info
- * ({weeks, dates}), occasion = nhãn ngày của dịp, company = {name, tagline, short, logo}.
+ * ({weeks, dates}), occasion = nhãn ngày của dịp, company = {name, tagline, short, logo},
+ * photo = ảnh nền riêng (data URL) cho các mẫu «Ảnh nền».
  */
-export function posterData(rec, cal, occasion, audience, company) {
+export function posterData(rec, cal, occasion, audience, company, photo = null) {
   const c = rec.content || {}
   const dates = cal?.dates || {}
   const lunar = LUNAR_THEMES.has(rec.theme)
@@ -106,9 +141,14 @@ export function posterData(rec, cal, occasion, audience, company) {
     keyRow = null
   }
   const wish = audience === 'staff' ? (c.wish_staff || []) : (c.wish_cust || [])
-  const range = hasSpan
-    ? `Nghỉ ${days} ngày · ${from.dow} ${from.dm} → hết ${to.dow} ${to.dm}`
-    : ''
+  const single = hasSpan && days === 1
+  const range = !hasSpan ? ''
+    : single ? `Nghỉ 1 ngày · ${from.dow}, ${from.full}`
+      : `Nghỉ ${days} ngày · ${from.dow} ${from.dm} → hết ${to.dow} ${to.dm}`
+  // Dòng ngày cho mẫu dạng bảng: [nhãn, giá trị, ghi chú (âm lịch)]
+  const dateRows = !hasSpan ? []
+    : single ? [['Nghỉ ngày', `${from.dow}, ${from.full}`, from.x]]
+      : [['Nghỉ từ', `${from.dow}, ${from.full}`, from.x], ['Đến hết', `${to.dow}, ${to.full}`, to.x]]
   const cells = calendarCells(rec.theme, cal?.weeks || [])
   return {
     aud: audience,
@@ -118,6 +158,8 @@ export function posterData(rec, cal, occasion, audience, company) {
     tagline: company.tagline || '',
     short: company.short || 'GB',
     logo: company.logo || null,
+    photo,
+    photoDim: rec.background_dim ?? 45,
     head: c.head || '',
     sub: c.sub || '',
     subTitle: titleCase(c.sub || ''),
@@ -127,7 +169,7 @@ export function posterData(rec, cal, occasion, audience, company) {
     wish: [wish[0] || '', wish[1] || ''],
     from, to, back, days, hasSpan,
     occasion,
-    keyRow, dutyLine, note,
+    keyRow, dutyLine, note, dateRows,
     rangeText: range,
     cal: cells,
     calTitle: cells.calTitle,

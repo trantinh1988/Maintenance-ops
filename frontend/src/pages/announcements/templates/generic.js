@@ -1,18 +1,10 @@
 // 3 mẫu dùng chung cho mọi dịp — màu và huy hiệu theo dịp (THEME_STYLE). Dịp không có ngày nghỉ (27/7, 24/11 chưa
 // khai báo) thì thay hai thẻ ngày bằng ngày kỷ niệm.
-import { T, brand, calendar, card, firework, linesAt, star, wish2 } from './kit'
+import { T, brand, calendar, firework, linesAt, star, wish2 } from './kit'
+import { THEME_STYLE } from './themeStyle'
+import { dateCards } from './blocks'
 
-export const THEME_STYLE = {
-  new_year: { primary: '#1d4fa3', accent: '#d4a017', bg: '#f6f8fc', soft: '#dde6f5', emblem: 'firework' },
-  tet: { primary: '#a3161a', accent: '#d4a017', bg: '#fffaf1', soft: '#f3dfc4', emblem: 'star' },
-  hung: { primary: '#8a3b12', accent: '#c9962b', bg: '#fbf5ea', soft: '#efdcc0', emblem: 'drum' },
-  reunify: { primary: '#c8102e', accent: '#f2b705', bg: '#fffaf2', soft: '#f6dcd0', emblem: 'star' },
-  martyrs: { primary: '#7a1c1c', accent: '#b8892e', bg: '#faf6f0', soft: '#ead9c8', emblem: 'star' },
-  national_day: { primary: '#c8102e', accent: '#f2b705', bg: '#fffaf2', soft: '#f6dcd0', emblem: 'star' },
-  culture_day: { primary: '#2f6b4f', accent: '#c49a2c', bg: '#f7f6ef', soft: '#dbe6d6', emblem: 'lotus' },
-  team_building: { primary: '#0b6e8a', accent: '#f2a541', bg: '#f2f9fb', soft: '#d3ebf1', emblem: 'logo' },
-  custom: { primary: '#1f3b73', accent: '#c49a2c', bg: '#f8f8f6', soft: '#dfe3ec', emblem: 'logo' },
-}
+export { THEME_STYLE }
 const styleOf = (P) => THEME_STYLE[P.theme] || THEME_STYLE.custom
 
 function rays(cx, cy, R, n, fill) {
@@ -44,18 +36,10 @@ export function emblem(P, cx, cy, s = 1) {
   return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${st.primary}"/><circle cx="${cx}" cy="${cy}" r="${r * 0.85}" fill="none" stroke="${st.accent}" stroke-width="${3 * s}"/>${star(cx, cy + 6 * s, r * 0.62, '#ffd23f')}`
 }
 
-/** Khối ngày: hai thẻ nếu có kỳ nghỉ, không thì ngày kỷ niệm chữ lớn. */
+/** Khối ngày: hai thẻ / một thẻ khi nghỉ 1 ngày / ngày kỷ niệm khi dịp không có ngày nghỉ. */
 function dateBlock(P, y, st) {
-  if (!P.hasSpan) {
-    const occ = P.occasion
-    if (!occ) return ''
-    return T(540, y + 130, occ.dm, { f: 'serif', w: 900, size: 170, fill: st.primary })
-      + T(540, y + 200, `${occ.dow}, ${occ.full}`, { size: 32, w: 600, fill: '#3a3a3a' })
-  }
-  const cc = { bg: '#fff', stroke: st.primary, sw: 3, rx: 28, lab: st.primary, labText: '#fff', date: st.primary, text: '#2b2b2b', muted: '#6b6b6b' }
-  return card({ x: 110, y, w: 390, h: 250, label: 'NGHỈ TỪ NGÀY', date: P.from.dm, dow: P.from.dow, extra: P.from.x, c: cc })
-    + card({ x: 580, y, w: 390, h: 250, label: 'ĐẾN HẾT NGÀY', date: P.to.dm, dow: P.to.dow, extra: P.to.x, c: cc })
-    + `<circle cx="540" cy="${y + 125}" r="30" fill="${st.accent}"/><path d="M530 ${y + 110} L548 ${y + 125} L530 ${y + 140}" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`
+  const cc = { bg: '#fff', stroke: st.primary, sw: 3, rx: 28, lab: st.primary, labText: '#fff', date: st.primary, text: '#2b2b2b', muted: '#6b6b6b', arrow: st.accent }
+  return dateCards(P, y, cc, { occ: { date: st.primary, text: '#3a3a3a' } })
 }
 
 export const GENERIC_TEMPLATES = [
@@ -65,7 +49,7 @@ export const GENERIC_TEMPLATES = [
     render(P) {
       const st = styleOf(P)
       const ink = '#2b2320'
-      const rows = P.hasSpan ? [['Nghỉ từ', `${P.from.dow}, ${P.from.full}`], ['Đến hết', `${P.to.dow}, ${P.to.full}`], P.keyRow].filter(Boolean) : []
+      const rows = P.hasSpan ? [...P.dateRows, P.keyRow].filter(Boolean) : []
       const tbl = rows.map((r, i) => {
         const yy = 720 + i * 92
         return T(470, yy, r[0], { f: 'gara', it: true, w: 600, size: 38, fill: st.primary, anchor: 'end' })
