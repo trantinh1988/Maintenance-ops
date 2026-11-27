@@ -649,13 +649,16 @@ class StaffTaskFlowTests(TransactionTestCase):
             ).exists()
         )
 
+        # 2026-11-27: Hoàn thành chỉ mở lại về Đang làm, kèm lý do (người phụ trách trong 30 phút)
+        refused = self.client.post(f'/api/staff-tasks/{task.id}/status/', {'status': 'assigned'}, format='json')
+        self.assertEqual(refused.status_code, 400, refused.data)
         reopened = self.client.post(
             f'/api/staff-tasks/{task.id}/status/',
-            {'status': 'assigned'},
+            {'status': 'in_progress', 'reason': 'Bấm nhầm'},
             format='json',
         )
         self.assertEqual(reopened.status_code, 200, reopened.data)
-        self.assertEqual(reopened.data['status'], 'assigned')
+        self.assertEqual(reopened.data['status'], 'in_progress')
 
     def test_done_workflow_resolves_incident(self):
         suffix = uuid4().hex[:8]
@@ -691,7 +694,7 @@ class StaffTaskFlowTests(TransactionTestCase):
 
         reopened = self.client.post(
             f'/api/staff-tasks/{task.id}/status/',
-            {'status': 'in_progress'},
+            {'status': 'in_progress', 'reason': 'Khách báo còn lỗi'},
             format='json',
         )
         self.assertEqual(reopened.status_code, 200, reopened.data)

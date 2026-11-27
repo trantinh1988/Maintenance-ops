@@ -1444,8 +1444,103 @@ def _check_completion_time(task, completed_at):
         raise StaffTaskError(str(exc))
 
 
-def set_task_status(task, status, *, actor, progress_note=None, completed_at=None):
-    """completed_at: «Hoàn thành lúc» người xác nhận nhập (services/work_completion.py); trống = luật mặc định."""
+# ---------------------------------------------------------------- luật chuyển trạng thái (người dùng chốt 2026-11-27)
+#
+# Trước đây ba nút Chờ thực hiện / Đang làm / Hoàn thành chuyển qua lại tự do, bấm nhầm là mở lại việc đã xong (mất
+# giờ hoàn thành đã xác nhận, KPI đổi, phiếu nguồn đổi theo). Nay:
+# - Đi tới (Chờ → Đang làm → Hoàn thành, Chờ → Hoàn thành) như cũ.
+# - Lùi Đang làm → Chờ thực hiện: chỉ khi việc chưa có dấu vết làm (ảnh hiện trường, «Đã làm ngày này», phiếu OT).
+# - Hoàn thành → mở lại chỉ về Đang làm, bắt buộc lý do: người có quyền Sửa module nguồn / quản lý Bảng công việc
+#   (Hạng mục nhỏ: quyền Xóa như trang nguồn), hoặc người phụ trách trong REOPEN_GRACE_MINUTES phút sau khi bấm
+#   (bấm nhầm). Sửa chữa đã trả khách, Hạng mục đã chuyển bảo hành → không mở lại.
+# - Hoàn thành → Chờ thực hiện: không bao giờ.
+REOPEN_GRACE_MINUTES = 30
+
+
+def back_block_reason(task):
+    """Lý do không lùi Đang làm → Chờ thực hiện được (None = được)."""
+    from app.models import OvertimeSession, WorkDailyNote, WorkPhoto
+
+    key = {'source_type': task.source_type, 'source_id': task.source_id}
+    if WorkPhoto.objects.filter(**key, deleted_at__isnull=True).exists():
+        return 'Việc đã có ảnh hiện trường — không lùi về Chờ thực hiện.'
+    if WorkDailyNote.objects.filter(**key, done_at__isnull=False).exists():
+        return 'Việc đã có ngày được đánh dấu «Đã làm» — không lùi về Chờ thực hiện.'
+    if OvertimeSession.objects.filter(**key).exclude(status=OvertimeSession.STATUS_CANCELLED).exists():
+        return 'Việc đã có phiếu OT — không lùi về Chờ thực hiện.'
+    return None
+
+
+def _source_reopen_block(task):
+    if task.source_type == StaffTask.SOURCE_REPAIR:
+        if Repair.objects.filter(pk=task.source_id, status='returned').exists():
+            return 'Phiếu sửa chữa đã trả khách — không mở lại.'
+    if task.source_type == StaffTask.SOURCE_CONSTRUCTION:
+        if ConstructionWork.objects.filter(pk=task.source_id, converted_to_warranty=True).exists():
+            return 'Hạng mục đã chuyển bảo hành — không mở lại.'
+    return None
+
+
+def _can_reopen_as_manager(user, task):
+    from app.permissions import is_scoped_role, user_has_module_action
+
+    if is_scoped_role(user):
+        return False
+    if task.source_type == StaffTask.SOURCE_CONSTRUCTION:
+        from app.services.construction_work_access import can_modify_completed_construction_work
+        return can_modify_completed_construction_work(user)
+    from app.services.work_completion import KINDS
+    modules = KINDS.get(task.source_type, {}).get('modules', ())
+    return any(user_has_module_action(user, module, 'edit') for module in modules) or user_manages_tasks(user)
+
+
+def reopen_info(task, user, now=None):
+    """(được mở lại?, lý do không được, hạn của người phụ trách hoặc None)."""
+    now = now or timezone.now()
+    if task.status != StaffTask.STATUS_DONE:
+        return False, 'Việc chưa hoàn thành.', None
+    block = _source_reopen_block(task)
+    if block:
+        return False, block, None
+    if _can_reopen_as_manager(user, task):
+        return True, None, None
+    if task.assignee_id in task_subject_ids(user):
+        done_at = task.completed_at or task.updated_at
+        until = done_at + timedelta(minutes=REOPEN_GRACE_MINUTES) if done_at else None
+        if until and now <= until:
+            return True, None, until
+        return False, (f'Quá {REOPEN_GRACE_MINUTES} phút sau khi hoàn thành — nhờ quản lý (quyền Sửa) mở lại.'), None
+    return False, 'Cần quyền Sửa trang nguồn để mở lại việc đã hoàn thành.', None
+
+
+def status_options(task, user, now=None):
+    """Thao tác trạng thái cho khung chi tiết việc (FE chỉ hiện nút được phép; máy chủ vẫn kiểm lại khi lưu)."""
+    back = {'allowed': False, 'reason': None}
+    if task.status == StaffTask.STATUS_IN_PROGRESS:
+        reason = back_block_reason(task)
+        back = {'allowed': reason is None, 'reason': reason}
+    allowed, reason, until = reopen_info(task, user, now)
+    return {
+        'back': back,
+        'reopen': {'allowed': allowed, 'reason': reason, 'until': until.isoformat() if until else None},
+        'grace_minutes': REOPEN_GRACE_MINUTES,
+    }
+
+
+def _log_status_back(actor, task, text):
+    try:
+        from app.models import ActivityLog
+        from app.services.staff_task_notify import SOURCE_MODULES, _entity_label
+        label, _ = _entity_label(task.source_type, task.source_id, task)
+        ActivityLog.log(action='update', module=SOURCE_MODULES.get(task.source_type, 'assignments'),
+                        object_name=label, object_id=task.source_id, description=text, user=actor)
+    except Exception:
+        logger.exception('status back log failed task=%s', task.id)
+
+
+def set_task_status(task, status, *, actor, progress_note=None, completed_at=None, reason=None):
+    """completed_at: «Hoàn thành lúc» người xác nhận nhập (services/work_completion.py); trống = luật mặc định.
+    reason: lý do mở lại việc đã hoàn thành (bắt buộc khi Hoàn thành → Đang làm)."""
     if status not in (
         StaffTask.STATUS_ASSIGNED,
         StaffTask.STATUS_IN_PROGRESS,
@@ -1456,9 +1551,27 @@ def set_task_status(task, status, *, actor, progress_note=None, completed_at=Non
         raise StaffTaskError('Dự án dùng trạng thái riêng.')
     if task.status in (StaffTask.STATUS_HANDED_OVER, StaffTask.STATUS_CANCELLED):
         raise StaffTaskError('Việc đã bàn giao hoặc đã hủy, không đổi trạng thái.')
-    if task.assignee_id not in task_subject_ids(actor) and not user_manages_tasks(actor):
-        raise StaffTaskError('Bạn chỉ cập nhật việc của mình.')
     previous = task.status
+    reopening = previous == StaffTask.STATUS_DONE and status == StaffTask.STATUS_IN_PROGRESS
+    # Mở lại: quyền theo reopen_info (Sửa module nguồn được mở lại cả khi không quản lý Bảng công việc)
+    if not reopening and task.assignee_id not in task_subject_ids(actor) and not user_manages_tasks(actor):
+        raise StaffTaskError('Bạn chỉ cập nhật việc của mình.')
+    log_text = None
+    if previous == StaffTask.STATUS_DONE and status == StaffTask.STATUS_ASSIGNED:
+        raise StaffTaskError('Việc đã hoàn thành chỉ mở lại về Đang làm.')
+    if reopening:
+        reason = _clip((reason or '').strip(), 255)
+        if not reason:
+            raise StaffTaskError('Nhập lý do mở lại việc đã hoàn thành.')
+        allowed, block, _ = reopen_info(task, actor)
+        if not allowed:
+            raise StaffTaskError(block)
+        log_text = f'Mở lại việc đã hoàn thành (Hoàn thành → Đang làm). Lý do: {reason}'
+    if previous == StaffTask.STATUS_IN_PROGRESS and status == StaffTask.STATUS_ASSIGNED:
+        block = back_block_reason(task)
+        if block:
+            raise StaffTaskError(block)
+        log_text = 'Lùi việc về Chờ thực hiện (Đang làm → Chờ thực hiện)'
     completion_at = None
     if status == StaffTask.STATUS_DONE and completed_at:
         completion_at = _check_completion_time(task, completed_at)
@@ -1485,6 +1598,8 @@ def set_task_status(task, status, *, actor, progress_note=None, completed_at=Non
             reflect_source_status(task)
     finally:
         set_current_user(request_user)
+    if log_text:
+        _log_status_back(actor, task, log_text)
     if status == StaffTask.STATUS_DONE and previous != StaffTask.STATUS_DONE:
         # Chuông / thông báo đẩy «Hoàn thành» do phiếu nguồn phát (signals_bell, `<loại>_completed`)
         # khi reflect_source_status lưu trạng thái xong — ở đây chỉ ghi nhật ký, tránh báo hai lần.

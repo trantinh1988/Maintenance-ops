@@ -1091,6 +1091,25 @@
   }
 }
 
+/* Việc thường: dải bước chỉ xem + một nút chính theo bước + ⋯ (TaskStatusSection) */
+.task-drawer__status-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.task-drawer__status-actions > .ant-btn-primary,
+.task-drawer__status-actions > .ant-popover-open,
+.task-drawer__status-actions > span:first-child > .ant-btn {
+  flex: 1;
+}
+
+@media (max-width: 767px) {
+  .task-drawer__status-actions .ant-btn {
+    height: 40px;
+  }
+}
+
 /* Dự án: trạng thái cả dự án chỉ xem (đổi trên trang dự án) */
 .task-drawer__project-steps {
   display: grid;
