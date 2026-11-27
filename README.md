@@ -420,6 +420,15 @@ Thiệp mời online cho Tất niên, Team building, Sinh nhật công ty, Gala,
 
 Thiệp công khai nằm ở tên miền riêng **`thiepmoi.giabaosecurity.vn`** (`INVITE_PUBLIC_BASE_URL`): link chung `/<đường-dẫn>` (chỉ xem), link riêng `/<mã 10 ký tự>` (chào theo tên, xác nhận tham dự, QR check-in). Tên miền này chỉ mở trang thiệp + API thiệp, không truy cập được app quản lý (xem «Tên miền thiệp mời» ở phần Vận hành).
 
+### Thông báo nghỉ lễ & sự kiện — `/announcements`
+
+Poster thông báo ngày nghỉ lễ và sự kiện trong năm, gửi nhân viên và khách hàng. Quyền module **Thông báo** (mặc định Admin, Quản lý, HR).
+
+- **Lịch năm** (chọn năm): mỗi dịp một thẻ — Tết Dương lịch, Tết Nguyên đán, Giỗ Tổ Hùng Vương, 30/4 – 1/5, 27/7, Quốc khánh 2/9, Ngày Văn hóa Việt Nam 24/11 — với ngày (kèm âm lịch), kỳ nghỉ dự kiến, ngày đi làm lại, số ngày còn lại và thông báo đã tạo (Nháp / Đã chốt). Mục **Team Building & thông báo khác** cho chuyến team building hằng năm và chủ đề tự do («Thêm thông báo»).
+- **Ngày nghỉ tự điền**: lấy từ mục Ngày lễ của Chấm công; năm chưa khai báo thì theo Điều 112 Bộ luật Lao động 2019 (kèm nghỉ bù khi ngày lễ trùng ngày nghỉ tuần) và nhắc HR khai báo. Kỳ nghỉ tự nối với ngày nghỉ hằng tuần liền kề; ngày đi làm lại tự tính (sửa tay được). 27/7 và 24/11 (khi chưa khai báo nghỉ) là thông báo dạng tri ân / lời chúc.
+- **Trình soạn**: xem trước poster, chuyển **Gửi nhân viên** (ngày đi làm lại, người trực sự cố) / **Gửi khách hàng** (hotline trực 24/7, lời chúc); sửa tiêu đề, lời gửi, lời chúc, ghi chú, người trực, hotline, điểm đến (Team Building). Chọn mẫu bằng ảnh thu nhỏ thật: Tết 5 mẫu, 30/4 – 1/5 5 mẫu, Team Building 5 mẫu, cộng 3 mẫu chung có màu theo từng dịp.
+- **Xuất**: ảnh JPG dọc 1080×1350, vuông 1080×1080, story 1080×1920 (điện thoại mở bảng Chia sẻ để gửi Zalo), hoặc In / lưu PDF khổ A4 — cho cả hai bản.
+
 ### Tài nguyên
 
 Ba thư viện file dùng chung một màn hình (`ResourcesPage`), khác phạm vi lọc. Route và mã module giữ như cũ, chỉ đổi tên hiển thị:
@@ -632,6 +641,10 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `invite-events/` (+ `<id>/preview-link/`, `<id>/add-staff/`, `<id>/send-telegram/`, `<id>/remind/`, `<id>/import-guests/`, `<id>/background/`, `<id>/album/`, `<id>/checkin-code/`, `<id>/save-template/`, `staff-options/`, `notify-options/`), `invite-templates/`, `invite-guests/?event=` (+ `<id>/checkin/`, `<id>/invite-text/`, `<id>/mark-sent/`)
 - Công khai (không JWT): `public/invite/<mã>/` (GET), `public/invite/<mã>/rsvp/` (POST), `public/invite/<mã>/background/`, `public/invite/<mã>/album/<id>/`
 
+### Thông báo
+
+- `announcements/?year=` (CRUD), `announcements/year/?year=` (Lịch năm), `announcements/prefill/?theme=&year=`, `announcements/calendar/?start=&end=&return=`
+
 Media: `/media/…` · Admin: `/admin/`.
 
 ---
@@ -802,6 +815,10 @@ docker-compose up -d
 ---
 
 ## Changelog
+
+### Version 1.7 — Thông báo nghỉ lễ & sự kiện
+
+- Trang **Thông báo** (`/announcements`): Lịch năm các ngày lễ theo luật Việt Nam + Team Building + chủ đề tự do, ngày nghỉ tự điền từ mục Ngày lễ / Điều 112, poster 2 bản (nhân viên / khách hàng), 18 mẫu, xuất JPG 3 khổ và in A4
 
 ### Version 1.6 — Sự kiện & Thiệp mời
 

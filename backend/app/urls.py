@@ -15,6 +15,7 @@ from .maintenance_overview_views import (
     MaintenanceRoundStatesView,
 )
 from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
+from .announcement_views import AnnouncementViewSet
 from .invite_event_views import (
     InviteEventViewSet,
     InviteGuestViewSet,
@@ -245,6 +246,7 @@ def health_pm_schema(request):
 router = DefaultRouter()
 router.register(r'roles', RoleViewSet, basename='role')
 router.register(r'invite-events', InviteEventViewSet, basename='invite-event')
+router.register(r'announcements', AnnouncementViewSet, basename='announcement')
 router.register(r'invite-guests', InviteGuestViewSet, basename='invite-guest')
 router.register(r'invite-templates', InviteTemplateViewSet, basename='invite-template')
 router.register(r'departments', DepartmentViewSet, basename='department')

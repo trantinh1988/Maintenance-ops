@@ -123,3 +123,35 @@ def lunar_to_solar(lunar_day, lunar_month, lunar_year, leap=False, tz=TZ):
             off += 1
     month_start = _new_moon_day(k + off, tz)
     return jd_to_date(month_start + lunar_day - 1)
+
+
+def solar_to_lunar(day, tz=TZ):
+    """`date` dương lịch → (ngày, tháng, năm âm lịch, nhuận). Dùng cho trang Thông báo (ghi «28 tháng Chạp»)."""
+    day_number = jd_from_date(day.day, day.month, day.year)
+    k = _floor((day_number - 2415021.076998695) / 29.530588853)
+    month_start = _new_moon_day(k + 1, tz)
+    if month_start > day_number:
+        month_start = _new_moon_day(k, tz)
+    a11 = _lunar_month11(day.year, tz)
+    b11 = a11
+    if a11 >= month_start:
+        lunar_year = day.year
+        a11 = _lunar_month11(day.year - 1, tz)
+    else:
+        lunar_year = day.year + 1
+        b11 = _lunar_month11(day.year + 1, tz)
+    lunar_day = day_number - month_start + 1
+    diff = _floor((month_start - a11) / 29)
+    leap = False
+    lunar_month = diff + 11
+    if b11 - a11 > 365:
+        leap_diff = _leap_month_offset(a11, tz)
+        if diff >= leap_diff:
+            lunar_month = diff + 10
+            if diff == leap_diff:
+                leap = True
+    if lunar_month > 12:
+        lunar_month -= 12
+    if lunar_month >= 11 and diff < 4:
+        lunar_year -= 1
+    return lunar_day, lunar_month, lunar_year, leap

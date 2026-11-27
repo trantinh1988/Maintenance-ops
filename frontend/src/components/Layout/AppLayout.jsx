@@ -57,6 +57,7 @@ import {
   AuditOutlined,
   TableOutlined,
   GiftOutlined,
+  NotificationOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems, hasPermission } from '../../utils/permissions'
@@ -124,6 +125,7 @@ const MENU_ICON_MAP = {
   AuditOutlined,
   TableOutlined,
   GiftOutlined,
+  NotificationOutlined,
 }
 
 const resolveMenuIcon = (iconName) => {

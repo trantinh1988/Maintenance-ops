@@ -127,7 +127,7 @@ export function hasPermission(user, module, action = 'view') {
       if (module === 'web_push' && !WEB_PUSH_DENIED_DEFAULT_ROLES.has(user.role)) {
         return action === 'view'
       }
-      if (module === 'events' && EVENTS_DEFAULT_ROLES.has(user.role)) return true
+      if ((module === 'events' || module === 'announcements') && EVENTS_DEFAULT_ROLES.has(user.role)) return true
       return false
     }
     return modulePerms[action] === true

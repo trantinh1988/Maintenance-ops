@@ -5443,3 +5443,36 @@ class InviteAlbumPhoto(models.Model):
     class Meta:
         db_table = 'invite_album_photos'
         ordering = ['position', 'id']
+
+
+class Announcement(models.Model):
+    """Thông báo nghỉ lễ / sự kiện trong năm (trang Thông báo, 2026-11-27).
+
+    Một thông báo = một poster, hai bản (nhân viên / khách hàng) dựng từ cùng dữ liệu. Danh mục dịp,
+    ngày theo luật, tự điền ngày nghỉ từ PublicHoliday: services/announcements.py. `content` chỉ nhận
+    khóa của announcements.clean_content. Mẫu poster (`layout`) nằm ở frontend
+    (pages/announcements/templates) — backend chỉ kiểm dạng mã.
+    """
+
+    STATUS_CHOICES = [('draft', 'Nháp'), ('ready', 'Đã chốt')]
+
+    theme = models.CharField(max_length=30, help_text='Dịp — announcements.THEMES')
+    year = models.PositiveSmallIntegerField()
+    title = models.CharField(max_length=200)
+    layout = models.CharField(max_length=30, blank=True, default='', help_text='Mẫu poster (frontend)')
+    start_date = models.DateField(null=True, blank=True, help_text='Nghỉ từ ngày')
+    end_date = models.DateField(null=True, blank=True, help_text='Đến hết ngày')
+    return_date = models.DateField(null=True, blank=True, help_text='Ngày làm việc lại')
+    content = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='draft')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'announcements'
+        ordering = ['-year', 'start_date', 'id']
+        indexes = [models.Index(fields=['year', 'theme'])]
+
+    def __str__(self):
+        return self.title
