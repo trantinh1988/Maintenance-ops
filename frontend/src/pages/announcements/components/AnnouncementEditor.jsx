@@ -343,13 +343,13 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
           <FormSection title="Ngày nghỉ">
             <div className="ann-row3">
               <Form.Item name="start_date" label="Nghỉ từ ngày">
-                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} />
+                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
               </Form.Item>
               <Form.Item name="end_date" label="Đến hết ngày">
-                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} />
+                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
               </Form.Item>
               <Form.Item name="return_date" label="Đi làm lại" extra={returnTouched.current ? null : 'Tự tính theo ngày nghỉ tuần và ngày lễ'}>
-                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} />
+                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
               </Form.Item>
             </div>
             {isEvent ? (
