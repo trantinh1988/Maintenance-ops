@@ -7,7 +7,7 @@ const placeOr = (P) => P.place || P.sub
 
 export const TEAM_TEMPLATES = [
   {
-    key: 'tb-bien', name: 'Biển xanh', note: 'Trời biển, mặt trời, sóng nhiều lớp', bg: '#cdeef7',
+    key: 'tb-bien', name: 'Biển xanh', note: 'Trời biển, mặt trời, sóng nhiều lớp', bg: '#cdeef7', brand: { top: '#0b3a63', bottom: '#ffffff', topFit: 540, bottomY: 1322 },
     render(P) {
       const navy = '#0b3a63'
       const cc = { bg: '#fff', lab: '#0e8fa8', labText: '#fff', date: navy, text: '#12355b', muted: '#5f7d8f' }
@@ -15,7 +15,6 @@ export const TEAM_TEMPLATES = [
  <rect width="1080" height="1350" fill="url(#ann-sky)"/>
  <circle cx="880" cy="200" r="130" fill="#ffd166" opacity=".35"/><circle cx="880" cy="200" r="88" fill="#ffd166"/>
  <path d="M170 190 q22 -22 44 0 q22 -22 44 0 M250 250 q16 -16 32 0 q16 -16 32 0" fill="none" stroke="${navy}" stroke-width="4" stroke-linecap="round"/>
- ${T(90, 110, P.company, { size: 24, w: 700, fill: navy, ls: 4, anchor: 'start', fit: 620 })}
  ${T(540, 300, 'THÔNG BÁO', { size: 34, w: 700, fill: navy, ls: 14 })}
  ${T(540, 420, 'TEAM BUILDING', { f: 'serif', w: 900, size: 120, fill: navy, fit: 960 })}
  <rect x="220" y="455" width="640" height="64" rx="32" fill="#fff" opacity=".9"/>
@@ -28,11 +27,11 @@ export const TEAM_TEMPLATES = [
  ${T(540, 1110, P.wish.join(' '), { f: 'lora', it: true, size: 28, fill: '#0b6e8a', fit: 920 })}
  ${palm(960, 1210, 0.75, '#0b4f63')}
  ${waves(1160, ['#7fd3e3', '#2a9dbb', '#0b6e8a'])}
- ${T(540, 1322, [P.company, P.tagline].filter(Boolean).join('  ·  '), { size: 22, w: 600, fill: '#fff', ls: 2, fit: 960 })}`
+ `
     },
   },
   {
-    key: 'tb-nui', name: 'Núi rừng bình minh', note: 'Bình minh, núi nhiều lớp, rừng thông', bg: '#2f5a48',
+    key: 'tb-nui', name: 'Núi rừng bình minh', note: 'Bình minh, núi nhiều lớp, rừng thông', bg: '#2f5a48', brand: { top: '#2f5a48', bottom: '#fff6e8' },
     render(P) {
       const deep = '#2f5a48'
       const cream = '#fff6e8'
@@ -45,7 +44,6 @@ export const TEAM_TEMPLATES = [
     [deep, [[0, 120], [240, 40], [420, 110], [640, 30], [860, 120], [1080, 60]]],
   ])}
  ${pine(90, 905, 0.8, '#1f3f33')}${pine(170, 930, 0.6, '#1f3f33')}${pine(960, 935, 0.75, '#1f3f33')}${pine(1030, 960, 0.55, '#1f3f33')}
- ${T(540, 110, P.company, { size: 24, w: 700, fill: deep, ls: 5, fit: 940 })}
  ${T(540, 210, 'THÔNG BÁO', { size: 32, w: 700, fill: '#c0562b', ls: 14 })}
  ${T(540, 340, 'Team Building', { f: 'script', w: 700, size: 150, fill: deep, fit: 960 })}
  ${T(540, 410, P.sub, { size: 30, w: 700, fill: '#c0562b', ls: 8, fit: 900 })}
@@ -57,11 +55,11 @@ export const TEAM_TEMPLATES = [
  ${T(310, 1100, P.from.dow, { size: 26, w: 500, fill: cream })}${T(770, 1100, P.to.dow, { size: 26, w: 500, fill: cream })}
  ${linesAt(P.lines.slice(0, 2), 1165, 40, (i) => ({ size: i ? 24 : 27, w: i ? 400 : 600, fill: cream, fit: 900 }))}
  ${T(540, 1262, P.wish.join(' '), { f: 'lora', it: true, size: 26, fill: '#ffd8a8', fit: 920 })}
- ${T(540, 1315, P.tagline, { size: 20, fill: cream, ls: 2, op: 0.7 })}`
+ `
     },
   },
   {
-    key: 'tb-ve', name: 'Vé hành trình', note: 'Tấm vé lên đường: điểm đi, điểm đến, ngày đi – về', bg: '#12304f',
+    key: 'tb-ve', name: 'Vé hành trình', note: 'Tấm vé lên đường: điểm đi, điểm đến, ngày đi – về', bg: '#12304f', brand: { top: '#dbe6f2', bottom: '#dbe6f2', topY: 96 },
     render(P) {
       const navy = '#12304f'
       const orange = '#f2a541'
@@ -74,7 +72,6 @@ export const TEAM_TEMPLATES = [
       }
       return `<rect width="1080" height="1350" fill="${navy}"/>
  <path d="M60 140 C300 40 700 260 1020 120" fill="none" stroke="#3c6a96" stroke-width="3" stroke-dasharray="4 14" stroke-linecap="round"/>
- ${T(540, 160, P.company, { size: 24, w: 700, fill: '#dbe6f2', ls: 5, fit: 900 })}
  <rect x="90" y="230" width="900" height="920" rx="36" fill="${paper}"/>
  <path d="M90 266 Q90 230 126 230 L954 230 Q990 230 990 266 L990 350 L90 350 Z" fill="${orange}"/>
  ${T(540, 305, `TEAM BUILDING ${P.year}`, { size: 40, w: 800, fill: navy, ls: 8, fit: 820 })}
@@ -95,18 +92,17 @@ export const TEAM_TEMPLATES = [
  ${T(150, 1075, P.aud === 'staff' ? P.dutyLine : P.note, { size: 24, w: 500, fill: navy, anchor: 'start', fit: 580 })}
  ${bars}
  ${wish2(P, 1225, 46, { f: 'lora', it: true, w: 600, size: 32, fill: '#ffd79a', fit: 900 })}
- ${T(540, 1318, P.tagline, { size: 20, fill: '#dbe6f2', ls: 2, op: 0.7 })}`
+ `
     },
   },
   {
-    key: 'tb-lua-trai', name: 'Lửa trại', note: 'Đêm sao, trăng, lều và lửa trại', bg: '#1b1736',
+    key: 'tb-lua-trai', name: 'Lửa trại', note: 'Đêm sao, trăng, lều và lửa trại', bg: '#1b1736', brand: { top: '#fff1dc', bottom: '#fff1dc' },
     render(P) {
       const cream = '#fff1dc'
       const gold = '#ffc93c'
       return `<rect width="1080" height="1350" fill="#1b1736"/>
  ${sparkles([[120, 160, 3], [260, 90, 2], [420, 200, 2], [640, 80, 3], [760, 230, 2], [1010, 320, 3], [70, 420, 2], [980, 520, 2], [180, 620, 2], [880, 700, 3]], cream, 0.75)}
  <circle cx="900" cy="170" r="62" fill="#f6e7b0"/><circle cx="928" cy="150" r="56" fill="#1b1736"/>
- ${T(540, 120, P.company, { size: 24, w: 700, fill: cream, ls: 6, fit: 680 })}
  ${T(540, 300, 'Team Building', { f: 'script', w: 700, size: 140, fill: gold, fit: 960 })}
  ${T(540, 370, P.sub, { size: 28, w: 700, fill: cream, ls: 10, fit: 900 })}
  ${T(540, 430, P.place, { f: 'lora', it: true, w: 600, size: 34, fill: cream, fit: 900 })}
@@ -123,11 +119,11 @@ export const TEAM_TEMPLATES = [
  <path d="M540 1060 C500 1120 498 1170 540 1200 C582 1170 580 1120 540 1060 Z" fill="#ff7a29"/>
  <path d="M540 1110 C520 1145 520 1175 540 1196 C560 1175 560 1145 540 1110 Z" fill="${gold}"/>
  ${sparkles([[520, 1040, 3], [566, 1020, 2], [548, 990, 2]], gold, 0.9)}
- ${T(540, 1318, P.tagline, { size: 20, fill: cream, ls: 2, op: 0.6 })}`
+ `
     },
   },
   {
-    key: 'tb-nang-dong', name: 'Năng động', note: 'Vàng cam rực rỡ, chữ khối lớn, ô ngày đen', bg: '#ffb703',
+    key: 'tb-nang-dong', name: 'Năng động', note: 'Vàng cam rực rỡ, chữ khối lớn, ô ngày đen', bg: '#ffb703', brand: { top: '#1d1d1d', bottom: '#ffb703', bottomY: 1310 },
     render(P) {
       const ink = '#1d1d1d'
       const confetti = [[880, 120, '#023047'], [980, 260, '#219ebc'], [720, 80, '#fb8500'], [60, 700, '#023047'], [1010, 600, '#219ebc'], [940, 980, '#023047'], [70, 1060, '#fb8500']]
@@ -136,7 +132,6 @@ export const TEAM_TEMPLATES = [
  <path d="M640 0 L1080 0 L1080 440 Z" fill="#fb8500"/>
  ${[0, 1, 2, 3].map((i) => `<path d="M${760 + i * 70} 0 L1080 ${320 - i * 70}" stroke="#ffb703" stroke-width="10"/>`).join('')}
  ${confetti}
- ${T(80, 110, P.company, { size: 24, w: 800, fill: ink, ls: 4, anchor: 'start', fit: 620 })}
  ${T(80, 190, 'THÔNG BÁO', { size: 36, w: 800, fill: ink, ls: 10, anchor: 'start' })}
  ${T(80, 350, 'TEAM', { size: 190, w: 800, fill: ink, anchor: 'start', ls: 4 })}
  ${T(80, 520, 'BUILDING', { size: 190, w: 800, fill: ink, anchor: 'start', fit: 920 })}
@@ -150,7 +145,7 @@ export const TEAM_TEMPLATES = [
  ${linesAt(P.lines, 1010, 44, (i) => ({ size: i ? 26 : 30, w: i ? 600 : 800, fill: ink, fit: 920 }))}
  ${T(540, 1170, P.wish.join(' '), { size: 28, w: 700, fill: '#7a3b00', fit: 920 })}
  <rect x="0" y="1250" width="1080" height="100" fill="${ink}"/>
- ${T(540, 1310, P.tagline || P.company, { size: 24, w: 700, fill: '#ffb703', ls: 3, fit: 960 })}`
+ `
     },
   },
 ]

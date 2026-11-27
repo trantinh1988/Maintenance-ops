@@ -126,7 +126,7 @@ function calendarCells(theme, weeks) {
 
 /**
  * Dữ liệu poster. rec = bản ghi đang sửa (content, theme, year, place…), cal = kết quả calendar_info
- * ({weeks, dates}), occasion = nhãn ngày của dịp, company = {name, tagline, short, logo},
+ * ({weeks, dates}), occasion = nhãn ngày của dịp, company = {name, website, short, logo, logoAspect},
  * photo = ảnh nền riêng (data URL) cho các mẫu «Ảnh nền».
  */
 export function posterData(rec, cal, occasion, audience, company, photo = null) {
@@ -175,9 +175,10 @@ export function posterData(rec, cal, occasion, audience, company, photo = null) 
     theme: rec.theme,
     year: rec.year,
     company: (company.name || '').toLocaleUpperCase('vi'),
-    tagline: company.tagline || '',
+    website: company.website || '',
     short: company.short || 'GB',
     logo: company.logo || null,
+    logoAspect: company.logoAspect || 1,
     photo,
     photoDim: rec.background_dim ?? 45,
     head: c.head || '',

@@ -89,6 +89,51 @@ async function embeddedFonts(svg) {
   }
 }
 
+/**
+ * Logo cho poster: data URL đã cắt bỏ viền trong suốt (logo công ty thường có khoảng trống lớn quanh hình — để
+ * nguyên thì logo trên poster rất nhỏ) + tỉ lệ rộng / cao để đặt cân đối. Lỗi → null (poster vẽ chữ viết tắt).
+ */
+export async function trimLogo(url) {
+  const src = await logoDataUrl(url)
+  if (!src) return null
+  try {
+    const img = await loadImage(src)
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    let x0 = width
+    let y0 = height
+    let x1 = -1
+    let y1 = -1
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (data[(y * width + x) * 4 + 3] > 12) {
+          if (x < x0) x0 = x
+          if (x > x1) x1 = x
+          if (y < y0) y0 = y
+          if (y > y1) y1 = y
+        }
+      }
+    }
+    if (x1 < x0 || y1 < y0) return { src, aspect: img.naturalWidth / img.naturalHeight }
+    const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02)
+    const sx = Math.max(0, x0 - pad)
+    const sy = Math.max(0, y0 - pad)
+    const sw = Math.min(width, x1 + pad + 1) - sx
+    const sh = Math.min(height, y1 + pad + 1) - sy
+    const out = document.createElement('canvas')
+    out.width = sw
+    out.height = sh
+    out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh)
+    return { src: out.toDataURL('image/png'), aspect: sw / sh }
+  } catch {
+    return { src, aspect: 1 }
+  }
+}
+
 /** Ảnh logo → data URL (ảnh ngoài không vẽ được trong SVG-ảnh). */
 export async function logoDataUrl(url) {
   if (!url) return null

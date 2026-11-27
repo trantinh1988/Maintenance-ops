@@ -44,7 +44,7 @@ function dateBlock(P, y, st) {
 
 export const GENERIC_TEMPLATES = [
   {
-    key: 'g-trang-trong', name: 'Trang trọng', note: 'Khung kép, huy hiệu theo dịp, bảng ngày', generic: true,
+    key: 'g-trang-trong', name: 'Trang trọng', note: 'Khung kép, huy hiệu theo dịp, bảng ngày', generic: true, brand: { top: '#2b2320', bottom: '#2b2320', topY: 98, bottomY: 1272 },
     bg: (P) => styleOf(P).bg,
     render(P) {
       const st = styleOf(P)
@@ -59,7 +59,6 @@ export const GENERIC_TEMPLATES = [
       return `<rect width="1080" height="1350" fill="${st.bg}"/>
  <rect x="40" y="40" width="1000" height="1270" fill="none" stroke="${st.primary}" stroke-width="6"/><rect x="62" y="62" width="956" height="1226" fill="none" stroke="${st.accent}" stroke-width="2"/>
  ${emblem(P, 540, 190)}
- ${T(540, 330, P.company, { size: 24, w: 700, fill: ink, ls: 6, fit: 880 })}
  ${T(540, 440, 'Thông báo', { f: 'gara', w: 700, size: 104, fill: st.primary })}
  ${T(540, 505, P.head, { size: 32, w: 700, fill: ink, ls: 3, fit: 880 })}
  ${T(540, 555, P.sub, { f: 'gara', it: true, w: 600, size: 36, fill: st.accent, fit: 880 })}
@@ -67,11 +66,11 @@ export const GENERIC_TEMPLATES = [
  ${P.hasSpan ? tbl : dateBlock(P, 620, st)}
  ${T(540, 1010, P.hasSpan ? (P.aud === 'staff' ? P.dutyLine : P.note) : P.lines[0], { size: 24, w: 500, fill: ink, op: 0.75, fit: 860 })}
  ${wish2(P, 1090, 50, { f: 'gara', it: true, w: 600, size: 42, fill: st.primary, fit: 860 })}
- ${T(540, 1250, P.tagline, { size: 20, fill: ink, ls: 2, op: 0.6 })}`
+ `
     },
   },
   {
-    key: 'g-the-ngay', name: 'Hai thẻ ngày', note: 'Dải màu đầu và chân, hai thẻ ngày nghỉ', generic: true,
+    key: 'g-the-ngay', name: 'Hai thẻ ngày', note: 'Dải màu đầu và chân, hai thẻ ngày nghỉ', generic: true, brand: { top: '#ffffff', bottom: '#ffffff', bottomY: 1315 },
     bg: (P) => styleOf(P).bg,
     render(P) {
       const st = styleOf(P)
@@ -79,8 +78,7 @@ export const GENERIC_TEMPLATES = [
       return `<rect width="1080" height="1350" fill="${st.bg}"/>
  <rect x="0" y="0" width="1080" height="250" fill="${st.primary}"/>
  <path d="M0 250 C300 300 780 200 1080 260 L1080 230 C780 170 300 270 0 220 Z" fill="${st.accent}"/>
- ${T(540, 100, P.company, { size: 26, w: 700, fill: '#fff', ls: 5, fit: 940 })}
- ${T(540, 180, 'THÔNG BÁO', { f: 'serif', w: 900, size: 76, fill: '#fff', ls: 6 })}
+ ${T(540, 185, 'THÔNG BÁO', { f: 'serif', w: 900, size: 76, fill: '#fff', ls: 6 })}
  ${emblem(P, 540, 370, 0.8)}
  ${T(540, 500, P.head, { f: 'serif', w: 900, size: 64, fill: st.primary, fit: 960 })}
  ${T(540, 555, P.sub, { size: 30, w: 600, fill: ink, ls: 3, fit: 940 })}
@@ -89,18 +87,17 @@ export const GENERIC_TEMPLATES = [
  ${linesAt(P.lines, 1000, 44, (i) => ({ size: i ? 26 : 30, w: i ? 400 : 600, fill: ink, fit: 900 }))}
  ${wish2(P, 1150, 44, { f: 'lora', it: true, w: 600, size: 30, fill: st.primary, fit: 900 })}
  <rect x="0" y="1260" width="1080" height="90" fill="${st.primary}"/>
- ${T(540, 1315, P.tagline || P.company, { size: 22, w: 600, fill: '#fff', ls: 2, fit: 960 })}`
+ `
     },
   },
   {
-    key: 'g-lich', name: 'Lịch tháng', note: 'Lịch tuần khoanh ngày nghỉ', generic: true,
+    key: 'g-lich', name: 'Lịch tháng', note: 'Lịch tuần khoanh ngày nghỉ', generic: true, brand: { top: '#2c2a28', bottom: '#ffffff', topFit: 760, bottomY: 1310 },
     bg: (P) => styleOf(P).bg,
     render(P) {
       const st = styleOf(P)
       const ink = '#2c2a28'
       const hasCal = P.hasSpan && P.cal.days.length
       return `<rect width="1080" height="1350" fill="${st.bg}"/>
- ${T(90, 110, P.company, { size: 24, w: 700, fill: ink, ls: 4, anchor: 'start', fit: 700 })}
  ${emblem(P, 960, 110, 0.55)}
  ${T(540, 260, P.head, { f: 'serif', w: 900, size: 76, fill: st.primary, fit: 960 })}
  ${T(540, 330, P.sub, { size: 30, w: 600, fill: ink, ls: 3, fit: 940 })}
@@ -112,7 +109,7 @@ export const GENERIC_TEMPLATES = [
  ${linesAt(P.lines, 960, 44, (i) => ({ size: i ? 25 : 28, w: i ? 400 : 600, fill: ink, fit: 900 }))}
  ${wish2(P, 1120, 46, { f: 'lora', it: true, w: 600, size: 30, fill: st.primary, fit: 900 })}
  <rect x="0" y="1250" width="1080" height="100" fill="${st.primary}"/>
- ${T(540, 1310, P.tagline || P.company, { size: 22, w: 600, fill: '#fff', ls: 2, fit: 960 })}`
+ `
     },
   },
 ]
