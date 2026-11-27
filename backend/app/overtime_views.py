@@ -209,7 +209,10 @@ class OvertimeActionsMixin:
             'enabled': True,
             'is_lead': lead_task is not None and lead_allowed(user),
             'start_block': start_block,
-            'can_request': ot_requests.can_request(user),
+            # Yêu cầu tăng ca = xin OT cho giờ sắp tới → chỉ khi việc còn mở (request_ticket cũng chặn việc đã xong;
+            # OT đã làm trước khi hoàn thành ghi qua «OT ghi sau» / Ghi giờ cả phiếu / Bảng OT)
+            'can_request': ot_requests.can_request(user)
+            and ot_requests.lead_for_source(source_type, source_id) is not None,
             # Người phụ trách (không có quyền yêu cầu) tự «Xin tăng ca» trước → Chờ duyệt
             'can_ask': lead_task is not None and lead_allowed(user) and not ot_requests.can_request(user),
             'business_end': settings.business_hour_end.strftime('%H:%M'),

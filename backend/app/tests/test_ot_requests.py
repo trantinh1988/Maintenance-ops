@@ -308,6 +308,22 @@ class OvertimeRequestTests(TestCase):
                                   photo=self._upload(), now=_at(18, 2))
         self.assertEqual(session.id, ticket.id)
 
+    def test_request_button_only_while_job_open(self):
+        """2026-11-27: việc đã Hoàn thành không còn «Yêu cầu tăng ca» (máy chủ cũng chặn request_ticket)."""
+        from rest_framework.test import APIClient
+        manager = self._manager()
+        manager.permissions = {**manager.permissions, 'tasks': {'view': True, 'view_all': True, 'edit': True}}
+        manager.save(update_fields=['permissions'])
+        client = APIClient()
+        client.force_authenticate(manager)
+        self.now = _at(10)
+        base = {'source_type': 'construction', 'source_id': self.work.id}
+        self.assertTrue(client.get('/api/staff-tasks/overtime/', base).json()['can_request'])
+        StaffTask.objects.filter(pk=self.task.pk).update(status=StaffTask.STATUS_DONE)
+        data = client.get('/api/staff-tasks/overtime/', base).json()
+        self.assertFalse(data['can_request'])
+        self.assertFalse(data['can_ask'])
+
     def test_worker_cannot_request(self):
         with self.assertRaises(ot.OvertimeError):
             ot_requests.request_ticket(
