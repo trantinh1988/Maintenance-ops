@@ -8,7 +8,9 @@ Telegram / giao diện gọi các hàm ở đây; không gửi tin trong file n�
   kiến = khung đó. Không theo lúc bấm lưu (2026-11-16: sự cố tạo 06:42 hẹn 08:00–11:30 từng sinh phiếu OT 06:42).
   Sửa giờ → cập nhật / hủy phiếu B1 Chưa bắt đầu; «Lên lịch» → hủy phiếu đó, không tạo gì.
 - B1 ghi sau: việc đã làm xong ngoài giờ rồi mới lập / sửa phiếu → phiếu B1 Đã xong, cờ «OT ghi sau», người duyệt
-  xác minh rồi duyệt (retro_ticket).
+  xác minh rồi duyệt (retro_tickets).
+- Khung kéo qua nhiều ngày (2026-11-27, ot_pieces / ot_calc.edge_pieces): đêm / ngày nghỉ kẹp giữa hai đoạn giờ
+  hành chính của khung không tính OT — sửa chữa 25/11 09:13 → 26/11 14:04 từng thành phiếu 15 giờ cả đêm.
 - B2: trước giờ kết thúc hành chính b2_remind_minutes, người phụ trách có việc Đang làm, loại việc trong
   b2_kinds, đã gửi ảnh / cập nhật việc hôm nay, chưa có phiếu OT hôm nay → một tin nhắc gộp các việc.
   «Cần ở lại» → phiếu B2: Sự cố = Duyệt sau (làm ngay), loại khác = Chờ duyệt.
@@ -79,13 +81,43 @@ def urgent_window(source_type, obj, now=None):
     return begin, end
 
 
+def ot_pieces(begin, end):
+    """Phần có thể là OT của khung (ot_calc.edge_pieces): bỏ đêm / ngày nghỉ kẹp giữa hai đoạn giờ hành chính,
+    chỉ giữ khoảng có phút ngoài giờ."""
+    first, last = timezone.localtime(begin).date(), timezone.localtime(end).date()
+    holidays = ot_policy.holidays_between(first, last)
+    pieces = []
+    for a, b in ot_calc.edge_pieces(begin, end, ot_policy.policy_for, holidays):
+        day = timezone.localtime(a).date()
+        if ot_calc.split_minutes(a, b, ot_policy.policy_for(day), holidays).total > 0:
+            pieces.append((a, b))
+    return pieces
+
+
 def window_needs_ot(begin, end):
-    """Khung có phút nào ngoài giờ hành chính không (chưa có giờ kết thúc → xét giờ bắt đầu)."""
+    """Khung có phút nào ngoài giờ hành chính không (chưa có giờ kết thúc → xét giờ bắt đầu). Đêm / ngày nghỉ kẹp
+    giữa hai đoạn giờ hành chính của khung không tính (ot_pieces)."""
     if end is None:
         return outside_business(begin)
-    first, last = timezone.localtime(begin).date(), timezone.localtime(end).date()
-    split = ot_calc.split_minutes(begin, end, ot_policy.policy_for(first), ot_policy.holidays_between(first, last))
-    return split.total > 0
+    return bool(ot_pieces(begin, end))
+
+
+def urgent_plan(source_type, obj, now=None):
+    """Giờ dự kiến của phiếu B1 «Xử lý ngay»: (bắt đầu, kết thúc) hoặc None nếu không cần phiếu.
+
+    Chỉ lượt ngoài giờ bắt đầu NGAY từ đầu khung còn lại (2026-11-27): lưu ngoài giờ → từ bây giờ tới giờ vào ca kế
+    tiếp (hoặc giờ kết thúc); lưu trong giờ → chỉ khi việc kéo dài tới sau giờ hết ca CÙNG ngày. Hạn trả nhiều
+    ngày sau (sửa chữa tại công ty) → không lập phiếu từ bây giờ; cần ở lại thì luồng B2 «Cần ở lại» hỏi."""
+    window = urgent_window(source_type, obj, now)
+    if window is None:
+        return None
+    begin, end = window
+    if end is None:
+        return window if outside_business(begin) else None
+    pieces = ot_pieces(begin, end)
+    if pieces and pieces[0][0] == timezone.localtime(begin):
+        return pieces[0]
+    return None
 
 
 def _planned_urgent(source_type, source_id, today):
@@ -116,8 +148,8 @@ def urgent_ticket(source_type, obj, actor, now=None):
     lead = getattr(obj, 'leader', None)
     if not _enabled():
         return None
-    window = urgent_window(source_type, obj, now)
-    needed = lead is not None and window is not None and window_needs_ot(*window)
+    window = urgent_plan(source_type, obj, now)
+    needed = lead is not None and window is not None
     existing = list(_planned_urgent(source_type, obj.id, timezone.localtime(now).date()))
     if not needed:
         for ticket in existing:
@@ -171,10 +203,11 @@ def queue_urgent_ticket(source_type, source_id, actor, mode):
         if obj is None:
             return
         try:
-            ticket = retro_ticket(source_type, obj, actor)
-            if ticket is not None:
+            tickets = retro_tickets(source_type, obj, actor)
+            if tickets:
                 from app.services.telegram_overtime import notify_retro_ticket
-                notify_retro_ticket(ticket)
+                for ticket in tickets:
+                    notify_retro_ticket(ticket)
         except Exception:
             logger.exception('retro OT ticket failed %s#%s', source_type, source_id)
         if mode == MODE_SCHEDULED:
@@ -297,79 +330,109 @@ def _cancel_retro(ticket, actor, reason, now):
         ot._apply_callout_clusters(user_id)
 
 
-def retro_ticket(source_type, obj, actor, now=None):
-    """Phiếu «OT ghi sau» cho việc đã làm xong (xem khối chú thích trên). Trả phiếu MỚI tạo (để báo Telegram);
-    None nếu không cần / đã có / chỉ cập nhật hoặc hủy phiếu cũ."""
-    from app.models import OvertimeSessionEvent, OvertimeSessionMember, User
+def retro_tickets(source_type, obj, actor, now=None):
+    """Phiếu «OT ghi sau» cho việc đã làm xong (xem khối chú thích trên). Mỗi khoảng ngoài giờ của khung
+    (ot_pieces: đầu khung / cuối khung; đêm, ngày nghỉ kẹp giữa không tính — 2026-11-27) = một phiếu, khớp phiếu cũ
+    theo ngày. Trả danh sách phiếu MỚI tạo (để báo Telegram); phiếu cũ chỉ cập nhật / hủy."""
     from app.services import ot_lock
 
     now = now or timezone.now()
     if not _enabled():
-        return None
+        return []
     lead = getattr(obj, 'leader', None)
     window = retro_window(source_type, obj, now)
-    day = timezone.localtime(window[0]).date() if window else None
-    needed = (lead is not None and window is not None and window_needs_ot(*window)
-              and not ot_lock.is_day_locked(day))
+    pieces = ot_pieces(*window) if (lead is not None and window is not None) else []
+    wanted = {}
+    for start, end in pieces:
+        day = timezone.localtime(start).date()
+        if not ot_lock.is_day_locked(day):
+            wanted[day] = (start, end)
+    created = []
     with transaction.atomic():
-        existing = list(_retro_tickets(source_type, obj.id).select_for_update())
-        if not needed:
-            for ticket in existing:
-                if _untouched(ticket) and not ot_lock.is_day_locked(ticket.work_date):
-                    _cancel_retro(ticket, actor, RETRO_CANCEL_REASON, now)
-            return None
-        start, end = window
-        if existing:
-            ticket = existing[0]
-            if _untouched(ticket) and (ticket.started_at, ticket.ended_at) != (start, end) \
-                    and not ot_lock.is_day_locked(ticket.work_date):
-                before = {
-                    'started_at': timezone.localtime(ticket.started_at).isoformat() if ticket.started_at else None,
-                    'ended_at': timezone.localtime(ticket.ended_at).isoformat() if ticket.ended_at else None,
-                }
-                ticket.work_date = day
-                ticket.planned_start = ticket.started_at = start
-                ticket.planned_end = ticket.ended_at = end
-                ticket.last_activity_at = now
-                ticket.save(update_fields=['work_date', 'planned_start', 'started_at', 'planned_end', 'ended_at',
-                                           'last_activity_at', 'updated_at'])
-                _retro_members(ticket, start)
-                ot._event(ticket, OvertimeSessionEvent.KIND_REPLAN, actor=actor, at=now, before=before,
-                          after={'started_at': timezone.localtime(start).isoformat(),
-                                 'ended_at': timezone.localtime(end).isoformat()},
-                          reason='Sửa giờ thực hiện trên phiếu')
-            return None
-        # Đã có phiếu OT thật (bấm Bắt đầu / Xong việc) chồng khung này → không ghi sau
-        live = OvertimeSession.objects.filter(source_type=source_type, source_id=obj.id).exclude(
-            status__in=(OvertimeSession.STATUS_CANCELLED, OvertimeSession.STATUS_PLANNED),
-        )
-        if any(s.started_at and s.started_at < end and start < (s.ended_at or now) for s in live):
-            return None
-        wanted = ot._grid_user_ids(source_type, obj.id, day) | {ot._person_id(lead)}
-        people = [p for p in User.objects.filter(pk__in=wanted, status='active', is_terminated=False)
-                  if ot._ot_eligible(p)]
-        busy = _busy_elsewhere([p.id for p in people], start, end, (source_type, obj.id))
-        picked = sorted(p.id for p in people if p.id not in busy)
-        if not picked:
-            return None
-        task = StaffTask.objects.filter(
-            source_type=source_type, source_id=obj.id, assignee_id__in=ot.task_subject_ids(lead),
-        ).order_by('-id').first()
-        policy = ot_policy.policy_for(day)
-        ticket = OvertimeSession.objects.create(
-            source_type=source_type, source_id=obj.id, staff_task=task, lead=lead, work_date=day,
-            status=OvertimeSession.STATUS_CLOSED, ot_source=OvertimeSession.SOURCE_URGENT,
-            approval=OvertimeSession.APPROVAL_POST, channel=OvertimeSession.CHANNEL_WEB,
-            planned_start=start, planned_end=end, started_at=start, ended_at=end,
-            reason=f'{RETRO_MARK}: lập phiếu sau khi đã làm — giờ theo thời gian thực hiện trên phiếu',
-            last_activity_at=now, policy=policy if getattr(policy, 'pk', None) else None,
-        )
-        for pk in picked:
-            OvertimeSessionMember.objects.create(session=ticket, user_id=pk)
-        _retro_members(ticket, start)
-        ot._event(ticket, OvertimeSessionEvent.KIND_PLAN, actor=actor, at=now, members=picked,
-                  source=OvertimeSession.SOURCE_URGENT, retro=True,
-                  planned_start=timezone.localtime(start).isoformat())
+        existing = list(_retro_tickets(source_type, obj.id).select_for_update().order_by('id'))
+        by_day, reviewed = {}, False
+        for ticket in existing:
+            if ticket.work_date in wanted and ticket.work_date not in by_day:
+                by_day[ticket.work_date] = ticket
+            elif _untouched(ticket) and not ot_lock.is_day_locked(ticket.work_date):
+                _cancel_retro(ticket, actor, RETRO_CANCEL_REASON, now)
+            else:
+                reviewed = True  # phiếu ngày khác đã duyệt / từ chối → không lập thêm, tránh ghi trùng giờ
+        for day, (start, end) in sorted(wanted.items()):
+            if day in by_day:
+                _replan_retro(by_day[day], start, end, actor, now)
+                continue
+            if reviewed:
+                continue
+            ticket = _create_retro(source_type, obj, lead, day, start, end, actor, now)
+            if ticket is not None:
+                created.append(ticket)
+    return created
+
+
+def retro_ticket(source_type, obj, actor, now=None):
+    """Như retro_tickets nhưng trả phiếu mới đầu tiên hoặc None (giữ cho chỗ gọi / test cũ)."""
+    tickets = retro_tickets(source_type, obj, actor, now)
+    return tickets[0] if tickets else None
+
+
+def _replan_retro(ticket, start, end, actor, now):
+    from app.models import OvertimeSessionEvent
+    from app.services import ot_lock
+
+    if not _untouched(ticket) or (ticket.started_at, ticket.ended_at) == (start, end) \
+            or ot_lock.is_day_locked(ticket.work_date):
+        return
+    before = {
+        'started_at': timezone.localtime(ticket.started_at).isoformat() if ticket.started_at else None,
+        'ended_at': timezone.localtime(ticket.ended_at).isoformat() if ticket.ended_at else None,
+    }
+    ticket.planned_start = ticket.started_at = start
+    ticket.planned_end = ticket.ended_at = end
+    ticket.last_activity_at = now
+    ticket.save(update_fields=['planned_start', 'started_at', 'planned_end', 'ended_at',
+                               'last_activity_at', 'updated_at'])
+    _retro_members(ticket, start)
+    ot._event(ticket, OvertimeSessionEvent.KIND_REPLAN, actor=actor, at=now, before=before,
+              after={'started_at': timezone.localtime(start).isoformat(),
+                     'ended_at': timezone.localtime(end).isoformat()},
+              reason='Sửa giờ thực hiện trên phiếu')
+
+
+def _create_retro(source_type, obj, lead, day, start, end, actor, now):
+    from app.models import OvertimeSessionEvent, OvertimeSessionMember, User
+
+    # Đã có phiếu OT thật (bấm Bắt đầu / Xong việc) chồng khoảng này → không ghi sau
+    live = OvertimeSession.objects.filter(source_type=source_type, source_id=obj.id).exclude(
+        status__in=(OvertimeSession.STATUS_CANCELLED, OvertimeSession.STATUS_PLANNED),
+    ).exclude(reason__startswith=RETRO_MARK, ot_source=OvertimeSession.SOURCE_URGENT)
+    if any(s.started_at and s.started_at < end and start < (s.ended_at or now) for s in live):
+        return None
+    wanted = ot._grid_user_ids(source_type, obj.id, day) | {ot._person_id(lead)}
+    people = [p for p in User.objects.filter(pk__in=wanted, status='active', is_terminated=False)
+              if ot._ot_eligible(p)]
+    busy = _busy_elsewhere([p.id for p in people], start, end, (source_type, obj.id))
+    picked = sorted(p.id for p in people if p.id not in busy)
+    if not picked:
+        return None
+    task = StaffTask.objects.filter(
+        source_type=source_type, source_id=obj.id, assignee_id__in=ot.task_subject_ids(lead),
+    ).order_by('-id').first()
+    policy = ot_policy.policy_for(day)
+    ticket = OvertimeSession.objects.create(
+        source_type=source_type, source_id=obj.id, staff_task=task, lead=lead, work_date=day,
+        status=OvertimeSession.STATUS_CLOSED, ot_source=OvertimeSession.SOURCE_URGENT,
+        approval=OvertimeSession.APPROVAL_POST, channel=OvertimeSession.CHANNEL_WEB,
+        planned_start=start, planned_end=end, started_at=start, ended_at=end,
+        reason=f'{RETRO_MARK}: lập phiếu sau khi đã làm — giờ theo thời gian thực hiện trên phiếu',
+        last_activity_at=now, policy=policy if getattr(policy, 'pk', None) else None,
+    )
+    for pk in picked:
+        OvertimeSessionMember.objects.create(session=ticket, user_id=pk)
+    _retro_members(ticket, start)
+    ot._event(ticket, OvertimeSessionEvent.KIND_PLAN, actor=actor, at=now, members=picked,
+              source=OvertimeSession.SOURCE_URGENT, retro=True,
+              planned_start=timezone.localtime(start).isoformat())
     return ticket
 
 

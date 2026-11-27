@@ -137,6 +137,67 @@ class OvertimeRequestTests(TestCase):
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, OvertimeSession.STATUS_CANCELLED)
 
+    # ---------------------------------------------------------------- khung kéo qua nhiều ngày (2026-11-27)
+
+    def test_retro_multiday_inside_hours_at_both_ends_creates_nothing(self):
+        """Sửa chữa Bạch Nguyễn: 25/11 09:13 → 26/11 14:04 từng thành phiếu 15 giờ cả đêm."""
+        next_day = DAY + timedelta(days=1)
+        self.now = _at(15, day=next_day)
+        self.assertIsNone(self._retro(_at(9, 13), _at(14, 4, day=next_day)))
+        self.assertFalse(OvertimeSession.objects.exists())
+
+    def test_retro_multiday_counts_only_tail_after_hours(self):
+        next_day = DAY + timedelta(days=1)
+        self.now = _at(21, day=next_day)
+        ticket = self._retro(_at(9), _at(19, day=next_day))
+        self.assertEqual((ticket.started_at, ticket.ended_at), (_at(17, day=next_day), _at(19, day=next_day)))
+        self.assertEqual(ticket.work_date, next_day)
+        self.assertEqual(OvertimeSession.objects.count(), 1)
+        member = ticket.members.get(user=self.lead)
+        self.assertEqual(member.ot_minutes, 120)
+
+    def test_retro_multiday_head_and_tail_become_two_tickets(self):
+        next_day = DAY + timedelta(days=1)
+        self.now = _at(21, day=next_day)
+        tickets = self._retro_all(_at(6), _at(19, day=next_day))
+        self.assertEqual([(t.work_date, t.started_at, t.ended_at) for t in tickets], [
+            (DAY, _at(6), _at(8)), (next_day, _at(17, day=next_day), _at(19, day=next_day)),
+        ])
+        # Sửa giờ xong về trong giờ → phiếu cuối bị hủy, phiếu đầu giữ
+        self.assertEqual(self._retro_all(_at(6), _at(15, day=next_day)), [])
+        statuses = dict(OvertimeSession.objects.values_list('work_date', 'status'))
+        self.assertEqual(statuses[DAY], OvertimeSession.STATUS_CLOSED)
+        self.assertEqual(statuses[next_day], OvertimeSession.STATUS_CANCELLED)
+
+    def test_retro_overnight_work_still_counted(self):
+        next_day = DAY + timedelta(days=1)
+        self.now = _at(3, day=next_day)
+        ticket = self._retro(_at(20), _at(2, day=next_day))
+        self.assertEqual((ticket.started_at, ticket.ended_at), (_at(20), _at(2, day=next_day)))
+
+    def test_retro_over_weekend_ignores_days_between(self):
+        friday, monday = DAY + timedelta(days=1), DAY + timedelta(days=4)
+        self.now = _at(15, day=monday)
+        self.assertIsNone(self._retro(_at(9, day=friday), _at(10, day=monday)))
+        self.assertFalse(OvertimeSession.objects.exists())
+
+    def test_urgent_multiday_repair_saved_in_hours_creates_nothing(self):
+        self.now = _at(10)
+        self.assertIsNone(self._urgent_with_window(_at(9, 13), _at(14, day=DAY + timedelta(days=2))))
+        self.assertFalse(OvertimeSession.objects.exists())
+
+    def test_urgent_multiday_saved_early_plans_only_until_shift_start(self):
+        """Sự cố #218: tạo 06:12, hẹn tới 16:59 hôm sau → phiếu B1 chỉ 06:12 → 08:00, không kéo qua 2 ngày."""
+        self.now = _at(6, 12)
+        ticket = self._urgent_with_window(_at(6, 12), _at(16, 59, day=DAY + timedelta(days=1)))
+        self.assertEqual((ticket.planned_start, ticket.planned_end), (_at(6, 12), _at(8)))
+
+    def _retro_all(self, start, end):
+        from unittest.mock import patch
+        self.work.urgent_s, self.work.urgent_e = start, end
+        with patch.dict(ot_requests.URGENT_WINDOW_FIELDS, {'construction': ('urgent_s', 'urgent_e')}):
+            return ot_requests.retro_tickets('construction', self.work, self.lead)
+
     def test_notify_ticket_sends_start_button_to_lead(self):
         self.now = _at(21)
         ticket = ot_requests.urgent_ticket('construction', self.work, self.lead)
