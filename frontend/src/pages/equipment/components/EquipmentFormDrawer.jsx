@@ -50,6 +50,18 @@ const buildBuildingOptions = (tree = []) => {
 
 const EMPTY_VALUES = { quantity: 1, status: 'active' }
 
+const BLANK_VALUES = {
+  ...EMPTY_VALUES,
+  building: undefined,
+  system_type: undefined,
+  name: undefined,
+  model: undefined,
+  serial_number: undefined,
+  size: undefined,
+  diameter: undefined,
+  notes: undefined,
+}
+
 /**
  * Drawer Thêm / Sửa thiết bị — 2 khối: Vị trí (công trình + hệ thống) và Thiết bị.
  * `defaults` = { building, system_type } điền sẵn khi thêm (theo bộ lọc đang chọn).
@@ -73,34 +85,38 @@ const EquipmentFormDrawer = ({
 
   const buildingOptions = useMemo(() => buildBuildingOptions(buildingsTree), [buildingsTree])
 
-  // Giá trị ban đầu: bản ghi đang sửa hoặc mặc định (thêm). Form có `key` theo lần mở
-  // nên luôn dựng lại với đúng giá trị, không cần setFieldsValue sau khi mở.
+  // Giá trị ban đầu: bản ghi đang sửa hoặc mặc định (thêm). Luôn đủ mọi trường (trống =
+  // undefined) để lần mở sau không giữ lại giá trị của thiết bị trước.
   const initialValues = useMemo(() => {
     if (editing) {
       return {
         building: editing.building ?? editing.building_id ?? undefined,
         system_type: editing.system_type ?? editing.system_type_id ?? undefined,
-        name: editing.name,
-        model: editing.model,
-        serial_number: editing.serial_number,
+        name: editing.name ?? undefined,
+        model: editing.model ?? undefined,
+        serial_number: editing.serial_number ?? undefined,
         quantity: editing.quantity || 1,
-        size: editing.size,
-        diameter: editing.diameter,
+        size: editing.size ?? undefined,
+        diameter: editing.diameter ?? undefined,
         status: editing.status || 'active',
-        notes: editing.notes,
+        notes: editing.notes ?? undefined,
       }
     }
     return {
-      ...EMPTY_VALUES,
+      ...BLANK_VALUES,
       building: defaults?.building ?? undefined,
       system_type: defaults?.system_type ?? undefined,
     }
   }, [editing, defaults])
 
-  const [openSeq, setOpenSeq] = useState(0)
+  // `form` (useForm) sống qua các lần mở; khi Form dựng lại, antd gộp initialValues DƯỚI
+  // giá trị cũ còn trong store → mở thiết bị thứ hai vẫn hiện thiết bị thứ nhất.
+  // Mỗi lần mở / đổi bản ghi: xóa store rồi ghi đúng giá trị.
   useEffect(() => {
-    if (open) setOpenSeq((n) => n + 1)
-  }, [open])
+    if (!open) return
+    form.resetFields()
+    form.setFieldsValue(initialValues)
+  }, [open, initialValues, form])
 
   // Hệ thống đang gắn với công trình (BuildingSystemType hoạt động)
   useEffect(() => {
@@ -230,7 +246,6 @@ const EquipmentFormDrawer = ({
       }
     >
       <Form
-        key={`${editing?.id ?? 'new'}-${openSeq}`}
         form={form}
         layout="vertical"
         requiredMark="optional"
