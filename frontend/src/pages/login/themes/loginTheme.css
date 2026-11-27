@@ -88,6 +88,15 @@
 }
 
 /* Lời chào dưới logo */
+.login-theme-greeting.has-notice { border-radius: 14px; padding: 8px 16px; }
+
+.login-theme-notice {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.92;
+}
+
 .login-theme-greeting {
   max-width: min(520px, calc(100vw - 48px));
   margin: 0 auto 16px;

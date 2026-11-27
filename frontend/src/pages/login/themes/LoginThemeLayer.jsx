@@ -54,8 +54,9 @@ export default function LoginThemeLayer({ theme, preview = false }) {
 export function LoginThemeGreeting({ theme }) {
   if (!theme?.greeting) return null
   return (
-    <div className="login-theme-greeting" style={{ '--login-accent': paletteFor(theme.decor).accent }}>
+    <div className={`login-theme-greeting${theme.notice ? ' has-notice' : ''}`} style={{ '--login-accent': paletteFor(theme.decor).accent }}>
       {theme.greeting}
+      {theme.notice ? <div className="login-theme-notice">{theme.notice}</div> : null}
     </div>
   )
 }

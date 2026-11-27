@@ -1,0 +1,96 @@
+/* Thông báo nghỉ lễ & sự kiện — màu theo biến --app-* (Sáng / Tối); poster giữ màu thật của mẫu. */
+.ann-page { display: flex; flex-direction: column; gap: 14px; }
+.ann-heading { font-size: 15px; font-weight: 600; margin: 8px 0 0; color: var(--app-text-88); }
+
+.ann-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.ann-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px;
+  background: var(--app-surface); border: 1px solid var(--app-border-split); border-radius: 12px; min-width: 0;
+}
+.ann-card.is-past { opacity: .72; }
+.ann-card-head { display: flex; align-items: flex-start; gap: 12px; }
+.ann-card-date {
+  flex: none; width: 58px; display: flex; flex-direction: column; align-items: center; padding: 6px 0;
+  border-radius: 10px; background: var(--app-tone-danger-bg); color: var(--app-tone-danger);
+}
+.ann-card-date b { font-size: 18px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ann-card-date span { font-size: 11px; }
+.ann-card-name { flex: 1; min-width: 0; }
+.ann-card-name h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--app-text-88); }
+.ann-card-name span { font-size: 12.5px; color: var(--app-text-45); }
+.ann-card-span { margin: 0; font-size: 13px; color: var(--app-text-65); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ann-chip { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--app-fill-secondary); color: var(--app-text-55); }
+.ann-chip.is-warn { background: var(--app-tone-warning-bg); color: var(--app-tone-warning); }
+.ann-card-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: auto; }
+
+.ann-link {
+  appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  border: 1px solid var(--app-border-split); background: var(--app-fill-quaternary); color: var(--app-text);
+  border-radius: 8px; padding: 3px 4px 3px 10px; font: inherit; font-size: 13px;
+}
+.ann-link:hover, .ann-link:focus-visible { border-color: var(--app-primary); }
+.ann-link-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.ann-others { display: flex; flex-direction: column; gap: 8px; }
+.ann-other {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px;
+  background: var(--app-surface); border: 1px solid var(--app-border-split); border-radius: 10px;
+}
+.ann-other-kind { font-size: 12px; color: var(--app-text-45); min-width: 92px; }
+.ann-other-date { font-size: 12.5px; color: var(--app-text-55); margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* Trình soạn */
+.ann-editor .ant-drawer-body { padding: 16px; }
+.ann-editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 1.1fr); gap: 20px; align-items: start; }
+.ann-editor-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ann-editor-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ann-editor-preview > .ann-poster { align-self: center; width: min(100%, 540px, calc((100vh - 200px) * 0.8)); border-radius: 8px; overflow: hidden; box-shadow: var(--app-shadow-md); }
+.ann-poster svg { display: block; width: 100%; height: auto; }
+.ann-section-title { font-size: 14px; color: var(--app-text-88); }
+.ann-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 6px 0 16px; }
+.ann-thumb {
+  appearance: none; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 4px;
+  border: 2px solid transparent; border-radius: 8px; background: var(--app-fill-quaternary); color: var(--app-text-65); font: inherit; text-align: left;
+}
+.ann-thumb .ann-poster { border-radius: 4px; overflow: hidden; pointer-events: none; }
+.ann-thumb span { font-size: 11.5px; line-height: 1.3; }
+.ann-thumb small { color: var(--app-text-45); }
+.ann-thumb.is-active { border-color: var(--app-primary); color: var(--app-text-88); }
+.ann-thumb:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+.ann-editor-form { min-width: 0; }
+.ann-hint { margin-bottom: 10px; }
+.ann-law { font-size: 12.5px; color: var(--app-text-45); margin-bottom: 12px; }
+.ann-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; }
+.ann-label { font-size: 14px; color: var(--app-text-88); margin-bottom: 8px; }
+.ann-duty { display: flex; margin-bottom: 8px; width: 100%; }
+.ann-duty .ant-space-item:nth-child(1) { flex: 1.3; }
+.ann-duty .ant-space-item:nth-child(2) { flex: 1; }
+.ann-gap { margin-top: 14px; }
+
+.ann-modal-hint { font-size: 13px; color: var(--app-text-55); margin: 0 0 14px; }
+.ann-tpl-list { display: flex; flex-direction: column; gap: 8px; }
+.ann-tpl-row { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--app-border-split); border-radius: 10px; background: var(--app-surface); }
+.ann-tpl-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ann-tpl-name b { font-weight: 600; color: var(--app-text-88); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-tpl-name span { font-size: 12px; color: var(--app-text-45); }
+
+@media (max-width: 960px) {
+  .ann-editor-grid { grid-template-columns: minmax(0, 1fr); }
+  .ann-editor-preview { position: static; }
+}
+@media (max-width: 560px) {
+  .ann-row3 { grid-template-columns: 1fr 1fr; }
+  .ann-grid { grid-template-columns: 1fr; }
+}
+
+/* GĐ3 — Gửi & chia sẻ */
+.ann-share-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ann-share-sep { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--app-border-split); }
+.ann-share-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; }
+.ann-share-text b { font-weight: 600; color: var(--app-text-88); }
+.ann-share-text span { font-size: 12.5px; color: var(--app-text-55); }
+.ann-share-link { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.ann-send-mode { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.ann-plan { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--app-fill-quaternary); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.ann-plan summary { cursor: pointer; }

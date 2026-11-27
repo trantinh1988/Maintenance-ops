@@ -242,7 +242,19 @@ def active_payload(today=None):
     if settings is None:
         return {'theme': None, 'date': today.isoformat()}
     item, occ = pick_active(themes(), settings, today)
-    return {'theme': public_theme(item, occ), 'date': today.isoformat()}
+    theme = public_theme(item, occ)
+    if theme is not None and occ:
+        # Thông báo nghỉ lễ «Đã chốt» của dịp này (trang Thông báo GĐ4): lời chúc + dòng lịch nghỉ
+        try:
+            from app.services.announcements import login_overlay
+            overlay = login_overlay(item['key'], occ[0])
+        except Exception:
+            overlay = None
+        if overlay:
+            if overlay['greeting']:
+                theme['greeting'] = overlay['greeting']
+            theme['notice'] = overlay['notice']
+    return {'theme': theme, 'date': today.isoformat()}
 
 
 def admin_payload(settings, today=None):

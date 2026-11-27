@@ -1828,7 +1828,15 @@ def tick():
     except Exception as exc:
         logger.exception('invite telegram run failed')
         errors.append(f'Thiệp mời: {exc}')
+    announcements = {}
+    try:
+        # Thông báo nghỉ lễ: gửi nốt lượt chờ, nhắc HR trước dịp lễ chưa có thông báo (kiểm bảng bên trong)
+        from app.services.announce_share import run_due as announce_run_due
+        announcements = announce_run_due()
+    except Exception as exc:
+        logger.exception('announcement telegram run failed')
+        errors.append(f'Thông báo: {exc}')
     return {
         'poll': polled, 'digest': digest, 'watch': watch, 'reminders': reminders,
-        'overtime': overtime, 'invites': invites, 'cleanup': cleanup, 'errors': errors,
+        'overtime': overtime, 'invites': invites, 'announcements': announcements, 'cleanup': cleanup, 'errors': errors,
     }

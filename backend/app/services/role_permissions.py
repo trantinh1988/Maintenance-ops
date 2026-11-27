@@ -32,6 +32,8 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'data_assistant',
     # Sự kiện & Thiệp mời (2026-11-25): chỉ admin, manager, hr
     'events',
+    # Thông báo nghỉ lễ / sự kiện (2026-11-27): như Sự kiện — admin, manager, hr
+    'announcements',
 })
 
 # Mỗi mục menu = 1 module — khớp NAVIGATION_TREE
@@ -74,6 +76,7 @@ MODULE_ACTIONS = {
     'materials': ['view', 'create', 'edit', 'delete'],
     # Sự kiện & Thiệp mời: Sửa = sửa thiệp, thêm khách, check-in (gửi thiệp ở GĐ2)
     'events': ['view', 'create', 'edit', 'delete'],
+    'announcements': ['view', 'create', 'edit', 'delete'],
     'resources_operation': ['view', 'create', 'edit', 'delete'],
     'resources_technical': ['view', 'create', 'edit', 'delete'],
     'resources_system': ['view', 'create', 'edit', 'delete'],
@@ -203,6 +206,7 @@ def hr_permissions():
         'delete': True,
     }
     perms['events'] = {'view': True, 'create': True, 'edit': True, 'delete': True}
+    perms['announcements'] = {'view': True, 'create': True, 'edit': True, 'delete': True}
     return perms
 
 
@@ -279,6 +283,10 @@ def apply_permission_defaults(role_code, perms):
     if isinstance(perms, dict) and perms and 'events' not in perms:
         allowed = role_code in EVENTS_DEFAULT_ROLES
         perms['events'] = {action: allowed for action in MODULE_ACTIONS['events']}
+    # Thông báo (2026-11-27): cùng nhóm mặc định với Sự kiện
+    if isinstance(perms, dict) and perms and 'announcements' not in perms:
+        allowed = role_code in EVENTS_DEFAULT_ROLES
+        perms['announcements'] = {action: allowed for action in MODULE_ACTIONS['announcements']}
     return perms
 
 

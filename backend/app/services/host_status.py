@@ -222,6 +222,11 @@ MODULE_SPECS = [
         'note': 'Thiệp mời, khách mời, phản hồi, check-in, mẫu của công ty, album ảnh (ảnh lưu trong CSDL)',
     },
     {
+        'key': 'announcements', 'label': 'Thông báo', 'section': _MANAGE,
+        'tables': ['announcements', 'announcement_templates', 'announcement_sends'],
+        'note': 'Thông báo nghỉ lễ / sự kiện, mẫu của công ty, lượt gửi Telegram (ảnh nền + ảnh poster lưu trong CSDL)',
+    },
+    {
         'key': 'resources_operation', 'label': 'Hướng dẫn vận hành', 'section': _MANAGE,
         'subgroup': 'Tài nguyên', 'tables': [],
     },

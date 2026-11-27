@@ -15,6 +15,14 @@ from .maintenance_overview_views import (
     MaintenanceRoundStatesView,
 )
 from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
+from .announcement_views import (
+    AnnouncementTemplateViewSet,
+    AnnouncementViewSet,
+    AnnouncementCurrentPosterView,
+    AnnouncementCurrentView,
+    PublicAnnouncementPosterView,
+    PublicAnnouncementView,
+)
 from .invite_event_views import (
     InviteEventViewSet,
     InviteGuestViewSet,
@@ -245,6 +253,8 @@ def health_pm_schema(request):
 router = DefaultRouter()
 router.register(r'roles', RoleViewSet, basename='role')
 router.register(r'invite-events', InviteEventViewSet, basename='invite-event')
+router.register(r'announcements', AnnouncementViewSet, basename='announcement')
+router.register(r'announcement-templates', AnnouncementTemplateViewSet, basename='announcement-template')
 router.register(r'invite-guests', InviteGuestViewSet, basename='invite-guest')
 router.register(r'invite-templates', InviteTemplateViewSet, basename='invite-template')
 router.register(r'departments', DepartmentViewSet, basename='department')
@@ -422,6 +432,14 @@ urlpatterns = [
     path('public/company/', PublicCompanyView.as_view(), name='public-company'),
     path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),
     path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),
+    # Dải thông báo trang Hôm nay (đường dẫn riêng — không đụng route chi tiết announcements/<id>/)
+    path('announcements-current/', AnnouncementCurrentView.as_view(), name='announcements-current'),
+    path('announcements-current/<int:pk>/poster/', AnnouncementCurrentPosterView.as_view(),
+         name='announcements-current-poster'),
+    # Thông báo công khai (cùng tiền tố public/invite/ để tên miền thiệp chuyển vào; đặt trước đường dẫn thiệp)
+    path('public/invite/tb/<str:code>/', PublicAnnouncementView.as_view(), name='public-announcement'),
+    path('public/invite/tb/<str:code>/poster.jpg', PublicAnnouncementPosterView.as_view(),
+         name='public-announcement-poster'),
     path('public/invite/<str:code>/', PublicInviteView.as_view(), name='public-invite'),
     path('public/invite/<str:code>/rsvp/', PublicInviteRsvpView.as_view(), name='public-invite-rsvp'),
     path('public/invite/<str:code>/background/', PublicInviteBackgroundView.as_view(), name='public-invite-background'),

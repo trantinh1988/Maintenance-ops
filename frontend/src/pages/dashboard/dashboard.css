@@ -1578,3 +1578,22 @@
 .dash-schedule-field .anticon-check {
   color: var(--app-success);
 }
+
+/* Dải thông báo nghỉ lễ (trang Thông báo GĐ4) */
+.dash-ann { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.dash-ann-item {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px;
+  background: var(--app-tone-info-bg); border: 1px solid var(--app-border-split);
+}
+.dash-ann-icon { font-size: 20px; color: var(--app-tone-info); flex: none; }
+.dash-ann-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dash-ann-title { font-weight: 600; color: var(--app-text-88); }
+.dash-ann-span { font-size: 13px; color: var(--app-text-65); }
+.dash-ann-sub { font-size: 12px; color: var(--app-text-45); }
+.dash-ann-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.dash-ann-poster { display: block; width: 100%; height: auto; border-radius: 8px; }
+.dash-ann-loading { display: flex; justify-content: center; padding: 40px 0; }
+@media (max-width: 767px) {
+  .dash-ann-item { flex-wrap: wrap; }
+  .dash-ann-actions { width: 100%; justify-content: flex-end; }
+}

@@ -19,6 +19,7 @@ import TeamTodayCard from './components/TeamTodayCard'
 import TeamTimelineCard from './components/TeamTimelineCard'
 import WorkQueueCard from './components/WorkQueueCard'
 import WorkPeekDrawer from './components/workPeek/WorkPeekDrawer'
+import AnnouncementStrip from './components/AnnouncementStrip'
 import { greeting, schedulePeopleCount, todayLabel, workGroups } from './dashboardModel'
 import '../constructionOverview/overviewBoard.css'
 import '../incidentsRepairsOverview/irOverview.css'
@@ -100,6 +101,8 @@ const Dashboard = () => {
         </div>
         <ReloadButton onClick={reloadAll} loading={refreshing} />
       </div>
+
+      <AnnouncementStrip />
 
       {error && (
         <Alert

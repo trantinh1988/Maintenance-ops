@@ -5443,3 +5443,88 @@ class InviteAlbumPhoto(models.Model):
     class Meta:
         db_table = 'invite_album_photos'
         ordering = ['position', 'id']
+
+
+class Announcement(models.Model):
+    """Thông báo nghỉ lễ / sự kiện trong năm (trang Thông báo, 2026-11-27).
+
+    Một thông báo = một poster, hai bản (nhân viên / khách hàng) dựng từ cùng dữ liệu. Danh mục dịp,
+    ngày theo luật, tự điền ngày nghỉ từ PublicHoliday: services/announcements.py. `content` chỉ nhận
+    khóa của announcements.clean_content. Mẫu poster (`layout`) nằm ở frontend
+    (pages/announcements/templates) — backend chỉ kiểm dạng mã.
+    """
+
+    STATUS_CHOICES = [('draft', 'Nháp'), ('ready', 'Đã chốt')]
+
+    theme = models.CharField(max_length=30, help_text='Dịp — announcements.THEMES')
+    year = models.PositiveSmallIntegerField()
+    title = models.CharField(max_length=200)
+    layout = models.CharField(max_length=30, blank=True, default='', help_text='Mẫu poster (frontend)')
+    start_date = models.DateField(null=True, blank=True, help_text='Nghỉ từ ngày')
+    end_date = models.DateField(null=True, blank=True, help_text='Đến hết ngày')
+    return_date = models.DateField(null=True, blank=True, help_text='Ngày làm việc lại')
+    content = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='draft')
+    # GĐ2 — ảnh nền riêng (WebP trong CSDL, nằm trong backup) cho các mẫu «Ảnh nền»
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=45, help_text='Độ tối lớp phủ trên ảnh nền (%)')
+    # GĐ3 — ảnh poster đã dựng (JPEG 1080×1350, trình duyệt dựng rồi tải lên) cho Telegram + link công khai
+    image_staff = models.BinaryField(null=True, blank=True)
+    image_cust = models.BinaryField(null=True, blank=True)
+    image_version = models.CharField(max_length=32, blank=True, default='')
+    public_code = models.CharField(max_length=16, blank=True, default='', db_index=True, help_text='Mã link công khai /tb/<mã>')
+    is_public = models.BooleanField(default=False, help_text='Bật = link công khai cho khách hoạt động')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'announcements'
+        ordering = ['-year', 'start_date', 'id']
+        indexes = [models.Index(fields=['year', 'theme'])]
+
+    def __str__(self):
+        return self.title
+
+
+class AnnouncementTemplate(models.Model):
+    """«Mẫu của công ty» cho trang Thông báo (GĐ2): mẫu poster + lời gửi / lời chúc / hotline / người trực + ảnh nền.
+    Không gồm ngày nghỉ, tiêu đề poster (theo năm). `theme` trống = dùng cho mọi dịp."""
+
+    name = models.CharField(max_length=100)
+    theme = models.CharField(max_length=30, blank=True, default='')
+    layout = models.CharField(max_length=30, blank=True, default='')
+    content = models.JSONField(default=dict, blank=True)
+    background = models.BinaryField(null=True, blank=True)
+    background_version = models.CharField(max_length=32, blank=True, default='')
+    background_dim = models.PositiveSmallIntegerField(default=45)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'announcement_templates'
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class AnnouncementSend(models.Model):
+    """Gửi thông báo cho một nhân viên qua Telegram (GĐ3). `person` = hồ sơ nhân viên (chat theo
+    announce_share.chat_user: chính hồ sơ hoặc tài khoản đăng nhập trỏ tới nó)."""
+
+    STATUS_CHOICES = [('queued', 'Chờ gửi'), ('sending', 'Đang gửi'), ('sent', 'Đã gửi'), ('failed', 'Lỗi')]
+
+    announcement = models.ForeignKey(Announcement, on_delete=models.CASCADE, related_name='sends')
+    person = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='queued')
+    error = models.CharField(max_length=200, blank=True, default='')
+    sent_at = models.DateTimeField(null=True, blank=True)
+    send_count = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'announcement_sends'
+        unique_together = [('announcement', 'person')]

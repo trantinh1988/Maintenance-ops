@@ -377,6 +377,17 @@ export const NAVIGATION_TREE = [
         adminOnly: true,
       },
       {
+        key: 'announcements',
+        label: 'Thông báo',
+        path: '/announcements',
+        iconName: 'NotificationOutlined',
+        module: 'announcements',
+        // Thông báo nghỉ lễ / sự kiện cho nhân viên + khách hàng; mặc định admin, manager, hr như Sự kiện
+        actions: CRUD_ACTIONS,
+        routes: ['/announcements'],
+        adminOnly: true,
+      },
+      {
         key: 'resources-group',
         label: 'Tài nguyên',
         iconName: 'FolderOpenOutlined',
