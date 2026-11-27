@@ -253,6 +253,13 @@
   border-top: 1px solid var(--app-border);
   background: var(--app-surface);
   box-shadow: 0 -2px 10px rgba(15, 30, 60, 0.06);
+  /* iOS lệch vùng hiển thị (sau bàn phím / khóa cuộn) → kéo về đúng đáy màn hình — utils/visualViewportFix.js */
+  transform: translateY(var(--app-vv-shift, 0px));
+}
+
+/* Đang gõ (bàn phím mở): ẩn thanh để không che ô nhập */
+.app-keyboard-open .app-bottom-nav {
+  display: none;
 }
 
 .app-bottom-nav-item,

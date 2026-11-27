@@ -58,6 +58,8 @@ function unlock() {
   Object.assign(body.style, saved || {})
   saved = null
   window.scrollTo(0, y)
+  // Thả ghim body xong iOS hay lệch vùng hiển thị → thanh điều hướng dưới đo lại (visualViewportFix.js)
+  window.dispatchEvent(new Event('app-scroll-unlock'))
 }
 
 function isTouchDevice() {

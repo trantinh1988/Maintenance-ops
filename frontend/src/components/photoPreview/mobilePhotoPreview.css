@@ -1,8 +1,31 @@
 /* Xem ảnh lớn trên mobile — MobilePhotoPreview.jsx */
 
-/* Nút đóng gốc của antd (góc màn hình) ẩn đi — thay bằng × đỏ trên ảnh */
+/* Nút đóng gốc của antd: × đỏ cố định góc trên-phải màn hình, né tai thỏ / thanh trạng thái (2026-11-27 —
+   bản cũ cho × đi theo ảnh, phóng to / vuốt thì nút nhảy loạn) */
 .mo-photo-preview .ant-image-preview-close {
-  display: none;
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  right: 8px;
+  inset-inline-end: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--app-danger, #cf1322);
+  font-size: 24px;
+  line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mo-photo-preview .ant-image-preview-close .anticon svg {
+  stroke: currentColor;
+  stroke-width: 60;
 }
 
 .mo-photo-frame {
@@ -17,31 +40,4 @@
 .mo-photo-frame > img {
   max-width: 100vw;
   max-height: 70vh;
-}
-
-.mo-photo-frame__close {
-  position: absolute;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--app-danger, #cf1322);
-  font-size: 26px;
-  line-height: 1;
-  cursor: pointer;
-  pointer-events: auto;
-  /* đọc được trên cả ảnh sáng lẫn nền tối */
-  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.85)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
-  transition: top 0.3s, left 0.3s;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.mo-photo-frame__close .anticon svg {
-  stroke: currentColor;
-  stroke-width: 60;
 }
