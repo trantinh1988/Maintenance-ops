@@ -1,23 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CloseOutlined } from '@ant-design/icons'
+import { useEffect, useMemo, useRef } from 'react'
 import useIsMobile from '../../hooks/useIsMobile'
 import './mobilePhotoPreview.css'
 
 /**
  * Xem ảnh lớn trên mobile (antd Image preview) — dùng chung mọi trang có ảnh.
- *  - Nút × đỏ (không nền tròn) nằm ngay trên góc phải của ảnh và đi theo ảnh khi
- *    phóng to / kéo / xoay; ảnh to quá màn hình thì × dính mép trên màn hình.
+ *  - Nút × đỏ cố định ở góc trên-phải MÀN HÌNH (né tai thỏ) — dùng chính nút đóng của antd.
+ *    (2026-11-27: bản cũ cho × đi theo ảnh khi phóng to / kéo / vuốt → nút nhảy loạn.)
  *  - Vuốt trái / phải để đổi ảnh (chỉ khi chưa phóng to — đang phóng to thì vuốt = kéo ảnh).
- * Nút × và chuyển ảnh bấm hộ nút gốc của antd (đã ẩn bằng CSS) nên dùng được cho cả
+ * Chuyển ảnh bấm hộ nút gốc của antd (đã ẩn bằng CSS) nên dùng được cho cả
  * preview tự quản (`<Image preview>`) lẫn preview điều khiển (`visible` / `current`).
  *
  * Dùng: `const mobilePreview = useMobilePhotoPreview()` rồi `preview={{ ...cấu hình, ...mobilePreview }}`.
  */
 
 const ROOT_CLASS = 'mo-photo-preview'
-const BTN = 40 // vùng bấm của nút ×
-const GAP = 4 // khoảng cách nút × với mép trên ảnh
-const EDGE = 8 // cách mép màn hình tối thiểu
 const SWIPE_MIN = 40 // px — vuốt nhanh ngắn nhất để đổi ảnh
 
 function clickPreviewControl(selector) {
@@ -30,43 +26,7 @@ function clickPreviewControl(selector) {
 function MobilePhotoFrame({ node, transform }) {
   const frameRef = useRef(null)
   const touchRef = useRef(null)
-  const [pos, setPos] = useState(null)
-  const { x = 0, y = 0, scale = 1, rotate = 0 } = transform || {}
-
-  const measure = useCallback(() => {
-    const frame = frameRef.current
-    if (!frame) return
-    const w = frame.offsetWidth
-    const h = frame.offsetHeight
-    if (!w || !h) return
-    const s = Math.abs(scale) || 1
-    const turned = Math.abs(rotate) % 180 !== 0
-    const halfW = ((turned ? h : w) * s) / 2
-    const halfH = ((turned ? w : h) * s) / 2
-    const rect = frame.getBoundingClientRect()
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    // Góc trên-phải của ảnh đang hiển thị (tọa độ trong khung chưa biến đổi)
-    let top = h / 2 + y - halfH - BTN - GAP
-    let left = w / 2 + x + halfW - BTN
-    // Giữ nút trong màn hình
-    top = Math.min(Math.max(top, -rect.top + EDGE), vh - rect.top - BTN - EDGE)
-    left = Math.min(Math.max(left, -rect.left + EDGE), vw - rect.left - BTN - EDGE)
-    setPos({ top, left })
-  }, [x, y, scale, rotate])
-
-  useLayoutEffect(() => {
-    measure()
-    const frame = frameRef.current
-    if (!frame || typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(() => measure())
-    observer.observe(frame)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [measure])
+  const { scale = 1 } = transform || {}
 
   // Vuốt đổi ảnh kiểu thư viện ảnh: ảnh đi theo ngón tay, thả ra đủ xa (hoặc vuốt nhanh)
   // thì ảnh cũ trượt ra, ảnh mới trượt vào từ phía bên kia; chưa đủ thì bật về giữa.
@@ -201,18 +161,6 @@ function MobilePhotoFrame({ node, transform }) {
       className="mo-photo-frame"
     >
       {node}
-      <button
-        type="button"
-        className="mo-photo-frame__close"
-        aria-label="Đóng ảnh"
-        style={pos ? { top: pos.top, left: pos.left } : { visibility: 'hidden' }}
-        onClick={(event) => {
-          event.stopPropagation()
-          clickPreviewControl('.ant-image-preview-close')
-        }}
-      >
-        <CloseOutlined />
-      </button>
     </div>
   )
 }
