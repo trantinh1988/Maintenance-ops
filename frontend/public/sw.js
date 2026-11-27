@@ -17,7 +17,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || '',
-      icon: '/img/icon-192.png',
+      icon: '/img/icon-192.png?v=2',
       badge: '/img/badge-96.png',
       tag: data.tag || undefined,
       data: { url: data.url || '/' },
