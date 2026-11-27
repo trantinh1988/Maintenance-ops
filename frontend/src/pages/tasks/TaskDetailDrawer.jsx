@@ -22,7 +22,6 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   ExportOutlined,
-  SwapOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../hooks/useIsMobile'
@@ -40,6 +39,7 @@ import {
 } from './api'
 import OvertimePanel, { SessionCard } from './components/OvertimePanel'
 import DayCalendar from './components/DayCalendar'
+import TaskStatusSection from './components/TaskStatusSection'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
@@ -481,7 +481,8 @@ export default function TaskDetailDrawer({
     applyDayMark(done)
   }
 
-  const applyStatus = async (next, completedAt = null) => {
+  // extra: { reason } khi mở lại việc đã hoàn thành. Trả true nếu lưu được (hộp Mở lại đóng theo).
+  const applyStatus = async (next, extra = {}) => {
     setSaving(`status:${next}`)
     try {
       if (noteDirty && canWriteNote) await persistNote(selectedDay, note)
@@ -489,13 +490,15 @@ export default function TaskDetailDrawer({
       const updated = await updateStaffTaskStatus(task.id, {
         status: next,
         ...(progressNote ? { progress_note: progressNote } : {}),
-        ...(completedAt ? { completed_at: completedAt } : {}),
+        ...extra,
       })
       const label = statusActions.find((item) => item.value === next)?.label || 'trạng thái mới'
-      message.success(next === 'done' ? 'Đã xác nhận hoàn thành' : `Đã chuyển sang ${label}`)
+      message.success(next === 'done' ? 'Đã xác nhận hoàn thành' : extra.reason ? 'Đã mở lại việc' : `Đã chuyển sang ${label}`)
       onChanged(updated)
+      return true
     } catch (err) {
       message.error(errorText(err, 'Không cập nhật được trạng thái'))
+      return false
     } finally {
       setSaving('')
     }
@@ -709,37 +712,14 @@ export default function TaskDetailDrawer({
           ) : null}
 
           {canChangeStatus ? (
-            <section className="task-drawer__section">
-              <div className="task-drawer__label">Trạng thái</div>
-              {/* Nhóm nút đều nhau: desktop một hàng, mobile lưới 2 × 2 */}
-              <div className="task-drawer__status">
-                {statusActions.map((item) => {
-                  const active = item.value === currentStatus
-                  return (
-                    <Button
-                      key={item.value}
-                      type={active ? 'primary' : 'default'}
-                      aria-pressed={active}
-                      loading={saving === `status:${item.value}`}
-                      disabled={Boolean(saving) && saving !== `status:${item.value}`}
-                      onClick={() => changeStatus(item.value)}
-                    >
-                      {item.label}
-                    </Button>
-                  )
-                })}
-                {!projectTask ? (
-                  <Button
-                    icon={<SwapOutlined />}
-                    disabled={Boolean(saving) || !openTask}
-                    title={openTask ? 'Chuyển việc cho người khác phụ trách' : 'Việc đã kết thúc — không chuyển giao được'}
-                    onClick={() => setHandoverOpen(true)}
-                  >
-                    Chuyển giao
-                  </Button>
-                ) : null}
-              </div>
-            </section>
+            <TaskStatusSection
+              task={task}
+              saving={saving}
+              openTask={openTask}
+              onApply={applyStatus}
+              onComplete={() => changeStatus('done')}
+              onHandover={() => setHandoverOpen(true)}
+            />
           ) : null}
 
           <OvertimePanel

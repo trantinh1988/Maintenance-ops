@@ -29,6 +29,7 @@ from app.services.staff_task_service import (
     save_daily_note,
     handover_task,
     set_task_status,
+    status_options as task_status_options,
     set_project_workflow_status,
     source_path,
     assignment_staff,
@@ -322,6 +323,7 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
         'day_done': 'view',
         'photo_file': 'view',
         'set_status': 'view',
+        'status_options': 'view',
         'handover': 'view',
         'upload_photo': 'view',
         'delete_photo': 'view',
@@ -542,11 +544,20 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
                     actor=request.user,
                     progress_note=request.data.get('progress_note'),
                     completed_at=request.data.get('completed_at') or None,
+                    reason=request.data.get('reason') or None,
                 )
         except StaffTaskError as exc:
             return _error(exc)
         payload = _attach_photo_meta([task])
         return Response(payload[0] if payload else _serialize_task(task))
+
+    @action(detail=True, methods=['get'], url_path='status-options')
+    def status_options(self, request, pk=None):
+        """Lùi về Chờ thực hiện / Mở lại việc đã hoàn thành có được không, kèm lý do (staff_task_service.status_options)."""
+        task = self.get_object()
+        if task.source_type == StaffTask.SOURCE_PROJECT:
+            return Response({'back': {'allowed': False}, 'reopen': {'allowed': False}})
+        return Response(task_status_options(task, request.user))
 
     @action(detail=True, methods=['post'])
     def handover(self, request, pk=None):
