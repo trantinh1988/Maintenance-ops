@@ -223,8 +223,8 @@ MODULE_SPECS = [
     },
     {
         'key': 'announcements', 'label': 'Thông báo', 'section': _MANAGE,
-        'tables': ['announcements', 'announcement_templates'],
-        'note': 'Thông báo nghỉ lễ / sự kiện, mẫu của công ty (ảnh nền lưu trong CSDL; poster dựng ở trình duyệt)',
+        'tables': ['announcements', 'announcement_templates', 'announcement_sends'],
+        'note': 'Thông báo nghỉ lễ / sự kiện, mẫu của công ty, lượt gửi Telegram (ảnh nền + ảnh poster lưu trong CSDL)',
     },
     {
         'key': 'resources_operation', 'label': 'Hướng dẫn vận hành', 'section': _MANAGE,

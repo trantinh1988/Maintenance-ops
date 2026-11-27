@@ -49,6 +49,26 @@ export const announceApi = {
   templates: (theme) => api.get('/announcement-templates/', { params: theme ? { theme } : {} }).then((r) => r.data),
   renameTemplate: (id, name) => api.patch(`/announcement-templates/${id}/`, { name }).then((r) => r.data),
   removeTemplate: (id) => api.delete(`/announcement-templates/${id}/`),
+  // GĐ3 — ảnh poster đã dựng, link công khai, gửi Telegram
+  publish: (id, staffBlob, custBlob) => {
+    const form = new FormData()
+    form.append('image_staff', staffBlob, 'nhan-vien.jpg')
+    form.append('image_cust', custBlob, 'khach-hang.jpg')
+    return api.post(`/announcements/${id}/publish/`, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
+  },
+  share: (id, isPublic) => api.post(`/announcements/${id}/share/`, { is_public: isPublic }).then((r) => r.data),
+  shareText: (id) => api.get(`/announcements/${id}/share-text/`).then((r) => r.data.text),
+  departments: () => api.get('/announcements/departments/').then((r) => r.data.departments),
+  sendPlan: (id, data) => api.post(`/announcements/${id}/send-plan/`, data).then((r) => r.data),
+  sendTelegram: (id, data) => api.post(`/announcements/${id}/send-telegram/`, data).then((r) => r.data),
+  sends: (id) => api.get(`/announcements/${id}/sends/`).then((r) => r.data),
+}
+
+export const SEND_STATUS = {
+  queued: { label: 'Chờ gửi', tone: 'warning' },
+  sending: { label: 'Đang gửi', tone: 'info' },
+  sent: { label: 'Đã gửi', tone: 'success' },
+  failed: { label: 'Lỗi', tone: 'danger' },
 }
 
 /** Khóa nội dung chép từ mẫu / thông báo năm trước — khớp backend announcements.REUSABLE_KEYS. */

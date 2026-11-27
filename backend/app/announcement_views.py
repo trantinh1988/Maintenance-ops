@@ -10,6 +10,11 @@
   `…/save-template/` ({name, template_id?, all_themes?}); tạo mới kèm `template_id` (mẫu của công ty) hoặc
   `copy_from` (thông báo năm trước) → chép lời gửi / lời chúc / hotline / người trực / mẫu poster / ảnh nền.
   `announcement-templates/?theme=` danh sách mẫu (Xem), đổi tên (Sửa), xóa (Xóa), `…/<id>/background-image/`.
+- GĐ3 (services/announce_share.py): `…/<id>/publish/` (POST ảnh poster `image_staff` + `image_cust`, Sửa),
+  `…/<id>/share/` (POST {is_public} bật / tắt link công khai, Sửa), `…/<id>/share-text/` (lời nhắn cho khách),
+  `…/<id>/send-plan/` + `…/<id>/send-telegram/` ({departments | person_ids | tất cả, resend}, Sửa),
+  `…/<id>/sends/` (trạng thái từng người), `announcements/departments/`.
+  Công khai (không JWT): `public/invite/tb/<mã>/` (trang HTML) + `…/poster.jpg`.
 Luật: services/announcements.py.
 """
 from datetime import date
@@ -23,9 +28,14 @@ from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
+from rest_framework.permissions import AllowAny
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+
 from .invite_event_views import _image_response
-from .models import Announcement, AnnouncementTemplate
+from .models import Announcement, AnnouncementSend, AnnouncementTemplate
 from .permissions import HasModulePermission
+from .services import announce_share as sh
 from .services import announcements as an
 from .services import invite_media as im
 
@@ -56,6 +66,8 @@ class AnnouncementSerializer(serializers.ModelSerializer):
     calendar = serializers.SerializerMethodField()
     occasion = serializers.SerializerMethodField()
     law = serializers.SerializerMethodField()
+    public_url = serializers.SerializerMethodField()
+    send_stats = serializers.SerializerMethodField()
     template_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
     copy_from = serializers.IntegerField(write_only=True, required=False, allow_null=True)
 
@@ -64,9 +76,18 @@ class AnnouncementSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'theme', 'theme_name', 'year', 'title', 'layout', 'start_date', 'end_date', 'return_date',
             'content', 'status', 'calendar', 'occasion', 'law', 'background_version', 'background_dim',
+            'image_version', 'is_public', 'public_url', 'send_stats',
             'template_id', 'copy_from', 'created_by', 'created_by_name', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['created_by', 'created_at', 'updated_at', 'background_version']
+        read_only_fields = ['created_by', 'created_at', 'updated_at', 'background_version', 'image_version', 'is_public']
+
+    def get_public_url(self, obj):
+        return sh.public_url(obj) if obj.is_public else ''
+
+    def get_send_stats(self, obj):
+        if self.context.get('brief'):
+            return None
+        return sh.send_stats(obj)
 
     def get_theme_name(self, obj):
         return an.THEMES.get(obj.theme, {}).get('name', obj.theme)
@@ -184,12 +205,14 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     module_action_map = {
         'year': 'view', 'prefill': 'view', 'calendar': 'view',
         'background': 'edit', 'background_image': 'view', 'save_template': 'create',
+        'publish': 'edit', 'share': 'edit', 'share_text': 'view', 'send_plan': 'view', 'send_telegram': 'edit',
+        'sends': 'view', 'departments': 'view',
     }
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     serializer_class = AnnouncementSerializer
 
     def get_queryset(self):
-        qs = Announcement.objects.select_related('created_by').defer('background')
+        qs = Announcement.objects.select_related('created_by').defer('background', 'image_staff', 'image_cust')
         if self.action == 'list' and self.request.query_params.get('year'):
             qs = qs.filter(year=_year_param(self.request))
         return qs
@@ -277,6 +300,97 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_200_OK if current else status.HTTP_201_CREATED)
 
 
+    # ---------------------------------------------------------------- GĐ3: đăng / chia sẻ / gửi Telegram
+
+    @action(detail=True, methods=['post'], parser_classes=[MultiPartParser, FormParser])
+    def publish(self, request, pk=None):
+        """Ảnh poster do trình duyệt dựng: `image_staff` (Telegram) + `image_cust` (link công khai)."""
+        row = self.get_object()
+        staff = request.FILES.get('image_staff')
+        cust = request.FILES.get('image_cust')
+        try:
+            sh.set_images(row, staff.read() if staff else b'', cust.read() if cust else b'')
+        except sh.ShareError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'image_version': row.image_version})
+
+    @action(detail=True, methods=['post'])
+    def share(self, request, pk=None):
+        """Bật / tắt link công khai. Bật lần đầu tạo mã; tắt giữ mã (bật lại = link cũ)."""
+        row = self.get_object()
+        on = bool((request.data or {}).get('is_public'))
+        if on and not row.image_version:
+            return Response({'detail': 'Chưa có ảnh poster — lưu thông báo để dựng ảnh rồi thử lại.'}, status=400)
+        try:
+            if on:
+                sh.ensure_code(row)
+        except sh.ShareError as exc:
+            return Response({'detail': str(exc)}, status=400)
+        row.is_public = on
+        row.save(update_fields=['is_public'])
+        return Response({'is_public': row.is_public, 'public_url': sh.public_url(row) if on else ''})
+
+    @action(detail=True, methods=['get'], url_path='share-text')
+    def share_text(self, request, pk=None):
+        row = self.get_object()
+        return Response({'text': sh.customer_text(row, sh.public_url(row) if row.is_public else '')})
+
+    @action(detail=False, methods=['get'])
+    def departments(self, request):
+        return Response({'departments': sh.default_departments()})
+
+    @action(detail=True, methods=['post'], url_path='send-plan')
+    def send_plan(self, request, pk=None):
+        row = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        departments, person_ids = _people_params(data)
+        send, already, missing = sh.plan_send(row, departments=departments, person_ids=person_ids,
+                                              resend=bool(data.get('resend')))
+        return Response({
+            'send': [_person_brief(p) for p in send], 'already': [_person_brief(p) for p in already],
+            'missing': [_person_brief(p) for p in missing], 'bot_ready': sh._settings() is not None,
+            'has_image': bool(row.image_version),
+        })
+
+    @action(detail=True, methods=['post'], url_path='send-telegram')
+    def send_telegram(self, request, pk=None):
+        row = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        if sh._settings() is None:
+            return Response({'detail': 'Bot Telegram đang tắt hoặc chưa cấu hình (Hệ thống → Telegram).'}, status=400)
+        departments, person_ids = _people_params(data)
+        send, already, missing = sh.plan_send(row, departments=departments, person_ids=person_ids,
+                                              resend=bool(data.get('resend')))
+        queued = sh.queue_send(row, send)
+        return Response({'queued': queued, 'already': len(already), 'missing': len(missing)})
+
+    @action(detail=True, methods=['get'])
+    def sends(self, request, pk=None):
+        row = self.get_object()
+        items = AnnouncementSend.objects.filter(announcement=row).select_related('person').order_by('person__full_name')
+        return Response({
+            'stats': sh.send_stats(row),
+            'items': [{
+                'id': it.id, 'person': _person_brief(it.person), 'status': it.status, 'error': it.error,
+                'sent_at': it.sent_at, 'send_count': it.send_count,
+            } for it in items],
+        })
+
+
+def _people_params(data):
+    departments = data.get('departments') or None
+    person_ids = data.get('person_ids')
+    if departments is not None and not isinstance(departments, list):
+        raise serializers.ValidationError({'departments': 'Danh sách phòng ban không hợp lệ.'})
+    if person_ids is not None and not isinstance(person_ids, list):
+        raise serializers.ValidationError({'person_ids': 'Danh sách nhân viên không hợp lệ.'})
+    return departments, person_ids
+
+
+def _person_brief(person):
+    return {'id': person.pk, 'name': person.full_name, 'department': person.department or ''}
+
+
 class AnnouncementTemplateViewSet(viewsets.ModelViewSet):
     """«Mẫu của công ty»: danh sách (?theme= = mẫu của dịp + mẫu mọi dịp), đổi tên, xóa. Tạo qua save-template."""
     permission_classes = [HasModulePermission]
@@ -295,3 +409,48 @@ class AnnouncementTemplateViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='background-image')
     def background_image(self, request, pk=None):
         return _background_of(request, self.get_object())
+
+
+class _PublicBase(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'invite_view'
+
+
+def _not_found():
+    response = HttpResponse(
+        '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>Không tìm thấy</title><p style="font-family:sans-serif;padding:24px">'
+        'Thông báo không tồn tại hoặc đã tắt.</p>',
+        status=404, content_type='text/html; charset=utf-8')
+    response['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
+
+
+class PublicAnnouncementView(_PublicBase):
+    """Trang thông báo công khai cho khách (HTML tĩnh, không JS)."""
+
+    def get(self, request, code):
+        row = sh.public_row(code)
+        if row is None:
+            return _not_found()
+        response = HttpResponse(sh.public_page(row), content_type='text/html; charset=utf-8')
+        response['Cache-Control'] = 'no-cache'
+        response['X-Robots-Tag'] = 'noindex, nofollow'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Referrer-Policy'] = 'no-referrer'
+        response['Content-Security-Policy'] = ("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+                                               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        return response
+
+
+class PublicAnnouncementPosterView(_PublicBase):
+    """Ảnh poster bản khách hàng (JPEG) — og:image + nút tải."""
+
+    def get(self, request, code):
+        row = sh.public_row(code)
+        if row is None:
+            return HttpResponse(status=404)
+        image = Announcement.objects.only('image_cust', 'image_version').get(pk=row.pk)
+        return _image_response(request, image.image_cust, image.image_version, content_type='image/jpeg')

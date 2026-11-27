@@ -14,6 +14,7 @@ import { backgroundOf, posterSvg, templateOf, templatesFor } from '../templates'
 import { deliverImage, fittedSvg, loadPosterFonts, logoDataUrl, printPoster, svgToJpeg } from '../posterExport'
 import PosterPreview from './PosterPreview'
 import { SaveTemplateModal } from './CompanyTemplates'
+import SharePanel from './SharePanel'
 
 const toDay = (v) => (v ? dayjs(v) : null)
 const iso = (v) => (v ? dayjs(v).format('YYYY-MM-DD') : null)
@@ -77,6 +78,9 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
   const [source, setSource] = useState(null)
   const [savingTpl, setSavingTpl] = useState(false)
   const fileRef = useRef(null)
+  // GĐ3: link công khai + gửi Telegram; dirty = có thay đổi chưa lưu (ảnh gửi đi phải khớp nội dung đã lưu)
+  const [share, setShare] = useState({ is_public: Boolean(initial.is_public), public_url: initial.public_url || '', send_stats: initial.send_stats || {} })
+  const [dirty, setDirty] = useState(false)
   const sourceOptions = [
     ...(initial.previous ? [{ value: `p:${initial.previous.id}`, label: `Thông báo năm trước: ${initial.previous.title}` }] : []),
     ...(initial.templates || []).map((t) => ({ value: `t:${t.id}`, label: `Mẫu của công ty: ${t.name}` })),
@@ -106,6 +110,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
     form.setFieldsValue({ ...next, title: form.getFieldValue('title'), start_date: form.getFieldValue('start_date'), end_date: form.getFieldValue('end_date'), return_date: form.getFieldValue('return_date') })
     setValues(form.getFieldsValue(true))
     if (src.layout) setLayout(src.layout)
+    setDirty(true)
   }
 
   const pickPhoto = async (file) => {
@@ -172,20 +177,44 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
   const posterOf = (aud, t = tpl) => posterSvg(t, posterData(record, cal, initial.occasion, aud, companyInfo, photo))
   const svg = posterOf(audience)
 
-  const save = async () => {
+  /** Dựng ảnh poster JPEG bản nhân viên + bản khách hàng (khổ dọc) và tải lên — dùng cho Telegram / link công khai. */
+  const uploadImages = async () => {
+    await loadPosterFonts()
+    const spec = SIZES[0]
+    const blobs = await Promise.all(AUDIENCES.map(async (a) => {
+      const P = posterData(record, cal, initial.occasion, a.value, companyInfo, photo)
+      return svgToJpeg(fittedSvg(posterSvg(tpl, P)), { w: spec.w, h: spec.h, bg: backgroundOf(tpl, P) })
+    }))
+    await announceApi.publish(initial.id, blobs[0], blobs[1])
+  }
+
+  const save = async ({ quiet = false } = {}) => {
     const v = await form.validateFields()
     const payload = { ...recordFromForm(v, {}), theme: initial.theme, year: initial.year, layout }
     if (!initial.id && source) payload[source.kind === 't' ? 'template_id' : 'copy_from'] = source.id
     setSaving(true)
     try {
       const saved = initial.id ? await announceApi.update(initial.id, payload) : await announceApi.create(payload)
-      message.success(initial.id ? 'Đã lưu thông báo' : 'Đã tạo thông báo')
+      setDirty(false)
+      if (!quiet) message.success(initial.id ? 'Đã lưu thông báo' : 'Đã tạo thông báo')
+      // Đã đăng link / đã gửi → ảnh trên máy chủ phải theo nội dung mới
+      if (initial.id && (share.is_public || share.send_stats?.sent)) {
+        uploadImages().catch(() => message.warning('Đã lưu, nhưng chưa cập nhật được ảnh trên link công khai — bấm Lưu lại'))
+      }
       onSaved(saved)
+      return saved
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Chưa lưu được thông báo'))
+      throw err
     } finally {
       setSaving(false)
     }
+  }
+
+  /** Trước khi gửi / bật link: lưu thay đổi đang dở rồi dựng + tải ảnh. */
+  const ensureImages = async () => {
+    if (dirty) await save({ quiet: true })
+    await uploadImages()
   }
 
   const remove = async () => {
@@ -260,7 +289,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
           <Dropdown menu={{ items: exportItems }} trigger={['click']}>
             <Button icon={<DownloadOutlined />} loading={exporting}>Xuất ảnh / In</Button>
           </Dropdown>
-          {canSave ? <Button type="primary" loading={saving} onClick={save}>{initial.id ? 'Lưu' : 'Tạo thông báo'}</Button> : null}
+          {canSave ? <Button type="primary" loading={saving} onClick={() => save().catch(() => {})}>{initial.id ? 'Lưu' : 'Tạo thông báo'}</Button> : null}
         </FormDrawerFooter>
       )}
     >
@@ -277,6 +306,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
           onValuesChange={(changed) => {
             if ('return_date' in changed) returnTouched.current = Boolean(changed.return_date)
             setValues(form.getFieldsValue(true))
+            setDirty(true)
           }}
           disabled={!canSave}
         >
@@ -293,7 +323,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
               <button
                 key={t.key} type="button" role="radio" aria-checked={t.key === tpl.key}
                 className={`ann-thumb${t.key === tpl.key ? ' is-active' : ''}`}
-                onClick={() => setLayout(t.key)}
+                onClick={() => { setLayout(t.key); setDirty(true) }}
                 title={t.note}
               >
                 <PosterPreview svg={posterOf(audience, t)} label={t.name} />
@@ -304,9 +334,11 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
           <Form.Item name="title" label="Tên thông báo" rules={[{ required: true, whitespace: true, message: 'Nhập tên thông báo' }]}>
             <Input maxLength={200} />
           </Form.Item>
-          <Form.Item name="status" label="Trạng thái">
+          <Form.Item name="status" label="Trạng thái" extra="«Đã chốt» = thông báo chính thức; trước dịp lễ bot nhắc HR khi dịp chưa có thông báo đã chốt.">
             <Segmented options={[{ value: 'draft', label: 'Nháp' }, { value: 'ready', label: 'Đã chốt' }]} />
           </Form.Item>
+
+          <SharePanel id={initial.id} canEdit={perm.canEdit} share={share} onShareChange={setShare} ensureImages={ensureImages} />
 
           <FormSection title="Ngày nghỉ">
             <div className="ann-row3">

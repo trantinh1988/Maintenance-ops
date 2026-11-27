@@ -5469,6 +5469,12 @@ class Announcement(models.Model):
     background = models.BinaryField(null=True, blank=True)
     background_version = models.CharField(max_length=32, blank=True, default='')
     background_dim = models.PositiveSmallIntegerField(default=45, help_text='Độ tối lớp phủ trên ảnh nền (%)')
+    # GĐ3 — ảnh poster đã dựng (JPEG 1080×1350, trình duyệt dựng rồi tải lên) cho Telegram + link công khai
+    image_staff = models.BinaryField(null=True, blank=True)
+    image_cust = models.BinaryField(null=True, blank=True)
+    image_version = models.CharField(max_length=32, blank=True, default='')
+    public_code = models.CharField(max_length=16, blank=True, default='', db_index=True, help_text='Mã link công khai /tb/<mã>')
+    is_public = models.BooleanField(default=False, help_text='Bật = link công khai cho khách hoạt động')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -5503,3 +5509,22 @@ class AnnouncementTemplate(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class AnnouncementSend(models.Model):
+    """Gửi thông báo cho một nhân viên qua Telegram (GĐ3). `person` = hồ sơ nhân viên (chat theo
+    announce_share.chat_user: chính hồ sơ hoặc tài khoản đăng nhập trỏ tới nó)."""
+
+    STATUS_CHOICES = [('queued', 'Chờ gửi'), ('sending', 'Đang gửi'), ('sent', 'Đã gửi'), ('failed', 'Lỗi')]
+
+    announcement = models.ForeignKey(Announcement, on_delete=models.CASCADE, related_name='sends')
+    person = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='queued')
+    error = models.CharField(max_length=200, blank=True, default='')
+    sent_at = models.DateTimeField(null=True, blank=True)
+    send_count = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'announcement_sends'
+        unique_together = [('announcement', 'person')]

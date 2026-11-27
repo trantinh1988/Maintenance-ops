@@ -83,3 +83,14 @@
   .ann-row3 { grid-template-columns: 1fr 1fr; }
   .ann-grid { grid-template-columns: 1fr; }
 }
+
+/* GĐ3 — Gửi & chia sẻ */
+.ann-share-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ann-share-sep { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--app-border-split); }
+.ann-share-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 240px; }
+.ann-share-text b { font-weight: 600; color: var(--app-text-88); }
+.ann-share-text span { font-size: 12.5px; color: var(--app-text-55); }
+.ann-share-link { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.ann-send-mode { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.ann-plan { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--app-fill-quaternary); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.ann-plan summary { cursor: pointer; }

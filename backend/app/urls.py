@@ -15,7 +15,12 @@ from .maintenance_overview_views import (
     MaintenanceRoundStatesView,
 )
 from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
-from .announcement_views import AnnouncementTemplateViewSet, AnnouncementViewSet
+from .announcement_views import (
+    AnnouncementTemplateViewSet,
+    AnnouncementViewSet,
+    PublicAnnouncementPosterView,
+    PublicAnnouncementView,
+)
 from .invite_event_views import (
     InviteEventViewSet,
     InviteGuestViewSet,
@@ -425,6 +430,10 @@ urlpatterns = [
     path('public/company/', PublicCompanyView.as_view(), name='public-company'),
     path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),
     path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),
+    # Thông báo công khai (cùng tiền tố public/invite/ để tên miền thiệp chuyển vào; đặt trước đường dẫn thiệp)
+    path('public/invite/tb/<str:code>/', PublicAnnouncementView.as_view(), name='public-announcement'),
+    path('public/invite/tb/<str:code>/poster.jpg', PublicAnnouncementPosterView.as_view(),
+         name='public-announcement-poster'),
     path('public/invite/<str:code>/', PublicInviteView.as_view(), name='public-invite'),
     path('public/invite/<str:code>/rsvp/', PublicInviteRsvpView.as_view(), name='public-invite-rsvp'),
     path('public/invite/<str:code>/background/', PublicInviteBackgroundView.as_view(), name='public-invite-background'),
