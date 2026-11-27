@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Drawer, Dropdown, Form, Input, Popconfirm, Segmented, Select, Slider, Space, message } from 'antd'
+import { Alert, Button, DatePicker, Drawer, Dropdown, Form, Input, Popconfirm, Segmented, Select, Slider, Space, message } from 'antd'
 import {
   DeleteOutlined, DownloadOutlined, MinusCircleOutlined, MoreOutlined, PictureOutlined, PlusOutlined, PrinterOutlined, SaveOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { DateTimeField, FormDrawerFooter, FormSection } from '../../../components/ui'
+import { FormDrawerFooter, FormSection } from '../../../components/ui'
 import useIsMobile from '../../../hooks/useIsMobile'
 import useModulePermission from '../../../hooks/useModulePermission'
 import { getApiErrorMessage } from '../../../utils/api'
@@ -340,16 +340,17 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
 
           <SharePanel id={initial.id} canEdit={perm.canEdit} share={share} onShareChange={setShare} ensureImages={ensureImages} />
 
+          {/* Lịch antd tiếng Việt ở mọi kích thước màn hình (không dùng ô ngày gốc của điện thoại — ngôn ngữ theo máy) */}
           <FormSection title="Ngày nghỉ">
             <div className="ann-row3">
               <Form.Item name="start_date" label="Nghỉ từ ngày">
-                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" inputReadOnly={isMobile} />
               </Form.Item>
               <Form.Item name="end_date" label="Đến hết ngày">
-                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" inputReadOnly={isMobile} />
               </Form.Item>
               <Form.Item name="return_date" label="Đi làm lại" extra={returnTouched.current ? null : 'Tự tính theo ngày nghỉ tuần và ngày lễ'}>
-                <DateTimeField format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" inputReadOnly={isMobile} />
               </Form.Item>
             </div>
             {isEvent ? (
