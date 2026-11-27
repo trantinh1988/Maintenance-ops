@@ -230,7 +230,7 @@ const IncidentsPage = () => {
   }
 
   const fetchIncidentBoardPage = async (params, page) => {
-    const response = await api.get('/incidents', {
+    const response = await api.get('/incidents/', {
       params: { ...params, page, page_size: 50 },
       timeout: 30000,
       skipConcurrencyQueue: true,
@@ -331,7 +331,7 @@ const IncidentsPage = () => {
       if (showLoading) setLoading(true)
       const page = overridePage ?? paginationRef.current.current
       const pageSize = overridePageSize ?? paginationRef.current.pageSize
-      const response = await api.get('/incidents', {
+      const response = await api.get('/incidents/', {
         params: buildIncidentParams(page, pageSize, shouldBypass),
         timeout: 30000,
       })

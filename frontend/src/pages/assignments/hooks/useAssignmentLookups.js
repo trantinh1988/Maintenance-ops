@@ -42,7 +42,7 @@ export function useAssignmentLookups() {
     if (buildingsTreeInflightRef.current) return buildingsTreeInflightRef.current
 
     try {
-      const promise = api.get('/buildings?tree=true', { params: { cache_ttl: 300 } }).then((response) => {
+      const promise = api.get('/buildings/?tree=true', { params: { cache_ttl: 300 } }).then((response) => {
         const normalized = sortTreeByIdAsc(getResponseData(response) || [])
         buildingsTreeCacheRef.current = { fetchedAt: Date.now(), data: normalized }
         setBuildingsTree(normalized)
@@ -74,7 +74,7 @@ export function useAssignmentLookups() {
     if (usersInflightRef.current) return usersInflightRef.current
 
     try {
-      const promise = api.get('/users', {
+      const promise = api.get('/users/', {
         params: { status: 'active', cache_ttl: 300 },
       }).then((response) => {
         const all = getResponseData(response) || []
@@ -106,7 +106,7 @@ export function useAssignmentLookups() {
     if (allBuildingsInflightRef.current) return allBuildingsInflightRef.current
 
     try {
-      const promise = api.get('/buildings', { params: { cache_ttl: 300 } }).then((response) => {
+      const promise = api.get('/buildings/', { params: { cache_ttl: 300 } }).then((response) => {
         const data = getResponseData(response)
         const normalized = Array.isArray(data) ? data : []
         allBuildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }

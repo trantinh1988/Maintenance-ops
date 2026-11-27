@@ -44,7 +44,7 @@ const AdminUsers = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true)
-      const response = await api.get('/users')
+      const response = await api.get('/users/')
       setUsers(getResponseData(response))
     } catch (error) {
       console.error('Error fetching users:', error)
@@ -56,7 +56,7 @@ const AdminUsers = () => {
 
   const fetchRoles = async () => {
     try {
-      const response = await api.get('/roles')
+      const response = await api.get('/roles/')
       const rolesData = getResponseData(response)
       setRoles(mergeSystemRoles(rolesData || []))
     } catch (error) {

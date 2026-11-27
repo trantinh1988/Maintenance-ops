@@ -95,7 +95,7 @@ const WarrantyProjects = () => {
     let cancelled = false
     ;(async () => {
       try {
-        const response = await api.get('/users', { params: { status: 'active' } })
+        const response = await api.get('/users/', { params: { status: 'active' } })
         if (cancelled) return
         const allUsers = getResponseData(response) || []
         setLeaderUsers(filterLeaderUsers(allUsers))

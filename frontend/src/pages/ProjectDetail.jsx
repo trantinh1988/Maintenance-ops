@@ -288,7 +288,7 @@ const ProjectDetail = () => {
   useEffect(() => {
     const loadUsers = async () => {
       try {
-        const response = await api.get('/users', { params: { status: 'active' } })
+        const response = await api.get('/users/', { params: { status: 'active' } })
         const data = response.data
         const all = Array.isArray(data) ? data : data?.results || []
         setUsers(filterTechDepartmentUsers(all))

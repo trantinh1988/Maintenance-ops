@@ -11,7 +11,7 @@ import { describeRepairDue, getRepairTitle, isChargeableRepair } from './utils'
 export const REPAIR_QUEUE_LABELS = { waiting: 'Chờ sửa / chờ trả khách' }
 
 export async function fetchRepairQueue() {
-  const get = (params) => api.get('/repairs', { params: { page: 1, cache_ttl: 0, ...params }, timeout: 30000 })
+  const get = (params) => api.get('/repairs/', { params: { page: 1, cache_ttl: 0, ...params }, timeout: 30000 })
   const [open, notReturned, done] = await Promise.all([
     get({ attention: 'open', page_size: 200 }),
     get({ attention: 'not_returned', page_size: 100 }),

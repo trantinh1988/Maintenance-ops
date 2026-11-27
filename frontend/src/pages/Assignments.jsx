@@ -573,7 +573,7 @@ const Assignments = () => {
 
   const fetchMaintenanceSchedules = async () => {
     try {
-      const response = await api.get('/maintenance/schedules')
+      const response = await api.get('/maintenance/schedules/')
       const data = getResponseData(response)
       setMaintenanceSchedules(Array.isArray(data) ? data : (data.results || []))
     } catch (error) {
