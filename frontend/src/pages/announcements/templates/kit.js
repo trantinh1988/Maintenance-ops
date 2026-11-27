@@ -105,8 +105,10 @@ export function dove(x, y, s, fill = '#fff') {
 /** Logo công ty (ảnh) — chưa tải xong thì vẽ chữ viết tắt trong vòng tròn. */
 export function brand(P, cx, cy, h, color) {
   if (P.logo) {
-    const w = h * 2.6
-    return `<image href="${esc(P.logo)}" x="${fx(cx - w / 2)}" y="${fx(cy - h / 2)}" width="${fx(w)}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`
+    // Logo đã cắt viền trong suốt (posterExport.trimLogo): cao h, rộng theo tỉ lệ thật, tối đa 3h
+    const aspect = P.logoAspect || 1
+    const box = aspect > 3 ? [h * 3, (h * 3) / aspect] : [h * aspect, h]
+    return `<image href="${esc(P.logo)}" x="${fx(cx - box[0] / 2)}" y="${fx(cy - box[1] / 2)}" width="${fx(box[0])}" height="${fx(box[1])}" preserveAspectRatio="xMidYMid meet"/>`
   }
   const r = h / 2
   return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="3"/>${T(cx, cy + r * 0.36, P.short || 'GB', { f: 'serif', w: 900, size: r, fill: color, fit: r * 1.6 })}`
@@ -151,7 +153,18 @@ export function calendar(P, { x0, y0, cw = 120, height = 236, c }) {
   return s
 }
 
-export const footer = (P, y, color, sub) => T(540, y, P.company, { size: 28, w: 700, fill: color, ls: 5, fit: 940 }) + T(540, y + 38, P.tagline, { size: 22, fill: sub, ls: 1 })
+/**
+ * Tên công ty (trên cùng) + website (dưới cùng), luôn canh giữa — người dùng chốt 2026-11-27, áp cho mọi mẫu.
+ * Mỗi mẫu khai báo `brand: { top, bottom, topY?, bottomY? }` (màu hợp nền); mẫu không tự vẽ tên công ty / website.
+ */
+export const BRAND_TOP_Y = 80
+export const BRAND_BOTTOM_Y = 1308
+export function brandLayer(P, brand = {}) {
+  const top = brand.topY ?? BRAND_TOP_Y
+  const bottom = brand.bottomY ?? BRAND_BOTTOM_Y
+  return T(540, top, P.company, { size: 26, w: 700, fill: brand.top || '#222', ls: 5, fit: brand.topFit || 900 })
+    + T(540, bottom, P.website, { size: 22, w: 600, fill: brand.bottom || '#222', ls: 1, op: brand.bottomOp ?? 0.9, fit: 900 })
+}
 export const linesAt = (lines, y, gap, o) => lines.map((l, i) => T(540, y + i * gap, l, o(i))).join('')
 export const wish2 = (P, y, gap, o) => T(540, y, P.wish[0], o) + T(540, y + gap, P.wish[1], o)
 

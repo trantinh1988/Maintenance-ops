@@ -8,10 +8,10 @@ import { FormDrawerFooter, FormSection } from '../../../components/ui'
 import useIsMobile from '../../../hooks/useIsMobile'
 import useModulePermission from '../../../hooks/useModulePermission'
 import { getApiErrorMessage } from '../../../utils/api'
-import { companyLogoUrl, useCompanyInfo, websiteLabel } from '../../../utils/companyInfo'
+import { companyLogoUrl, useCompanyInfo } from '../../../utils/companyInfo'
 import { AUDIENCES, SIZES, SOURCE_HINT, announceApi, posterData, posterFileName, reuseContent } from '../announceModel'
 import { backgroundOf, posterSvg, templateOf, templatesFor } from '../templates'
-import { deliverImage, fittedSvg, loadPosterFonts, logoDataUrl, printPoster, svgToJpeg } from '../posterExport'
+import { deliverImage, fittedSvg, loadPosterFonts, printPoster, svgToJpeg, trimLogo } from '../posterExport'
 import PosterPreview from './PosterPreview'
 import { SaveTemplateModal } from './CompanyTemplates'
 import SharePanel from './SharePanel'
@@ -142,7 +142,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
   useEffect(() => { loadPosterFonts() }, [])
   useEffect(() => {
     let alive = true
-    logoDataUrl(companyLogoUrl(company)).then((url) => { if (alive) setLogo(url) })
+    trimLogo(companyLogoUrl(company)).then((res) => { if (alive) setLogo(res) })
     return () => { alive = false }
   }, [company])
 
@@ -170,7 +170,8 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
 
   const record = useMemo(() => recordFromForm(values, initial), [values, initial])
   const companyInfo = useMemo(() => ({
-    name: company.name, tagline: websiteLabel(company), short: company.appShort, logo,
+    name: company.name, website: (company.website || '').replace(/\/+$/, ''), short: company.appShort,
+    logo: logo?.src || null, logoAspect: logo?.aspect || 1,
   }), [company, logo])
   const tpl = templateOf(initial.theme, layout)
   const templates = templatesFor(initial.theme)
