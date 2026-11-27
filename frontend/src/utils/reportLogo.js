@@ -39,11 +39,16 @@ const LOGO_CONFIG = {
   maxHeight: 40,
 }
 
-/** Gắn logo công ty làm favicon tab trình duyệt. */
+/**
+ * Gắn logo công ty làm favicon tab trình duyệt.
+ * Không đụng apple-touch-icon: icon Màn hình chính iPhone là bộ icon app riêng
+ * (/img/apple-touch-icon.png, nền trắng đặc — iOS tô đen phần trong suốt; logo
+ * báo cáo nhiều chữ nhỏ thu xuống 60px không đọc được).
+ */
 export function setAppFavicon() {
   const href = LOGO_CONFIG.path
   document
-    .querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')
+    .querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]')
     .forEach((el) => el.remove())
 
   const icon = document.createElement('link')
@@ -51,11 +56,6 @@ export function setAppFavicon() {
   icon.type = 'image/png'
   icon.href = href
   document.head.appendChild(icon)
-
-  const apple = document.createElement('link')
-  apple.rel = 'apple-touch-icon'
-  apple.href = href
-  document.head.appendChild(apple)
 }
 
 // Cache base64 theo URL logo — đổi logo thì URL đổi, cache tự bỏ
