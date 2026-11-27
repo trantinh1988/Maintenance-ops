@@ -164,6 +164,47 @@ def travel_split(start, end, policy, holidays=frozenset()):
     return result
 
 
+def _business_blocks(start, end, policy, holidays):
+    """Các đoạn giờ hành chính (đầu ca sáng → hết ca chiều, gồm nghỉ trưa) giao với [start, end), theo thứ tự.
+    `policy` = một bản Cài đặt OT hoặc hàm ngày → bản của ngày đó."""
+    blocks = []
+    day = start.date()
+    while day <= end.date():
+        pol = policy(day) if callable(policy) else policy
+        if day_type(day, pol, holidays) == NORMAL:
+            windows = business_windows(day, pol)
+            if windows:
+                day_start = datetime.combine(day, time.min, tzinfo=start.tzinfo)
+                a = max(start, day_start + timedelta(minutes=windows[0][0]))
+                b = min(end, day_start + timedelta(minutes=windows[-1][1]))
+                if a < b:
+                    blocks.append((a, b))
+        day += timedelta(days=1)
+    return blocks
+
+
+def edge_pieces(start, end, policy, holidays=frozenset()):
+    """Phần có thể là OT của một khung thực hiện trên phiếu (bắt đầu → xong), người dùng chốt 2026-11-27.
+
+    Khung trên phiếu Sự cố / Sửa chữa kéo qua nhiều ngày không có nghĩa là đội làm suốt: khoảng ngoài giờ nằm KẸP
+    GIỮA hai đoạn giờ hành chính của khung (đêm, Chủ nhật ở giữa) là lúc nghỉ → bỏ. Chỉ giữ phần ngoài giờ dính
+    vào đầu khung (bắt đầu trước giờ vào ca) và cuối khung (xong sau giờ hết ca).
+
+    - Khung có ≤ 1 đoạn giờ hành chính → [(start, end)] (split_minutes tự bỏ phần trong giờ: 06:00 → 19:00 = 4 giờ,
+      20:00 → 02:00 = 6 giờ).
+    - ≥ 2 đoạn → tối đa hai khoảng: [start, đầu đoạn đầu) và [cuối đoạn cuối, end); khoảng rỗng bị bỏ.
+      25/11 09:13 → 26/11 14:04 = [] ; 25/11 09:13 → 26/11 19:00 = [(26/11 17:00, 19:00)].
+    """
+    start, end = _local(start), _local(end)
+    if end <= start:
+        return []
+    blocks = _business_blocks(start, end, policy, holidays)
+    if len(blocks) <= 1:
+        return [(start, end)]
+    pieces = [(start, blocks[0][0]), (blocks[-1][1], end)]
+    return [(a, b) for a, b in pieces if a < b]
+
+
 def cluster_bonus(actual_minutes, minimum):
     """Phần bù cho cả cụm gọi ra (ghi ở phiếu cuối cụm)."""
     return max(0, int(minimum) - sum(int(m) for m in actual_minutes))
@@ -259,6 +300,6 @@ __all__ = [
     'DAY_TYPE_LABEL', 'HOLIDAY', 'NORMAL', 'REST', 'Result', 'Split',
     'SOURCE_OVERRUN', 'SOURCE_PLANNED', 'SOURCE_REQUESTED', 'SOURCE_TRAVEL_BACK', 'SOURCE_TRAVEL_OUT', 'SOURCE_URGENT',
     'TRAVEL_RATE', 'TRAVEL_SOURCES', 'travel_split',
-    'applies_callout_minimum', 'business_end', 'business_windows', 'cluster_bonus', 'compute', 'day_type',
+    'applies_callout_minimum', 'business_end', 'business_windows', 'cluster_bonus', 'compute', 'day_type', 'edge_pieces',
     'hm', 'hours_text', 'is_business_time', 'split_minutes',
 ]
