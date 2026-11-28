@@ -1,3 +1,4 @@
+import useCustomerFilters, { customerFilterFromUrl, customerFilterParams } from '../components/customers/useCustomerFilters'
 import { customerFieldValue, customerPayload } from '../components/customers/customerOptions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -93,6 +94,7 @@ const readFiltersFromUrl = () => {
       year: Number.isFinite(yearRaw) ? yearRaw : null,
       month: Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null,
       focus_id: null,
+      ...customerFilterFromUrl(),
     }
   } catch {
     return { search: '', status: null, behind_schedule: false, due: null, year: null, month: null, focus_id: null }
@@ -178,6 +180,7 @@ const Projects = () => {
     setFilters((f) => ({ ...f, ...patch, focus_id: null }))
     setPagination((p) => ({ ...p, current: 1 }))
   }
+  const customerFilters = useCustomerFilters({ value: filters, onChange: updateFilters })
 
   // ---------- Tải dữ liệu ----------
   const fetchSummary = useCallback(async () => {
@@ -209,6 +212,7 @@ const Projects = () => {
         if (filters.due) params.due = filters.due
         if (filters.year) params.year = filters.year
         if (filters.month) params.month = filters.month
+        Object.assign(params, customerFilterParams(filters)) // ?customer= / ?customer_group=
       }
       const response = await api.get('/projects/', { params })
       const data = response.data
@@ -726,6 +730,7 @@ const Projects = () => {
   // ---------- Bộ lọc ----------
   const filterCount =
     (filters.status ? 1 : 0) + (filters.month ? 1 : 0) + (filters.behind_schedule ? 1 : 0) + (filters.due ? 1 : 0)
+    + (filters.customer != null ? 1 : 0) + (filters.customer_group != null ? 1 : 0)
   const yearOptions = useMemo(() => {
     const now = new Date().getFullYear()
     const years = new Set([now - 2, now - 1, now, now + 1])
@@ -834,6 +839,20 @@ const Projects = () => {
           options={MONTH_OPTIONS}
         />
       </Col>
+      {customerFilters.fields.map((field) => (
+        <Col key={field.key} xs={24} sm={12} md={6}>
+          <Select
+            placeholder={field.label}
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            style={{ width: '100%' }}
+            value={field.value ?? undefined}
+            onChange={(v) => field.onChange(v ?? null)}
+            options={field.options}
+          />
+        </Col>
+      ))}
       <Col xs={24} sm={24} md={6} className="pl-filter-note">
         <Text type="secondary">
           {filters.year ? 'Năm/tháng: dự án có thời gian thực hiện giao với kỳ, kể cả đang thi công từ trước.' : null}

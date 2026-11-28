@@ -1,3 +1,4 @@
+import useCustomerFilters, { customerFilterFromUrl, customerFilterParams } from '../../components/customers/useCustomerFilters'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -93,6 +94,8 @@ const EMPTY_REPAIR_FILTERS = {
   building_name: null,
   system_type_name: null,
   is_chargeable: null,
+  customer: null, // Khách hàng / Nhóm KH — ?customer= / ?customer_group=
+  customer_group: null,
   focus_id: null,
   // Thẻ tồn đọng (overdue, unassigned, …) — bỏ qua năm / ngày / trạng thái
   attention: null,
@@ -121,6 +124,7 @@ function parseRepairFiltersFromSearchParams(searchParams) {
   if (searchParam) next.title = searchParam
   const attentionParam = searchParams.get('attention')
   if (attentionParam && REPAIR_ATTENTIONS.includes(attentionParam)) next.attention = attentionParam
+  Object.assign(next, customerFilterFromUrl(searchParams.toString()))
   return next
 }
 
@@ -153,7 +157,7 @@ const RepairsPage = () => {
   const [filters, setFilters] = useState(() => parseRepairFiltersFromSearchParams(searchParams))
   // Mặc định Hàng đợi; link có bộ lọc (Tổng quan, ?attention=, ?id=) mở Danh sách
   const [repairView, setRepairView] = useState(() => (
-    ['attention', 'status', 'start_date', 'search', 'id'].some((k) => searchParams.has(k)) ? 'list' : 'queue'
+    ['attention', 'status', 'start_date', 'search', 'id', 'customer', 'customer_group'].some((k) => searchParams.has(k)) ? 'list' : 'queue'
   ))
   const { records: queueRecords, loading: queueLoading, reload: reloadQueue } = useWorkQueue(
     fetchRepairQueue,
@@ -267,6 +271,7 @@ const RepairsPage = () => {
     if (f.building_name) params.building_name = f.building_name
     if (f.system_type_name) params.system_type_name = f.system_type_name
     if (f.is_chargeable) params.is_chargeable = f.is_chargeable === 'yes' ? 'true' : 'false'
+    Object.assign(params, customerFilterParams(f))
     return params
   }, [])
 
@@ -575,6 +580,7 @@ const RepairsPage = () => {
       return next
     })
   }
+  const customerFilters = useCustomerFilters({ value: filters, onChange: patchFilters })
 
   const columns = [
     {
@@ -943,6 +949,7 @@ const RepairsPage = () => {
           options: REPAIR_LOCATION_OPTIONS,
           onChange: (v) => patchFilters({ repair_location: v }),
         },
+        ...customerFilters.fields,
         {
           key: 'building_name',
           label: 'Công trình',

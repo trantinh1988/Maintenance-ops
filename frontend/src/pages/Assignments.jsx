@@ -1,3 +1,4 @@
+import useCustomerFilters, { customerFilterFromUrl } from '../components/customers/useCustomerFilters'
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { confirmStaffingRemoval } from '../components/staffingReason/askStaffingRemovalReason'
 import { nameLookup } from '../components/staffingReason/staffingRemovalModel'
@@ -158,6 +159,8 @@ const buildDefaultFiltersByRoute = ({ isMaintenancePage, user }) => ({
   dot: null,
   leader: null,
   user: null,
+  customer: null, // Khách hàng / Nhóm KH (theo công trình)
+  customer_group: null,
   status: null,
   search: '',
   // Kỹ thuật viên cần thấy mọi công trình đã giao, không chỉ ±3 ngày.
@@ -265,9 +268,12 @@ const Assignments = () => {
       soThuTuDot: watchedDot,
       excludeTaskId: watchedTaskId || editingAssignment?.id,
     })
-  const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({
-    isMaintenancePage,
-    user: useAuthStore.getState().user,
+  const [filters, setFilters] = useState(() => ({
+    ...buildDefaultFiltersByRoute({
+      isMaintenancePage,
+      user: useAuthStore.getState().user,
+    }),
+    ...customerFilterFromUrl(),
   }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
@@ -538,6 +544,8 @@ const Assignments = () => {
           || params.leader
           || params.user
           || params.search
+          || params.customer
+          || params.customer_group
         )
         const buildingIds = [...new Set(
           results.map((item) => item?.building).filter((id) => id != null),
@@ -2256,6 +2264,7 @@ const Assignments = () => {
     canDelete,
   })
 
+  const customerFilters = useCustomerFilters({ value: filters, onChange: (patch) => patchFilters(patch) })
   const patchFilters = (patch, replace = false) => {
     if (replace) {
       setFilters({ ...patch, task_id: patch.task_id ?? null })
@@ -2549,6 +2558,7 @@ const Assignments = () => {
           disabled: Boolean(filters.attention),
           disabledReason: dispatchAttentionReason,
         },
+        ...customerFilters.fields,
         {
           key: 'leader',
           label: 'Phụ trách',

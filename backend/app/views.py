@@ -4,6 +4,7 @@ Django REST Framework Views
 import logging
 import os
 import hashlib
+from .customer_filters import with_customer_filter
 from rest_framework import viewsets
 from rest_framework import serializers as drf_serializers
 from rest_framework import status as http_status
@@ -3383,6 +3384,9 @@ class MaintenanceLogViewSet(viewsets.ModelViewSet):
 
 
 class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
+    # Lọc ?customer= / ?customer_group= (customer_filters.py)
+    customer_filter = ('building', 'building_id')
+    filter_backends = with_customer_filter()
     queryset = Incident.objects.select_related('building', 'system_type', 'leader').prefetch_related(
         'assignments__user',
         'transfers__from_user',
@@ -4056,6 +4060,9 @@ def _apply_return_date_range(qs, request, date_field):
 
 
 class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
+    # Lọc ?customer= / ?customer_group= (customer_filters.py)
+    customer_filter = ('repair', None)
+    filter_backends = with_customer_filter()
     queryset = Repair.objects.select_related(
         'equipment', 'equipment__building', 'equipment__system_type',
         'created_by', 'linked_incident', 'linked_maintenance', 'leader',
@@ -4767,6 +4774,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 # =====================================================
 
 class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
+    # Lọc ?customer= / ?customer_group= (customer_filters.py)
+    customer_filter = ('project', None)
+    filter_backends = with_customer_filter()
     queryset = Project.objects.select_related(
         'organization', 'building', 'created_by', 'project_manager',
         'accepted_by', 'closed_by'
@@ -6646,6 +6656,9 @@ def _delete_maintenance_personnel_task(instance):
 
 
 class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
+    # Lọc ?customer= / ?customer_group= (customer_filters.py)
+    customer_filter = ('building', 'building_id')
+    filter_backends = with_customer_filter()
     queryset = PersonnelTask.objects.select_related(
         'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
     ).prefetch_related(
@@ -11733,6 +11746,9 @@ class ReportsViewSet(viewsets.ViewSet):
 
 
 class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
+    # Lọc ?customer= / ?customer_group= (customer_filters.py)
+    customer_filter = ('construction', None)
+    filter_backends = with_customer_filter()
     queryset = ConstructionWork.objects.select_related('leader', 'employee', 'created_by').prefetch_related(
         'daily_staffing__user'
     ).order_by(
@@ -12387,6 +12403,9 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
     """
     API cho Công trình bảo hành.
     """
+    # Lọc ?customer= / ?customer_group= (customer_filters.py)
+    customer_filter = ('warranty', None)
+    filter_backends = with_customer_filter()
     queryset = WarrantyProject.objects.select_related('leader').order_by('-start_date', '-created_at')
     serializer_class = WarrantyProjectSerializer
     permission_classes = [IsAuthenticated, ModuleWritePermission]

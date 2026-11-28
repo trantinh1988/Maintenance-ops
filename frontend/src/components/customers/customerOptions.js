@@ -13,7 +13,11 @@ export function loadCustomerOptions({ force = false } = {}) {
   if (!force && state.promise) return state.promise
   state.promise = api.get('/customer-options/')
     .then((r) => {
-      state = { at: Date.now(), data: { customers: r.data?.customers || [], canCreate: !!r.data?.can_create }, promise: null }
+      state = {
+        at: Date.now(),
+        data: { customers: r.data?.customers || [], groups: r.data?.groups || [], canCreate: !!r.data?.can_create },
+        promise: null,
+      }
       return state.data
     })
     .catch((err) => {

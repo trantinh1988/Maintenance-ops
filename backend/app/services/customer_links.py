@@ -384,6 +384,7 @@ def picker_options():
         primary = next((x for x in contacts if x.is_primary), contacts[0] if contacts else None)
         out.append({
             'id': c.id, 'code': c.code, 'name': c.name, 'kind': c.kind,
+            'group_id': c.group_id,
             'group_name': c.group.name if c.group_id else '',
             'address': c.address, 'phone': c.phone,
             'contact_name': primary.name if primary else '',

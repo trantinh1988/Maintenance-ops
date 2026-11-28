@@ -303,5 +303,6 @@ class CustomerOptionsView(APIView):
             return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
         return Response({
             'customers': cl.picker_options(),
+            'groups': list(CustomerGroup.objects.order_by('sort_order', 'name').values('id', 'name', 'color')),
             'can_create': user_has_module_action(user, 'customers', 'create'),
         })
