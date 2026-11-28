@@ -1,4 +1,6 @@
-import { Drawer, Form, Input, Select, Row, Col, AutoComplete, Upload, Button, Typography, Space, Alert, Modal } from 'antd'
+import CustomerSelect from '../../../components/customers/CustomerSelect'
+import { customerFill } from '../../../components/customers/customerOptions'
+import { Drawer, Form, Input, Select, Row, Col, AutoComplete, Upload, Button, Typography, Space, Alert, Modal, message } from 'antd'
 import DurationDaysField from '../../../components/workCompletion/DurationDaysField'
 import { PaperClipOutlined } from '@ant-design/icons'
 import { useMemo, useRef, useState } from 'react'
@@ -348,6 +350,22 @@ const ConstructionWorkFormModal = ({
               </Form.Item>
             </Col>
           </Row>
+
+          <Form.Item name="customer_id" label="Khách hàng">
+            <CustomerSelect
+              onCustomer={(c) => {
+                const { patch, filled } = customerFill(
+                  c,
+                  form.getFieldsValue(['building_name', 'address', 'contact_person', 'contact_phone']),
+                  { name: 'building_name', address: 'address', contact: 'contact_person', phone: 'contact_phone' },
+                )
+                if (filled.length) {
+                  form.setFieldsValue(patch)
+                  message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
+                }
+              }}
+            />
+          </Form.Item>
 
           {buildingHint && (buildingHint.openCount > 0 || buildingHint.filled.length > 0) && (
             <Alert

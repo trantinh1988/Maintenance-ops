@@ -5,9 +5,11 @@ from rest_framework.decorators import action
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .models import Customer, CustomerContact, CustomerGroup
 from .permissions import HasModulePermission
+from .services import customer_links as cl
 from .services import customers as cs
 
 
@@ -52,15 +54,30 @@ class CustomerSerializer(serializers.ModelSerializer):
     group_name = serializers.CharField(source='group.name', read_only=True, default=None)
     group_color = serializers.CharField(source='group.color', read_only=True, default=None)
     created_by_name = serializers.SerializerMethodField()
+    stats = serializers.SerializerMethodField()
+    buildings = serializers.SerializerMethodField()
 
     class Meta:
         model = Customer
         fields = [
             'id', 'code', 'name', 'kind', 'group', 'group_name', 'group_color', 'tax_code', 'address',
             'phone', 'email', 'note', 'aliases', 'status', 'contacts',
-            'created_by_name', 'created_at', 'updated_at',
+            'created_by_name', 'created_at', 'updated_at', 'stats', 'buildings',
         ]
         read_only_fields = ['code', 'created_at', 'updated_at']
+
+    def get_stats(self, obj):
+        """Số công trình / việc đã gắn: {building, incident, repair, construction, project, warranty}."""
+        stats = self.context.get('customer_stats')
+        if stats is None:
+            stats = self.context['customer_stats'] = cl.stats_by_customer()
+        return stats.get(obj.pk, {})
+
+    def get_buildings(self, obj):
+        """Danh sách công trình bảo trì — chỉ trả ở chi tiết (?id=), danh sách không cần."""
+        if not self.context.get('with_buildings'):
+            return None
+        return cl.customer_buildings(obj.pk)
 
     def get_created_by_name(self, obj):
         user = obj.created_by
@@ -132,7 +149,71 @@ class CustomerViewSet(viewsets.ModelViewSet):
     """?search= (mã, tên, địa chỉ, SĐT, email, MST, người liên hệ) · ?group=<id>|none · ?status= · ?kind="""
     permission_classes = [HasModulePermission]
     module_key = 'customers'
-    module_action_map = {'import_excel': 'create', 'bulk_group': 'edit', 'merge': 'delete'}  # gộp xóa bản trùng
+    module_action_map = {
+        'import_excel': 'create', 'bulk_group': 'edit', 'merge': 'delete',  # gộp xóa bản trùng
+        'set_buildings': 'edit', 'building_options': 'view',
+        'links_summary': 'view', 'unlinked': 'view', 'assign_links': 'edit', 'auto_link': 'edit',
+    }
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['with_buildings'] = self.action in ('retrieve', 'set_buildings')
+        return context
+
+    # ---------------------------------------------------------------- Công trình của khách hàng (GĐ2)
+
+    @action(detail=True, methods=['post'], url_path='buildings')
+    def set_buildings(self, request, pk=None):
+        """{building_ids: [...]} = toàn bộ công trình bảo trì của khách hàng (công trình bỏ ra → chưa gắn)."""
+        customer = self.get_object()
+        ids = [int(i) for i in request.data.get('building_ids') or [] if str(i).isdigit()]
+        result = cl.set_customer_buildings(customer, ids, user=request.user)
+        return Response({**result, 'customer': self.get_serializer(customer).data})
+
+    @action(detail=False, methods=['get'], url_path='building-options')
+    def building_options(self, request):
+        """Mọi công trình bảo trì (loại «Công trình») + khách hàng đang gắn — cho ô chọn công trình."""
+        from .models import Building
+
+        owners = cl.customers_for('building', list(cl.base_queryset('building').values_list('pk', flat=True)))
+        rows = Building.objects.filter(building_type='building').select_related('parent').order_by('name')
+        return Response([
+            {'id': b.id, 'name': b.name, 'code': b.code, 'zone': b.parent.name if b.parent_id else '',
+             'status': b.status, 'customer': owners.get(b.id)}
+            for b in rows
+        ])
+
+    # ---------------------------------------------------------------- Gắn phiếu cũ (GĐ2)
+
+    @action(detail=False, methods=['get'], url_path='links-summary')
+    def links_summary(self, request):
+        return Response(cl.summary())
+
+    @action(detail=False, methods=['get'])
+    def unlinked(self, request):
+        kind = request.query_params.get('kind')
+        if kind not in cl.KINDS:
+            return Response({'detail': 'Loại không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(cl.unlinked(kind))
+
+    @action(detail=False, methods=['post'], url_path='assign-links')
+    def assign_links(self, request):
+        """{kind, ids: [...], customer: id | null} — null = không thuộc khách hàng nào."""
+        kind = request.data.get('kind')
+        ids = [int(i) for i in request.data.get('ids') or [] if str(i).isdigit()]
+        customer = request.data.get('customer')
+        if kind not in cl.KINDS or not ids:
+            return Response({'detail': 'Thiếu loại hoặc bản ghi.'}, status=status.HTTP_400_BAD_REQUEST)
+        if customer not in (None, '') and not Customer.objects.filter(pk=customer).exists():
+            return Response({'detail': 'Khách hàng không tồn tại.'}, status=status.HTTP_400_BAD_REQUEST)
+        count = cl.assign_many(kind, ids, int(customer) if customer not in (None, '') else None, user=request.user)
+        return Response({'updated': count})
+
+    @action(detail=False, methods=['post'], url_path='auto-link')
+    def auto_link(self, request):
+        """Gắn mọi bản ghi chưa gắn mà tên khớp đúng một khách hàng. dry_run=1 = chỉ đếm."""
+        dry_run = str(request.data.get('dry_run', '0')).lower() in ('1', 'true', 'yes')
+        return Response({'result': cl.auto_link_all(apply=not dry_run), 'applied': not dry_run})
     serializer_class = CustomerSerializer
     pagination_class = CustomerPagination
 
@@ -199,3 +280,28 @@ class CustomerViewSet(viewsets.ModelViewSet):
         merged = cs.merge_customers(target, sources)
         target.refresh_from_db()
         return Response({'merged': merged, 'customer': self.get_serializer(target).data})
+
+
+CUSTOMER_PICKER_MODULES = ('customers', 'buildings', 'repairs', 'assignments_construction', 'projects',
+                           'maintenance_warranty')
+
+
+class CustomerOptionsView(APIView):
+    """Danh sách khách hàng cho ô «Khách hàng» trong form phiếu / công trình (GĐ3).
+    Ai xem được trang Khách hàng, hoặc tạo / sửa được một module có ô này, đều đọc được (tên + liên hệ để
+    tự điền phiếu); thêm khách hàng mới vẫn cần quyền Tạo Khách hàng."""
+
+    def get(self, request):
+        from .permissions import user_has_module_action
+
+        user = request.user
+        allowed = user_has_module_action(user, 'customers', 'view') or any(
+            user_has_module_action(user, module, action)
+            for module in CUSTOMER_PICKER_MODULES for action in ('create', 'edit')
+        )
+        if not allowed:
+            return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
+        return Response({
+            'customers': cl.picker_options(),
+            'can_create': user_has_module_action(user, 'customers', 'create'),
+        })

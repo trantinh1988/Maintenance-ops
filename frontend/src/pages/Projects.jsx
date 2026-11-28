@@ -1,3 +1,4 @@
+import { customerFieldValue, customerPayload } from '../components/customers/customerOptions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -413,6 +414,7 @@ const Projects = () => {
         status: project.status,
         project_manager: lockOwnManager && ownLeadId ? Number(ownLeadId) : project.project_manager,
         building_name: buildingName,
+        customer_id: customerFieldValue(project),
         address: currentAddress,
         contact_person: project.contact_person || '',
         contact_phone: project.contact_phone || '',
@@ -477,6 +479,8 @@ const Projects = () => {
       project_manager: values.project_manager || null,
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       planned_end_date: values.planned_end_date ? values.planned_end_date.format('YYYY-MM-DD') : null,
+      // Khách hàng: không chọn = không gửi → máy chủ gắn theo công trình / tên
+      ...customerPayload(values.customer_id),
     }
     setSubmitting(true)
     try {

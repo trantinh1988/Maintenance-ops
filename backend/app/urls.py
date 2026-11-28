@@ -15,7 +15,7 @@ from .maintenance_overview_views import (
     MaintenanceRoundStatesView,
 )
 from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
-from .customer_views import CustomerGroupViewSet, CustomerViewSet
+from .customer_views import CustomerGroupViewSet, CustomerOptionsView, CustomerViewSet
 from .announcement_views import (
     AnnouncementTemplateViewSet,
     AnnouncementViewSet,
@@ -437,6 +437,7 @@ urlpatterns = [
     path('public/company/logo/', PublicCompanyLogoView.as_view(), name='public-company-logo'),
     path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),
     # Dải thông báo trang Hôm nay (đường dẫn riêng — không đụng route chi tiết announcements/<id>/)
+    path('customer-options/', CustomerOptionsView.as_view(), name='customer-options'),
     path('announcements-current/', AnnouncementCurrentView.as_view(), name='announcements-current'),
     path('announcements-current/<int:pk>/poster/', AnnouncementCurrentPosterView.as_view(),
          name='announcements-current-poster'),

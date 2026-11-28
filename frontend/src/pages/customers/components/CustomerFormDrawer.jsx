@@ -5,6 +5,7 @@ import { FormDrawerFooter, FormSection } from '../../../components/ui'
 import { getApiErrorMessage } from '../../../utils/api'
 import { customerApi } from '../customerApi'
 import { KIND_OPTIONS, STATUS_OPTIONS } from '../customerModel'
+import CustomerSitesSection from './CustomerSitesSection'
 
 const { Text } = Typography
 
@@ -14,7 +15,7 @@ const EMPTY = { kind: 'company', status: 'active', contacts: [], aliases: [] }
  * Drawer Thêm / Sửa khách hàng — 3 khối: Thông tin chung · Người liên hệ · Ghi chú & tên khác.
  * `readOnly` (không có quyền Sửa) = chỉ xem.
  */
-export default function CustomerFormDrawer({ open, customer, groups, isMobile, readOnly, onClose, onSaved }) {
+export default function CustomerFormDrawer({ open, customer, groups, isMobile, readOnly, onClose, onSaved, onSitesChanged }) {
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
   const editing = !!customer?.id
@@ -191,6 +192,8 @@ export default function CustomerFormDrawer({ open, customer, groups, isMobile, r
             )}
           </Form.List>
         </FormSection>
+
+        {editing && <CustomerSitesSection customer={customer} canEdit={!readOnly} onChanged={onSitesChanged} />}
 
         <FormSection title="Ghi chú & tên khác" description="Không bắt buộc">
           <Form.Item name="note" label="Ghi chú">

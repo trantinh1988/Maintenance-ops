@@ -82,6 +82,7 @@ const IncidentsMobileList = ({
             </div>
             <div className="mnt-m-card-subtitle">
               <HomeOutlined /> {record.building_name || '—'}
+              {record.customer ? <span style={{ color: 'var(--app-text-45)' }}> · {record.customer.name}</span> : null}
             </div>
             <div className="mnt-m-card-meta">
               <span>{record.system_type_name || '—'}</span>

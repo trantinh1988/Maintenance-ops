@@ -1,4 +1,6 @@
-import { Alert, AutoComplete, Button, Col, Drawer, Form, Input, Row, Select, Typography, Upload } from 'antd'
+import CustomerSelect from '../../../components/customers/CustomerSelect'
+import { customerFill } from '../../../components/customers/customerOptions'
+import { Alert, AutoComplete, Button, Col, Drawer, Form, Input, Row, Select, Typography, Upload, message } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
 import DateTimeField from '../../../components/ui/DateTimeField'
 import { FormDrawerFooter, FormSection, StatusTag } from '../../../components/ui'
@@ -89,6 +91,21 @@ const ProjectFormDrawer = ({
               </Form.Item>
             </Col>
           </Row>
+          <Form.Item name="customer_id" label="Khách hàng (chủ đầu tư)">
+            <CustomerSelect
+              onCustomer={(c) => {
+                const { patch, filled } = customerFill(
+                  c,
+                  form.getFieldsValue(['building_name', 'address', 'contact_person', 'contact_phone']),
+                  { name: 'building_name', address: 'address', contact: 'contact_person', phone: 'contact_phone' },
+                )
+                if (filled.length) {
+                  form.setFieldsValue(patch)
+                  message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
+                }
+              }}
+            />
+          </Form.Item>
           <Row gutter={16}>
             <Col span={half}>
               <Form.Item

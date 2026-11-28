@@ -20,6 +20,8 @@ import {
   Dropdown,
   Modal,
 } from 'antd'
+import CustomerSelect from '../../../components/customers/CustomerSelect'
+import { customerFieldValue, customerFill, customerPayload } from '../../../components/customers/customerOptions'
 import {
   SaveOutlined,
   ArrowRightOutlined,
@@ -193,6 +195,7 @@ export default function RepairDrawer({
       title,
       description: details,
       building_name: source.building_name || source.equipment?.building_name || '',
+      customer_id: customerFieldValue(source),
       system_type_name: source.system_type_name || source.equipment?.system_type_name || '',
       address: source.address || '',
       phone: source.phone || '',
@@ -297,6 +300,8 @@ export default function RepairDrawer({
       description: joinRepairDescription(values.title, values.description),
     }
     if (statusOverride) payload.status = statusOverride
+    // Khách hàng (không chọn = không gửi → máy chủ tự gắn theo tên công trình)
+    Object.assign(payload, customerPayload(values.customer_id))
     // «Số ngày thực hiện» (lưu riêng, thước đo KPI) — '' = bỏ
     const days = plannedDaysPayload(values)
     if ('planned_days' in days) payload.planned_days = days.planned_days ?? ''
@@ -600,6 +605,20 @@ export default function RepairDrawer({
             <div style={intakeCollapsed ? { display: 'none' } : undefined}>
               <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Nhập tiêu đề' }]}>
                 <Input placeholder="VD: Sửa bơm tăng áp tầng hầm" />
+              </Form.Item>
+
+              <Form.Item name="customer_id" label="Khách hàng">
+                <CustomerSelect
+                  disabled={readOnly}
+                  onCustomer={(c) => {
+                    const { patch, filled } = customerFill(c, form.getFieldsValue(['building_name', 'address', 'phone']),
+                      { name: 'building_name', address: 'address', phone: 'phone' })
+                    if (filled.length) {
+                      form.setFieldsValue(patch)
+                      message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
+                    }
+                  }}
+                />
               </Form.Item>
 
               <Row gutter={12}>

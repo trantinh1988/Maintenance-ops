@@ -1,3 +1,5 @@
+import CustomerSelect from '../components/customers/CustomerSelect'
+import { customerFieldValue, customerFill, customerPayload } from '../components/customers/customerOptions'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -188,6 +190,7 @@ const WarrantyProjects = () => {
     form.setFieldsValue({
       code: record.code,
       name: record.name,
+      customer_id: customerFieldValue(record),
       address: record.address,
       contact_person: record.contact_person,
       contact_phone: record.contact_phone,
@@ -283,6 +286,7 @@ const WarrantyProjects = () => {
         warranty_months: values.warranty_months,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DD') : null,
+        ...customerPayload(values.customer_id),
       }
 
       if (payload.start_date && payload.end_date) {
@@ -650,6 +654,21 @@ const WarrantyProjects = () => {
             rules={[{ required: true, message: 'Vui lòng nhập tên công trình' }]}
           >
             <Input placeholder="Nhập tên công trình" />
+          </Form.Item>
+          <Form.Item label="Khách hàng" name="customer_id">
+            <CustomerSelect
+              onCustomer={(c) => {
+                const { patch, filled } = customerFill(
+                  c,
+                  form.getFieldsValue(['name', 'address', 'contact_person', 'contact_phone']),
+                  { name: 'name', address: 'address', contact: 'contact_person', phone: 'contact_phone' },
+                )
+                if (filled.length) {
+                  form.setFieldsValue(patch)
+                  message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
+                }
+              }}
+            />
           </Form.Item>
           <Form.Item label="Địa Chỉ" name="address">
             <Input placeholder="Nhập địa chỉ công trình" />

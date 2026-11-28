@@ -396,7 +396,7 @@ MERGE_FIELDS = ('address', 'phone', 'email', 'tax_code')
 def merge_customers(target, sources) -> int:
     """Gộp `sources` vào `target`: tên + tên khác của nguồn thành tên khác của đích, ô trống của đích lấy
     từ nguồn, người liên hệ chuyển sang (bỏ trùng tên + SĐT), ghi chú nối thêm; xóa nguồn.
-    GĐ2 thêm: chuyển công trình / phiếu đã gắn."""
+    Công trình / phiếu đã gắn của nguồn chuyển sang đích (customer_links.move_links)."""
     from app.models import CustomerContact
 
     sources = [s for s in sources if s.pk != target.pk]
@@ -434,6 +434,10 @@ def merge_customers(target, sources) -> int:
         target.aliases = aliases[:MAX_ALIASES * 2]
         target.note = '\n'.join(notes)
         target.save()
+        # Công trình + phiếu đã gắn của bản gộp chuyển sang bản giữ lại (xóa trước thì CASCADE mất liên kết)
+        from app.services.customer_links import move_links
+
+        move_links([src.pk for src in sources], target.pk)
         for src in sources:
             src.delete()
     return len(sources)

@@ -1,3 +1,4 @@
+import { customerFieldValue } from '../../../components/customers/customerOptions'
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Form, message } from 'antd'
 import { useSearchParams } from 'react-router-dom'
@@ -469,6 +470,7 @@ export function useConstructionWork() {
     form.setFieldsValue({
       ...record,
       building_name: record.building_name || '',
+      customer_id: customerFieldValue(record),
       address: record.address || '',
       contact_person: record.contact_person || '',
       contact_phone: record.contact_phone || '',

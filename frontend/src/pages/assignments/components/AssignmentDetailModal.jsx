@@ -206,6 +206,12 @@ const AssignmentDetailModal = ({
                 <div className="assignments-detail-label">Kết thúc</div>
                 <div className="assignments-detail-value">{endText || '—'}</div>
               </div>
+              {record.customer && (
+                <div className="assignments-detail-wide">
+                  <div className="assignments-detail-label">Khách hàng</div>
+                  <div className="assignments-detail-value">{record.customer.name} · {record.customer.code}</div>
+                </div>
+              )}
               {isIncident && record.incident_title && (
                 <div className="assignments-detail-wide">
                   <div className="assignments-detail-label">Tiêu đề</div>

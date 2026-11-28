@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button, Empty, List, Modal, Popover, Select, Space, Table, Tooltip, message } from 'antd'
 import {
-  DeleteOutlined, EditOutlined, EyeOutlined, MergeCellsOutlined, PhoneOutlined, PlusOutlined, TagsOutlined, UploadOutlined,
+  DeleteOutlined, EditOutlined, EyeOutlined, LinkOutlined, MergeCellsOutlined, PhoneOutlined, PlusOutlined, TagsOutlined,
+  UploadOutlined,
 } from '@ant-design/icons'
 import FilterBar from '../../components/filters/FilterBar'
 import { BulkBar, ExportMenu, PageToolbar, ReloadButton, RowActions, StatCards } from '../../components/ui'
@@ -12,9 +13,11 @@ import { getApiErrorMessage } from '../../utils/api'
 import { exportStyledListExcel } from '../../utils/listReportKit'
 import { customerApi } from './customerApi'
 import {
-  ATTENTION, EXPORT_COLUMNS, KIND_OPTIONS, NO_GROUP, STATUS_OPTIONS,
-  cardCounts, contactPhone, exportRow, filterCustomers, groupOptions, primaryContact,
+  ATTENTION, EXPORT_COLUMNS, KIND_OPTIONS, NO_GROUP, STATUS_OPTIONS, STAT_KINDS,
+  cardCounts, contactPhone, exportRow, filterCustomers, groupOptions, jobCount, primaryContact,
 } from './customerModel'
+import LinkRecordsDrawer from './components/LinkRecordsDrawer'
+import { forgetCustomerOptions } from '../../components/customers/customerOptions'
 import CustomerFormDrawer from './components/CustomerFormDrawer'
 import GroupTag from './components/GroupTag'
 import GroupsModal from './components/GroupsModal'
@@ -40,6 +43,7 @@ export default function CustomersPage() {
   const [drawer, setDrawer] = useState({ open: false, customer: null })
   const [groupsOpen, setGroupsOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [linksOpen, setLinksOpen] = useState(false)
   const [mergeList, setMergeList] = useState(null)
   const [bulkGroup, setBulkGroup] = useState(undefined)
   const [exporting, setExporting] = useState(false)
@@ -90,6 +94,7 @@ export default function CustomersPage() {
   }
 
   const onSaved = (saved, { keepOpen }) => {
+    forgetCustomerOptions() // ô «Khách hàng» ở các form khác tải lại danh sách
     setList((prev) => {
       const rest = prev.filter((c) => c.id !== saved.id)
       return [...rest, saved].sort((a, b) => a.name.localeCompare(b.name, 'vi'))
@@ -210,6 +215,23 @@ export default function CustomersPage() {
         )
       },
     },
+    {
+      title: 'Công trình · việc', key: 'stats', width: 150,
+      sorter: (a, b) => jobCount(a.stats) - jobCount(b.stats),
+      render: (_, c) => {
+        const s = c.stats || {}
+        const jobs = jobCount(s)
+        if (!s.building && !jobs) return <span className="cus-sub">—</span>
+        return (
+          <Tooltip title={STAT_KINDS.filter((k) => s[k.key]).map((k) => <div key={k.key}>{k.label}: {s[k.key]}</div>)}>
+            <span>
+              {s.building ? <span>{s.building} công trình</span> : null}
+              {jobs ? <div className="cus-sub">{jobs} việc</div> : null}
+            </span>
+          </Tooltip>
+        )
+      },
+    },
     { title: 'Địa chỉ', dataIndex: 'address', ellipsis: true, render: (v) => v || <span className="cus-sub">—</span> },
     { title: '', key: 'act', width: 84, fixed: 'right', render: (_, c) => <RowActions actions={rowActions(c)} /> },
   ]
@@ -226,6 +248,7 @@ export default function CustomersPage() {
         ) : null}
         right={
           <Space wrap>
+            <Button icon={<LinkOutlined />} onClick={() => setLinksOpen(true)}>Gắn phiếu cũ</Button>
             <Button icon={<TagsOutlined />} onClick={() => setGroupsOpen(true)}>Nhóm khách hàng</Button>
             {canCreate && <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>Nhập Excel</Button>}
             <ReloadButton onClick={load} loading={loading} />
@@ -335,6 +358,7 @@ export default function CustomersPage() {
         readOnly={drawer.customer ? !canEdit : !canCreate}
         onClose={closeDrawer}
         onSaved={onSaved}
+        onSitesChanged={() => customerApi.list().then(setList).catch(() => {})}
       />
       <GroupsModal
         open={groupsOpen}
@@ -344,6 +368,13 @@ export default function CustomersPage() {
         canDelete={canDelete}
         onClose={() => setGroupsOpen(false)}
         onChanged={reloadGroups}
+      />
+      <LinkRecordsDrawer
+        open={linksOpen}
+        isMobile={isMobile}
+        canEdit={canEdit}
+        onClose={() => setLinksOpen(false)}
+        onChanged={() => customerApi.list().then(setList).catch(() => {})}
       />
       <ImportCustomersModal open={importOpen} onClose={() => setImportOpen(false)} onDone={() => { setImportOpen(false); load() }} />
       <MergeModal
