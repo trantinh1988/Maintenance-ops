@@ -115,6 +115,34 @@ class UserSerializer(serializers.ModelSerializer):
             'telegram_linked', 'telegram_username', 'avatar_url',
         ]
 
+    # Hồ sơ nhân sự riêng tư: danh sách /users/ mọi người đăng nhập đọc được (dropdown chọn người), nên các trường
+    # này chỉ trả cho admin, chính người đó (kể cả hồ sơ mà tài khoản của họ trỏ tới) hoặc người có quyền Xem
+    # Nhân viên / Chấm công (tab Nghỉ việc); còn lại = null (2026-11-28).
+    HR_PRIVATE_FIELDS = (
+        'id_card_number', 'date_of_birth', 'emergency_contact', 'contract_type', 'contract_start_date',
+        'contract_end_date', 'probation_end_date', 'termination_reason',
+    )
+
+    def _may_see_hr_details(self, obj):
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if actor is None or not getattr(actor, 'is_authenticated', False):
+            # Gọi nội bộ (vd. phản hồi đăng nhập trả chính người đó) — không có người xem khác
+            return request is None
+        if obj.pk in (actor.pk, getattr(actor, 'staff_profile_id', None)):
+            return True
+        root = self.root
+        cached = getattr(root, '_hr_details_allowed', None)
+        if cached is None:
+            from .permissions import user_has_module_action
+
+            cached = root._hr_details_allowed = bool(
+                getattr(actor, 'role', None) == 'admin'
+                or user_has_module_action(actor, 'hr_employees', 'view')
+                or user_has_module_action(actor, 'hr_attendance', 'view')
+            )
+        return cached
+
     def get_telegram_linked(self, obj):
         return bool(getattr(obj, 'telegram_chat_id', None))
 
@@ -247,6 +275,10 @@ class UserSerializer(serializers.ModelSerializer):
                             data['permissions'] = {}
                     except Exception:
                         data['permissions'] = {}
+            if not self._may_see_hr_details(instance):
+                for field in self.HR_PRIVATE_FIELDS:
+                    if field in data:
+                        data[field] = None
             return data
         except Exception as e:
             # Nếu có lỗi khi serialize, trả về dữ liệu cơ bản
@@ -3070,7 +3102,17 @@ class BackupScheduleSerializer(serializers.ModelSerializer):
     class Meta:
         model = BackupSchedule
         fields = '__all__'
-        read_only_fields = ['id', 'created_at', 'updated_at', 'last_run', 'next_run']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'last_run', 'next_run', 'created_by']
+
+    def validate_storage_path(self, value):
+        # Chỉ admin; không trong thư mục ứng dụng / media công khai (services/backup_paths.py)
+        from app.services.backup_paths import StoragePathError, clean_storage_path
+
+        request = self.context.get('request')
+        try:
+            return clean_storage_path(value, getattr(request, 'user', None)) or None
+        except StoragePathError as exc:
+            raise serializers.ValidationError(str(exc))
     
     def to_representation(self, instance):
         """Override để xử lý trường hợp field storage_path chưa tồn tại trong database"""
@@ -3164,10 +3206,11 @@ class AutoBackupSettingsSerializer(serializers.ModelSerializer):
 
 
 class BackupSerializer(serializers.ModelSerializer):
+    # Chỉ đọc: bản ghi backup do máy chủ ghi. file_path ghi được = đọc / xóa file bất kỳ (2026-11-28).
     class Meta:
         model = Backup
         fields = '__all__'
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = [field.name for field in Backup._meta.concrete_fields]
 
 
 class LoginHistorySerializer(serializers.ModelSerializer):

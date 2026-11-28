@@ -275,6 +275,10 @@ REST_FRAMEWORK = {
         'rest_framework.filters.OrderingFilter',
     ),
     'EXCEPTION_HANDLER': 'app.api_exceptions.api_exception_handler',
+    # Số proxy tin cậy trước gunicorn: throttle lấy IP thứ NUM_PROXIES tính từ cuối X-Forwarded-For, thay vì cả
+    # chuỗi (khách tự thêm X-Forwarded-For giả là có khóa throttle mới — 2026-11-28). Production: proxy HTTPS host
+    # + nginx Docker = 2 (docker-compose.yml). Trống = như cũ (chạy Django trực tiếp khi dev).
+    'NUM_PROXIES': int(os.getenv('NUM_PROXIES')) if (os.getenv('NUM_PROXIES') or '').strip().isdigit() else None,
     # Throttling: giới hạn tần suất gọi API để tránh spam
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.UserRateThrottle',

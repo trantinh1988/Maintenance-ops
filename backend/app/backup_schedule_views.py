@@ -7,6 +7,7 @@ from django.conf import settings
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 
 from .models import BackupSchedule
@@ -69,6 +70,8 @@ class BackupScheduleViewSet(viewsets.ModelViewSet):
             
             headers = self.get_success_headers(serializer.data)
             return Response(self.get_serializer(schedule).data, status=status.HTTP_201_CREATED, headers=headers)
+        except (ValidationError, PermissionDenied):
+            raise
         except Exception as e:
             logger.error(f"Error creating schedule: {str(e)}", exc_info=True)
             return Response({
@@ -87,6 +90,8 @@ class BackupScheduleViewSet(viewsets.ModelViewSet):
             refresh_schedule_next_run(schedule)
             
             return Response(self.get_serializer(schedule).data)
+        except (ValidationError, PermissionDenied):
+            raise
         except Exception as e:
             logger.error(f"Error updating schedule: {str(e)}", exc_info=True)
             return Response({
