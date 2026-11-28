@@ -1,3 +1,4 @@
+import { customerFilterParams } from '../../components/customers/useCustomerFilters'
 import dayjs from 'dayjs'
 import api, { getResponseData, getAllPaginatedData } from '../../utils/api'
 
@@ -71,6 +72,7 @@ export const buildPersonnelTaskListParams = ({
   if (filters.dot) params.so_thu_tu_dot = filters.dot
   if (filters.user) params.user = filters.user
   if (filters.search) params.search = filters.search
+  Object.assign(params, customerFilterParams(filters)) // khách hàng của công trình
 
   const sortField = mapSortFieldToOrdering(sortState?.field)
   if (sortField && sortState?.order) {

@@ -1,3 +1,4 @@
+import useCustomerFilters, { customerFilterFromUrl, customerFilterParams } from '../components/customers/useCustomerFilters'
 import CustomerSelect from '../components/customers/CustomerSelect'
 import { customerFieldValue, customerPayload } from '../components/customers/customerOptions'
 import useCustomerSite from '../components/customers/useCustomerSite'
@@ -68,6 +69,8 @@ const EMPTY_FILTERS = {
   warranty_months: null,
   status: null,
   date_range: null,
+  customer: null, // Khách hàng / Nhóm KH — ?customer= / ?customer_group=
+  customer_group: null,
 }
 
 const WarrantyProjects = () => {
@@ -89,7 +92,7 @@ const WarrantyProjects = () => {
   const customerSite = useCustomerSite(form, {
     name: 'name', address: 'address', contact: 'contact_person', phone: 'contact_phone',
   })
-  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS, ...customerFilterFromUrl() }))
   const [leaderUsers, setLeaderUsers] = useState([])
   const [executorUsers, setExecutorUsers] = useState([])
 
@@ -145,6 +148,7 @@ const WarrantyProjects = () => {
       if (filters.search?.trim()) params.search = filters.search.trim()
       if (filters.warranty_months) params.warranty_months = filters.warranty_months
       if (filters.status) params.status = filters.status
+      Object.assign(params, customerFilterParams(filters))
       if (filters.date_range && Array.isArray(filters.date_range) && filters.date_range.length === 2) {
         params['date_range[]'] = [
           filters.date_range[0].format('YYYY-MM-DD'),
@@ -340,6 +344,11 @@ const WarrantyProjects = () => {
     setFilters((prev) => ({ ...prev, [key]: value }))
   }
 
+  const customerFilters = useCustomerFilters({
+    value: filters,
+    onChange: (patch) => Object.entries(patch).forEach(([k, v]) => handleFilterChange(k, v)),
+  })
+
   const handleResetFilters = () => {
     setKpiFilter(KPI_FILTER_KEYS.ALL)
     setFilters(EMPTY_FILTERS)
@@ -408,6 +417,7 @@ const WarrantyProjects = () => {
           options: WARRANTY_OPTIONS,
           onChange: (v) => handleFilterChange('warranty_months', v),
         },
+        ...customerFilters.fields,
       ]}
       onReset={handleResetFilters}
       summary={!loading ? `${displayProjects.length.toLocaleString('vi-VN')} công trình` : null}

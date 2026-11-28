@@ -32,3 +32,33 @@
 }
 .cus-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .cus-card-line { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+
+/* Trang chi tiết khách hàng (GĐ4b) */
+.cus-detail { display: flex; flex-direction: column; gap: 12px; }
+.cus-detail-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--app-border-split);
+  border-radius: 10px;
+  background: var(--app-surface);
+}
+@media (max-width: 767px) {
+  .cus-detail-info { grid-template-columns: 1fr; }
+}
+.cus-detail-info__main { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.cus-detail-line { color: var(--app-text-65); font-size: 13px; }
+.cus-detail-chips { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.cus-detail-info__contacts { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.cus-detail-contact a { font-size: 13px; }
+.cus-revenue { display: flex; flex-direction: column; gap: 10px; }
+.cus-revenue__total { display: flex; flex-direction: column; gap: 2px; }
+.cus-revenue__table { width: 100%; max-width: 420px; border-collapse: collapse; font-size: 13px; }
+.cus-revenue__table th, .cus-revenue__table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--app-border-split);
+  text-align: left;
+}
+.cus-revenue__table td:last-child, .cus-revenue__table th:last-child { text-align: right; }
+.cus-revenue__table tr.is-zero td { color: var(--app-text-45); }

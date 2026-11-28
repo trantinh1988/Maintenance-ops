@@ -1,3 +1,4 @@
+import useCustomerFilters, { customerFilterParams } from '../../components/customers/useCustomerFilters'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -301,6 +302,7 @@ const IncidentsPage = () => {
     if (f.priority && f.priority !== 'all') params.priority = f.priority
     if (f.system_type) params.system_type = f.system_type
     if (f.leader) params.leader = f.leader
+    Object.assign(params, customerFilterParams(f))
     const buildingIds = resolveBuildingIdsForFilters()
     if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
     if (f.search?.trim()) params.search = f.search.trim()
@@ -954,6 +956,7 @@ const IncidentsPage = () => {
   }
 
   const patchFilters = (patch) => setFilters((prev) => ({ ...prev, ...patch }))
+  const customerFilters = useCustomerFilters({ value: filters, onChange: patchFilters })
 
   const handleResetFilters = () => {
     setFilters({ ...EMPTY_FILTERS })
@@ -1418,6 +1421,7 @@ const IncidentsPage = () => {
           options: PRIORITY_OPTIONS,
           onChange: (v) => patchFilters({ priority: v }),
         },
+        ...customerFilters.fields,
         {
           key: 'system_type',
           label: 'Hệ thống',

@@ -1,3 +1,4 @@
+import { customerFilterFromUrl } from '../../components/customers/useCustomerFilters'
 import dayjs from 'dayjs'
 import {
   hydrateDateFiltersFromRange,
@@ -59,6 +60,8 @@ export const EMPTY_FILTERS = {
   status: null,
   system_type: null,
   leader: null,
+  customer: null, // Khách hàng / Nhóm KH (theo công trình) — ?customer= / ?customer_group=
+  customer_group: null,
   search: '',
   // Thẻ tồn đọng (open | overdue | unassigned | urgent | repeat) — bỏ qua năm / ngày / trạng thái
   attention: null,
@@ -228,6 +231,7 @@ export function parseIncidentFiltersFromSearchParams(searchParams) {
   if (searchParam) next.search = searchParam
   const attentionParam = searchParams.get('attention')
   if (attentionParam && INCIDENT_ATTENTIONS.includes(attentionParam)) next.attention = attentionParam
+  Object.assign(next, customerFilterFromUrl(searchParams.toString()))
   return next
 }
 

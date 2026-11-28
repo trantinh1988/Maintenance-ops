@@ -1,3 +1,4 @@
+import useCustomerFilters from '../../components/customers/useCustomerFilters'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Card } from 'antd'
@@ -149,6 +150,9 @@ const ConstructionWorkPage = () => {
       .map((y) => ({ label: String(y), value: y }))
   }, [operatingYearsList, activeOperatingYear])
 
+  // Khách hàng / Nhóm KH (máy chủ lọc qua ?customer= / ?customer_group=)
+  const customerFilters = useCustomerFilters({ value: filters, onChange: patchFilters })
+
   // Thanh lọc mới — luôn hiện, thay khung lọc cũ (Ngày/Tháng + ô chọn)
   const filterBar = (
     <FilterBar
@@ -198,6 +202,7 @@ const ConstructionWorkPage = () => {
           options: peopleOptions(leaderUsers),
           onChange: (v) => patchFilters({ leader: v }),
         },
+        ...customerFilters.fields,
         {
           key: 'building',
           label: 'Công trình',

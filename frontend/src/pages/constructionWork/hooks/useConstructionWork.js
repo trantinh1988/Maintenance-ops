@@ -1,3 +1,4 @@
+import { customerFilterFromUrl, customerFilterParams } from '../../../components/customers/useCustomerFilters'
 import { customerFieldValue } from '../../../components/customers/customerOptions'
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Form, message } from 'antd'
@@ -89,6 +90,7 @@ const getInitialFilters = () => {
       due: dueRaw && CONSTRUCTION_DUE_LABELS[dueRaw] ? dueRaw : null,
       overviewMonth,
       keyword: search || null,
+      ...customerFilterFromUrl(window.location.search),
     }
   } catch (_) {
     return { ...INITIAL_FILTERS, overviewMonth: null }
@@ -107,6 +109,8 @@ const INITIAL_FILTERS = {
   leader: null,
   building: null,
   system: null,
+  customer: null,
+  customer_group: null,
   overviewMonth: null,
 }
 
@@ -126,6 +130,7 @@ function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
   if (filters.leader) params.leader = filters.leader
   if (filters.building) params.building = filters.building
   if (filters.system) params.system = filters.system
+  Object.assign(params, customerFilterParams(filters)) // ?customer= / ?customer_group=
 
   const bounds = resolveDateFilterBounds(filters)
   if (bounds) {

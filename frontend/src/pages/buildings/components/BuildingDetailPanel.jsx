@@ -66,7 +66,7 @@ const BuildingDetailPanel = ({
           <div className="buildings-detail-panel__row">
             <span className="buildings-detail-panel__label">Khách hàng</span>
             {building.customer ? (
-              <Link to={`/customers?id=${building.customer.id}`}>
+              <Link to={`/customers/${building.customer.id}`}>
                 {building.customer.name} <span style={{ color: 'var(--app-text-45)' }}>· {building.customer.code}</span>
               </Link>
             ) : <span style={{ color: 'var(--app-text-45)' }}>Chưa gắn</span>}
