@@ -9,7 +9,9 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
-from app.auth_views import LOCK_AFTER, _fail_key
+from django.test import override_settings
+
+from app.auth_views import LOCK_AFTER, LOCK_TOTAL_AFTER, _fail_key, _total_key, client_ip
 from app.models import ConstructionWork, User
 
 STRONG = 'Kh0a-Bao-Tri!2026'
@@ -28,13 +30,13 @@ class LoginSecurityTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.user = make_user(role='manager')
-        cache.delete(_fail_key(self.user.username))
+        cache.delete_many([_fail_key(self.user.username, '127.0.0.1'), _total_key(self.user.username)])
 
-    def login(self, password=STRONG, username=None):
+    def login(self, password=STRONG, username=None, ip='127.0.0.1'):
         return self.client.post(
             '/api/auth/login/',
             {'username': username or self.user.username, 'password': password},
-            format='json',
+            format='json', REMOTE_ADDR=ip,
         )
 
     def test_active_account_logs_in(self):
@@ -64,12 +66,49 @@ class LoginSecurityTests(TestCase):
         self.assertEqual(locked.status_code, 429)
         self.assertEqual(locked.data['code'], 'login_locked')
 
+    def test_lock_from_one_ip_does_not_lock_owner_elsewhere(self):
+        # Người ngoài nhập sai 5 lần không khóa được chủ tài khoản ở IP khác (lỗi khóa admin từ xa, 2026-11-28)
+        for _ in range(LOCK_AFTER):
+            self.login('sai-mat-khau', ip='203.0.113.9')
+        self.assertEqual(self.login(ip='203.0.113.9').status_code, 429)
+        self.assertEqual(self.login(ip='198.51.100.7').status_code, 200)
+        cache.delete(_fail_key(self.user.username, '198.51.100.7'))
+
+    def test_many_ips_lock_the_username(self):
+        for n in range(LOCK_TOTAL_AFTER):
+            self.login('sai-mat-khau', ip=f'192.0.2.{n % 200 + 1}')
+        self.assertEqual(self.login(ip='198.51.100.8').data['code'], 'login_locked')
+        cache.delete_many([_total_key(self.user.username)])
+
     def test_success_resets_failure_counter(self):
         for _ in range(LOCK_AFTER - 1):
             self.login('sai-mat-khau')
         self.assertEqual(self.login().status_code, 200)
         self.assertEqual(self.login('sai-mat-khau').status_code, 401)
         self.assertEqual(self.login().status_code, 200)
+
+
+class ClientIpTests(TestCase):
+    """IP dùng cho khóa đăng nhập / lịch sử: không lấy phần X-Forwarded-For do khách tự gửi."""
+
+    def _request(self, forwarded, remote='172.18.0.5'):
+        from rest_framework.test import APIRequestFactory
+
+        return APIRequestFactory().post('/api/auth/login/', HTTP_X_FORWARDED_FOR=forwarded, REMOTE_ADDR=remote)
+
+    def test_num_proxies_picks_ip_added_by_trusted_proxy(self):
+        from rest_framework.settings import api_settings
+
+        with override_settings(REST_FRAMEWORK={'NUM_PROXIES': 2}):
+            api_settings.reload()
+            try:
+                # proxy host ghi đè → «khách, IP nginx Docker»; khách tự thêm giá trị giả ở đầu cũng không đổi
+                self.assertEqual(client_ip(self._request('115.78.1.2, 172.18.0.1')), '115.78.1.2')
+                self.assertEqual(client_ip(self._request('1.2.3.4, 115.78.1.2, 172.18.0.1')), '115.78.1.2')
+                self.assertEqual(client_ip(self._request('115.78.1.2')), '115.78.1.2')
+                self.assertEqual(client_ip(self._request('')), '172.18.0.5')
+            finally:
+                api_settings.reload()
 
 
 class AccountWriteRulesTests(TestCase):

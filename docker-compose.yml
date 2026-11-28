@@ -166,6 +166,12 @@ services:
       USE_PYMYSQL: "false"
       # Chỉ dùng khi tạo admin lần đầu (DB mới) hoặc `ensure_default_admin --reset-password`
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      # Tên miền / origin backend nhận (2026-11-28: trước đây không truyền → ALLOWED_HOSTS=* và CORS mọi origin).
+      # Thêm tên miền mới thì đặt ALLOWED_HOSTS trong .env (danh sách đầy đủ, cách nhau dấu phẩy).
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-baotri.giabaosecurity.vn,thiepmoi.giabaosecurity.vn,giabaosecurity.vn,maintenance-ops.dlez.cloud,maintenance-ops.local,localhost,127.0.0.1,backend}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://baotri.giabaosecurity.vn,https://thiepmoi.giabaosecurity.vn,http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost:3001}
+      # Số proxy tin cậy trước gunicorn (proxy HTTPS host + nginx Docker) — throttle / khóa đăng nhập lấy IP thật.
+      NUM_PROXIES: ${NUM_PROXIES:-2}
       WEB_CONCURRENCY: "4"
       GUNICORN_WORKER_CLASS: "sync"
       GUNICORN_MAX_REQUESTS: "2000"
@@ -178,7 +184,7 @@ services:
     volumes:
       - ./backend:/app
     ports:
-      - "8000:8000"
+      - "${PUBLISH_HOST:-127.0.0.1}:8000:8000"
     networks:
       - maintenance_net
     healthcheck:
@@ -361,7 +367,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "3000:80"
+      - "${PUBLISH_HOST:-127.0.0.1}:3000:80"
     networks:
       - maintenance_net
     healthcheck:
@@ -384,7 +390,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "3001:80"
+      - "${PUBLISH_HOST:-127.0.0.1}:3001:80"
     networks:
       - maintenance_net
     volumes:

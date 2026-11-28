@@ -57,12 +57,25 @@ SYNC_CACHE_KEY = 'mo:staff_tasks:synced'
 
 logger = logging.getLogger(__name__)
 
+SYNC_LOCK_KEY = 'mo:staff_tasks:sync_lock'
+SYNC_LOCK_SECONDS = 120
+
+
 def _sync_sources(light=False):
     try:
         if light and cache.get(SYNC_CACHE_KEY):
             return
     except Exception:
         pass
+    # Một lượt đồng bộ một lúc (2026-11-28): hai request cùng lúc đều thấy «chưa có» → tạo StaffTask trùng
+    # (bảng không có ràng buộc unique — có dòng lịch sử trùng khóa). Request không lấy được khóa bỏ qua đồng bộ
+    # và trả danh sách hiện có. Cache không ghi được (`add` trả None vì IGNORE_EXCEPTIONS) → đồng bộ như cũ.
+    try:
+        locked = cache.add(SYNC_LOCK_KEY, 1, SYNC_LOCK_SECONDS)
+    except Exception:
+        locked = None
+    if locked is False:
+        return
     try:
         sync_open_sources()
     except Exception:
@@ -70,6 +83,12 @@ def _sync_sources(light=False):
         import logging
         logging.getLogger(__name__).exception('staff task sync failed')
         return
+    finally:
+        if locked:
+            try:
+                cache.delete(SYNC_LOCK_KEY)
+            except Exception:
+                pass
     try:
         cache.set(SYNC_CACHE_KEY, 1, timeout=SYNC_INTERVAL_SECONDS)
     except Exception:

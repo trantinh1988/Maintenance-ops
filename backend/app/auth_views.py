@@ -17,35 +17,73 @@ from .serializers import UserSerializer
 
 logger = logging.getLogger(__name__)
 
-# Sai mật khẩu LOCK_AFTER lần liên tiếp → khóa tên đăng nhập LOCK_SECONDS.
-# Chặn dò mật khẩu từ nhiều IP; giới hạn theo IP đã có ở throttle 'login'.
+# Khóa khi sai mật khẩu (2026-11-28; trước đây khóa theo TÊN → ai biết tên `admin` nhập sai 5 lần là khóa được
+# admin 15 phút, lặp lại được):
+# - cùng tên + cùng IP sai LOCK_AFTER lần → khóa cặp đó LOCK_SECONDS (người dùng thật ở IP khác vẫn đăng nhập được);
+# - cùng tên sai LOCK_TOTAL_AFTER lần từ mọi IP trong LOCK_SECONDS → khóa tên đó (chặn dò mật khẩu phân tán).
+# Giới hạn theo IP còn có throttle 'login'. IP = client_ip (cùng luật NUM_PROXIES của throttle DRF).
 LOCK_AFTER = 5
+LOCK_TOTAL_AFTER = 30
 LOCK_SECONDS = 15 * 60
 
 
-def _fail_key(username):
-    return f'auth:login_fail:{(username or "").strip().casefold()}'
+def client_ip(request):
+    """IP khách: phần tử thứ NUM_PROXIES tính từ cuối X-Forwarded-For (như throttle DRF), không có thì REMOTE_ADDR.
+
+    Không lấy phần tử đầu tiên: khách tự gửi X-Forwarded-For thì phần đầu là giá trị họ tự chọn.
+    """
+    from rest_framework.settings import api_settings
+
+    remote = request.META.get('REMOTE_ADDR') or ''
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR') or ''
+    num_proxies = api_settings.NUM_PROXIES
+    if num_proxies is not None:
+        if num_proxies == 0 or not forwarded:
+            return remote
+        parts = [part.strip() for part in forwarded.split(',') if part.strip()]
+        return parts[-min(num_proxies, len(parts))] if parts else remote
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return remote
 
 
-def login_locked(username):
+def _name(username):
+    return (username or '').strip().casefold()
+
+
+def _fail_key(username, ip=''):
+    return f'auth:login_fail:{_name(username)}|{ip or "-"}'
+
+
+def _total_key(username):
+    return f'auth:login_fail_total:{_name(username)}'
+
+
+def login_locked(username, ip=''):
     try:
-        return (cache.get(_fail_key(username)) or 0) >= LOCK_AFTER
+        pair = cache.get(_fail_key(username, ip)) or 0
+        total = cache.get(_total_key(username)) or 0
     except Exception:
         return False
+    return pair >= LOCK_AFTER or total >= LOCK_TOTAL_AFTER
 
 
-def record_login_failure(username):
-    key = _fail_key(username)
+def _bump(key):
+    if not cache.add(key, 1, LOCK_SECONDS):
+        cache.incr(key)
+
+
+def record_login_failure(username, ip=''):
     try:
-        if not cache.add(key, 1, LOCK_SECONDS):
-            cache.incr(key)
+        _bump(_fail_key(username, ip))
+        _bump(_total_key(username))
     except Exception:
         logger.debug('login failure counter unavailable', exc_info=True)
 
 
-def clear_login_failures(username):
+def clear_login_failures(username, ip=''):
     try:
-        cache.delete(_fail_key(username))
+        cache.delete(_fail_key(username, ip))
     except Exception:
         pass
 
@@ -84,7 +122,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
     def post(self, request, *args, **kwargs):
         username = str(request.data.get('username') or '')
-        if login_locked(username):
+        ip = client_ip(request)
+        if login_locked(username, ip):
             return Response(
                 {
                     'detail': 'Đăng nhập sai quá nhiều lần. Tài khoản tạm khóa 15 phút, vui lòng thử lại sau.',
@@ -95,7 +134,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         try:
             response = super().post(request, *args, **kwargs)
         except AuthenticationFailed:
-            record_login_failure(username)
+            record_login_failure(username, ip)
             return Response(
                 {'detail': 'Tài khoản đăng nhập không hợp lệ', 'code': 'invalid_credentials'},
                 status=status.HTTP_401_UNAUTHORIZED
@@ -123,10 +162,10 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
         if response.status_code != 200:
             if response.status_code == 401:
-                record_login_failure(username)
+                record_login_failure(username, ip)
             return response
 
-        clear_login_failures(username)
+        clear_login_failures(username, ip)
         try:
             self._after_login(request, response)
         except Exception:
@@ -145,7 +184,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         user.save(update_fields=['last_login'])
         response.data['user'] = UserSerializer(user).data
 
-        ip_address = self.get_client_ip(request)
+        ip_address = client_ip(request)
         try:
             from .models import LoginHistory, LOGIN_HISTORY_MAX_ROWS
             LoginHistory.objects.create(
@@ -173,20 +212,10 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             logger.warning(f'ActivityLog login error (non-critical): {exc}')
 
     def get_client_ip(self, request):
-        """Get client IP address from request"""
-        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-        if x_forwarded_for:
-            ip = x_forwarded_for.split(',')[0]
-        else:
-            ip = request.META.get('REMOTE_ADDR')
-        return ip
+        return client_ip(request)
 
 
-def _client_ip(request):
-    forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
-    if forwarded:
-        return forwarded.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR') or ''
+_client_ip = client_ip
 
 
 class SessionRefreshView(APIView):

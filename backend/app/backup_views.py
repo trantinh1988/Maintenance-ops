@@ -26,6 +26,7 @@ from io import StringIO
 from .models import Backup, BackupSchedule
 from .serializers import BackupSerializer, BackupScheduleSerializer
 from .permissions import HasModulePermission, IsAdminUser
+from .services.backup_paths import safe_backup_file
 
 logger = logging.getLogger(__name__)
 
@@ -422,14 +423,12 @@ def _run_backup_sync(backup_id, storage_path):
     except Backup.DoesNotExist:
         logger.error(f"[BACKUP] Backup {backup_id} not found")
         return
-    if storage_path and storage_path.strip():
-        backup_dir = storage_path.strip()
-        os.makedirs(backup_dir, exist_ok=True)
-        logger.info(f"[BACKUP] Using custom storage path: {backup_dir}")
-    else:
-        backup_dir = os.path.join(settings.MEDIA_ROOT, 'backups')
-        os.makedirs(backup_dir, exist_ok=True)
-        logger.info(f"[BACKUP] Using default storage path: {backup_dir}")
+    # storage_path ngoài thư mục cho phép (dữ liệu cũ) → thư mục mặc định (services/backup_paths.py)
+    from app.services.backup_paths import runtime_storage_dir
+
+    backup_dir = runtime_storage_dir(storage_path)
+    os.makedirs(backup_dir, exist_ok=True)
+    logger.info(f"[BACKUP] Using storage path: {backup_dir}")
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     filename = f'backup_{timestamp}.zip'
     file_path = os.path.join(backup_dir, filename)
@@ -565,10 +564,15 @@ def _restore_media_from_zip(zipf):
     for name in zipf.namelist():
         if not name.startswith('media/') or name.endswith('/'):
             continue
-        rel = name[6:]  # bỏ 'media/'
-        if not rel or '..' in rel:
+        # Chặn '..' VÀ đường dẫn tuyệt đối ('media//app/x' → os.path.join bỏ media_path → ghi đè mã nguồn)
+        from app.services.gdrive_media import clean_rel_path
+
+        rel = clean_rel_path(name[6:])  # bỏ 'media/'
+        if not rel:
             continue
-        target = os.path.join(media_path, rel)
+        target = os.path.realpath(os.path.join(media_path, rel))
+        if not target.startswith(os.path.realpath(media_path) + os.sep):
+            continue
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with zipf.open(name) as src, open(target, 'wb') as dst:
@@ -598,6 +602,13 @@ class BackupViewSet(viewsets.ModelViewSet):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'backup'
+    # Không PUT / PATCH: bản ghi backup do máy chủ ghi (file_path sửa được = đọc / xóa file bất kỳ, 2026-11-28).
+    http_method_names = ['get', 'post', 'delete', 'head', 'options']
+
+    def create(self, request, *args, **kwargs):
+        # POST /backups/ mặc định của ModelViewSet nhận file_path tùy ý — tạo bản backup dùng create_backup/.
+        return Response({'detail': 'Dùng /api/backups/create_backup/ để tạo bản backup.'},
+                        status=status.HTTP_405_METHOD_NOT_ALLOWED)
     
     @action(detail=False, methods=['get'])
     def test(self, request):
@@ -649,12 +660,18 @@ class BackupViewSet(viewsets.ModelViewSet):
         """
         try:
             logger.info(f"[BACKUP] Creating backup - User: {request.user}")
+            from app.services.backup_paths import StoragePathError, clean_storage_path
+
             schedule = getattr(request, 'schedule', None)
+            try:
+                storage_path = clean_storage_path(request.data.get('storage_path'), request.user) or None
+            except StoragePathError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
             backup = start_backup(
                 user=request.user,
                 description=request.data.get('description', ''),
                 schedule=schedule,
-                storage_path=request.data.get('storage_path', None),
+                storage_path=storage_path,
             )
             serializer = BackupSerializer(backup)
             return Response(
@@ -685,7 +702,8 @@ class BackupViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            if not backup.file_path or not os.path.exists(backup.file_path):
+            # Chỉ file .zip / .sql trong thư mục backup cho phép (services/backup_paths.py)
+            if not safe_backup_file(backup.file_path):
                 return Response(
                     {'detail': 'File backup không tồn tại'},
                     status=status.HTTP_404_NOT_FOUND
@@ -826,7 +844,8 @@ class BackupViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            if not backup.file_path or not os.path.exists(backup.file_path):
+            # Chỉ file .zip / .sql trong thư mục backup cho phép (services/backup_paths.py)
+            if not safe_backup_file(backup.file_path):
                 return Response(
                     {'detail': 'File backup không tồn tại'},
                     status=status.HTTP_404_NOT_FOUND
@@ -1067,10 +1086,11 @@ class BackupViewSet(viewsets.ModelViewSet):
         """
         backup = self.get_object()
         
-        # Xóa file nếu tồn tại
-        if backup.file_path and os.path.exists(backup.file_path):
+        # Xóa file nếu tồn tại — chỉ file nằm trong thư mục backup cho phép
+        safe_path = safe_backup_file(backup.file_path)
+        if safe_path:
             try:
-                os.remove(backup.file_path)
+                os.remove(safe_path)
             except Exception as e:
                 print(f"Warning: Could not delete file: {str(e)}")
         

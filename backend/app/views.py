@@ -12336,6 +12336,16 @@ class ConstructionWorkFileViewSet(viewsets.ModelViewSet):
         ensure_can_edit_construction_work(self.request.user, work)
         serializer.save(uploaded_by=self.request.user)
 
+    def perform_update(self, serializer):
+        # PATCH đổi file / chuyển sang hạng mục khác: phải sửa được cả hạng mục cũ và hạng mục mới (2026-11-28)
+        from app.services.construction_work_access import ensure_can_edit_construction_work
+
+        ensure_can_edit_construction_work(self.request.user, serializer.instance.construction_work)
+        target = serializer.validated_data.get('construction_work')
+        if target is not None and target.pk != serializer.instance.construction_work_id:
+            ensure_can_edit_construction_work(self.request.user, target)
+        serializer.save()
+
     def perform_destroy(self, instance):
         from app.services.construction_work_access import ensure_can_edit_construction_work
 
