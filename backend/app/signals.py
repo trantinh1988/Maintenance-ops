@@ -179,7 +179,12 @@ def incident_pre_delete_cleanup(sender, instance, **kwargs):
 
     PersonnelTask.objects.filter(incident=instance, work_type='incident').delete()
     try:
-        OvertimePlanCell.objects.filter(source_type='incident', source_id=instance.pk).delete()
+        from app.services import ot_lock
+
+        cells = OvertimePlanCell.objects.filter(source_type='incident', source_id=instance.pk)
+        # Tháng đã chốt OT không sửa (ot_lock): giữ ô Tăng ca của các ngày đó làm lịch sử (2026-11-28)
+        locked_ids = [cell_id for cell_id, day in cells.values_list('id', 'work_date') if ot_lock.is_day_locked(day)]
+        cells.exclude(id__in=locked_ids).delete()
         OvertimeSession.objects.filter(
             source_type='incident', source_id=instance.pk, status=OvertimeSession.STATUS_PLANNED,
         ).update(status=OvertimeSession.STATUS_CANCELLED, cancel_reason='Sự cố đã bị xóa')

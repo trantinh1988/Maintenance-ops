@@ -361,7 +361,9 @@ def sync_work_personnel_pool(
     auto_seed_daily: bool = False,
 ) -> None:
     """Đồng bộ employee_ids + ConstructionWorkAssignment; tùy chọn seed daily."""
-    pool = sorted({int(uid) for uid in user_ids if uid is not None})
+    # Id tài khoản đăng nhập → hồ sơ nhân viên (một người = một hồ sơ, services/people.py; 2026-11-28)
+    from app.services.people import to_person_list
+    pool = sorted(set(to_person_list([uid for uid in user_ids if uid is not None])))
     if pool:
         from app.services.terminate_assignment_cutover import assert_users_assignable
         existing = set(

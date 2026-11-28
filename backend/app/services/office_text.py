@@ -59,3 +59,40 @@ def number_value(text):
         whole, frac = text.split(',')
         return float(f'{whole}.{frac}'), '0.' + '0' * len(frac)
     return None
+
+
+# ---------- Chống zip bomb (2026-11-28) ----------
+# File .docx / .xlsx là zip: vài chục MB nén có thể nở ra hàng GB khi python-docx / openpyxl đọc → hết RAM worker.
+# Đọc mục lục zip (không giải nén) trước khi mở. Ngưỡng rộng cho tài liệu thật: file Excel / Word lớn nhất
+# thường < 100 MB khi giải nén, tỉ lệ nén < 100 lần.
+MAX_UNZIPPED_BYTES = 500 * 1024 * 1024
+MAX_RATIO = 200
+RATIO_FROM_BYTES = 50 * 1024 * 1024
+
+
+def zip_bomb_reason(source):
+    """Câu báo lỗi nếu file Office (đường dẫn hoặc bytes) nở ra quá lớn khi giải nén, không thì None.
+
+    File không phải zip hợp lệ → None (để bộ đọc phía sau báo lỗi định dạng như cũ).
+    """
+    import io
+    import os
+    import zipfile
+
+    try:
+        if isinstance(source, (bytes, bytearray)):
+            packed = len(source)
+            archive = zipfile.ZipFile(io.BytesIO(source))
+        else:
+            packed = os.path.getsize(source)
+            archive = zipfile.ZipFile(source)
+        with archive:
+            unpacked = sum(max(0, item.file_size) for item in archive.infolist())
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return None
+    if unpacked > MAX_UNZIPPED_BYTES or (unpacked > RATIO_FROM_BYTES and unpacked > MAX_RATIO * max(packed, 1)):
+        return (
+            f'File giải nén ra khoảng {unpacked // (1024 * 1024):,} MB — quá lớn để đọc. '
+            'Hãy tách file hoặc lưu lại bằng Word / Excel rồi thử lại.'
+        )
+    return None

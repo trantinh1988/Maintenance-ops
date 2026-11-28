@@ -182,6 +182,11 @@ def docx_sections(path):
     from docx.table import Table
     from docx.text.paragraph import Paragraph
 
+    from app.services.office_text import zip_bomb_reason
+
+    bomb = zip_bomb_reason(str(path))
+    if bomb:
+        raise IndexingError(bomb)
     try:
         document = docx.Document(str(path))
     except Exception as exc:
@@ -225,6 +230,11 @@ def xlsx_sheets(path):
     """[(tên sheet, dòng tiêu đề, [dòng])] — mỗi dòng 'ô | ô'; dòng tiêu đề = dòng có chữ đầu tiên."""
     import openpyxl
 
+    from app.services.office_text import zip_bomb_reason
+
+    bomb = zip_bomb_reason(str(path))
+    if bomb:
+        raise IndexingError(bomb)
     try:
         workbook = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
     except Exception as exc:

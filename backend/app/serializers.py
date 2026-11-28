@@ -2500,7 +2500,8 @@ class RepairSerializer(PlannedDaysMixin, serializers.ModelSerializer):
     class Meta:
         model = Repair
         fields = '__all__'
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        # created_by do máy chủ gán lúc tạo (perform_create) — PATCH không đổi được người tạo (2026-11-28)
+        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
 
     def get_assigned_to_names(self, obj):
         users_map = self.context.get('users_map')
