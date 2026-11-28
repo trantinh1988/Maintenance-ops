@@ -133,7 +133,8 @@ const BuildingsMasterMobileList = ({
                 <div className="buildings-m-info__row">
                   <ContactsOutlined />
                   <span>
-                    <span className="buildings-m-info__label">Khách hàng:</span> {building.customer.name}
+                    <span className="buildings-m-info__label">Khách hàng:</span>{' '}
+                    <span className="buildings-m-info__code">{building.customer.code}</span> {building.customer.name}
                   </span>
                 </div>
               )}

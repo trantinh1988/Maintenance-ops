@@ -114,9 +114,16 @@ const TreeNode = ({
 
               <Col flex="none">
                 {building.building_type === 'building' ? (
-                  <Tooltip title="Nhân viên phụ trách">
-                    <Tag style={{ margin: 0 }}>{building.responsible_user || '-'}</Tag>
-                  </Tooltip>
+                  <>
+                    {building.customer && (
+                      <Tooltip title={`Mã KH · ${building.customer.name}`}>
+                        <Tag style={{ margin: '0 4px 0 0', fontFamily: 'monospace' }}>{building.customer.code}</Tag>
+                      </Tooltip>
+                    )}
+                    <Tooltip title="Nhân viên phụ trách">
+                      <Tag style={{ margin: 0 }}>{building.responsible_user || '-'}</Tag>
+                    </Tooltip>
+                  </>
                 ) : (
                   <Tooltip title="Mã">
                     <Tag style={{ margin: 0, fontFamily: 'monospace' }}>{building.code}</Tag>

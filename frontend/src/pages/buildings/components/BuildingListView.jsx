@@ -1,4 +1,4 @@
-import { Button, Card, Empty, Popconfirm, Space, Tag } from 'antd'
+import { Button, Card, Empty, Popconfirm, Space, Tag, Tooltip } from 'antd'
 import {
   DashboardOutlined,
   DeleteOutlined,
@@ -43,7 +43,14 @@ const BuildingListView = ({
             <Space style={{ flex: 1 }}>
               {getTypeIcon(building.building_type)}
               {building.building_type === 'building' ? (
-                <Tag>{building.responsible_user || '-'}</Tag>
+                <>
+                  {building.customer && (
+                    <Tooltip title={`Mã KH · ${building.customer.name}`}>
+                      <Tag style={{ fontFamily: 'monospace' }}>{building.customer.code}</Tag>
+                    </Tooltip>
+                  )}
+                  <Tag>{building.responsible_user || '-'}</Tag>
+                </>
               ) : (
                 <Tag style={{ fontFamily: 'monospace' }}>{building.code}</Tag>
               )}

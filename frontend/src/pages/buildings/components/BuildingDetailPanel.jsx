@@ -59,18 +59,19 @@ const BuildingDetailPanel = ({
 
       <div className="buildings-detail-panel__body">
         <div className="buildings-detail-panel__section">
+          {/* Mã KH thay mã công trình (người dùng chốt 2026-11-28: chỉ hiển thị, mã công trình giữ nguyên) */}
           <div className="buildings-detail-panel__row">
-            <span className="buildings-detail-panel__label">Mã</span>
-            <span>{building.code || '-'}</span>
-          </div>
-          <div className="buildings-detail-panel__row">
-            <span className="buildings-detail-panel__label">Khách hàng</span>
+            <span className="buildings-detail-panel__label">Mã KH</span>
             {building.customer ? (
-              <Link to={`/customers/${building.customer.id}`}>
-                {building.customer.name} <span style={{ color: 'var(--app-text-45)' }}>· {building.customer.code}</span>
-              </Link>
-            ) : <span style={{ color: 'var(--app-text-45)' }}>Chưa gắn</span>}
+              <Tag style={{ margin: 0, fontFamily: 'monospace' }}>{building.customer.code}</Tag>
+            ) : <span style={{ color: 'var(--app-text-45)' }}>Chưa gắn khách hàng</span>}
           </div>
+          {building.customer && (
+            <div className="buildings-detail-panel__row">
+              <span className="buildings-detail-panel__label">Khách hàng</span>
+              <Link to={`/customers/${building.customer.id}`}>{building.customer.name}</Link>
+            </div>
+          )}
           <div className="buildings-detail-panel__row">
             <span className="buildings-detail-panel__label">Địa chỉ</span>
             <span>{building.address || '-'}</span>
@@ -92,6 +93,10 @@ const BuildingDetailPanel = ({
           <div className="buildings-detail-panel__row">
             <span className="buildings-detail-panel__label">NV phụ trách</span>
             <span>{building.responsible_user || '-'}</span>
+          </div>
+          <div className="buildings-detail-panel__row">
+            <span className="buildings-detail-panel__label">Mã công trình</span>
+            <span style={{ color: 'var(--app-text-45)', fontFamily: 'monospace', fontSize: 12 }}>{building.code || '-'}</span>
           </div>
           {systemTypes.length > 0 && (
             <div className="buildings-detail-panel__row">
