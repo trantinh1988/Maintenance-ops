@@ -1306,3 +1306,55 @@
 .buildings-master-list .buildings-filter-bar.fb--mobile {
   margin: 8px 0;
 }
+
+/* Thẻ công trình trên mobile (2026-11-28): tình trạng bảo trì một dòng + dòng thông tin có biểu tượng */
+.buildings-m-health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.buildings-m-health__line {
+  color: var(--app-text-65);
+}
+.buildings-m-health__line::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--app-text-45);
+}
+.buildings-m-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--app-border-split);
+  font-size: 13px;
+  color: var(--app-text-65);
+}
+.buildings-m-info__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.buildings-m-info__row > .anticon {
+  margin-top: 3px;
+  color: var(--app-text-45);
+  flex: none;
+}
+.buildings-m-info__label {
+  color: var(--app-text-45);
+}
+.buildings-m-info__clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.buildings-m-info__sep {
+  margin: 0 8px;
+  color: var(--app-text-45);
+}
