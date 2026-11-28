@@ -1,5 +1,5 @@
 import CustomerSelect from '../../../components/customers/CustomerSelect'
-import { customerFill } from '../../../components/customers/customerOptions'
+import useCustomerSite from '../../../components/customers/useCustomerSite'
 import { Alert, AutoComplete, Button, Col, Drawer, Form, Input, Row, Select, Typography, Upload, message } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
 import DateTimeField from '../../../components/ui/DateTimeField'
@@ -40,6 +40,9 @@ const ProjectFormDrawer = ({
   submitting,
 }) => {
   const leadId = Form.useWatch('project_manager', form)
+  const customerSite = useCustomerSite(form, {
+    name: 'building_name', address: 'address', contact: 'contact_person', phone: 'contact_phone',
+  })
   const start = Form.useWatch('start_date', form)
   const end = Form.useWatch('planned_end_date', form)
   const scope = Form.useWatch('work_scope', form)
@@ -92,35 +95,29 @@ const ProjectFormDrawer = ({
             </Col>
           </Row>
           <Form.Item name="customer_id" label="Khách hàng (chủ đầu tư)">
-            <CustomerSelect
-              onCustomer={(c) => {
-                const { patch, filled } = customerFill(
-                  c,
-                  form.getFieldsValue(['building_name', 'address', 'contact_person', 'contact_phone']),
-                  { name: 'building_name', address: 'address', contact: 'contact_person', phone: 'contact_phone' },
-                )
-                if (filled.length) {
-                  form.setFieldsValue(patch)
-                  message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
-                }
-              }}
-            />
+            <CustomerSelect onCustomer={customerSite.onCustomer} />
           </Form.Item>
           <Row gutter={16}>
             <Col span={half}>
               <Form.Item
                 name="building_name"
                 label="Công trình"
-                extra="Chọn công trình có sẵn để tự lấy địa chỉ"
+                extra={customerSite.siteHint || 'Chọn công trình có sẵn để tự lấy địa chỉ'}
               >
                 <AutoComplete
-                  options={buildingSuggestOptions}
+                  options={customerSite.current
+                    ? customerSite.groupSiteOptions((buildingSuggestOptions || []).map((o) => o.value))
+                    : buildingSuggestOptions}
                   placeholder="Tìm hoặc nhập tên công trình"
                   allowClear
                   filterOption={(inputValue, option) =>
                     String(option?.value ?? '').toLowerCase().includes(String(inputValue || '').toLowerCase().trim())
                   }
-                  onSelect={onBuildingSelect}
+                  onSelect={(v, o) => {
+                    onBuildingSelect?.(v, o)
+                    customerSite.onSiteChosen(v)
+                  }}
+                  onBlur={() => customerSite.onSiteChosen(form.getFieldValue('building_name'))}
                   onChange={onBuildingChange}
                 />
               </Form.Item>

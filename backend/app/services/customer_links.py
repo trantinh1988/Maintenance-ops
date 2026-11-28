@@ -371,11 +371,12 @@ def picker_options():
     from app.models import Building, Customer, CustomerLink
 
     links = list(CustomerLink.objects.filter(kind='building', customer__isnull=False).values_list('object_id', 'customer_id'))
-    names = dict(Building.objects.filter(pk__in=[b for b, _ in links]).values_list('pk', 'name'))
+    info = {pk: (name, address) for pk, name, address in
+            Building.objects.filter(pk__in=[b for b, _ in links]).values_list('pk', 'name', 'address')}
     buildings = {}
     for bid, cid in links:
-        if bid in names:
-            buildings.setdefault(cid, []).append({'id': bid, 'name': names[bid]})
+        if bid in info:
+            buildings.setdefault(cid, []).append({'id': bid, 'name': info[bid][0], 'address': info[bid][1] or ''})
     out = []
     qs = Customer.objects.filter(status='active').select_related('group').prefetch_related('contacts').order_by('name')
     for c in qs:

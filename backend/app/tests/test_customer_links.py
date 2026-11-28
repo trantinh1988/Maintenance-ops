@@ -159,7 +159,7 @@ class CustomerLinkTests(TestCase):
         cl.set_link('building', b.pk, self.bat.pk)
         res = self.client.get('/api/customer-options/')
         bat = next(c for c in res.data['customers'] if c['id'] == self.bat.pk)
-        self.assertEqual(bat['buildings'], [{'id': b.pk, 'name': 'Kho 1'}])
+        self.assertEqual(bat['buildings'], [{'id': b.pk, 'name': 'Kho 1', 'address': ''}])
         self.assertTrue(res.data['can_create'])
         client = APIClient()
         client.force_authenticate(_user('kho', 'warehouse_keeper'))

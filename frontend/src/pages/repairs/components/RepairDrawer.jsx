@@ -21,7 +21,8 @@ import {
   Modal,
 } from 'antd'
 import CustomerSelect from '../../../components/customers/CustomerSelect'
-import { customerFieldValue, customerFill, customerPayload } from '../../../components/customers/customerOptions'
+import { customerFieldValue, customerPayload } from '../../../components/customers/customerOptions'
+import useCustomerSite from '../../../components/customers/useCustomerSite'
 import {
   SaveOutlined,
   ArrowRightOutlined,
@@ -144,6 +145,8 @@ export default function RepairDrawer({
   const currentUser = useAuthStore((state) => state.user)
   const lockOwnLeader = isTechnicianRole(currentUser)
   const [form] = Form.useForm()
+  // Khách hàng ↔ Công trình: Sửa chữa không có ô người liên hệ — chỉ SĐT khách
+  const customerSite = useCustomerSite(form, { name: 'building_name', address: 'address', phone: 'phone' })
   const isChargeable = Form.useWatch('is_chargeable', form)
   const receiveDate = Form.useWatch('receive_date', form)
   const expectedReturnDate = Form.useWatch('expected_return_date', form)
@@ -608,17 +611,7 @@ export default function RepairDrawer({
               </Form.Item>
 
               <Form.Item name="customer_id" label="Khách hàng">
-                <CustomerSelect
-                  disabled={readOnly}
-                  onCustomer={(c) => {
-                    const { patch, filled } = customerFill(c, form.getFieldsValue(['building_name', 'address', 'phone']),
-                      { name: 'building_name', address: 'address', phone: 'phone' })
-                    if (filled.length) {
-                      form.setFieldsValue(patch)
-                      message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
-                    }
-                  }}
-                />
+                <CustomerSelect disabled={readOnly} onCustomer={customerSite.onCustomer} />
               </Form.Item>
 
               <Row gutter={12}>
@@ -627,12 +620,16 @@ export default function RepairDrawer({
                     name="building_name"
                     label="Công trình"
                     rules={[{ required: true, message: 'Chọn hoặc nhập công trình' }]}
+                    extra={customerSite.siteHint}
                   >
                     <NameSuggestField
                       options={buildingOptions}
+                      groupedOptions={customerSite.current ? customerSite.groupSiteOptions(buildingOptions) : null}
                       placeholder="Tìm trong danh sách hoặc nhập mới"
-                      hint="Gõ để tìm công trình có sẵn; nếu chưa có thì nhập tên mới."
+                      hint={customerSite.siteHint ? null : 'Gõ để tìm công trình có sẵn; nếu chưa có thì nhập tên mới.'}
                       disabled={readOnly}
+                      onSelect={customerSite.onSiteChosen}
+                      onBlur={() => customerSite.onSiteChosen(form.getFieldValue('building_name'))}
                     />
                   </Form.Item>
                 </Col>

@@ -1,5 +1,5 @@
 import CustomerSelect from '../../../components/customers/CustomerSelect'
-import { customerFill } from '../../../components/customers/customerOptions'
+import useCustomerSite from '../../../components/customers/useCustomerSite'
 import { Drawer, Form, Input, Select, Row, Col, AutoComplete, Upload, Button, Typography, Space, Alert, Modal, message } from 'antd'
 import DurationDaysField from '../../../components/workCompletion/DurationDaysField'
 import { PaperClipOutlined } from '@ant-design/icons'
@@ -76,6 +76,9 @@ const ConstructionWorkFormModal = ({
   const watchedStatus = Form.useWatch('status', form)
   const addressAutoFilledRef = useRef(false)
   const [buildingHint, setBuildingHint] = useState(null)
+  const customerSite = useCustomerSite(form, {
+    name: 'building_name', address: 'address', contact: 'contact_person', phone: 'contact_phone',
+  })
 
   const statusOptions = useMemo(() => constructionStatusOptionsFor(editingWork), [editingWork])
 
@@ -314,6 +317,11 @@ const ConstructionWorkFormModal = ({
           )
         })()}
         <FormSection step={1} title="Thông tin hạng mục">
+          {/* Khách hàng → Công trình (của khách hàng) — đồng bộ hai chiều: useCustomerSite */}
+          <Form.Item name="customer_id" label="Khách hàng">
+            <CustomerSelect onCustomer={customerSite.onCustomer} />
+          </Form.Item>
+
           <Row gutter={12}>
             <Col span={colSpan}>
               <Form.Item
@@ -334,38 +342,28 @@ const ConstructionWorkFormModal = ({
                 name="building_name"
                 label="Công trình"
                 rules={[{ required: true, message: 'Vui lòng chọn hoặc nhập tên công trình' }]}
+                extra={customerSite.siteHint}
               >
                 <AutoComplete
-                  options={buildingOptions.map((name) => ({ value: name }))}
+                  options={customerSite.groupSiteOptions(buildingOptions)}
                   placeholder="Tìm hoặc nhập công trình"
                   filterOption={filterSuggestOption}
                   allowClear
                   onSelect={(v) => {
                     applyAddressFromBuilding(v)
                     loadBuildingHints(v)
+                    customerSite.onSiteChosen(v)
                   }}
                   onChange={handleBuildingNameChange}
-                  onBlur={() => loadBuildingHints(form.getFieldValue('building_name'))}
+                  onBlur={() => {
+                    const v = form.getFieldValue('building_name')
+                    loadBuildingHints(v)
+                    customerSite.onSiteChosen(v)
+                  }}
                 />
               </Form.Item>
             </Col>
           </Row>
-
-          <Form.Item name="customer_id" label="Khách hàng">
-            <CustomerSelect
-              onCustomer={(c) => {
-                const { patch, filled } = customerFill(
-                  c,
-                  form.getFieldsValue(['building_name', 'address', 'contact_person', 'contact_phone']),
-                  { name: 'building_name', address: 'address', contact: 'contact_person', phone: 'contact_phone' },
-                )
-                if (filled.length) {
-                  form.setFieldsValue(patch)
-                  message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
-                }
-              }}
-            />
-          </Form.Item>
 
           {buildingHint && (buildingHint.openCount > 0 || buildingHint.filled.length > 0) && (
             <Alert

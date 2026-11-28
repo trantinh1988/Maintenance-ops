@@ -15,8 +15,11 @@ export default function NameSuggestField({
   disabled = false,
   hint,
   id,
+  groupedOptions = null, // options AutoComplete có nhóm (vd. công trình của khách hàng lên đầu)
+  onSelect,
+  onBlur,
 }) {
-  const suggestOptions = options
+  const suggestOptions = groupedOptions || options
     .filter(Boolean)
     .map((name) => ({ value: name }))
 
@@ -26,6 +29,8 @@ export default function NameSuggestField({
         id={id}
         value={value}
         onChange={onChange}
+        onSelect={onSelect}
+        onBlur={onBlur}
         options={suggestOptions}
         placeholder={placeholder}
         filterOption={filterSuggestOption}
