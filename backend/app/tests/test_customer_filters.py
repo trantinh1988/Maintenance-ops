@@ -70,3 +70,33 @@ class CustomerFilterTests(TestCase):
     def test_bad_values_ignored(self):
         self.assertEqual(len(self.ids('/api/repairs/', customer='abc')), 3)
         self.assertEqual(cl.customer_id_of('repair', self.r_bat.pk), self.bat.pk)
+
+
+class CustomerActivityTests(CustomerFilterTests):
+    def test_activity_collects_jobs_of_customer(self):
+        cw = ConstructionWork.objects.create(name='HM-1', building_name='BAT', status='in_progress',
+                                             start_date=timezone.now())
+        self.r_bat.actual_cost = 1500000
+        self.r_bat.status = 'completed'
+        self.r_bat.save()
+        data = self.client.get(f'/api/customers/{self.bat.pk}/activity/').data
+        open_ids = {(row['kind'], row['id']) for rows in data['open'].values() for row in rows}
+        self.assertIn(('incident', self.i_bat.pk), open_ids)
+        self.assertIn(('construction', cw.pk), open_ids)
+        self.assertNotIn(('incident', self.i_coop.pk), open_ids)
+        self.assertEqual([b['id'] for b in data['buildings']], [self.b_bat.pk])
+        self.assertEqual(data['revenue']['total'], 1500000.0)
+        self.assertEqual(data['revenue']['by_month'][timezone.localdate().month - 1], 1500000.0)
+        self.assertEqual(data['detail']['code'], self.bat.code)
+        inc = next(r for r in data['open']['incident'] if r['id'] == self.i_bat.pk)
+        self.assertEqual(inc['site'], 'BAT')
+
+    def test_activity_respects_module_permissions(self):
+        client = APIClient()
+        client.force_authenticate(User.objects.create_user(username='vp', email='v@test.com', password='x123456!A',
+                                                           full_name='VP', role='office'))
+        data = client.get(f'/api/customers/{self.bat.pk}/activity/').data  # Văn phòng: Xem mọi module trừ quản trị
+        self.assertIn('incident', data['open'])
+        client.force_authenticate(User.objects.create_user(username='kho', email='k@test.com', password='x123456!A',
+                                                           full_name='Kho', role='warehouse_keeper'))
+        self.assertEqual(client.get(f'/api/customers/{self.bat.pk}/activity/').status_code, 403)

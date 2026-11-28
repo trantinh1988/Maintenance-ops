@@ -133,8 +133,20 @@ def open_counts(user, building) -> dict:
 # Dòng việc (đang mở + dòng thời gian)
 # ---------------------------------------------------------------------------
 
+def _site(kind, obj) -> str:
+    if kind in ('incident', 'maintenance'):
+        return obj.building.name if obj.building_id else ''
+    if kind == 'project':
+        return obj.building_name or (obj.building.name if obj.building_id else '')
+    return obj.building_name or ''
+
+
 def _row(kind, obj) -> dict:
-    """Một dòng việc dạng chung: kind, id, code, title, status, status_label, path, date."""
+    """Một dòng việc dạng chung: kind, id, title, sub, site, status, status_label, path, date."""
+    return {**_row_base(kind, obj), 'site': _site(kind, obj)}
+
+
+def _row_base(kind, obj) -> dict:
     if kind == 'incident':
         return {
             'kind': kind, 'id': obj.id, 'title': obj.title, 'sub': getattr(obj.system_type, 'name', '') if obj.system_type_id else '',
@@ -172,7 +184,9 @@ def _row(kind, obj) -> dict:
 
 def _select(kind, qs):
     if kind in ('incident', 'maintenance'):
-        return qs.select_related('system_type')
+        return qs.select_related('system_type', 'building')
+    if kind == 'project':
+        return qs.select_related('building')
     return qs
 
 
@@ -200,7 +214,17 @@ TIMELINE_LIMIT = 300
 def building_activity(user, building, year: int | None = None) -> dict:
     """Đang mở (mọi thời điểm) + dòng thời gian trong năm (mới nhất trước) + số đếm theo loại."""
     year = year or timezone.localdate().year
-    qsets = scoped_querysets(user, building)
+    return {
+        'building': {
+            'id': building.id, 'name': building.name, 'code': building.code,
+            'address': building.address or '', 'status': building.status,
+        },
+        **activity_from_querysets(scoped_querysets(user, building), year),
+    }
+
+
+def activity_from_querysets(qsets: dict, year: int) -> dict:
+    """Dùng chung cho trang công trình và trang khách hàng: {year, kinds, counts, open, timeline}."""
     open_rows: dict[str, list] = {}
     counts: dict[str, dict] = {}
     events: list[dict] = []
@@ -228,10 +252,6 @@ def building_activity(user, building, year: int | None = None) -> dict:
                 events.append({**base, 'event': label, 'at': _iso(value), 'day': d.isoformat()})
     events.sort(key=lambda e: e['at'] or '', reverse=True)
     return {
-        'building': {
-            'id': building.id, 'name': building.name, 'code': building.code,
-            'address': building.address or '', 'status': building.status,
-        },
         'year': year,
         'kinds': [{'key': k, 'label': KIND_LABEL[k]} for k in qsets],
         'counts': counts,

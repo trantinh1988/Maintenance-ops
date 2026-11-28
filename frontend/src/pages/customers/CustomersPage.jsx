@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Empty, List, Modal, Popover, Select, Space, Table, Tooltip, message } from 'antd'
 import {
   DeleteOutlined, EditOutlined, EyeOutlined, LinkOutlined, MergeCellsOutlined, PhoneOutlined, PlusOutlined, TagsOutlined,
@@ -33,6 +33,7 @@ const EMPTY_FILTERS = { search: '', group: null, kind: null, status: null, atten
  */
 export default function CustomersPage() {
   const isMobile = useIsMobile()
+  const navigate = useNavigate()
   const { canCreate, canEdit, canDelete } = useModulePermission('customers')
   const [searchParams, setSearchParams] = useSearchParams()
   const [list, setList] = useState([])
@@ -170,9 +171,8 @@ export default function CustomersPage() {
   const openCustomer = (c) => setDrawer({ open: true, customer: c })
 
   const rowActions = (c) => [
-    canEdit
-      ? { key: 'edit', label: 'Sửa', icon: <EditOutlined />, onClick: () => openCustomer(c) }
-      : { key: 'view', label: 'Xem', icon: <EyeOutlined />, onClick: () => openCustomer(c) },
+    { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => navigate(`/customers/${c.id}`) },
+    canEdit && { key: 'edit', label: 'Sửa', icon: <EditOutlined />, onClick: () => openCustomer(c) },
     canDelete && {
       key: 'delete', label: 'Xóa', icon: <DeleteOutlined />, danger: true,
       confirm: `Xóa ${c.code} · ${c.name}?`, onClick: () => remove([c.id]),
@@ -233,7 +233,7 @@ export default function CustomersPage() {
       },
     },
     { title: 'Địa chỉ', dataIndex: 'address', ellipsis: true, render: (v) => v || <span className="cus-sub">—</span> },
-    { title: '', key: 'act', width: 84, fixed: 'right', render: (_, c) => <RowActions actions={rowActions(c)} /> },
+    { title: '', key: 'act', width: 112, fixed: 'right', render: (_, c) => <RowActions actions={rowActions(c)} /> },
   ]
 
   const selectedRows = list.filter((c) => selected.includes(c.id))
@@ -316,7 +316,7 @@ export default function CustomersPage() {
             const p = primaryContact(c)
             const phone = contactPhone(c)
             return (
-              <div className="cus-card" role="button" tabIndex={0} onClick={() => openCustomer(c)}>
+              <div className="cus-card" role="button" tabIndex={0} onClick={() => navigate(`/customers/${c.id}`)}>
                 <div className="cus-card-head">
                   <span className="cus-name">{c.name}</span>
                   <span className="cus-sub">{c.code}</span>
@@ -344,7 +344,7 @@ export default function CustomersPage() {
           columns={columns}
           scroll={{ x: 1000 }}
           rowSelection={canEdit ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys) } : undefined}
-          onRow={(c) => ({ onClick: () => openCustomer(c), className: 'cus-row' })}
+          onRow={(c) => ({ onClick: () => navigate(`/customers/${c.id}`), className: 'cus-row' })}
           pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: [20, 50, 100, 200], showTotal: (t) => `${t} khách hàng` }}
           locale={{ emptyText: <Empty description="Không có khách hàng" /> }}
         />

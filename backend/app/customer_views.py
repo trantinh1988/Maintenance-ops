@@ -153,7 +153,20 @@ class CustomerViewSet(viewsets.ModelViewSet):
         'import_excel': 'create', 'bulk_group': 'edit', 'merge': 'delete',  # gộp xóa bản trùng
         'set_buildings': 'edit', 'building_options': 'view',
         'links_summary': 'view', 'unlinked': 'view', 'assign_links': 'edit', 'auto_link': 'edit',
+        'activity': 'view',
     }
+
+    @action(detail=True, methods=['get'])
+    def activity(self, request, pk=None):
+        """Trang chi tiết khách hàng: công trình, việc đang mở, dòng thời gian năm, bảo hành, doanh thu (GĐ4b)."""
+        from .services.customer_activity import customer_activity
+
+        try:
+            year = int(request.query_params.get('year') or 0) or None
+        except ValueError:
+            year = None
+        customer = self.get_object()
+        return Response({**customer_activity(request.user, customer, year), 'detail': self.get_serializer(customer).data})
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
