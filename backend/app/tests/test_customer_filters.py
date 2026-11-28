@@ -100,3 +100,19 @@ class CustomerActivityTests(CustomerFilterTests):
         client.force_authenticate(User.objects.create_user(username='kho', email='k@test.com', password='x123456!A',
                                                            full_name='Kho', role='warehouse_keeper'))
         self.assertEqual(client.get(f'/api/customers/{self.bat.pk}/activity/').status_code, 403)
+
+    def test_execution_plan_tasks_are_not_open_work(self):
+        """Việc «Kế hoạch thực hiện» đời cũ (from_execution_plan, active mãi) không tính «Đang mở» — như Điều phối."""
+        from app.models import PersonnelTask
+
+        st = SystemType.objects.get(code='CCTV')
+        now = timezone.now()
+        real = PersonnelTask.objects.create(building=self.b_bat, system_type=st, work_type='maintenance',
+                                            so_thu_tu_dot=8, status='in_progress', execution_date=now)
+        plan = PersonnelTask.objects.create(building=self.b_bat, system_type=st, work_type='maintenance',
+                                            so_thu_tu_dot=8, status='active', execution_date=now,
+                                            from_execution_plan=True)
+        for url in (f'/api/customers/{self.bat.pk}/activity/', f'/api/buildings/{self.b_bat.pk}/activity/'):
+            ids = {row['id'] for row in self.client.get(url).data['open'].get('maintenance', [])}
+            self.assertIn(real.pk, ids, url)
+            self.assertNotIn(plan.pk, ids, url)

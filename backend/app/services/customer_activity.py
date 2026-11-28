@@ -45,7 +45,9 @@ def scoped_querysets(user, customer, building_ids) -> dict:
         )
     if 'maintenance' in kinds:
         out['maintenance'] = filter_personnel_tasks_for_user(
-            PersonnelTask.objects.filter(building_id__in=building_ids, work_type='maintenance'), user,
+            # Bỏ việc «Kế hoạch thực hiện» đời cũ — cùng luật trang Điều phối bảo trì
+            PersonnelTask.objects.filter(building_id__in=building_ids, work_type='maintenance', from_execution_plan=False),
+            user,
         )
     if 'construction' in kinds:
         out['construction'] = filter_construction_works_queryset_for_user(
