@@ -61,11 +61,10 @@ class ProjectRelatedAccessMixin:
         return super().perform_create(serializer)
 
     def perform_update(self, serializer):
-        project = resolve_project_for_write(
-            instance=serializer.instance,
-            validated_data=serializer.validated_data,
-        )
-        if project is not None:
+        # Kiểm dự án hiện tại VÀ dự án mới khi PATCH chuyển bản ghi sang dự án / công việc khác
+        current = resolve_project_for_write(instance=serializer.instance)
+        target = resolve_project_for_write(validated_data=serializer.validated_data)
+        for project in {p for p in (current, target) if p is not None}:
             ensure_can_edit_project(self.request.user, project)
         return super().perform_update(serializer)
 
