@@ -2194,6 +2194,11 @@ class BuildingViewSet(viewsets.ModelViewSet):
             'children_map': children_map,
             'tree_mode': True,
         }
+        try:  # khách hàng của mọi công trình — một truy vấn cho cả cây (bảng chưa migrate → bỏ qua)
+            from .services.customer_links import customers_for
+            context['customer_map_building'] = customers_for('building', [b.pk for b in all_buildings])
+        except Exception:
+            pass
         serializer = self.get_serializer(roots, many=True, context=context)
         return Response(serializer.data)
 

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { Button, Empty, Popconfirm, Space, Tag, Tooltip } from 'antd'
 import {
   CalendarOutlined,
@@ -61,6 +62,14 @@ const BuildingDetailPanel = ({
           <div className="buildings-detail-panel__row">
             <span className="buildings-detail-panel__label">Mã</span>
             <span>{building.code || '-'}</span>
+          </div>
+          <div className="buildings-detail-panel__row">
+            <span className="buildings-detail-panel__label">Khách hàng</span>
+            {building.customer ? (
+              <Link to={`/customers?id=${building.customer.id}`}>
+                {building.customer.name} <span style={{ color: 'var(--app-text-45)' }}>· {building.customer.code}</span>
+              </Link>
+            ) : <span style={{ color: 'var(--app-text-45)' }}>Chưa gắn</span>}
           </div>
           <div className="buildings-detail-panel__row">
             <span className="buildings-detail-panel__label">Địa chỉ</span>

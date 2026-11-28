@@ -130,6 +130,7 @@ const BuildingsMasterMobileList = ({
               </div>
             )}
             <div className="mnt-m-card-meta">
+              {building.customer && <span>{building.customer.name}</span>}
               {building.address && <span>{building.address}</span>}
               <span>
                 <ToolOutlined /> {systemCount} hệ thống

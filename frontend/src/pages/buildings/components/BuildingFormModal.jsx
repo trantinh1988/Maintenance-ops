@@ -1,3 +1,4 @@
+import useCustomerSite from '../../../components/customers/useCustomerSite'
 import CustomerSelect from '../../../components/customers/CustomerSelect'
 import { Button, Drawer, Form, Input, Select, Space } from 'antd'
 import {
@@ -30,6 +31,8 @@ const BuildingFormModal = ({
   isMobile = false,
 }) => {
   const categories = getCategoriesFromTree(buildingsTree)
+  // Tên công trình trùng tên / tên khác của một khách hàng → tự chọn khách hàng khi ô còn trống
+  const customerSite = useCustomerSite(buildingForm, { name: 'name', address: 'address' }, { fillSite: false, warnMismatch: false })
 
   return (
     <Drawer
@@ -174,6 +177,7 @@ const BuildingFormModal = ({
                 ? 'Nhập tên công trình'
                 : `Nhập tên ${getTypeLabel(formType).toLowerCase()}`
             }
+            onBlur={(e) => formType === 'building' && customerSite.onSiteChosen(e.target.value)}
           />
         </Form.Item>
 
@@ -190,13 +194,7 @@ const BuildingFormModal = ({
               label="Khách hàng"
               extra="Sự cố và việc bảo trì của công trình này tính cho khách hàng đã chọn."
             >
-              <CustomerSelect
-                onCustomer={(c) => {
-                  if (c?.address && !buildingForm.getFieldValue('address')) {
-                    buildingForm.setFieldsValue({ address: c.address })
-                  }
-                }}
-              />
+              <CustomerSelect onCustomer={customerSite.onCustomer} />
             </Form.Item>
             <Form.Item name="address" label="Địa chỉ">
               <Input.TextArea rows={3} placeholder="Nhập địa chỉ" />

@@ -14,10 +14,12 @@ import { NONE } from './CustomerSelect'
  *     Người liên hệ / SĐT = liên hệ chính của khách hàng. Chỉ điền ô còn trống.
  *
  * fields: { name, address?, contact?, phone? } — tên trường của form.
+ * options: { fillSite = true, warnMismatch = true } — form Công trình bảo trì tắt cả hai (chính nó là công trình:
+ *   không điền tên công trình khác, đổi khách hàng của nó là chủ ý).
  * Trả: onCustomer (truyền cho CustomerSelect), onSiteChosen(name), siteHint (đặt vào `extra` ô Công trình),
  *      groupSiteOptions(names) → options AutoComplete có nhóm «Công trình của khách hàng».
  */
-export default function useCustomerSite(form, fields) {
+export default function useCustomerSite(form, fields, { fillSite = true, warnMismatch = true } = {}) {
   const [customers, setCustomers] = useState([])
   useEffect(() => {
     let alive = true
@@ -83,7 +85,7 @@ export default function useCustomerSite(form, fields) {
     const sites = sitesOf(c)
     // Công trình trống, hoặc đang là công trình của KH khác → thay bằng công trình của KH này (khi chỉ có 1)
     let replaced = false
-    if ((!site || (siteOwner && siteOwner.id !== c.id)) && sites.length === 1) {
+    if (fillSite && (!site || (siteOwner && siteOwner.id !== c.id)) && sites.length === 1) {
       replaced = Boolean(site)
       patch[fields.name] = sites[0]
       site = sites[0]
@@ -112,7 +114,7 @@ export default function useCustomerSite(form, fields) {
   }
 
   const siteOwner = siteName ? ownerOf(siteName) : null
-  const mismatch = current && customerId !== NONE && siteOwner && siteOwner.id !== current.id ? siteOwner : null
+  const mismatch = warnMismatch && current && customerId !== NONE && siteOwner && siteOwner.id !== current.id ? siteOwner : null
   const siteHint = mismatch ? (
     <span style={{ color: 'var(--app-tone-warning, #d46b08)' }}>
       Công trình này thuộc khách hàng <b>{mismatch.name}</b>, không phải {current.name}.{' '}
@@ -121,7 +123,7 @@ export default function useCustomerSite(form, fields) {
         Đổi sang {mismatch.name}
       </Button>
     </span>
-  ) : current && siteName && !siteOwner ? (
+  ) : fillSite && current && siteName && !siteOwner ? (
     <span>Công trình mới của khách hàng {current.name}</span>
   ) : null
 
