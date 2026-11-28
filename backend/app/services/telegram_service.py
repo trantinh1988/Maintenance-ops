@@ -1577,10 +1577,40 @@ def ensure_link_code(user, *, renew=False):
     raise RuntimeError('Không tạo được mã liên kết')
 
 
-def link_status(user):
+def can_manage_link(actor, target):
+    """Ai được lấy link / tạo mã / gỡ / gửi thử liên kết Telegram cho `target` (UserViewSet.telegram).
+
+    Telegram đã liên kết là nơi nhận mật khẩu tạm của «Quên mật khẩu» (password_reset: Telegram của tài khoản,
+    không có thì của hồ sơ nó trỏ tới). Ai gắn được Telegram của mình vào một tài khoản thì chiếm được tài khoản đó
+    (2026-11-28: HR từng làm được với tài khoản admin). Nên:
+    - admin: mọi người;
+    - người có quyền Sửa trên Nhân viên / Quản trị viên: chỉ bản ghi vai trò technician (cùng luật
+      UserSerializer.validate) mà không có tài khoản đăng nhập vai trò khác technician trỏ tới (hồ sơ của
+      admin / quản lý… chỉ admin liên kết);
+    - còn lại: không (kể cả chỉ xem link — link chứa mã dùng được ngay).
+    """
+    from app.constants import UserRole
+    from app.permissions import user_has_module_action
+
+    if actor is None or not getattr(actor, 'is_authenticated', False) or target is None:
+        return False
+    if getattr(actor, 'role', None) == UserRole.ADMIN:
+        return True
+    if not (
+        user_has_module_action(actor, 'hr_employees', 'edit')
+        or user_has_module_action(actor, 'users_admin', 'edit')
+    ):
+        return False
+    if target.role != UserRole.TECHNICIAN:
+        return False
+    return not User.objects.filter(staff_profile_id=target.pk).exclude(role=UserRole.TECHNICIAN).exists()
+
+
+def link_status(user, *, show_link=True):
+    """Trạng thái liên kết. `show_link=False` (người không được quản lý liên kết) → không trả mã / link."""
     row = get_settings()
     username = (row.bot_username or '').strip().lstrip('@')
-    code = user.telegram_link_code if link_code_valid(user.telegram_link_code) else ''
+    code = user.telegram_link_code if show_link and link_code_valid(user.telegram_link_code) else ''
     issued = _link_code_issued_at(code)
     start_url = f'https://t.me/{username}?start={code}' if username and code else ''
     return {
@@ -1593,6 +1623,7 @@ def link_status(user):
         ),
         'bot_username': username,
         'bot_ready': bool(username and bot_token(row)),
+        'can_manage': bool(show_link),
     }
 
 

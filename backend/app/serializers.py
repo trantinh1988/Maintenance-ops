@@ -1304,6 +1304,9 @@ class IncidentSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
 
+    def validate_customer_confirmation_pdf(self, value):
+        return validate_pdf_upload(value)
+
     def validate(self, attrs):
         return _normalize_schedule_json_fields(attrs)
 
@@ -2197,6 +2200,9 @@ class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'uploaded_by']
 
+    def validate_file(self, value):
+        return validate_attachment_upload(value)
+
     def get_file_url(self, obj):
         """Return external link URL only. Uploaded files use the download API."""
         from .project_document_utils import build_document_public_url
@@ -2214,6 +2220,49 @@ class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
+# File đính kèm Dự án / Hạng mục nhỏ nhận mọi định dạng (dwg, zip, rar, pptx…) nên KHÔNG dùng danh sách cho phép
+# của Tài nguyên. Chỉ chặn loại trình duyệt chạy được script khi mở cùng tên miền app (XSS lưu trữ, 2026-11-28).
+BLOCKED_ATTACHMENT_EXTENSIONS = {
+    '.html', '.htm', '.xhtml', '.xht', '.shtml', '.mht', '.mhtml', '.svg', '.svgz', '.xml', '.xsl', '.xslt',
+    '.js', '.mjs', '.php', '.phtml', '.asp', '.aspx', '.jsp',
+}
+_ACTIVE_CONTENT_MARKERS = (b'<html', b'<!doctype html', b'<svg', b'<script', b'<?xml')
+
+
+def validate_attachment_upload(value):
+    """Chặn file đính kèm mở được như trang web / ảnh SVG (đuôi, hoặc nội dung đầu file là HTML / SVG / XML)."""
+    if not value:
+        return value
+    ext = os.path.splitext(os.path.basename(getattr(value, 'name', '') or ''))[1].lower()
+    if ext in BLOCKED_ATTACHMENT_EXTENSIONS:
+        raise serializers.ValidationError(
+            f'Không nhận file {ext} (có thể chứa mã chạy trên trình duyệt). Hãy nén .zip hoặc xuất PDF rồi tải lên.'
+        )
+    try:
+        head = value.read(512)
+        value.seek(0)
+    except Exception:
+        return value
+    if ext in ('', '.txt') and head.lstrip()[:16].lower().startswith(_ACTIVE_CONTENT_MARKERS):
+        raise serializers.ValidationError('Nội dung file là trang web / SVG — không nhận. Hãy nén .zip hoặc xuất PDF.')
+    return value
+
+
+def validate_pdf_upload(value):
+    """PDF khách xác nhận (Sự cố): đuôi .pdf và nội dung bắt đầu bằng %PDF."""
+    if not value:
+        return value
+    ext = os.path.splitext(os.path.basename(getattr(value, 'name', '') or ''))[1].lower()
+    try:
+        head = value.read(1024)
+        value.seek(0)
+    except Exception:
+        head = b''
+    if ext != '.pdf' or b'%PDF' not in head:
+        raise serializers.ValidationError('Chỉ nhận file PDF.')
+    return value
+
+
 class ProjectFileSerializer(serializers.ModelSerializer):
     uploaded_by_name = serializers.CharField(source='uploaded_by.full_name', read_only=True)
 
@@ -2221,6 +2270,9 @@ class ProjectFileSerializer(serializers.ModelSerializer):
         model = ProjectFile
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'uploaded_by']
+
+    def validate_file(self, value):
+        return validate_attachment_upload(value)
 
     def create(self, validated_data):
         request = self.context.get('request')
@@ -2562,6 +2614,9 @@ class ConstructionWorkFileSerializer(serializers.ModelSerializer):
         model = ConstructionWorkFile
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'uploaded_by']
+
+    def validate_file(self, value):
+        return validate_attachment_upload(value)
 
     def create(self, validated_data):
         request = self.context.get('request')

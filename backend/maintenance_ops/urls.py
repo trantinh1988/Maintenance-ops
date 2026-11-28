@@ -8,7 +8,6 @@ from django.views.decorators.csrf import csrf_exempt
 from django.http import Http404, FileResponse
 from urllib.parse import unquote, quote as url_quote
 import os
-import mimetypes
 import logging
 
 logger = logging.getLogger(__name__)
@@ -45,19 +44,16 @@ def serve_media_unicode(request, path):
             logger.warning("Media file not found: %s", file_path)
             raise Http404("File not found")
 
-        content_type, _ = mimetypes.guess_type(file_path)
-        if content_type is None:
-            content_type = 'application/octet-stream'
+        # SVG / HTML / XML chạy được script → octet-stream + tải xuống (app/project_document_utils.py)
+        from app.project_document_utils import INLINE_SAFE_TYPES, safe_content_type
 
+        content_type = safe_content_type(file_path)
         response = FileResponse(open(file_path, 'rb'), content_type=content_type)
+        response['X-Content-Type-Options'] = 'nosniff'
 
         filename = os.path.basename(file_path)
         filename_encoded = url_quote(filename)
-        disposition_type = (
-            'inline'
-            if content_type.startswith('application/pdf') or content_type.startswith('image/')
-            else 'attachment'
-        )
+        disposition_type = 'inline' if content_type in INLINE_SAFE_TYPES else 'attachment'
         response['Content-Disposition'] = (
             f'{disposition_type}; filename="{filename}"; filename*=UTF-8\'\'{filename_encoded}'
         )

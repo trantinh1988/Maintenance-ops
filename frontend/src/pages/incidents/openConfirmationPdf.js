@@ -22,7 +22,9 @@ export async function openIncidentConfirmationPdf(incident, messageApi) {
       messageApi?.error?.('Không tìm thấy file. Vui lòng tải lên lại.')
       return
     }
-    const blob = new Blob([response.data], { type: contentType })
+    // Chỉ dựng blob PDF; loại khác (file cũ tải lên trước khi kiểm %PDF) → nhị phân, không hiển thị / chạy script
+    const isPdf = String(contentType).toLowerCase().includes('application/pdf')
+    const blob = new Blob([response.data], { type: isPdf ? 'application/pdf' : 'application/octet-stream' })
     const objectUrl = window.URL.createObjectURL(blob)
     if (preOpenedWindow && !preOpenedWindow.closed) {
       preOpenedWindow.location.href = objectUrl

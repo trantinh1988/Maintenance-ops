@@ -39,6 +39,14 @@ const getDocumentDownloadPath = (doc) => {
   return `/project-task-documents/${doc.id}/download/`
 }
 
+// Giá trị chèn vào <script> của trang document.write: JSON.stringify không thoát `</script>` → tên tài liệu
+// (người dùng đặt) dạng `</script><script>…` từng chạy được script cùng tên miền.
+const scriptJson = (value) => JSON.stringify(value)
+  .replace(/</g, '\\u003c')
+  .replace(/>/g, '\\u003e')
+  .replace(new RegExp(String.fromCharCode(0x2028), 'g'), '\\u2028')
+  .replace(new RegExp(String.fromCharCode(0x2029), 'g'), '\\u2029')
+
 const escapeHtml = (value) => String(value || '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -46,18 +54,14 @@ const escapeHtml = (value) => String(value || '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;')
 
-const isPreviewableContentType = (contentType = '', fileName = '') => {
-  const lowerType = String(contentType).toLowerCase()
-  const lowerName = String(fileName).toLowerCase()
+// Chỉ xem trước loại không chạy được script. Blob tạo từ phản hồi mang origin của app: blob text/html hay
+// image/svg+xml mở trong iframe = script chạy cùng tên miền, đọc được token (XSS lưu trữ, 2026-11-28).
+// Quyết định theo Content-Type thật của server, không theo tên tài liệu người dùng đặt.
+const PREVIEW_SAFE_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp']
 
-  if (lowerType.includes('application/pdf')) return true
-  if (lowerType.startsWith('image/')) return true
-  if (lowerType.startsWith('text/')) return true
-  if (lowerName.endsWith('.pdf')) return true
-  if (lowerName.endsWith('.png') || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.webp') || lowerName.endsWith('.gif')) return true
+const baseContentType = (contentType = '') => String(contentType).toLowerCase().split(';')[0].trim()
 
-  return false
-}
+const isPreviewableContentType = (contentType = '') => PREVIEW_SAFE_TYPES.includes(baseContentType(contentType))
 
 const triggerDownload = (objectUrl, fileName) => {
   const anchor = document.createElement('a')
@@ -169,8 +173,8 @@ const writePdfDataPreviewPage = (win, dataUrl, fileName) => {
   <embed class="viewer" src="${safeUrl}" type="application/pdf" />
   <script>
     (function () {
-      var dataUrl = ${JSON.stringify(dataUrl)}
-      var fileName = ${JSON.stringify(fileName || 'tai-lieu.pdf')}
+      var dataUrl = ${scriptJson(dataUrl)}
+      var fileName = ${scriptJson(fileName || 'tai-lieu.pdf')}
 
       function backToApp() {
         try {
@@ -260,14 +264,12 @@ export const openProjectDocument = async (doc, api, message, options = {}) => {
       return
     }
 
-    const blob = new Blob([response.data], { type: contentType })
+    const canPreview = isPreviewableContentType(contentType)
+    // Loại không xem trước → blob nhị phân: trình duyệt chỉ tải xuống, không bao giờ hiển thị / chạy.
+    const blob = new Blob([response.data], { type: canPreview ? baseContentType(contentType) : 'application/octet-stream' })
     const objectUrl = window.URL.createObjectURL(blob)
 
-    const canPreview = isPreviewableContentType(contentType, fileName)
-
-    const isPdfContent =
-      String(contentType).toLowerCase().includes('application/pdf') ||
-      fileName.toLowerCase().endsWith('.pdf')
+    const isPdfContent = baseContentType(contentType) === 'application/pdf'
 
     if (isPdfContent && preOpenedWindow && !preOpenedWindow.closed) {
       if (isIOS()) {

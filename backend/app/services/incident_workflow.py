@@ -435,6 +435,12 @@ def complete_incident_work(
         update_fields.append('execution_end')
 
     if confirmation_pdf is not None:
+        from app.serializers import validate_pdf_upload
+
+        try:
+            validate_pdf_upload(confirmation_pdf)
+        except ValidationError as exc:
+            raise ValidationError({'customer_confirmation_pdf': exc.detail}) from None
         incident.customer_confirmation_pdf = confirmation_pdf
         update_fields.append('customer_confirmation_pdf')
 

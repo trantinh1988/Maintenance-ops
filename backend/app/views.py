@@ -1802,11 +1802,19 @@ class UserViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get', 'post'], url_path='telegram')
     def telegram(self, request, pk=None):
         """Liên kết bot và gửi tin thử cho một nhân viên."""
-        from app.services.telegram_service import link_status, prepare_link, send_test, unlink_user
+        from app.services.telegram_service import (
+            can_manage_link, link_status, prepare_link, send_test, unlink_user,
+        )
 
         user = self.get_object()
+        allowed = can_manage_link(request.user, user)
         if request.method.lower() == 'get':
-            return Response(link_status(user))
+            return Response(link_status(user, show_link=allowed))
+        if not allowed:
+            return Response(
+                {'detail': 'Chỉ quản trị viên được liên kết Telegram cho tài khoản đăng nhập và hồ sơ của tài khoản quản lý.'},
+                status=http_status.HTTP_403_FORBIDDEN,
+            )
         action_name = (request.data.get('action') or 'link').strip()
         try:
             if action_name == 'test':
@@ -3864,15 +3872,16 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             )
             raise Http404('Không tìm thấy file trên server')
 
-        content_type, _ = mimetypes.guess_type(file_path)
+        from .project_document_utils import safe_content_type
+
+        # File cũ tải lên trước khi kiểm %PDF có thể là HTML / SVG → octet-stream + tải xuống
+        content_type = safe_content_type(file_path)
         inline = str(request.query_params.get('inline') or '1').lower() in ('1', 'true', 'yes')
-        response = FileResponse(
-            open(file_path, 'rb'),
-            content_type=content_type or 'application/pdf',
-        )
+        response = FileResponse(open(file_path, 'rb'), content_type=content_type)
         filename = os.path.basename(file_path) or 'bien-ban-xac-nhan.pdf'
-        disposition = 'inline' if inline else 'attachment'
+        disposition = 'inline' if inline and content_type == 'application/pdf' else 'attachment'
         response['Content-Disposition'] = f'{disposition}; filename="{filename}"'
+        response['X-Content-Type-Options'] = 'nosniff'
         response['Cache-Control'] = 'private, max-age=3600'
         return response
 
@@ -6382,6 +6391,12 @@ class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSe
     filterset_fields = ['task', 'doc_type', 'task__project']
 
     def perform_create(self, serializer):
+        # Kiểm quyền sửa dự án như mixin (trước 2026-11-28 bỏ qua → QL dự án tải file vào dự án của người khác)
+        from app.services.project_access import ensure_can_edit_project, resolve_project_for_write
+
+        project = resolve_project_for_write(validated_data=serializer.validated_data)
+        if project is not None:
+            ensure_can_edit_project(self.request.user, project)
         serializer.save(uploaded_by=self.request.user)
 
     @action(detail=True, methods=['get'])
@@ -6428,6 +6443,12 @@ class ProjectFileViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     filterset_fields = ['project']
 
     def perform_create(self, serializer):
+        # Kiểm quyền sửa dự án như mixin (trước 2026-11-28 bỏ qua → QL dự án tải file vào dự án của người khác)
+        from app.services.project_access import ensure_can_edit_project, resolve_project_for_write
+
+        project = resolve_project_for_write(validated_data=serializer.validated_data)
+        if project is not None:
+            ensure_can_edit_project(self.request.user, project)
         serializer.save(uploaded_by=self.request.user)
 
     @action(detail=True, methods=['get'])

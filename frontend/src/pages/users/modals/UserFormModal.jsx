@@ -275,6 +275,11 @@ const UserFormModal = ({
                     : ''}
                 </Typography.Text>
               ) : null}
+              {telegram && telegram.can_manage === false ? (
+                <Typography.Text type="secondary">
+                  Chỉ quản trị viên được liên kết / hủy liên kết Telegram cho tài khoản đăng nhập và hồ sơ của tài khoản quản lý.
+                </Typography.Text>
+              ) : (
               <Space wrap>
                 <Button
                   icon={<SendOutlined />}
@@ -303,6 +308,7 @@ const UserFormModal = ({
                   </Popconfirm>
                 ) : null}
               </Space>
+              )}
             </Space>
           </Form.Item>
         )}
