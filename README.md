@@ -200,6 +200,7 @@ TỔNG QUAN
   Nhân sự                  (admin / vai trò được cấp)  /hr/overview
 
 CÔNG TRÌNH & TÀI SẢN
+  Khách hàng                                       /customers
   Công trình bảo trì                               /buildings/list
   Thiết bị bảo trì                                 /equipment
   Công trình bảo hành                              /maintenance/warranty-projects
@@ -295,6 +296,14 @@ Thanh công cụ: tải lại, xuất báo cáo (PDF / Excel), bắt đầu th�
 - Form Thêm / Sửa: báo trùng mã ngay khi rời ô; chọn công trình đã từng làm thì điền sẵn địa chỉ, liên hệ, hệ thống, người phụ trách và cảnh báo nếu công trình còn hạng mục chưa xong; giờ mặc định 8:00 – 17:00, nút thời lượng nhanh (1 / 2 / 3 ngày, 1 tuần), tóm tắt số ngày / người / ngày công; lưới phân công đánh dấu người đã có việc khác cùng ngày (viền cam = trùng ca); lưu việc đang mở mà chưa phân công sẽ hỏi lại.
 - Chi tiết: khối tóm tắt (trạng thái, quá hạn / còn N ngày, thanh thời gian, người phụ trách, nhân sự, ngày công), cảnh báo (quá hạn, trễ bắt đầu, chưa có hạn, chưa phân công, trùng lịch các ngày tới), nút Bắt đầu / Hoàn thành / Chuyển bảo hành ngay trong chi tiết, gom xuất Excel / PDF / In vào một nút.
 - Danh sách: cột Trạng thái kèm nhãn Quá hạn / Trễ bắt đầu / Hết hạn hôm nay.
+
+### Khách hàng — `/customers`
+
+Danh sách khách hàng theo mô hình **Nhóm → Khách hàng → Công trình** (một khách hàng có nhiều công trình; mỗi siêu thị Co.opmart, mỗi khách lẻ là một khách hàng; nhà thầu làm tại công trình của người khác thì khách hàng là nhà thầu). Mỗi khách hàng: mã `KH-0001` tự cấp, tên (không trùng, so không dấu), nhóm, loại (doanh nghiệp / cá nhân), địa chỉ, SĐT, email, mã số thuế, nhiều người liên hệ (một người chính), ghi chú, **tên khác trên phiếu cũ** (các cách viết đã gõ ở Sửa chữa, Hạng mục nhỏ… — dùng để gắn phiếu cũ vào khách hàng).
+
+Thẻ: Khách hàng · Chưa có nhóm · Thiếu SĐT / liên hệ · Thiếu địa chỉ · Ngừng hợp tác (bấm để lọc). Thanh lọc: tìm (mã, tên, tên khác, SĐT, người liên hệ, địa chỉ), Nhóm, Loại, Trạng thái. Chọn nhiều dòng → Đổi nhóm · Gộp thành một (bản giữ lại nhận tên, liên hệ, ghi chú của các bản kia) · Xóa. Nút **Nhóm khách hàng** (tên, màu nhãn, thứ tự; xóa nhóm giữ khách hàng), **Nhập Excel** (xem trước từng dòng rồi mới nhập; nhận cả file danh sách nháp có cột «Gộp vào mã KH» / «Bỏ»), Xuất Excel. Quyền: module `customers` (vai trò lưu trước đó lấy theo quyền Công trình bảo trì).
+
+Đang làm tiếp: gắn công trình bảo trì + phiếu (Sự cố, Bảo trì theo công trình; Sửa chữa, Hạng mục nhỏ, Dự án, Bảo hành chọn khách hàng), lọc theo khách hàng ở các trang việc, mã sửa chữa `SC-…-YY-STT`.
 
 ### Quản lý bảo trì
 
@@ -641,6 +650,10 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `work-schedule/settings/`, `work-schedule/project-entries/`
 - `work-schedule/staff-assignment-stats/` · `…/details/`
 
+### Khách hàng
+
+- `customers/` (CRUD, `?search=&group=<id>|none&status=&kind=`, `page_size` ≤ 1000), `customers/import/` (multipart `file`, `dry_run`), `customers/bulk-group/`, `customers/<id>/merge/`, `customer-groups/` (CRUD, `customer_count`)
+
 ### Sự kiện & Thiệp mời
 
 - `invite-events/` (+ `<id>/preview-link/`, `<id>/add-staff/`, `<id>/send-telegram/`, `<id>/remind/`, `<id>/import-guests/`, `<id>/background/`, `<id>/album/`, `<id>/checkin-code/`, `<id>/save-template/`, `staff-options/`, `notify-options/`), `invite-templates/`, `invite-guests/?event=` (+ `<id>/checkin/`, `<id>/invite-text/`, `<id>/mark-sent/`)
@@ -822,6 +835,10 @@ docker-compose up -d
 ---
 
 ## Changelog
+
+### Version 1.8 — Khách hàng (GĐ1)
+
+- Trang **Khách hàng** (`/customers`): nhóm khách hàng, người liên hệ, tên khác trên phiếu cũ, nhập Excel (kể cả file nháp lập từ dữ liệu cũ), gộp khách hàng trùng, đổi nhóm hàng loạt, xuất Excel
 
 ### Version 1.7 — Thông báo nghỉ lễ & sự kiện
 

@@ -21,6 +21,7 @@ function LoginRoute() {
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const EventsPage = lazy(() => import('./pages/events/EventsPage'))
 const AnnouncementsPage = lazy(() => import('./pages/announcements/AnnouncementsPage'))
+const CustomersPage = lazy(() => import('./pages/customers/CustomersPage'))
 const Buildings = lazy(() => import('./pages/Buildings'))
 const BuildingDashboard = lazy(() => import('./pages/BuildingDashboard'))
 const BuildingActivityPage = lazy(() => import('./pages/buildings/BuildingActivityPage'))
@@ -118,6 +119,7 @@ function App() {
           
           {/* Equipment Routes */}
           <Route path="equipment" element={<Equipment />} />
+          <Route path="customers" element={<CustomersPage />} />
           <Route path="equipment/category" element={<Navigate to="/equipment" replace />} />
           <Route path="equipment/type" element={<Navigate to="/equipment" replace />} />
           <Route path="equipment/history" element={<Navigate to="/equipment" replace />} />

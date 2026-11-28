@@ -42,6 +42,7 @@ MODULE_ACTIONS = {
     'construction_overview': ['view'],
     'projects': ['view', 'create', 'edit', 'delete'],
     'maintenance_overview': ['view'],
+    'customers': ['view', 'create', 'edit', 'delete'],
     'buildings': ['view', 'create', 'edit', 'delete'],
     'equipment': ['view', 'create', 'edit', 'delete'],
     'maintenance_plans': ['view', 'create', 'edit', 'delete'],
@@ -280,6 +281,10 @@ def apply_permission_defaults(role_code, perms):
             'view': bool(attendance.get('view')),
             'edit': bool(attendance.get('edit') or attendance.get('create')),
         }
+    # Khách hàng (2026-11-28): ai có quyền Công trình bảo trì thì có cùng quyền Khách hàng
+    if isinstance(perms, dict) and perms and 'customers' not in perms:
+        buildings = perms.get('buildings') or {}
+        perms['customers'] = {action: bool(buildings.get(action)) for action in MODULE_ACTIONS['customers']}
     if isinstance(perms, dict) and perms and 'events' not in perms:
         allowed = role_code in EVENTS_DEFAULT_ROLES
         perms['events'] = {action: allowed for action in MODULE_ACTIONS['events']}

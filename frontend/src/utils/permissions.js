@@ -128,6 +128,8 @@ export function hasPermission(user, module, action = 'view') {
         return action === 'view'
       }
       if ((module === 'events' || module === 'announcements') && EVENTS_DEFAULT_ROLES.has(user.role)) return true
+      // Khách hàng (2026-11-28): như Công trình bảo trì của vai trò đó (BE apply_permission_defaults)
+      if (module === 'customers') return user.permissions?.buildings?.[action] === true
       return false
     }
     return modulePerms[action] === true

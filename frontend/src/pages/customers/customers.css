@@ -1,0 +1,34 @@
+/* Trang Khách hàng — màu qua biến --app-* (Sáng / Tối) */
+.cus-page { display: flex; flex-direction: column; gap: 12px; }
+.cus-sub { color: var(--app-text-45); font-size: 12px; }
+.cus-name { font-weight: 600; color: var(--app-text-88); }
+.cus-row { cursor: pointer; }
+.cus-nowrap { white-space: nowrap; }
+.cus-group-tag { margin-inline-end: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.cus-contact {
+  border: 1px solid var(--app-border-split);
+  border-radius: 8px;
+  padding: 10px 12px 0;
+  margin-bottom: 10px;
+  background: var(--app-fill-quaternary, var(--app-surface));
+}
+.cus-contact-actions { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.cus-contact-actions > .ant-btn { margin-top: 30px; }
+.cus-contact-note { margin-bottom: 10px; }
+
+.cus-merge-list { display: flex; flex-direction: column; gap: 10px; }
+
+.cus-mobile-list .ant-list-items { display: flex; flex-direction: column; gap: 8px; }
+.cus-card {
+  border: 1px solid var(--app-border-split);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--app-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+.cus-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.cus-card-line { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; }

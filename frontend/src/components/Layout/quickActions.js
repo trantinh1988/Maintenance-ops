@@ -53,6 +53,15 @@ export const QUICK_CREATE = [
     iconName: 'ProjectOutlined',
     tone: 'accent',
   },
+  {
+    key: 'customer',
+    label: 'Thêm khách hàng',
+    hint: 'Công ty, siêu thị, khách lẻ',
+    module: 'customers',
+    path: '/customers?create=1',
+    iconName: 'ContactsOutlined',
+    tone: 'info',
+  },
 ]
 
 /**

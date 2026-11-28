@@ -5528,3 +5528,71 @@ class AnnouncementSend(models.Model):
     class Meta:
         db_table = 'announcement_sends'
         unique_together = [('announcement', 'person')]
+
+
+# =====================================================
+# KHÁCH HÀNG (2026-11-28, GĐ1) — Nhóm → Khách hàng → Công trình
+# Bảng riêng, chưa có cột nào trên phiếu / công trình (liên kết ở GĐ2). Luật: services/customers.py
+# =====================================================
+class CustomerGroup(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    color = models.CharField(max_length=20, blank=True, default='', help_text='Mã màu nhãn (#rrggbb), trống = mặc định')
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    description = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'customer_groups'
+        ordering = ['sort_order', 'name']
+
+    def __str__(self):
+        return self.name
+
+
+class Customer(models.Model):
+    KIND_COMPANY = 'company'
+    KIND_PERSON = 'person'
+    KIND_CHOICES = [(KIND_COMPANY, 'Doanh nghiệp / tổ chức'), (KIND_PERSON, 'Cá nhân')]
+    STATUS_CHOICES = [('active', 'Đang hợp tác'), ('inactive', 'Ngừng hợp tác')]
+
+    code = models.CharField(max_length=20, unique=True, help_text='Mã khách hàng KH-0001 (tự cấp)')
+    name = models.CharField(max_length=255, db_index=True)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_COMPANY)
+    group = models.ForeignKey(CustomerGroup, on_delete=models.SET_NULL, null=True, blank=True, related_name='customers')
+    tax_code = models.CharField(max_length=30, blank=True, default='')
+    address = models.TextField(blank=True, default='')
+    phone = models.CharField(max_length=50, blank=True, default='')
+    email = models.CharField(max_length=254, blank=True, default='')
+    note = models.TextField(blank=True, default='')
+    # Các tên đã gõ trên phiếu cũ (Sửa chữa, Hạng mục nhỏ…) — dùng để gắn phiếu vào khách hàng (GĐ2)
+    aliases = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='active', db_index=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'customers'
+        ordering = ['name']
+
+    def __str__(self):
+        return f'{self.code} - {self.name}'
+
+
+class CustomerContact(models.Model):
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='contacts')
+    name = models.CharField(max_length=150)
+    position = models.CharField(max_length=100, blank=True, default='')
+    phone = models.CharField(max_length=50, blank=True, default='')
+    email = models.CharField(max_length=254, blank=True, default='')
+    note = models.CharField(max_length=255, blank=True, default='')
+    is_primary = models.BooleanField(default=False)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = 'customer_contacts'
+        ordering = ['-is_primary', 'sort_order', 'id']
+
+    def __str__(self):
+        return self.name
