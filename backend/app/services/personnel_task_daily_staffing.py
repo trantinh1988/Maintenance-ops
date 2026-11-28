@@ -361,7 +361,9 @@ def sync_task_personnel_pool(
 
     auto_seed_daily=True: nếu chưa có lịch ngày, seed toàn khoảng bằng pool.
     """
-    pool = {int(uid) for uid in user_ids if uid is not None}
+    # Id tài khoản đăng nhập → hồ sơ nhân viên (một người = một hồ sơ, services/people.py; 2026-11-28)
+    from app.services.people import to_person_list
+    pool = set(to_person_list([uid for uid in user_ids if uid is not None]))
     task_id = task.id
 
     if pool:

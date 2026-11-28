@@ -770,6 +770,11 @@ def _docx_units(path, pages=None):
     """Phần chữ cần dịch → (doc, [(đoạn, [phần, …], chữ gửi dịch)]); nhiều phần = một câu nhiều dòng. `pages` = tập số trang (từ 1); None = toàn bộ."""
     from docx import Document
 
+    from app.services.office_text import zip_bomb_reason
+
+    bomb = zip_bomb_reason(str(path))
+    if bomb:
+        raise DocError(bomb)
     doc = Document(str(path))
     try:
         _STYLES['root'] = doc.styles.element
@@ -830,6 +835,11 @@ def _xlsx_units(path, sheets=None):
 
     from app.services.gemini_translate import has_letters
 
+    from app.services.office_text import zip_bomb_reason
+
+    bomb = zip_bomb_reason(str(path))
+    if bomb:
+        raise DocError(bomb)
     wb = load_workbook(str(path))
     units = []
     for number, ws in enumerate(wb.worksheets, start=1):

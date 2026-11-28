@@ -51,6 +51,11 @@ def _dup_key(name, phone, company):
 
 
 def parse(data, event):
+    from app.services.office_text import zip_bomb_reason
+
+    bomb = zip_bomb_reason(bytes(data or b''))
+    if bomb:
+        raise ImportError_(bomb)
     try:
         from openpyxl import load_workbook
 

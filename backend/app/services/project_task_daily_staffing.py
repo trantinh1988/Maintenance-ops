@@ -366,7 +366,9 @@ def sync_task_personnel_pool(
     auto_seed_daily=True: nếu task có start/due và chưa có lịch ngày,
     tự tạo lịch mặc định cho toàn bộ khoảng ngày bằng pool nhân sự hiện tại.
     """
-    pool = {int(uid) for uid in user_ids if uid is not None}
+    # Id tài khoản đăng nhập → hồ sơ nhân viên (một người = một hồ sơ, services/people.py; 2026-11-28)
+    from app.services.people import to_person_list
+    pool = set(to_person_list([uid for uid in user_ids if uid is not None]))
 
     existing = set(
         ProjectTaskAssignment.objects.filter(task_id=task_id)
