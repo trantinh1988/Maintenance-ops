@@ -1074,6 +1074,14 @@ const IncidentsPage = () => {
       render: (v) => v || '-',
     },
     {
+      // Khách hàng theo công trình (API trả `customer`)
+      title: 'Khách hàng',
+      key: 'customer',
+      width: 150,
+      ellipsis: true,
+      render: (_, record) => record.customer?.name || <span style={{ color: 'var(--app-text-45)' }}>—</span>,
+    },
+    {
       title: 'Hệ thống',
       dataIndex: 'system_type_name',
       key: 'system_type_name',

@@ -53,6 +53,8 @@ export function buildIncidentSiteOptions({
         contact_phone: '',
         constructionWorkId: null,
         projectId: null,
+        // Khách hàng của công trình (API buildings trả `customer`) — sự cố thuộc khách hàng này
+        customer: b.customer || null,
       })
     })
   }
@@ -75,6 +77,7 @@ export function buildIncidentSiteOptions({
         contact_phone: w.contact_phone || '',
         constructionWorkId: w.id,
         projectId: null,
+        customer: matched?.customer || w.customer || null,
       })
     })
   }
@@ -100,6 +103,7 @@ export function buildIncidentSiteOptions({
         contact_phone: p.contact_phone || '',
         constructionWorkId: null,
         projectId: p.id,
+        customer: matched?.customer || p.customer || null,
       })
     })
   }

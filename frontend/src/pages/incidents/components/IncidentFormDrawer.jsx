@@ -274,6 +274,15 @@ export default function IncidentFormDrawer({
     return options
   }, [buildings, constructionWorks, projects, siteSources, isCreate, currentIncident])
 
+  // Khách hàng theo công trình đang chọn (chỉ xem — sự cố không có ô khách hàng riêng)
+  const selectedSite = siteOptions.find((o) => o.value === selectedSiteKey) || null
+  const siteCustomer = selectedSite?.customer || (!isCreate ? currentIncident?.customer : null) || null
+  const siteCustomerHint = selectedSiteKey ? (
+    siteCustomer
+      ? <span>Khách hàng: <b>{siteCustomer.name}</b> · {siteCustomer.code}</span>
+      : 'Công trình chưa gắn khách hàng (gắn ở trang Khách hàng)'
+  ) : null
+
   const handleSiteSourcesChange = (nextSources) => {
     if (!Array.isArray(nextSources) || nextSources.length === 0) {
       message.warning('Chọn ít nhất một nguồn công trình')
@@ -609,6 +618,7 @@ export default function IncidentFormDrawer({
                     name="site_key"
                     label="Công trình"
                     rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
+                    extra={siteCustomerHint}
                   >
                     <Select
                       placeholder={
