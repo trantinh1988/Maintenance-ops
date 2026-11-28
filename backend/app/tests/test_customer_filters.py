@@ -116,3 +116,16 @@ class CustomerActivityTests(CustomerFilterTests):
             ids = {row['id'] for row in self.client.get(url).data['open'].get('maintenance', [])}
             self.assertIn(real.pk, ids, url)
             self.assertNotIn(plan.pk, ids, url)
+
+    def test_timeline_labels_are_events_not_ticket_status(self):
+        """Dòng thời gian: nhãn = sự kiện; ngày kết thúc của hạng mục chưa xong = «Hạn kết thúc (dự kiến)»."""
+        now = timezone.now()
+        done = ConstructionWork.objects.create(name='GBC-SC3', building_name='BAT', status='completed',
+                                               start_date=now, end_date=now)
+        open_cw = ConstructionWork.objects.create(name='GBC-SC9', building_name='BAT', status='in_progress',
+                                                  start_date=now, end_date=now)
+        rows = self.client.get(f'/api/customers/{self.bat.pk}/activity/').data['timeline']
+        ev = {(r['id'], r['event']): r['event_tone'] for r in rows if r['kind'] == 'construction'}
+        self.assertEqual(ev[(done.pk, 'Bắt đầu hạng mục')], 'info')
+        self.assertEqual(ev[(done.pk, 'Kết thúc hạng mục')], 'success')
+        self.assertEqual(ev[(open_cw.pk, 'Hạn kết thúc (dự kiến)')], 'neutral')
