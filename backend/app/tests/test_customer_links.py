@@ -159,7 +159,7 @@ class CustomerLinkTests(TestCase):
         cl.set_link('building', b.pk, self.bat.pk)
         res = self.client.get('/api/customer-options/')
         bat = next(c for c in res.data['customers'] if c['id'] == self.bat.pk)
-        self.assertEqual(bat['buildings'], [{'id': b.pk, 'name': 'Kho 1'}])
+        self.assertEqual(bat['buildings'], [{'id': b.pk, 'name': 'Kho 1', 'address': ''}])
         self.assertTrue(res.data['can_create'])
         client = APIClient()
         client.force_authenticate(_user('kho', 'warehouse_keeper'))
@@ -176,3 +176,12 @@ class CustomerLinkTests(TestCase):
         self.assertIn(res.status_code, (200, 201), res.data)
         link = CustomerLink.objects.get(kind='construction', object_id=res.data['id'])
         self.assertIsNone(link.customer_id)
+
+    def test_building_tree_returns_customer(self):
+        zone = Building.objects.create(organization=self.org, name='KV HCM', code='KVHCM', building_type='zone')
+        b = Building.objects.create(organization=self.org, name='Coopmart Phú Lâm', code='CMPL', building_type='building', parent=zone)
+        data = self.client.get('/api/buildings/', {'tree': 'true'}).data
+        node = next(n for n in data if n['id'] == zone.id)
+        child = next(c for c in node['children'] if c['id'] == b.id)
+        self.assertEqual(child['customer']['id'], self.coop.pk)
+        self.assertIsNone(node['customer'])

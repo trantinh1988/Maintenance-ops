@@ -629,6 +629,10 @@ class CustomerFieldMixin:
         key = self._customer_key(obj)
         if not kind or not key:
             return None
+        # View đã tính sẵn cho cả lần trả lời (vd. cây công trình nhiều cấp lồng nhau)
+        preset = self.context.get(f'customer_map_{kind}')
+        if preset is not None:
+            return preset.get(key)
         cache = _customer_cache(self, f'{kind}:{self.customer_via_building}')
         if 'map' not in cache or key not in cache['keys']:
             keys = {self._customer_key(o) for o in cache['objs'] if hasattr(o, 'pk')} | {key}

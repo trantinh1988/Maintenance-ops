@@ -1,5 +1,6 @@
 import CustomerSelect from '../components/customers/CustomerSelect'
-import { customerFieldValue, customerFill, customerPayload } from '../components/customers/customerOptions'
+import { customerFieldValue, customerPayload } from '../components/customers/customerOptions'
+import useCustomerSite from '../components/customers/useCustomerSite'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -85,6 +86,9 @@ const WarrantyProjects = () => {
   const [sourceFilesProject, setSourceFilesProject] = useState(null)
   const [exportLoading, setExportLoading] = useState(false)
   const [form] = Form.useForm()
+  const customerSite = useCustomerSite(form, {
+    name: 'name', address: 'address', contact: 'contact_person', phone: 'contact_phone',
+  })
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [leaderUsers, setLeaderUsers] = useState([])
   const [executorUsers, setExecutorUsers] = useState([])
@@ -648,27 +652,16 @@ const WarrantyProjects = () => {
           >
             <Input placeholder="Nhập mã công trình" disabled={!!editingProject?.source_project_id} />
           </Form.Item>
+          <Form.Item label="Khách hàng" name="customer_id">
+            <CustomerSelect onCustomer={customerSite.onCustomer} />
+          </Form.Item>
           <Form.Item
             label="Tên Công Trình"
             name="name"
             rules={[{ required: true, message: 'Vui lòng nhập tên công trình' }]}
+            extra={customerSite.siteHint}
           >
-            <Input placeholder="Nhập tên công trình" />
-          </Form.Item>
-          <Form.Item label="Khách hàng" name="customer_id">
-            <CustomerSelect
-              onCustomer={(c) => {
-                const { patch, filled } = customerFill(
-                  c,
-                  form.getFieldsValue(['name', 'address', 'contact_person', 'contact_phone']),
-                  { name: 'name', address: 'address', contact: 'contact_person', phone: 'contact_phone' },
-                )
-                if (filled.length) {
-                  form.setFieldsValue(patch)
-                  message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
-                }
-              }}
-            />
+            <Input placeholder="Nhập tên công trình" onBlur={(e) => customerSite.onSiteChosen(e.target.value)} />
           </Form.Item>
           <Form.Item label="Địa Chỉ" name="address">
             <Input placeholder="Nhập địa chỉ công trình" />

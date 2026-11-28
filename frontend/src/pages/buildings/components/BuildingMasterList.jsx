@@ -143,7 +143,9 @@ const BuildingMasterList = ({
       const address = (b.address || '').toLowerCase()
       const code = (b.code || '').toLowerCase()
       const responsible = (b.responsible_user || '').toLowerCase()
+      const customer = (b.customer?.name || '').toLowerCase()
       return (
+        customer.includes(q) ||
         name.includes(q) ||
         address.includes(q) ||
         code.includes(q) ||
@@ -187,7 +189,7 @@ const BuildingMasterList = ({
       search={listReady ? {
         value: search,
         options: [],
-        placeholder: 'Tên, địa chỉ, mã, NV phụ trách',
+        placeholder: 'Tên, khách hàng, địa chỉ, mã, NV phụ trách',
         onChange: (v) => setSearch(v || ''),
       } : null}
       fields={[
@@ -427,6 +429,7 @@ const BuildingMasterList = ({
                         </span>
                         <span className="buildings-master-row__sub" title={building.address || ''}>
                           {crossZone && zoneNameOf ? `${zoneNameOf(building)} · ` : ''}
+                          {building.customer ? `${building.customer.name} · ` : ''}
                           {building.address || 'Chưa có địa chỉ'}
                         </span>
                       </span>
