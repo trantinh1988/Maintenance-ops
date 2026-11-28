@@ -2141,6 +2141,30 @@ class BuildingViewSet(viewsets.ModelViewSet):
     filterset_fields = ['organization', 'parent', 'building_type', 'status', 'region']
     search_fields = ['name', 'code', 'address']
     pagination_class = LargeResultsPagination
+    # Gộp = chuyển dữ liệu rồi XÓA công trình nguồn → cần quyền Xóa (services/building_merge.py)
+    module_action_map = {'merge_into': 'delete'}
+
+    @action(detail=False, methods=['get'])
+    def unplaced(self, request):
+        """Công trình chưa xếp Danh mục / Khu vực (chủ yếu Sự cố tự tạo, mã SITE-…) + gợi ý gộp."""
+        from .services.building_merge import unplaced
+
+        return Response({'results': unplaced()})
+
+    @action(detail=True, methods=['post'], url_path='merge-into')
+    def merge_into(self, request, pk=None):
+        """{target_id} — chuyển sự cố, phiếu bảo trì, thiết bị… sang công trình đích rồi xóa công trình này."""
+        from .services.building_merge import MergeError, merge_building
+
+        source = self.get_object()
+        target = Building.objects.filter(pk=request.data.get('target_id')).first()
+        if target is None:
+            return Response({'detail': 'Chọn công trình để gộp vào.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        try:
+            result = merge_building(source, target)
+        except MergeError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response({**result, 'target': {'id': target.id, 'name': target.name}})
 
     def get_queryset(self):
         queryset = super().get_queryset()

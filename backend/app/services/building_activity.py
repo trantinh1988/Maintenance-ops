@@ -209,6 +209,24 @@ _EVENTS = {
     'project': (('start_date', 'Bắt đầu dự án'), ('acceptance_date', 'Nghiệm thu'), ('closed_date', 'Đóng dự án')),
 }
 
+# Màu nhãn sự kiện (dòng thời gian — nhãn bên phải là SỰ KIỆN, trạng thái hiện tại của phiếu ở dòng phụ;
+# trước 2026-11-28 nhãn là trạng thái phiếu → «Bắt đầu hạng mục … Hoàn thành»)
+_EVENT_TONE = {
+    'reported_at': 'warning', 'resolved_at': 'success', 'receive_date': 'info', 'actual_return_date': 'success',
+    'start_date': 'info', 'end_date': 'success', 'acceptance_date': 'success', 'closed_date': 'neutral',
+}
+_DONE = {'construction': ('completed',), 'maintenance': ('completed', 'done')}
+
+
+def _event_meta(kind, field, label, obj) -> tuple[str, str]:
+    """(nhãn, màu) của sự kiện. Ngày kết thúc của hạng mục chưa xong chỉ là ngày dự kiến; bảo trì chưa xong = lịch."""
+    if kind == 'construction' and field == 'end_date' and obj.status not in _DONE['construction']:
+        return 'Hạn kết thúc (dự kiến)', 'neutral'
+    if kind == 'maintenance':
+        return ('Làm bảo trì', 'success') if obj.status in _DONE['maintenance'] else ('Lịch bảo trì', 'info')
+    return label, _EVENT_TONE.get(field, 'neutral')
+
+
 OPEN_LIMIT = 50
 TIMELINE_LIMIT = 300
 
@@ -251,7 +269,8 @@ def activity_from_querysets(qsets: dict, year: int) -> dict:
                 )
                 if d.year != year:
                     continue
-                events.append({**base, 'event': label, 'at': _iso(value), 'day': d.isoformat()})
+                event_label, tone = _event_meta(kind, field, label, obj)
+                events.append({**base, 'event': event_label, 'event_tone': tone, 'at': _iso(value), 'day': d.isoformat()})
     events.sort(key=lambda e: e['at'] or '', reverse=True)
     return {
         'year': year,

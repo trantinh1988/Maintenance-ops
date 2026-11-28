@@ -20,20 +20,59 @@ def _first_organization(preferred=None):
     return Organization.objects.order_by('id').first()
 
 
-def _find_building_by_name(name: str):
-    key = (name or '').strip()
+def _norm(value) -> str:
+    """Khóa so tên: không dấu, thường, bỏ dấu câu, gộp khoảng trắng («Co.opmart X» = «Coopmart X»)."""
+    import re
+
+    from app.services.customers import fold
+
+    key = re.sub(r'[^a-z0-9]+', ' ', fold(value)).strip()
+    return re.sub(r'^co op ?mart\b', 'coopmart', key)
+
+
+def _pick(candidates):
+    """Ưu tiên công trình đã xếp khu vực (hiện trên trang Công trình bảo trì), rồi id nhỏ nhất."""
+    candidates = sorted(candidates, key=lambda b: (b.parent_id is None, b.id))
+    return candidates[0] if candidates else None
+
+
+def _find_building_by_name(name: str, customer_id=None):
+    """Tìm công trình đã có trước khi tạo mới (2026-11-28 — trước chỉ khớp đúng tên, sinh công trình trùng):
+      1. tên trùng sau khi bỏ dấu / dấu câu / hoa thường;
+      2. công trình của khách hàng gắn với hạng mục / dự án nguồn (1 công trình → dùng luôn, nhiều → trùng tên);
+      3. tên = tên / tên khác của MỘT khách hàng chỉ có 1 công trình.
+    """
+    key = _norm(name)
     if not key:
         return None
-    return (
-        Building.objects.filter(building_type='building')
-        .filter(Q(name__iexact=key))
-        .order_by('id')
-        .first()
-    )
+    buildings = list(Building.objects.filter(building_type='building').only('id', 'name', 'parent_id'))
+    same = [b for b in buildings if _norm(b.name) == key]
+    if same:
+        return _pick(same)
+    try:
+        from app.models import CustomerLink
+        from app.services import customer_links as cl
+
+        def customer_buildings(cid):
+            ids = set(CustomerLink.objects.filter(kind='building', customer_id=cid).values_list('object_id', flat=True))
+            return [b for b in buildings if b.id in ids]
+
+        if customer_id:
+            own = customer_buildings(customer_id)
+            if len(own) == 1:
+                return own[0]
+        cid = cl.match(name)
+        if cid:
+            own = customer_buildings(cid)
+            if len(own) == 1:
+                return own[0]
+    except Exception:  # noqa: BLE001 — bảng khách hàng chưa migrate: chỉ dùng bước 1
+        logger.warning('Không dò được công trình theo khách hàng', exc_info=True)
+    return None
 
 
-def _ensure_building(*, name: str, address=None, organization=None):
-    existing = _find_building_by_name(name)
+def _ensure_building(*, name: str, address=None, organization=None, customer_id=None):
+    existing = _find_building_by_name(name, customer_id)
     if existing:
         return existing
 
@@ -54,6 +93,13 @@ def _ensure_building(*, name: str, address=None, organization=None):
         building_type='building',
         status='active',
     )
+    if customer_id:  # công trình mới thuộc khách hàng của hạng mục / dự án nguồn
+        try:
+            from app.services import customer_links as cl
+
+            cl.set_link('building', building.id, customer_id, method='auto')
+        except Exception:  # noqa: BLE001
+            logger.warning('Không gắn được khách hàng cho công trình mới %s', building.id, exc_info=True)
     logger.info(
         'Created Building id=%s name=%r for incident site (code=%s)',
         building.id,
@@ -61,6 +107,15 @@ def _ensure_building(*, name: str, address=None, organization=None):
         code,
     )
     return building
+
+
+def _customer_of(kind, object_id):
+    try:
+        from app.services.customer_links import customer_id_of
+
+        return customer_id_of(kind, object_id)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def apply_incident_site_building(data: dict) -> dict:
@@ -117,6 +172,7 @@ def apply_incident_site_building(data: dict) -> dict:
                 name=name,
                 address=out.get('address') or project.address,
                 organization=project.organization,
+                customer_id=_customer_of('project', project.id),
             )
             out['building'] = building.id
             return out
@@ -135,6 +191,7 @@ def apply_incident_site_building(data: dict) -> dict:
                 name=name,
                 address=out.get('address') or work.address,
                 organization=None,
+                customer_id=_customer_of('construction', work.id),
             )
             out['building'] = building.id
             return out

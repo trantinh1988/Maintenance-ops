@@ -1,3 +1,4 @@
+import UnplacedBuildingsDrawer, { UnplacedBuildingsBar, useUnplacedBuildings } from './components/UnplacedBuildings'
 import { customerFieldValue, customerPayload } from '../../components/customers/customerOptions'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -13,7 +14,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons'
 import { StatCards } from '../../components/ui'
-import api, { getResponseData } from '../../utils/api'
+import api, { getApiErrorMessage, getResponseData } from '../../utils/api'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import BuildingsPageShell from './components/BuildingsPageShell'
 import QuickAddButtons from './components/QuickAddButtons'
@@ -52,6 +53,9 @@ const EMPTY_FILTERS = { category: null, zone: null, building: null }
 const BuildingsPage = () => {
   const navigate = useNavigate()
   const { canCreate, canEdit, canDelete } = useModulePermission('buildings')
+  // Công trình chưa xếp khu vực (Sự cố tự tạo, mã SITE-…) — dải nhắc + Drawer xếp / gộp
+  const unplaced = useUnplacedBuildings(canEdit || canDelete)
+  const [unplacedOpen, setUnplacedOpen] = useState(false)
   const [savingBuilding, setSavingBuilding] = useState(false)
   const isMobile = useMediaQuery('(max-width: 900px)')
   const { filters, setFilters, detailOpen, setDetailOpen } = useBuildingsSelectionSync()
@@ -179,6 +183,11 @@ const BuildingsPage = () => {
       setUsers([])
     }
   }
+
+  useEffect(() => {
+    unplaced.reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buildings])
 
   const fetchBuildings = async () => {
     try {
@@ -834,6 +843,27 @@ const BuildingsPage = () => {
             <BuildingDetailPanel {...detailPanelProps} showHeader={false} />
           </Drawer>
 
+          <UnplacedBuildingsDrawer
+            open={unplacedOpen}
+            rows={unplaced.rows}
+            loading={unplaced.loading}
+            isMobile={isMobile}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            allBuildings={buildings}
+            onClose={() => setUnplacedOpen(false)}
+            onPlace={async (row) => {
+              try {
+                const res = await api.get(`/buildings/${row.id}/`)
+                setUnplacedOpen(false)
+                handleShowModal('building', null, res.data)
+              } catch (err) {
+                message.error(getApiErrorMessage(err, 'Không mở được công trình'))
+              }
+            }}
+            onChanged={() => { unplaced.reload(); fetchBuildings() }}
+          />
+
           <BuildingFormModal
             open={modalVisible}
             formType={formType}
@@ -854,6 +884,9 @@ const BuildingsPage = () => {
         </>
       }
     >
+      {canEdit && (
+        <UnplacedBuildingsBar count={unplaced.rows.length} onOpen={() => setUnplacedOpen(true)} />
+      )}
       <StatCards
         className="buildings-health-stats"
         loading={healthLoading && !hs}

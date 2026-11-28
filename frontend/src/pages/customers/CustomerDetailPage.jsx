@@ -60,11 +60,16 @@ const WorkRow = ({ row, kindLabel, onGo, event }) => (
     <button type="button" className="bact-row" onClick={() => onGo(row.path)}>
       <Tag bordered={false} icon={KIND_ICON[row.kind]} className="bact-type">{kindLabel}</Tag>
       <span className="bact-row-body">
-        <span className="bact-row-title">{event ? `${event} · ${row.title}` : row.title}</span>
-        <span className="bact-row-sub">{[row.site, row.sub].filter(Boolean).join(' · ')}</span>
+        <span className="bact-row-title">{row.title}</span>
+        <span className="bact-row-sub">
+          {[row.site, row.sub, event ? `Hiện: ${row.status_label}` : null].filter(Boolean).join(' · ')}
+        </span>
       </span>
       <span className="bact-row-right">
-        <StatusTag status={row.status}>{row.status_label}</StatusTag>
+        {/* Dòng thời gian: nhãn = SỰ KIỆN (Bắt đầu / Kết thúc…), trạng thái hiện tại của phiếu ở dòng phụ */}
+        {event
+          ? <StatusTag tone={row.event_tone || 'neutral'}>{event}</StatusTag>
+          : <StatusTag status={row.status}>{row.status_label}</StatusTag>}
         <span className="bact-row-date">{fmt(event ? row.at : row.date)}</span>
       </span>
     </button>
