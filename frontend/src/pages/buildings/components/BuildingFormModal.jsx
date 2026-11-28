@@ -1,3 +1,4 @@
+import CustomerSelect from '../../../components/customers/CustomerSelect'
 import { Button, Drawer, Form, Input, Select, Space } from 'antd'
 import {
   EnvironmentOutlined,
@@ -184,6 +185,19 @@ const BuildingFormModal = ({
 
         {formType === 'building' && (
           <>
+            <Form.Item
+              name="customer_id"
+              label="Khách hàng"
+              extra="Sự cố và việc bảo trì của công trình này tính cho khách hàng đã chọn."
+            >
+              <CustomerSelect
+                onCustomer={(c) => {
+                  if (c?.address && !buildingForm.getFieldValue('address')) {
+                    buildingForm.setFieldsValue({ address: c.address })
+                  }
+                }}
+              />
+            </Form.Item>
             <Form.Item name="address" label="Địa chỉ">
               <Input.TextArea rows={3} placeholder="Nhập địa chỉ" />
             </Form.Item>

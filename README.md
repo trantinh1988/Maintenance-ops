@@ -303,7 +303,9 @@ Danh sách khách hàng theo mô hình **Nhóm → Khách hàng → Công trình
 
 Thẻ: Khách hàng · Chưa có nhóm · Thiếu SĐT / liên hệ · Thiếu địa chỉ · Ngừng hợp tác (bấm để lọc). Thanh lọc: tìm (mã, tên, tên khác, SĐT, người liên hệ, địa chỉ), Nhóm, Loại, Trạng thái. Chọn nhiều dòng → Đổi nhóm · Gộp thành một (bản giữ lại nhận tên, liên hệ, ghi chú của các bản kia) · Xóa. Nút **Nhóm khách hàng** (tên, màu nhãn, thứ tự; xóa nhóm giữ khách hàng), **Nhập Excel** (xem trước từng dòng rồi mới nhập; nhận cả file danh sách nháp có cột «Gộp vào mã KH» / «Bỏ»), Xuất Excel. Quyền: module `customers` (vai trò lưu trước đó lấy theo quyền Công trình bảo trì).
 
-Đang làm tiếp: gắn công trình bảo trì + phiếu (Sự cố, Bảo trì theo công trình; Sửa chữa, Hạng mục nhỏ, Dự án, Bảo hành chọn khách hàng), lọc theo khách hàng ở các trang việc, mã sửa chữa `SC-…-YY-STT`.
+**Gắn khách hàng vào công trình và việc**: Công trình bảo trì, Sửa chữa, Hạng mục nhỏ, Dự án, Bảo hành có ô **Khách hàng** (chọn khách hàng → tự điền công trình, địa chỉ, người liên hệ, SĐT còn trống; «+ Thêm khách hàng» ngay trong ô). Sự cố và Bảo trì theo khách hàng của công trình (hiện trong chi tiết). Phiếu lưu mà chưa chọn khách hàng được tự gắn khi tên công trình trùng tên / tên khác của đúng một khách hàng. Trang Khách hàng: cột «Công trình · việc», trong chi tiết chọn công trình bảo trì của khách hàng; nút **Gắn phiếu cũ** liệt kê bản ghi chưa gắn (gộp theo tên, có gợi ý) + «Tự gắn theo tên». Sau khi deploy chạy `python manage.py link_customers --apply` để gắn dữ liệu cũ.
+
+Đang làm tiếp: lọc theo khách hàng ở các trang việc, mã sửa chữa `SC-…-YY-STT`.
 
 ### Quản lý bảo trì
 
@@ -652,7 +654,7 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 
 ### Khách hàng
 
-- `customers/` (CRUD, `?search=&group=<id>|none&status=&kind=`, `page_size` ≤ 1000), `customers/import/` (multipart `file`, `dry_run`), `customers/bulk-group/`, `customers/<id>/merge/`, `customer-groups/` (CRUD, `customer_count`)
+- `customers/` (CRUD, `?search=&group=<id>|none&status=&kind=`, `page_size` ≤ 1000), `customers/import/` (multipart `file`, `dry_run`), `customers/bulk-group/`, `customers/<id>/merge/`, `customer-groups/` (CRUD, `customer_count`), `customers/<id>/buildings/`, `customers/building-options/`, `customers/links-summary/`, `customers/unlinked/?kind=`, `customers/assign-links/`, `customers/auto-link/`, `customer-options/` (ô chọn trong form phiếu); các phiếu / công trình trả `customer` và nhận `customer_id`
 
 ### Sự kiện & Thiệp mời
 
@@ -835,6 +837,10 @@ docker-compose up -d
 ---
 
 ## Changelog
+
+### Version 1.9 — Gắn khách hàng vào công trình và việc
+
+- Ô Khách hàng trong form Công trình bảo trì, Sửa chữa, Hạng mục nhỏ, Dự án, Bảo hành; Sự cố / Bảo trì theo công trình; tự gắn theo tên; màn Gắn phiếu cũ; số công trình · việc của từng khách hàng
 
 ### Version 1.8 — Khách hàng (GĐ1)
 

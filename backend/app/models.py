@@ -5596,3 +5596,31 @@ class CustomerContact(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class CustomerLink(models.Model):
+    """Gắn công trình / phiếu vào khách hàng (GĐ2, 2026-11-28). Bảng riêng (kind + object_id), KHÔNG thêm cột
+    vào buildings / repairs / construction_works / projects / warranty_projects — worker nền đọc các bảng đó.
+    `customer` trống = đã xác nhận «không thuộc khách hàng nào» (không tự gắn lại). Sự cố, Bảo trì suy theo
+    công trình (kind building). Luật: services/customer_links.py."""
+
+    KIND_CHOICES = [
+        ('building', 'Công trình bảo trì'),
+        ('repair', 'Sửa chữa'),
+        ('construction', 'Hạng mục nhỏ'),
+        ('project', 'Dự án'),
+        ('warranty', 'Công trình bảo hành'),
+    ]
+    METHOD_CHOICES = [('auto', 'Tự gắn theo tên'), ('manual', 'Chọn tay')]
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    object_id = models.PositiveIntegerField()
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, null=True, blank=True, related_name='links')
+    method = models.CharField(max_length=10, choices=METHOD_CHOICES, default='manual')
+    linked_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    linked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'customer_links'
+        constraints = [models.UniqueConstraint(fields=['kind', 'object_id'], name='customer_link_unique_object')]
+        indexes = [models.Index(fields=['customer', 'kind'], name='customer_link_cust_kind_idx')]

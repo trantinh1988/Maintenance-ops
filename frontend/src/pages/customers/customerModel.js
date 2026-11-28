@@ -110,3 +110,23 @@ export const exportRow = (c) => ({
   status: STATUS_LABEL[c.status] || '',
   note: c.note,
 })
+
+/** Số công trình / việc đã gắn (API `stats`) — thứ tự hiển thị + nhãn */
+export const STAT_KINDS = [
+  { key: 'building', label: 'Công trình', short: 'CT' },
+  { key: 'incident', label: 'Sự cố', short: 'SC' },
+  { key: 'repair', label: 'Sửa chữa', short: 'SCh' },
+  { key: 'construction', label: 'Hạng mục nhỏ', short: 'HM' },
+  { key: 'project', label: 'Dự án', short: 'DA' },
+  { key: 'warranty', label: 'Bảo hành', short: 'BH' },
+]
+export const jobCount = (stats) => STAT_KINDS.filter((k) => k.key !== 'building').reduce((n, k) => n + (stats?.[k.key] || 0), 0)
+
+/** Loại bản ghi ở màn «Gắn phiếu cũ» */
+export const LINK_KINDS = [
+  { key: 'building', label: 'Công trình bảo trì' },
+  { key: 'repair', label: 'Sửa chữa' },
+  { key: 'construction', label: 'Hạng mục nhỏ' },
+  { key: 'project', label: 'Dự án' },
+  { key: 'warranty', label: 'Bảo hành' },
+]

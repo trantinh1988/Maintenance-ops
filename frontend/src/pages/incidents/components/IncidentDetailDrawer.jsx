@@ -209,6 +209,11 @@ export default function IncidentDetailDrawer({
             <Descriptions.Item label="Công trình">
               {incident.building_name || '-'}
             </Descriptions.Item>
+            {incident.customer ? (
+              <Descriptions.Item label="Khách hàng">
+                {incident.customer.name} <span style={{ color: 'var(--app-text-45)' }}>· {incident.customer.code}</span>
+              </Descriptions.Item>
+            ) : null}
             <Descriptions.Item label="Hệ thống">
               {incident.system_type_name || '-'}
             </Descriptions.Item>

@@ -580,7 +580,106 @@ class OrganizationSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
-class BuildingSerializer(serializers.ModelSerializer):
+def _customer_cache(serializer, key):
+    """Bộ nhớ theo lần trả lời: danh sách bản ghi của root (danh sách = 1 truy vấn khách hàng, không N+1)."""
+    from django.db.models import Model
+
+    root = serializer.root
+    caches = getattr(root, '_customer_caches', None)
+    if caches is None:
+        caches = root._customer_caches = {}
+    if key not in caches:
+        inst = root.instance
+        if inst is None:
+            objs = []
+        elif isinstance(inst, Model):
+            objs = [inst]
+        else:
+            objs = list(inst)
+        caches[key] = {'objs': objs}
+    return caches[key]
+
+
+class CustomerFieldMixin:
+    """Khách hàng của phiếu / công trình (2026-11-28, services/customer_links.py) — không phải cột của model:
+      • đọc `customer` = {id, code, name} | None;
+      • ghi `customer_id`: id = gắn, null / '' = xác nhận không thuộc khách hàng nào; không gửi = giữ nguyên.
+    Lớp con đặt `customer_kind` (building · repair · construction · project · warranty) hoặc
+    `customer_via_building = True` (Sự cố, Bảo trì: chỉ đọc, theo công trình)."""
+
+    customer_kind = None
+    customer_via_building = False
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['customer'] = serializers.SerializerMethodField()
+        if self.customer_kind and not self.customer_via_building:
+            fields['customer_id'] = serializers.CharField(
+                write_only=True, required=False, allow_null=True, allow_blank=True,
+            )
+        return fields
+
+    def _customer_key(self, obj):
+        return getattr(obj, 'building_id', None) if self.customer_via_building else obj.pk
+
+    def get_customer(self, obj):
+        from app.services import customer_links
+
+        kind = 'building' if self.customer_via_building else self.customer_kind
+        key = self._customer_key(obj)
+        if not kind or not key:
+            return None
+        cache = _customer_cache(self, f'{kind}:{self.customer_via_building}')
+        if 'map' not in cache or key not in cache['keys']:
+            keys = {self._customer_key(o) for o in cache['objs'] if hasattr(o, 'pk')} | {key}
+            keys.discard(None)
+            try:
+                cache['map'] = customer_links.customers_for(kind, list(keys))
+            except Exception:  # bảng chưa migrate
+                cache['map'] = {}
+            cache['keys'] = keys
+        return cache['map'].get(key)
+
+    def validate_customer_id(self, value):
+        from app.models import Customer
+
+        if value in (None, '', 'null', 'none'):
+            return None
+        try:
+            cid = int(value)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError('Khách hàng không hợp lệ.')
+        if not Customer.objects.filter(pk=cid).exists():
+            raise serializers.ValidationError('Khách hàng không tồn tại.')
+        return cid
+
+    def _apply_customer(self, instance, missing, cid):
+        from app.services import customer_links
+
+        if missing or not self.customer_kind or self.customer_via_building:
+            return
+        request = self.context.get('request')
+        customer_links.set_link(self.customer_kind, instance.pk, cid, method='manual',
+                                user=getattr(request, 'user', None))
+        self.root._customer_caches = {}  # lần đọc sau trả đúng khách hàng vừa chọn
+
+    def create(self, validated_data):
+        missing = 'customer_id' not in validated_data
+        cid = validated_data.pop('customer_id', None)
+        instance = super().create(validated_data)
+        self._apply_customer(instance, missing, cid)
+        return instance
+
+    def update(self, instance, validated_data):
+        missing = 'customer_id' not in validated_data
+        cid = validated_data.pop('customer_id', None)
+        instance = super().update(instance, validated_data)
+        self._apply_customer(instance, missing, cid)
+        return instance
+
+
+class BuildingSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_kind = 'building'
     organization_name = serializers.CharField(source='organization.name', read_only=True)
     children = serializers.SerializerMethodField()
     system_types = serializers.SerializerMethodField()
@@ -1116,7 +1215,8 @@ def _incident_active_handler_name(obj):
     return _incident_handler_user_name(completed[0].user)
 
 
-class IncidentListSerializer(serializers.ModelSerializer):
+class IncidentListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_via_building = True
     """Serializer nhẹ cho list/dashboard — tránh prefetch nặng personnel_tasks + equipment."""
     building_name = serializers.CharField(source='building.name', read_only=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
@@ -1165,7 +1265,8 @@ class IncidentListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class IncidentSerializer(serializers.ModelSerializer):
+class IncidentSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_via_building = True
     building_name = serializers.CharField(source='building.name', read_only=True)
     building_address = serializers.CharField(source='building.address', read_only=True, allow_null=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
@@ -1435,7 +1536,8 @@ def planned_days_field():
     return serializers.JSONField(write_only=True, required=False, allow_null=True)
 
 
-class PersonnelTaskSerializer(PlannedDaysMixin, serializers.ModelSerializer):
+class PersonnelTaskSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
+    customer_via_building = True
     plan_kind = 'maintenance'
     planned_days = planned_days_field()
     building_name = serializers.CharField(source='building.name', read_only=True)
@@ -1769,7 +1871,8 @@ class ProjectPhaseSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
-class ProjectListSerializer(serializers.ModelSerializer):
+class ProjectListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_kind = 'project'
     """Serializer gọn cho danh sách — không nested phases/tasks."""
     organization_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
@@ -1910,7 +2013,8 @@ class ProjectListSerializer(serializers.ModelSerializer):
         return metrics['schedule_status']
 
 
-class ProjectSerializer(serializers.ModelSerializer):
+class ProjectSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_kind = 'project'
     phases = ProjectPhaseSerializer(many=True, read_only=True)
     organization_name = serializers.CharField(source='organization.name', read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
@@ -2426,7 +2530,8 @@ def _repair_revenue_date(obj):
     return obj.actual_return_date or obj.expected_return_date or getattr(obj, 'updated_at', None)
 
 
-class RepairListSerializer(serializers.ModelSerializer):
+class RepairListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_kind = 'repair'
     """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
@@ -2489,7 +2594,8 @@ def _repair_image_file_exists(instance, field_name):
         return False
 
 
-class RepairSerializer(PlannedDaysMixin, serializers.ModelSerializer):
+class RepairSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
+    customer_kind = 'repair'
     plan_kind = 'repair'
     planned_days = planned_days_field()
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
@@ -2658,7 +2764,8 @@ class ConstructionWorkFileSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class ConstructionWorkListSerializer(serializers.ModelSerializer):
+class ConstructionWorkListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_kind = 'construction'
     """Serializer list — gồm description để Dashboard / Lịch công tác hiển thị."""
     leader_name = serializers.SerializerMethodField()
     employee_name = serializers.SerializerMethodField()
@@ -2785,7 +2892,8 @@ def _construction_creator_name(obj):
     return (user.full_name or '').strip() or user.username
 
 
-class ConstructionWorkSerializer(PlannedDaysMixin, serializers.ModelSerializer):
+class ConstructionWorkSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
+    customer_kind = 'construction'
     plan_kind = 'construction'
     planned_days = planned_days_field()
     created_by_name = serializers.SerializerMethodField()
@@ -3002,7 +3110,8 @@ class ConstructionWorkSerializer(PlannedDaysMixin, serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
 
 
-class WarrantyProjectSerializer(serializers.ModelSerializer):
+class WarrantyProjectSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+    customer_kind = 'warranty'
     """
     Serializer cho Công trình bảo hành.
     Trạng thái bảo hành sẽ được tính trên frontend dựa vào start_date / end_date.

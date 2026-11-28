@@ -1,3 +1,4 @@
+import { customerFieldValue, customerPayload } from '../../components/customers/customerOptions'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Drawer, Form, message, Space, Spin, Tooltip } from 'antd'
@@ -249,6 +250,7 @@ const BuildingsPage = () => {
         ...building,
         organization: building.organization,
         system_type_ids: systemTypeIds,
+        customer_id: customerFieldValue(building),
         category: categoryId,
         responsible_user: building.responsible_user || building.responsible_user_id || null,
       })
@@ -329,6 +331,8 @@ const BuildingsPage = () => {
       }
 
       if (formType === 'building') {
+        // Khách hàng của công trình (Sự cố / Bảo trì theo công trình đi theo khách hàng này)
+        Object.assign(payload, customerPayload(values.customer_id))
         payload.responsible_user = values.responsible_user
           ? values.responsible_user.trim()
           : null
