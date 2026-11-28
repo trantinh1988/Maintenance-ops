@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Form, message } from 'antd'
 import { foldText } from '../filters/filterBarModel'
 import { loadCustomerOptions } from './customerOptions'
@@ -12,6 +12,8 @@ import { NONE } from './CustomerSelect'
  *     thì tự chọn; đang là KH khác thì báo `mismatch` + nút «Đổi sang …».
  *   • Địa chỉ = địa chỉ CÔNG TRÌNH (công trình đã gắn có địa chỉ), không có mới lấy địa chỉ khách hàng.
  *     Người liên hệ / SĐT = liên hệ chính của khách hàng. Chỉ điền ô còn trống.
+ *   • Xóa / đổi khách hàng → ô do khách hàng trước tự điền mà người dùng chưa sửa thì bỏ (không để sót địa chỉ
+ *     của khách cũ).
  *
  * fields: { name, address?, contact?, phone? } — tên trường của form.
  * options: { fillSite = true, warnMismatch = true } — form Công trình bảo trì tắt cả hai (chính nó là công trình:
@@ -21,6 +23,7 @@ import { NONE } from './CustomerSelect'
  */
 export default function useCustomerSite(form, fields, { fillSite = true, warnMismatch = true } = {}) {
   const [customers, setCustomers] = useState([])
+  const autoFilled = useRef({}) // {field: giá trị máy đã điền} — để bỏ khi xóa / đổi khách hàng
   useEffect(() => {
     let alive = true
     loadCustomerOptions().then((d) => { if (alive) setCustomers(d.customers) }).catch(() => {})
@@ -57,13 +60,6 @@ export default function useCustomerSite(form, fields, { fillSite = true, warnMis
   }
   const buildingOf = (c, name) => (c?.buildings || []).find((b) => foldText(b.name) === foldText(name)) || null
 
-  const fill = (patch, filled) => {
-    if (Object.keys(patch).length) {
-      form.setFieldsValue(patch)
-      message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
-    }
-  }
-
   /** Ô trống: địa chỉ theo công trình (không có thì theo KH), liên hệ / SĐT theo KH */
   const contactPatch = (c, site, values, patch, filled) => {
     const empty = (f) => f && !String(values?.[f] || '').trim() && !(f in patch)
@@ -75,9 +71,29 @@ export default function useCustomerSite(form, fields, { fillSite = true, warnMis
     if (empty(fields.phone) && phone) { patch[fields.phone] = phone; filled.push('số điện thoại') }
   }
 
+  const remember = (patch) => {
+    Object.entries(patch).forEach(([k, v]) => { if (k !== 'customer_id' && v) autoFilled.current[k] = v })
+  }
+
+  /** Ô do khách hàng trước điền mà người dùng chưa sửa → '' (bỏ) */
+  const staleFill = (values) => {
+    const out = {}
+    Object.entries(autoFilled.current).forEach(([k, v]) => { if (values[k] === v) out[k] = '' })
+    autoFilled.current = {}
+    return out
+  }
+
   const onCustomer = (c) => {
-    if (!c) return
-    const values = form.getFieldsValue(true)
+    const formValues = form.getFieldsValue(true)
+    const stale = staleFill(formValues)
+    if (!c) {
+      if (Object.keys(stale).length) {
+        form.setFieldsValue(stale)
+        message.info('Đã bỏ thông tin tự điền theo khách hàng cũ')
+      }
+      return
+    }
+    const values = { ...formValues, ...stale }
     const patch = {}
     const filled = []
     let site = String(values[fields.name] || '').trim()
@@ -95,7 +111,10 @@ export default function useCustomerSite(form, fields, { fillSite = true, warnMis
     const view = replaced && fields.address ? { ...values, [fields.address]: '' } : values
     contactPatch(c, site, view, patch, filled)
     if (replaced && fields.address && !(fields.address in patch)) patch[fields.address] = ''
-    fill(patch, filled)
+    remember(patch)
+    const all = { ...stale, ...patch }
+    if (Object.keys(all).length) form.setFieldsValue(all)
+    if (filled.length) message.info(`Đã điền ${filled.join(', ')} theo khách hàng`)
   }
 
   /** Gọi khi chọn / gõ xong công trình (onSelect / onBlur) */
@@ -108,6 +127,7 @@ export default function useCustomerSite(form, fields, { fillSite = true, warnMis
       const patch = { customer_id: owner.id }
       const filled = [`khách hàng ${owner.name}`]
       contactPatch(owner, name, values, patch, filled)
+      remember(patch)
       form.setFieldsValue(patch)
       message.info(`Đã chọn ${filled.join(', ')} theo công trình`)
     }
