@@ -15,6 +15,7 @@ from .maintenance_overview_views import (
     MaintenanceRoundStatesView,
 )
 from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
+from .customer_views import CustomerGroupViewSet, CustomerViewSet
 from .announcement_views import (
     AnnouncementTemplateViewSet,
     AnnouncementViewSet,
@@ -261,6 +262,9 @@ router.register(r'departments', DepartmentViewSet, basename='department')
 router.register(r'users', UserViewSet, basename='user')
 router.register(r'organizations', OrganizationViewSet, basename='organization')
 router.register(r'buildings', BuildingViewSet, basename='building')
+# Khách hàng (2026-11-28): customer-groups đăng ký trước để không bị route customers/<pk> nuốt
+router.register(r'customer-groups', CustomerGroupViewSet, basename='customer-group')
+router.register(r'customers', CustomerViewSet, basename='customer')
 router.register(r'system-types', SystemTypeViewSet, basename='system-type')
 router.register(r'equipment', EquipmentViewSet, basename='equipment')
 router.register(r'maintenance/schedules', MaintenanceScheduleViewSet, basename='maintenance-schedule')

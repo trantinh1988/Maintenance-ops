@@ -211,6 +211,15 @@ export const NAVIGATION_TREE = [
     section: true,
     children: [
       {
+        key: 'customers',
+        label: 'Khách hàng',
+        path: '/customers',
+        iconName: 'ContactsOutlined',
+        module: 'customers',
+        actions: CRUD_ACTIONS,
+        routes: ['/customers'],
+      },
+      {
         key: 'buildings',
         label: 'Công trình bảo trì',
         path: '/buildings/list',
