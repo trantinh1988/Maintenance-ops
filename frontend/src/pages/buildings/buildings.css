@@ -1358,3 +1358,8 @@
   margin: 0 8px;
   color: var(--app-text-45);
 }
+.buildings-m-info__code {
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--app-text-65);
+}
