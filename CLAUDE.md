@@ -524,6 +524,13 @@ Người dùng chốt 2026-11-28 (kế hoạch 6 GĐ; **GĐ0 xong**: file Excel 
 ## 4. Tài liệu cần cập nhật
 
 - Khi thêm module mới: cập nhật cả README (giao diện + API) và file này (mục 3).
+
+## 5. Sửa theo lộ trình (Claude Code tự động, 2026-12-03)
+
+- Hàng đợi sửa: `.claude/roadmap.md` (mã hạng mục, yêu cầu, tiêu chí nghiệm thu, «Cần chủ app quyết»). Xóa file khi đợt xong.
+- Một hạng mục: `/fix-item <mã>` (`.claude/commands/fix-item.md`: test trước → sửa → kiểm → cập nhật trạng thái → commit, không push).
+- Cả hàng đợi: `python scripts/run_roadmap.py [--list | --only <mã> | --no-push]` — mỗi hạng mục một nhánh `fix/<mã>-roadmap` từ `main`, đẩy nhánh + mở PR, không merge.
+- Hook Stop `.claude/hooks/verify.py` (`.claude/settings.json`): có đổi `backend/*.py` → `check` + `makemigrations --check` + test của file test vừa đổi (`--keepdb`, cần MySQL test); có đổi `frontend/` → `npm run build`; lỗi thì không cho kết thúc. Tắt tạm: `CLAUDE_VERIFY_SKIP=1`; bỏ chạy test: `CLAUDE_VERIFY_NO_TESTS=1`; chỉ định Python: `CLAUDE_PYTHON`.
 ## Quy tắc quản lý Git (Solo Workflow)
 
 1. **Luôn bắt đầu từ `main` sạch:**
