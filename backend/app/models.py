@@ -5662,3 +5662,22 @@ class WorkSite(models.Model):
         db_table = 'work_sites'
         constraints = [models.UniqueConstraint(fields=['kind', 'object_id'], name='work_site_unique_object')]
         indexes = [models.Index(fields=['building', 'kind'], name='work_site_building_kind_idx')]
+
+
+class RepairCode(models.Model):
+    """Mã phiếu Sửa chữa máy tự cấp `SC-<viết tắt công trình>-<YY>-<STT>` (2026-12-03, services/repair_code.py).
+    Bảng riêng — không thêm cột vào `repairs` (worker nền đọc bảng đó). Phiếu cũ gõ mã tay ở dòng đầu mô tả
+    (`SC26-T11-123E`) không có dòng ở đây; mã hiển thị của chúng đọc từ mô tả."""
+
+    repair = models.OneToOneField(Repair, on_delete=models.CASCADE, related_name='code_row')
+    code = models.CharField(max_length=64, unique=True)
+    prefix = models.CharField(max_length=56, db_index=True, help_text='SC-<viết tắt>-<YY>')
+    seq = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'repair_codes'
+        constraints = [models.UniqueConstraint(fields=['prefix', 'seq'], name='repair_code_prefix_seq')]
+
+    def __str__(self):
+        return self.code

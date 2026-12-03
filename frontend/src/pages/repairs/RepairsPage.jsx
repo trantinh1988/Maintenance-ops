@@ -73,6 +73,8 @@ import {
   REPAIR_ATTENTION_LABELS,
   REPAIR_LOCATION_OPTIONS,
   describeRepairDue,
+  getRepairCode,
+  getRepairPlainTitle,
   getRepairTitle,
   isChargeableRepair,
 } from './utils'
@@ -136,6 +138,12 @@ function parseOperatingYearFromSearchParams(searchParams, fallback) {
     if (Number.isFinite(y)) return y
   }
   return fallback
+}
+
+/** Dòng mã riêng trên ô «Phiếu sửa chữa» — chỉ khi tiêu đề không phải chính mã (phiếu cũ gõ mã làm tiêu đề). */
+function codeLine(record) {
+  const code = getRepairCode(record)
+  return code && getRepairPlainTitle(record).toLowerCase() !== code.toLowerCase() ? code : ''
 }
 
 const RepairsPage = () => {
@@ -621,8 +629,9 @@ const RepairsPage = () => {
       className: 'col-title',
       render: (_, record) => (
         <div className="repairs-title-cell">
+          {codeLine(record) ? <span className="repairs-title-code">{codeLine(record)}</span> : null}
           <span className="repairs-title-main" title={getRepairTitle(record)}>
-            {getRepairTitle(record)}
+            {codeLine(record) ? getRepairPlainTitle(record) : getRepairTitle(record)}
           </span>
           <span className="repairs-title-sub">
             {[

@@ -430,6 +430,16 @@ def _code_beside(site, code):
     return code
 
 
+def _repair_code(repair):
+    """Mã phiếu Sửa chữa (services/repair_code.py) — dòng mã dưới tiêu đề thẻ."""
+    try:
+        from app.services.repair_code import code_for
+
+        return code_for(repair)
+    except Exception:
+        return ''
+
+
 def _clip(value, limit=220):
     text = ' '.join(str(value or '').split())
     if len(text) <= limit:
@@ -845,6 +855,7 @@ def collect_slots(day, row):
                 'source_id': repair.id,
                 'project_id': None,
                 'executor_source_id': repair.id,
+                'code': _repair_code(repair),
                 'site': repair.building_name or '',
                 'system': (repair.system_type_name or '').strip() or (getattr(equipment_system, 'name', None) or '').strip(),
                 'batch': '',
@@ -1263,6 +1274,7 @@ def _meta(kind, source_id):
             'source_id': repair.id,
             'project_id': None,
             'executor_source_id': repair.id,
+            'code': _repair_code(repair),
             'site': repair.building_name or '',
             'system': (repair.system_type_name or '').strip() or (getattr(equipment_system, 'name', None) or '').strip(),
             'batch': '',

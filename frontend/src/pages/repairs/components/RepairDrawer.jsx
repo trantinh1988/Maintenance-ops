@@ -439,8 +439,10 @@ export default function RepairDrawer({
   const titleText = Form.useWatch('title', form)
   const titleNode = (
     <Space wrap size={6}>
-      <span>{isCreate ? 'Thêm sửa chữa' : `Sửa chữa #${currentRepair?.id}`}</span>
-      {!isCreate && titleText ? <span className="wqp-muted">· {titleText}</span> : null}
+      <span>{isCreate ? 'Thêm sửa chữa' : (currentRepair?.code || `Sửa chữa #${currentRepair?.id}`)}</span>
+      {isCreate ? <span className="wqp-muted">· mã phiếu tự cấp khi lưu</span> : null}
+      {!isCreate && titleText && titleText.toLowerCase() !== String(currentRepair?.code || '').toLowerCase()
+        ? <span className="wqp-muted">· {titleText}</span> : null}
       {!isCreate && <Tag color={colorRepairStatus(status)}>{labelRepairStatus(status)}</Tag>}
     </Space>
   )

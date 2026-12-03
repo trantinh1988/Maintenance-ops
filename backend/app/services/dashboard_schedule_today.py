@@ -580,6 +580,9 @@ def _collect_repair_items(day: date) -> List[dict]:
             except (TypeError, ValueError):
                 pass
     names = _load_user_names(needed_ids)
+    from app.services.repair_code import codes_for
+    repairs = list(repairs)
+    repair_codes = codes_for(repairs)
     items: List[dict] = []
 
     for r in repairs:
@@ -653,13 +656,21 @@ def _collect_repair_items(day: date) -> List[dict]:
             'task_refs': [{
                 'source': 'repair',
                 'source_id': r.id,
-                'label': (((r.description or '').strip().splitlines() or [''])[0].strip()[:80]) or None,
+                'label': _repair_ref_label(repair_codes.get(r.id), r.description),
                 'work_type': 'repair',
                 'building_name': building_name,
                 'status': r.status,
             }],
         })
     return items
+
+
+def _repair_ref_label(code, description):
+    """Nhãn chip phiếu sửa chữa: mã (services/repair_code.py) · dòng đầu mô tả."""
+    title = ((str(description or '').strip().splitlines() or [''])[0].strip()[:80])
+    if code and title and title.casefold() != code.casefold():
+        return f'{code} · {title}'
+    return code or title or None
 
 
 def _collect_project_items(day: date, user) -> List[dict]:

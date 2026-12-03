@@ -102,7 +102,7 @@ MODULE_SPECS = [
     },
     {
         'key': 'repairs', 'label': 'Sửa chữa', 'section': _DAILY,
-        'tables': ['repairs', 'repair_daily_staffing'],
+        'tables': ['repairs', 'repair_daily_staffing', 'repair_codes'],
     },
     {
         'key': 'repairs_revenue', 'label': 'Doanh thu', 'section': _DAILY, 'subgroup': 'Sửa chữa',
