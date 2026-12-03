@@ -11,6 +11,8 @@ khi có. Luật (người dùng chốt 2026-10-24): **Ngày bắt đầu đợt 
 - Ổn: đợt kế tiếp còn > DUE_DAYS ngày. Đủ đợt HĐ: đã làm hết.
 - Đợt chưa làm nằm trước một đợt đã làm / đang làm coi như đã gộp.
 - Công trình «Ngừng» không tính. Đợt cũ trước 31/12/2025 đã được `from_schedules` đánh dấu xong.
+- Đợt đã duyệt Bỏ / Gộp (`services/round_waivers.py`, lộ trình D2) mang khóa `waived`: coi như đã xử
+  lý (đợt kế tiếp thành đợt theo dõi), không tính «trễ chưa làm» / «sắp tới».
 
 Gom theo `building_id` (không theo tên). Mọi trang đọc chung một hàm nên số trên Tổng quan,
 danh sách Công trình, tab Tới hạn / Quá hạn của Kế hoạch và Dashboard luôn khớp nhau.
@@ -96,16 +98,18 @@ def load_batches() -> list:
 
     ver = _get_from_schedules_cache_version()
     key = f"mo:from_schedules:v{ver}:{hashlib.md5(FROM_SCHEDULES_PATH.encode('utf-8')).hexdigest()}"
+    from app.services.round_waivers import apply_waivers
+
     cached = _cache_get_safe(key)
     if isinstance(cached, list):
-        return cached
+        return apply_waivers(cached)
     resp = MaintenancePlanViewSet()._from_schedules_impl(_QueryOnlyRequest())
     data = getattr(resp, 'data', None)
     batches = data if isinstance(data, list) else []
     ttl = int(os.getenv('CACHE_FROM_SCHEDULES_TTL', '300'))
     if ttl > 0 and batches:
         _cache_set_safe(key, batches, timeout=ttl)
-    return batches
+    return apply_waivers(batches)
 
 
 def load_contracts(today: date) -> list:
@@ -226,8 +230,10 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
     state: overdue | due | in_progress | ok | complete
     `days` = ngày đến hạn − hôm nay (âm = đã quá hạn bấy nhiêu ngày).
     """
+    from app.services.round_waivers import apply_waivers
+
     by_schedule = defaultdict(list)
-    for b in _active_batches(batches):
+    for b in _active_batches(apply_waivers(batches)):
         if _int(b.get('so_thu_tu_dot')) <= 0:
             continue
         # HĐ đã hết hạn: không còn tới / quá hạn (theo dõi ở mục "HĐ hết hạn chưa gia hạn")
@@ -242,7 +248,8 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
         cycle = next((_int(x.get('chu_ky_thang')) for x in items if _int(x.get('chu_ky_thang')) > 0), 3)
         rounds = [
             (x, _d(x.get('ngay_bat_dau')) or _d(x.get('ngay_du_kien')), _d(x.get('ngay_ket_thuc')),
-             _status(x.get('trang_thai')))
+             'waived' if x.get('waived') and _status(x.get('trang_thai')) == 'planned'
+             else _status(x.get('trang_thai')))
             for x in items
         ]
         # Đợt đã làm / đang làm cuối cùng; đợt chưa làm nằm trước nó coi như đã gộp
@@ -334,6 +341,7 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
             'next_dot': _int(upcoming[0].get('so_thu_tu_dot')) if upcoming else None,
             'total_dots': len(rounds),
             'done_dots': len(done),
+            'waived_dots': sum(1 for r in rounds if r[3] == 'waived'),
         })
     return _dedupe_pairs(rows)
 
@@ -591,7 +599,7 @@ def build_maintenance_overview(year: int, month: Optional[int] = None, today: Op
         period['total'] += 1
         period[st] += 1
         due_on = _d(b.get('ngay_bat_dau'))
-        if st == 'planned' and due_on and due_on < today:
+        if st == 'planned' and due_on and due_on < today and not b.get('waived'):
             period['late_open'] += 1
         end = round_bounds(b)[1]
         if st == 'done':
@@ -629,7 +637,7 @@ def build_maintenance_overview(year: int, month: Optional[int] = None, today: Op
         bid = b.get('building_id')
         if bid not in m or month_rank[st] > month_rank[m[bid]]:
             m[bid] = st
-        if st == 'planned' and d0 < today:
+        if st == 'planned' and d0 < today and not b.get('waived'):
             month_late[d0.month - 1].add(bid)
     months = []
     for i, m in enumerate(month_maps):
@@ -705,7 +713,7 @@ def build_maintenance_overview(year: int, month: Optional[int] = None, today: Op
     upcoming_rows = []
     for b in active:
         d0 = _d(b.get('ngay_bat_dau'))
-        if not d0 or _status(b.get('trang_thai')) == 'done':
+        if not d0 or _status(b.get('trang_thai')) == 'done' or b.get('waived'):
             continue
         days = (d0 - today).days
         if 0 < days <= UPCOMING_DAYS:
@@ -976,8 +984,10 @@ ROUND_DUE_DAYS = DUE_DAYS
 
 
 def _round_status(batch: dict, today: date, contract_expired: bool) -> str:
-    """Trạng thái một đợt để vẽ tiến độ: done | in_progress | scheduled(_late) | overdue | due | planned."""
+    """Trạng thái một đợt để vẽ tiến độ: done | in_progress | scheduled(_late) | overdue | due | planned | waived."""
     st = _status(batch.get('trang_thai'))
+    if st == 'planned' and batch.get('waived'):
+        return 'waived'
     start = _d(batch.get('ngay_bat_dau'))
     if st == 'done':
         return 'done'
@@ -1096,6 +1106,7 @@ def build_building_detail(building_id: int, health_row: Optional[dict], today: O
                 'task_id': x.get('personnel_task_id'),
                 'plan_item_id': x.get('id'),
                 'has_report': batch_has_report(x, rkeys) if status == 'done' else None,
+                'waiver': x.get('waived') or None,
             })
         e = eq.get(sid) or {}
         state = states.get(sid) or {}

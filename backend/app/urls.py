@@ -126,6 +126,7 @@ from .work_schedule_staff_stats_views import (
     StaffAssignmentStatsDetailsView,
 )
 from .work_schedule_board_views import WorkScheduleBoardView
+from .round_waiver_views import RoundWaiverDetailView, RoundWaiverListView, RoundWaiverReviewView
 from .work_plan_views import (
     WorkPlanDaysView, WorkPlanDelayView, WorkPlanExtendView, WorkPlanHolidaysView, WorkPlanInfoView,
 )
@@ -360,6 +361,9 @@ urlpatterns = [
         StaffAssignmentStatsDetailsView.as_view(),
         name='work-schedule-staff-assignment-stats-details',
     ),
+    path('maintenance-round-waivers/', RoundWaiverListView.as_view(), name='round-waivers'),
+    path('maintenance-round-waivers/<int:pk>/', RoundWaiverDetailView.as_view(), name='round-waiver-detail'),
+    path('maintenance-round-waivers/<int:pk>/review/', RoundWaiverReviewView.as_view(), name='round-waiver-review'),
     path('work-plan/info/', WorkPlanInfoView.as_view(), name='work-plan-info'),
     path('work-plan/holidays/', WorkPlanHolidaysView.as_view(), name='work-plan-holidays'),
     path('work-plan/days/', WorkPlanDaysView.as_view(), name='work-plan-days'),

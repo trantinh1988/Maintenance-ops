@@ -15,6 +15,7 @@ export const ROUND_META = {
   overdue: { label: 'Quá hạn', tone: 'danger' },
   due: { label: 'Tới hạn', tone: 'warning' },
   planned: { label: 'Chưa tới', tone: 'neutral' },
+  waived: { label: 'Đã duyệt bỏ / gộp', tone: 'neutral' },
 }
 
 export const CONTRACT_STATE_META = {
