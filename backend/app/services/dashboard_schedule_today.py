@@ -898,6 +898,46 @@ def _attach_field_marks(items: List[dict], day: date) -> None:
         item['field'] = merge_marks(marks, keys, iso)
 
 
+# Lộ trình A4 (2026-12-03): việc chưa hoàn thành mà đã qua giờ kết thúc của NGÀY CUỐI ≥ ngưỡng này → cờ
+# «Quá giờ chưa đóng». Việc nhiều ngày chưa tới ngày cuối không gắn cờ (mai làm tiếp); Dự án đo theo ngày → bỏ qua.
+OVERRUN_GRACE_MINUTES = 30
+OVERRUN_DONE_STATUSES = frozenset({
+    'completed', 'done', 'resolved', 'closed', 'returned', 'cancelled', 'accepted',
+})
+
+
+def _parse_local(value) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    tz = timezone.get_current_timezone()
+    return timezone.localtime(dt, tz) if timezone.is_aware(dt) else timezone.make_aware(dt, tz)
+
+
+def attach_overrun(items: List[dict], day: date, now: Optional[datetime] = None) -> None:
+    """Gắn `overrun` (+ `overrun_minutes`) cho dòng lịch hôm nay đã quá giờ kết thúc mà chưa xong."""
+    now = timezone.localtime(now or timezone.now())
+    for item in items:
+        item['overrun'] = False
+        if day != now.date() or item.get('work_type') == 'project':
+            continue
+        if (item.get('status') or '') in OVERRUN_DONE_STATUSES:
+            continue
+        last_day = _to_local_date(item.get('end_date')) or day
+        if last_day != day:
+            continue
+        end_at = _parse_local(item.get('incident_end_datetime'))
+        if end_at is None:
+            continue
+        late = int((now - end_at).total_seconds() // 60)
+        if late >= OVERRUN_GRACE_MINUTES:
+            item['overrun'] = True
+            item['overrun_minutes'] = late
+
+
 def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
     """
     Payload cho GET /dashboard/schedule-today/.
@@ -912,6 +952,7 @@ def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
 
     items = _group_items(raw, target)
     _attach_field_marks(items, target)
+    attach_overrun(items, target)
     return {
         'date': target.isoformat(),
         'updated_at': timezone.now().isoformat(timespec='seconds'),

@@ -3669,6 +3669,20 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             'attention': incident_attention_counts(base),
         })
 
+    @action(detail=False, methods=['get'], url_path='repeat-groups')
+    def repeat_groups(self, request):
+        """Sự cố lặp lại gom theo công trình + hệ thống (lộ trình E11) — cùng tập `?attention=repeat`."""
+        from app.services.incidents_repairs_kpi import REPEAT_WINDOW_DAYS, ROOT_CAUSE_PREFIX, repeat_groups
+        from app.services.technician_work_access import filter_led_queryset
+        base = filter_led_queryset(Incident.objects.all(), request.user, 'leader_id')
+        groups = repeat_groups(base)
+        return Response({
+            'window_days': REPEAT_WINDOW_DAYS,
+            'root_prefix': ROOT_CAUSE_PREFIX,
+            'total': sum(g['count'] for g in groups),
+            'groups': groups,
+        })
+
     def create(self, request, *args, **kwargs):
         """Create incident with equipment associations + snapshot address từ công trình."""
         from app.services.incident_site_resolve import apply_incident_site_building
