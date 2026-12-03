@@ -67,6 +67,16 @@ class ProjectProgressTests(TestCase):
         self.assertGreater(planned, 45)
         self.assertLess(planned, 55)
 
+    def test_planned_progress_counts_only_full_days_passed(self):
+        """Lộ trình G1: ngày đang diễn ra chưa tính — ngày đầu không còn bị «chậm 33%»."""
+        start, finish = date(2026, 12, 3), date(2026, 12, 5)
+        self.assertEqual(calc_planned_progress(start, finish, date(2026, 12, 3)), 0)
+        self.assertEqual(calc_planned_progress(start, finish, date(2026, 12, 4)), 33)
+        self.assertEqual(calc_planned_progress(start, finish, date(2026, 12, 5)), 100)
+        self.assertEqual(calc_planned_progress(start, finish, date(2026, 12, 6)), 100)
+        # Dự án dài (Sense City 03/12/2026 → 30/04/2027): ngày đầu = 0%
+        self.assertEqual(calc_planned_progress(start, date(2027, 4, 30), start), 0)
+
     def test_planned_progress_single_day_on_due_date(self):
         """One-day task on its scheduled day should be 100% planned, not 0%."""
         task_day = date(2026, 6, 25)
