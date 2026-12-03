@@ -145,6 +145,16 @@
   min-width: 0;
 }
 
+.wsb-job__other-team {
+  align-self: center;
+  font-size: 12px;
+  color: var(--app-text-45);
+  border: 1px dashed var(--app-border-strong);
+  border-radius: 10px;
+  padding: 0 8px;
+  line-height: 20px;
+}
+
 .wsb-job__side {
   display: flex;
   align-items: center;

@@ -79,6 +79,33 @@ export function schedulePeopleCount(items = []) {
   return ids.size
 }
 
+/**
+ * Người có lịch hôm nay tách theo đội (lộ trình A1): `team` do backend gắn vào từng người
+ * (`dashboard_schedule_today.attach_teams`, cùng luật hai tab Lịch công tác). Một người chỉ đếm một lần.
+ */
+export function schedulePeopleByTeam(items = []) {
+  const tech = new Set()
+  const external = new Set()
+  items.forEach((it) => {
+    ;(it?.user_names || []).forEach((u) => {
+      if (!u || typeof u !== 'object') return
+      const id = u.user_id ?? u.user_name
+      if (id == null) return
+      if (u.team === 'external') external.add(id)
+      else tech.add(id)
+    })
+  })
+  return { tech: tech.size, external: external.size }
+}
+
+/** Chữ «18 người có lịch (14 kỹ thuật · 4 đội ngoài)»; chỉ một đội thì không ghi ngoặc. */
+export function schedulePeopleLabel(items = []) {
+  const total = schedulePeopleCount(items)
+  const { tech, external } = schedulePeopleByTeam(items)
+  if (!external) return `${total} người có lịch`
+  return `${total} người có lịch (${tech} kỹ thuật · ${external} đội ngoài)`
+}
+
 /** Giờ làm hiển thị trên dòng lịch: "08:00–17:00" khi có giờ, không thì null */
 export function scheduleTimeRange(item) {
   const start = item?.incident_execution_datetime
