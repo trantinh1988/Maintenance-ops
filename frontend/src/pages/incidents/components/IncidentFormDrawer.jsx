@@ -77,6 +77,7 @@ import {
   siteKeyFromBuildingId,
 } from '../incidentSiteOptions'
 import RepairPhotos from '../../repairs/components/RepairPhotos'
+import { equipmentLabel, isCriticalEquipment } from '../../../utils/criticalEquipment'
 import { useRepairPhotos } from '../../repairs/hooks/useRepairPhotos'
 
 const { TextArea } = Input
@@ -109,6 +110,7 @@ export default function IncidentFormDrawer({
   leaderUsers = [],
   /** Người phụ trách điền sẵn khi mở từ thanh «Gợi ý giao việc» (chỉ khi phiếu chưa có người) */
   presetLeaderId = null,
+  prefill = null,
   canEdit = true,
   selectedBuildingInForm,
   selectedSystemTypeInForm,
@@ -136,6 +138,14 @@ export default function IncidentFormDrawer({
   const leaderId = Form.useWatch('leader_id', form)
   const selectedSiteKey = Form.useWatch('site_key', form)
   const assignStatus = Form.useWatch('assign_status', form)
+  const equipmentIdsWatch = Form.useWatch('equipment_ids', form)
+  // F3: thiết bị quan trọng đã chọn mà danh mục chưa có serial → gợi ý bổ sung ở trang Thiết bị
+  const criticalNoSerial = useMemo(() => {
+    const ids = new Set(equipmentIdsWatch || [])
+    return equipmentOptions
+      .filter((eq) => ids.has(eq.id) && isCriticalEquipment(eq.name) && !String(eq.serial_number || '').trim())
+      .map((eq) => eq.name)
+  }, [equipmentIdsWatch, equipmentOptions])
 
   const isCreate = !currentIncident?.id
   const status = currentIncident?.status || 'open'
@@ -182,9 +192,22 @@ export default function IncidentFormDrawer({
     if (!selectedIncident?.id) {
       setCurrentIncident(null)
       form.resetFields()
-      form.setFieldsValue({ priority: 'medium', result_status: 'resolved' })
+      // Không chọn sẵn mức độ: người ghi nhận phải chọn (hạn xử lý tính theo mức độ)
+      form.setFieldsValue({ priority: undefined, result_status: 'resolved' })
       setActiveStep(0)
       setDailyStaffingChecked(new Map())
+      if (prefill?.building_id) {
+        // Lộ trình E11: «Tạo việc xử lý gốc» — điền sẵn công trình + hệ thống + mô tả, sinh mã như khi chọn công trình
+        const siteKey = siteKeyFromBuildingId(prefill.building_id)
+        form.setFieldsValue({
+          site_key: siteKey,
+          building_id: prefill.building_id,
+          system_type_id: prefill.system_type_id || null,
+          error_description: prefill.error_description || '',
+          priority: prefill.priority || 'high',
+        })
+        onSiteChange?.({ name: prefill.building_name || '', buildingId: prefill.building_id })
+      }
       return
     }
     setCurrentIncident(selectedIncident)
@@ -672,7 +695,14 @@ export default function IncidentFormDrawer({
                   </Form.Item>
                 </Col>
                 <Col span={24}>
-                  <Form.Item name="equipment_ids" label="Thiết bị (nếu có)">
+                  <Form.Item
+                    name="equipment_ids"
+                    label="Thiết bị (nếu có)"
+                    tooltip="Chọn từ danh mục Thiết bị của công trình + hệ thống — lịch sử sự cố gắn với từng thiết bị."
+                    extra={criticalNoSerial.length
+                      ? `${criticalNoSerial.join(', ')} chưa có serial trong danh mục — nên bổ sung ở trang Thiết bị.`
+                      : null}
+                  >
                     <Select
                       mode="multiple"
                       placeholder={
@@ -687,9 +717,10 @@ export default function IncidentFormDrawer({
                         || !selectedSystemTypeInForm
                         || equipmentOptions.length === 0
                       }
+                      optionFilterProp="label"
                       options={equipmentOptions.map((eq) => ({
                         value: eq.id,
-                        label: `${eq.name} - ${eq.model || 'N/A'}`,
+                        label: equipmentLabel(eq),
                       }))}
                     />
                   </Form.Item>
@@ -722,8 +753,13 @@ export default function IncidentFormDrawer({
               >
                 <TextArea rows={4} placeholder="Mô tả chi tiết lỗi gặp phải" />
               </Form.Item>
-              <Form.Item name="priority" label="Mức độ" initialValue="medium">
-                <Select options={PRIORITY_OPTIONS} />
+              <Form.Item
+                name="priority"
+                label="Mức độ"
+                tooltip="Hạn xử lý tính theo mức độ: Khẩn cấp 4 giờ · Cao 8 giờ · Trung bình 24 giờ · Thấp 72 giờ."
+                rules={[{ required: true, message: 'Chọn mức độ sự cố' }]}
+              >
+                <Select options={PRIORITY_OPTIONS} placeholder="Chọn mức độ" />
               </Form.Item>
               <Form.Item
                 label="Ảnh hiện trường"

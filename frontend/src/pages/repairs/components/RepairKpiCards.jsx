@@ -60,7 +60,7 @@ const RepairKpiCards = ({ kpi, loading, periodLabel, activeKey, onSelect }) => {
       value: a.not_returned,
       tone: a.not_returned ? 'warning' : 'neutral',
       icon: <ExportOutlined />,
-      hint: 'Sửa tại công ty, đã xong, chưa trả',
+      hint: a.not_returned_overdue ? `${a.not_returned_overdue} phiếu quá 3 ngày` : 'Sửa tại công ty, đã xong, chưa trả',
     },
     {
       key: 'attention:no_cost',

@@ -621,6 +621,64 @@ class RepairCodeFieldMixin:
         return cache['map'].get(obj.pk) or None
 
 
+class RepairReturnWaitMixin:
+    """Chờ trả khách bao lâu (lộ trình E3, `incidents_repairs_kpi.return_wait`): `return_wait_days`, `return_overdue`."""
+
+    def to_representation(self, instance):
+        from app.services.incidents_repairs_kpi import RETURN_WAIT_DAYS, return_wait
+
+        data = super().to_representation(instance)
+        wait = return_wait(instance)
+        data['return_wait_days'] = wait['days']
+        data['return_overdue'] = wait['overdue']
+        data['return_wait_limit'] = RETURN_WAIT_DAYS
+        return data
+
+class RepairCostNoteMixin:
+    """Lý do thực thu lệch dự kiến (lộ trình E6, services/repair_cost_note.py) — không phải cột của model:
+    ghi `cost_diff_reason` (chuỗi), đọc `cost_diff_reason` + `cost_diff_threshold` (phần trăm, FE dùng để hiện ô).
+    Danh sách đọc một truy vấn."""
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if not getattr(self.Meta, 'read_only_fields', None) == getattr(self.Meta, 'fields', None):
+            fields['cost_diff_reason'] = serializers.CharField(
+                write_only=True, required=False, allow_null=True, allow_blank=True, max_length=500,
+            )
+        return fields
+
+    def to_representation(self, instance):
+        from app.services import repair_cost_note as rcn
+
+        data = super().to_representation(instance)
+        cache = _customer_cache(self, 'repair_cost_note')
+        if 'map' not in cache or instance.pk not in cache['keys']:
+            objs = [o for o in cache['objs'] if hasattr(o, 'pk')] + [instance]
+            cache['map'] = rcn.reasons_for([o.pk for o in objs])
+            cache['keys'] = {o.pk for o in objs}
+        data['cost_diff_reason'] = cache['map'].get(instance.pk) or ''
+        data['cost_diff_threshold'] = rcn.THRESHOLD_PERCENT
+        return data
+
+    def _save_cost_reason(self, instance, reason):
+        from app.services import repair_cost_note as rcn
+
+        request = self.context.get('request')
+        rcn.save_reason(instance, reason or '', getattr(request, 'user', None))
+
+    def create(self, validated_data):
+        reason = validated_data.pop('cost_diff_reason', None)
+        instance = super().create(validated_data)
+        self._save_cost_reason(instance, reason)
+        return instance
+
+    def update(self, instance, validated_data):
+        reason = validated_data.pop('cost_diff_reason', None)
+        instance = super().update(instance, validated_data)
+        self._save_cost_reason(instance, reason)
+        return instance
+
+
 class CustomerFieldMixin:
     """Khách hàng của phiếu / công trình (2026-11-28, services/customer_links.py) — không phải cột của model:
       • đọc `customer` = {id, code, name} | None;
@@ -2637,7 +2695,7 @@ def _repair_revenue_date(obj):
     return obj.actual_return_date or obj.expected_return_date or getattr(obj, 'updated_at', None)
 
 
-class RepairListSerializer(RepairCodeFieldMixin, CustomerFieldMixin, serializers.ModelSerializer):
+class RepairListSerializer(RepairCostNoteMixin, RepairReturnWaitMixin, RepairCodeFieldMixin, CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
     site_kind = 'repair'
     """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
@@ -2702,7 +2760,7 @@ def _repair_image_file_exists(instance, field_name):
         return False
 
 
-class RepairSerializer(RepairCodeFieldMixin, CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
+class RepairSerializer(RepairCostNoteMixin, RepairReturnWaitMixin, RepairCodeFieldMixin, CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
     site_kind = 'repair'
     plan_kind = 'repair'
@@ -2746,6 +2804,10 @@ class RepairSerializer(RepairCodeFieldMixin, CustomerFieldMixin, PlannedDaysMixi
 
     def validate(self, attrs):
         attrs = _normalize_schedule_json_fields(attrs)
+        if attrs.get('equipment'):
+            # F3: chọn thiết bị trong danh mục → điền Thiết bị / Model / Serial còn trống
+            from app.services.critical_equipment import fill_from_catalog
+            attrs = fill_from_catalog(attrs, self.instance)
         assigned_ids = attrs.get('assigned_to_ids')
         if assigned_ids is not None:
             from app.services.terminate_assignment_cutover import assert_users_assignable
@@ -2758,6 +2820,10 @@ class RepairSerializer(RepairCodeFieldMixin, CustomerFieldMixin, PlannedDaysMixi
                 existing_ids=existing,
                 only_new=True,
             )
+        from app.services import repair_cost_note
+        cost_error = repair_cost_note.check(self.instance, attrs)
+        if cost_error:
+            raise serializers.ValidationError({'cost_diff_reason': [cost_error]})
         return attrs
 
     def to_internal_value(self, data):

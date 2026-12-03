@@ -100,6 +100,27 @@ class IncidentAttentionTests(_Base):
         self.assertEqual(kpi['urgent'], 1)
         self.assertEqual((kpi['repeat'], kpi['repeat_pairs']), (3, 1))
 
+    def test_repeat_groups_match_attention_and_show_root_task(self):
+        """Lộ trình E11: nhóm lặp lại theo công trình + hệ thống, đếm khớp ?attention=repeat."""
+        a = self._incident(5)
+        b = self._incident(50, status='resolved')
+        self._incident(24 * 100, status='resolved')                 # ngoài 90 ngày
+        self._incident(3, building=self.other_building)             # chỉ 1 lần ở CT khác
+        data = self.client.get('/api/incidents/repeat-groups/').data
+        kpi = self.client.get('/api/incidents/kpi-summary/').data['attention']
+        self.assertEqual(data['total'], kpi['repeat'])
+        self.assertEqual(len(data['groups']), kpi['repeat_pairs'])
+        group = data['groups'][0]
+        self.assertEqual((group['building_id'], group['system_type_id'], group['count']),
+                         (self.building.id, self.system.id, 2))
+        self.assertEqual([i['id'] for i in group['incidents']], [a.id, b.id])  # mới nhất trước
+        self.assertEqual(group['last_leader_name'], 'IR Tech')
+        self.assertIsNone(group['root_task'])
+
+        root = self._incident(0, error_description=f'{data["root_prefix"]} Camera IR lặp 2 lần / 90 ngày')
+        group = self.client.get('/api/incidents/repeat-groups/').data['groups'][0]
+        self.assertEqual(group['root_task']['id'], root.id)
+
     def test_list_returns_deadline(self):
         inc = self._incident(2, priority='high')
         res = self.client.get('/api/incidents/', {'page_size': 50})
@@ -131,6 +152,24 @@ class RepairAttentionTests(_Base):
             self.assertEqual(_ids(res), ids, key)
             self.assertEqual(kpi[key], len(ids), key)
         self.assertEqual((kpi['open'], kpi['received'], kpi['in_progress']), (4, 3, 1))
+
+    def test_return_overdue_after_three_days(self):
+        """Lộ trình E3: chờ trả khách > 3 ngày tính từ «Hoàn thành lúc» → return_overdue."""
+        old = self._repair(status='completed', repair_location='at_company')
+        fresh = self._repair(status='completed', repair_location='at_company')
+        Repair.objects.filter(pk=old.pk).update(actual_return_date=self.now - timedelta(days=4))
+        Repair.objects.filter(pk=fresh.pk).update(actual_return_date=self.now - timedelta(days=1))
+
+        kpi = self.client.get('/api/repairs/kpi-summary/').data['attention']
+        self.assertEqual(kpi['not_returned'], 2)
+        self.assertEqual(kpi['not_returned_overdue'], 1)
+        rows = {r['id']: r for r in self.client.get(
+            '/api/repairs/', {'attention': 'not_returned', 'page_size': 50}).data['results']}
+        self.assertTrue(rows[old.id]['return_overdue'])
+        self.assertEqual(rows[old.id]['return_wait_days'], 4)
+        self.assertFalse(rows[fresh.id]['return_overdue'])
+        detail = self.client.get(f'/api/repairs/{old.id}/').data
+        self.assertTrue(detail['return_overdue'])
 
     def test_status_in(self):
         a = self._repair(status='completed')

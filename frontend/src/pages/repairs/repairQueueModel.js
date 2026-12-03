@@ -35,6 +35,19 @@ function groupOf(record, now) {
   return due && due.isSame(now, 'day') ? 'today' : 'active'
 }
 
+/**
+ * Chờ trả khách (lộ trình E3): backend trả `return_wait_days` / `return_overdue` (quá `return_wait_limit` = 3 ngày
+ * từ «Hoàn thành lúc», `incidents_repairs_kpi.return_wait`) — chỉ hiện nhãn cam khi quá hạn chờ.
+ */
+export function returnWaitDue(record) {
+  if (!record?.return_overdue) return null
+  return {
+    text: `Chờ trả ${record.return_wait_days} ngày`,
+    tone: 'warning',
+    title: `Sửa xong tại công ty quá ${record.return_wait_limit ?? 3} ngày mà chưa trả khách`,
+  }
+}
+
 export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onReturned, onAssign }, now = dayjs()) {
   const group = groupOf(record, now)
   const names = Array.isArray(record.assigned_to_names) ? record.assigned_to_names.filter(Boolean) : []
@@ -77,7 +90,7 @@ export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onRetu
     staff: names.join(', ') || null,
     flags,
     status: { key: record.status, label: labelRepairStatus(record.status) },
-    due: group === 'done' || isNotReturned(record) ? null : describeRepairDue(record),
+    due: isNotReturned(record) ? returnWaitDue(record) : group === 'done' ? null : describeRepairDue(record),
     actions,
   }
 }

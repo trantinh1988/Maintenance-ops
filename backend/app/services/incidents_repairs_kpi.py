@@ -96,6 +96,53 @@ def incident_repeat_q(qs, now=None) -> Q:
     return pair_q & Q(reported_at__gte=now - timedelta(days=REPEAT_WINDOW_DAYS))
 
 
+# Lộ trình E11 (2026-12-03): việc xử lý gốc cho sự cố lặp lại = một Sự cố thường, nhận biết bằng tiền tố của
+# «Mô tả lỗi» (tiêu đề Sự cố là mã tự cấp nên không dùng) — không thêm loại phiếu / bảng mới.
+ROOT_CAUSE_PREFIX = 'Xử lý gốc:'
+
+
+def repeat_groups(qs, now=None) -> list:
+    """Nhóm lặp lại theo công trình + hệ thống (cùng `repeat_pairs` → tổng `count` = `attention.repeat`):
+    số lần, lần gần nhất, người xử lý gần nhất, mã các sự cố, việc xử lý gốc đang mở (nếu có)."""
+    now = now or timezone.now()
+    pairs = repeat_pairs(qs, now)
+    if not pairs:
+        return []
+    since = now - timedelta(days=REPEAT_WINDOW_DAYS)
+    rows = list(
+        qs.filter(incident_repeat_q(qs, now))
+        .select_related('building', 'system_type', 'leader')
+        .order_by('-reported_at')
+    )
+    roots = {}
+    for inc in qs.filter(incident_open_q(), error_description__startswith=ROOT_CAUSE_PREFIX).order_by('-reported_at'):
+        roots.setdefault((inc.building_id, inc.system_type_id), {
+            'id': inc.id, 'title': inc.title, 'status': inc.status,
+        })
+    groups = []
+    for building_id, system_type_id, n in pairs:
+        items = [r for r in rows if r.building_id == building_id and r.system_type_id == system_type_id
+                 and r.reported_at and r.reported_at >= since]
+        if not items:
+            continue
+        last = items[0]
+        groups.append({
+            'key': f'{building_id}:{system_type_id}',
+            'building_id': building_id,
+            'building_name': last.building.name if last.building_id else '',
+            'system_type_id': system_type_id,
+            'system_type_name': last.system_type.name if last.system_type_id else '',
+            'count': n,
+            'last_reported_at': last.reported_at,
+            'last_leader_name': next(
+                (r.leader.full_name for r in items if r.leader_id and r.leader), None),
+            'incidents': [{'id': r.id, 'title': r.title, 'status': r.status} for r in items],
+            'root_task': roots.get((building_id, system_type_id)),
+        })
+    groups.sort(key=lambda g: (-g['count'], g['building_name']))
+    return groups
+
+
 def filter_incidents_attention(qs, attention, now=None):
     now = now or timezone.now()
     if attention == 'open':
@@ -159,6 +206,26 @@ def repair_not_returned_q() -> Q:
     return Q(status='completed', repair_location='at_company')
 
 
+# Lộ trình E3 (2026-12-03): chờ trả khách quá RETURN_WAIT_DAYS ngày (tính từ «Hoàn thành lúc» = actual_return_date)
+RETURN_WAIT_DAYS = 3
+
+
+def repair_return_overdue_q(now=None) -> Q:
+    now = now or timezone.now()
+    return repair_not_returned_q() & Q(
+        actual_return_date__isnull=False, actual_return_date__lt=now - timedelta(days=RETURN_WAIT_DAYS),
+    )
+
+
+def return_wait(repair, now=None) -> dict:
+    """{'days': số ngày đã chờ trả (None khi không chờ), 'overdue': quá RETURN_WAIT_DAYS} — cùng luật not_returned."""
+    if repair.status != 'completed' or repair.repair_location != 'at_company' or not repair.actual_return_date:
+        return {'days': None, 'overdue': False}
+    now = now or timezone.now()
+    waited = now - repair.actual_return_date
+    return {'days': max(0, waited.days), 'overdue': waited > timedelta(days=RETURN_WAIT_DAYS)}
+
+
 def repair_no_cost_q() -> Q:
     return Q(is_chargeable=True, status__in=DONE_REPAIR_STATUSES) & (
         Q(actual_cost__isnull=True) | Q(actual_cost__lte=0)
@@ -199,6 +266,7 @@ def repair_attention_counts(qs, now=None) -> dict:
         overdue=Count('id', filter=repair_overdue_q(now)),
         no_due=Count('id', filter=repair_no_due_q()),
         not_returned=Count('id', filter=repair_not_returned_q()),
+        not_returned_overdue=Count('id', filter=repair_return_overdue_q(now)),
         no_cost=Count('id', filter=repair_no_cost_q()),
     )
     out = {k: agg[k] or 0 for k in agg}
