@@ -617,7 +617,7 @@ export default function RepairDrawer({
                 <Input placeholder="VD: Sửa bơm tăng áp tầng hầm" />
               </Form.Item>
 
-              <Form.Item name="customer_id" label="Khách hàng" extra={workSite.customerExtra}>
+              <Form.Item name="customer_id" label="Khách hàng" tooltip={workSite.customerTip}>
                 <CustomerSelect disabled={readOnly || workSite.customerLocked} onCustomer={workSite.onCustomer} />
               </Form.Item>
               <Form.Item name="site_id" hidden><Input /></Form.Item>
@@ -628,7 +628,8 @@ export default function RepairDrawer({
                     name="building_name"
                     label="Công trình"
                     rules={[{ required: true, message: 'Chọn hoặc nhập công trình' }]}
-                    extra={workSite.siteHint || 'Gõ để tìm công trình trong danh mục; khách lẻ nhập tên khách.'}
+                    extra={workSite.siteHint}
+                    tooltip="Gõ để tìm công trình trong danh mục; khách lẻ nhập tên khách."
                   >
                     <SiteNameInput ws={workSite} disabled={readOnly} />
                   </Form.Item>
@@ -642,7 +643,6 @@ export default function RepairDrawer({
                     <NameSuggestField
                       options={systemOptions}
                       placeholder="Tìm trong danh sách hoặc nhập mới"
-                      hint="Gõ để tìm hệ thống có sẵn; nếu chưa có thì nhập tên mới."
                       disabled={readOnly}
                     />
                   </Form.Item>
@@ -668,7 +668,7 @@ export default function RepairDrawer({
                     name="receive_date"
                     label="Bắt đầu"
                     rules={[{ required: true, message: 'Chọn ngày bắt đầu' }]}
-                    extra="Lúc bắt tay vào sửa — lưới phân công, Lịch công tác và KPI tính từ đây."
+                    tooltip="Lúc bắt tay vào sửa — lưới phân công, Lịch công tác và KPI tính từ đây."
                   >
                     <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
                   </Form.Item>
@@ -772,7 +772,7 @@ export default function RepairDrawer({
                 <Form.Item
                   name="execution_mode"
                   label="Chế độ thực hiện"
-                  extra="Xử lý ngay: khung giờ thực hiện có phần ngoài giờ hành chính → tự tạo phiếu OT (duyệt sau). Lên lịch: hủy phiếu OT đó. Không chọn = giữ nguyên."
+                  tooltip="Xử lý ngay: khung giờ thực hiện có phần ngoài giờ hành chính → tự tạo phiếu OT (duyệt sau). Lên lịch: hủy phiếu OT đó. Không chọn = giữ nguyên."
                 >
                   <Radio.Group
                     optionType="button"
@@ -829,7 +829,7 @@ export default function RepairDrawer({
                     <Form.Item
                       name="actual_return_date"
                       label="Hoàn thành lúc"
-                      extra="Giờ thực tế đã xác nhận — chỉ sửa khi nhập sai."
+                      tooltip="Giờ thực tế đã xác nhận — chỉ sửa khi nhập sai."
                     >
                       <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
                     </Form.Item>

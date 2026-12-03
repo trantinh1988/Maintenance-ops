@@ -21,7 +21,7 @@ const { Text } = Typography
  *     tới công ty: không cần công trình, chọn khách hàng trực tiếp.
  * fields: { name, address?, contact?, phone? }.
  * Trả: options, onSelect, onChange, onBlur (gọi trong handler của ô), onCustomer (CustomerSelect), siteHint,
- *      customerLocked, customerExtra, modal (render một lần trong form), site (công trình đang chọn).
+ *      customerLocked, customerTip, modal (render một lần trong form), site (công trình đang chọn).
  */
 export default function useWorkSite(form, fields, { walkIn = false } = {}) {
   const [sites, setSites] = useState([])
@@ -63,7 +63,7 @@ export default function useWorkSite(form, fields, { walkIn = false } = {}) {
       <span>
         {s.name}
         <Text type="secondary" style={{ fontSize: 12 }}>
-          {' '}· {[s.code, s.address || s.zone].filter(Boolean).join(' · ')}
+          {s.address || s.zone ? <>{' '}· {s.address || s.zone}</> : null}
         </Text>
       </span>
     ),
@@ -138,9 +138,10 @@ export default function useWorkSite(form, fields, { walkIn = false } = {}) {
   }
 
   const customerLocked = Boolean(site?.customer_id)
-  const customerExtra = customerLocked
-    ? 'Theo công trình — đổi khách hàng của công trình ở trang Khách hàng'
-    : walkIn ? 'Khách lẻ mang máy tới công ty: chọn khách hàng, không cần công trình trong danh mục' : null
+  // Giải thích ở ⓘ cạnh tên ô (Form.Item `tooltip`), không in dưới ô — 2026-12-03, form gọn hơn.
+  const customerTip = customerLocked
+    ? 'Khách hàng lấy theo công trình. Muốn đổi: sửa khách hàng của công trình ở trang Khách hàng.'
+    : walkIn ? 'Khách lẻ mang máy tới công ty: chọn khách hàng, không cần công trình trong danh mục.' : null
 
   const openAdd = () => setModal({
     initial: {
@@ -154,7 +155,7 @@ export default function useWorkSite(form, fields, { walkIn = false } = {}) {
 
   const siteHint = site ? (
     <span>
-      <EnvironmentOutlined /> Trong danh mục · {site.code}
+      <EnvironmentOutlined /> Trong danh mục
       {site.contact_name ? ` · ${site.contact_name}${site.contact_phone ? ` ${site.contact_phone}` : ''}` : ''}
       {' '}
       <Button type="link" size="small" style={{ padding: 0, height: 'auto' }} onClick={() => setModal({ siteId: site.id })}>
@@ -195,7 +196,7 @@ export default function useWorkSite(form, fields, { walkIn = false } = {}) {
 
   return {
     options, filterOption, onSelect, onChange, onBlur, onCustomer,
-    siteHint, customerLocked, customerExtra, modal: modalEl, site, current,
+    siteHint, customerLocked, customerTip, modal: modalEl, site, current,
   }
 }
 

@@ -96,7 +96,7 @@ const ProjectFormDrawer = ({
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="customer_id" label="Khách hàng (chủ đầu tư)" extra={workSite.customerExtra}>
+          <Form.Item name="customer_id" label="Khách hàng (chủ đầu tư)" tooltip={workSite.customerTip}>
             <CustomerSelect disabled={workSite.customerLocked} onCustomer={workSite.onCustomer} />
           </Form.Item>
           <Form.Item name="site_id" hidden><Input /></Form.Item>
@@ -106,7 +106,8 @@ const ProjectFormDrawer = ({
               <Form.Item
                 name="building_name"
                 label="Công trình"
-                extra={workSite.siteHint || 'Chọn công trình trong danh mục để tự lấy địa chỉ, liên hệ'}
+                extra={workSite.siteHint}
+                tooltip="Chọn công trình trong danh mục để tự lấy địa chỉ, người liên hệ."
               >
                 <SiteNameInput
                   ws={workSite}

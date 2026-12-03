@@ -62,14 +62,13 @@ export default function SiteFormModal({ open, siteId, initial, lockCustomer, onC
       name: values.name, address: values.address || '',
       contacts: (values.contacts || []).filter((c) => c && (c.name || c.phone)),
     }
-    if (values.code) payload.code = values.code
     if (!lockCustomer) payload.customer_id = values.customer_id === NONE ? null : values.customer_id ?? null
     else if (!editing) payload.customer_id = initial?.customer_id ?? null
     setSaving(true)
     try {
       const res = editing ? await api.patch(`/sites/${siteId}/`, payload) : await api.post('/sites/', payload)
       forgetSiteOptions()
-      message.success(editing ? 'Đã lưu công trình' : `Đã thêm công trình ${res.data.code}`)
+      message.success(editing ? 'Đã lưu công trình' : `Đã thêm công trình ${res.data.name}`)
       onSaved?.(res.data)
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Chưa lưu được công trình'))
@@ -101,21 +100,14 @@ export default function SiteFormModal({ open, siteId, initial, lockCustomer, onC
           </Text>
         )}
         <Form form={form} layout="vertical">
-          <Row gutter={12}>
-            <Col xs={24} sm={16}>
-              <Form.Item name="name" label="Tên công trình" rules={[{ required: true, whitespace: true, message: 'Nhập tên công trình' }]}>
-                <Input autoFocus maxLength={255} placeholder="VD: Co.opsmile Lê Văn Sỹ" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={8}>
-              <Form.Item name="code" label="Mã công trình" extra={editing ? null : 'Trống = tự cấp CT-xxxxx'}>
-                <Input maxLength={50} />
-              </Form.Item>
-            </Col>
-          </Row>
+          {/* Mã công trình (Building.code) = mã nội bộ máy tự cấp (CT-xxxxx; Sự cố tự tạo: SITE-…) — không hiện
+              cho người dùng (2026-12-03). Khách hàng nhận ra bằng Mã KH. */}
+          <Form.Item name="name" label="Tên công trình" rules={[{ required: true, whitespace: true, message: 'Nhập tên công trình' }]}>
+            <Input autoFocus maxLength={255} placeholder="VD: Co.opsmile Lê Văn Sỹ" />
+          </Form.Item>
           {!lockCustomer && (
             <Form.Item name="customer_id" label="Khách hàng"
-              extra={editing ? 'Đổi khách hàng → mọi phiếu Sửa chữa / Hạng mục nhỏ / Dự án / Sự cố của công trình đổi theo' : null}>
+              tooltip={editing ? 'Đổi khách hàng thì mọi phiếu Sửa chữa / Hạng mục nhỏ / Dự án / Sự cố của công trình đổi theo.' : null}>
               <CustomerSelect placeholder="Chọn khách hàng của công trình" />
             </Form.Item>
           )}

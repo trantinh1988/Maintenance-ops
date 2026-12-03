@@ -320,7 +320,7 @@ const ConstructionWorkFormModal = ({
         })()}
         <FormSection step={1} title="Thông tin hạng mục">
           {/* Khách hàng → Công trình (danh mục công trình của khách hàng): useWorkSite */}
-          <Form.Item name="customer_id" label="Khách hàng" extra={workSite.customerExtra}>
+          <Form.Item name="customer_id" label="Khách hàng" tooltip={workSite.customerTip}>
             <CustomerSelect disabled={workSite.customerLocked} onCustomer={workSite.onCustomer} />
           </Form.Item>
           <Form.Item name="site_id" hidden><Input /></Form.Item>
