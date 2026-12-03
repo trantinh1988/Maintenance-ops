@@ -109,6 +109,7 @@ export default function IncidentFormDrawer({
   leaderUsers = [],
   /** Người phụ trách điền sẵn khi mở từ thanh «Gợi ý giao việc» (chỉ khi phiếu chưa có người) */
   presetLeaderId = null,
+  prefill = null,
   canEdit = true,
   selectedBuildingInForm,
   selectedSystemTypeInForm,
@@ -185,6 +186,18 @@ export default function IncidentFormDrawer({
       form.setFieldsValue({ priority: 'medium', result_status: 'resolved' })
       setActiveStep(0)
       setDailyStaffingChecked(new Map())
+      if (prefill?.building_id) {
+        // Lộ trình E11: «Tạo việc xử lý gốc» — điền sẵn công trình + hệ thống + mô tả, sinh mã như khi chọn công trình
+        const siteKey = siteKeyFromBuildingId(prefill.building_id)
+        form.setFieldsValue({
+          site_key: siteKey,
+          building_id: prefill.building_id,
+          system_type_id: prefill.system_type_id || null,
+          error_description: prefill.error_description || '',
+          priority: prefill.priority || 'high',
+        })
+        onSiteChange?.({ name: prefill.building_name || '', buildingId: prefill.building_id })
+      }
       return
     }
     setCurrentIncident(selectedIncident)
