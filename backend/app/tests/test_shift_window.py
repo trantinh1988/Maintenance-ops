@@ -141,3 +141,50 @@ class ShiftWindowFlowTests(TestCase):
         repair.actual_return_date = aware(10)
         repair.save(update_fields=['actual_return_date'])
         self.assertEqual(RepairDailyStaffing.objects.get(repair=repair).shift, 'am')
+
+    def _three_day_repair(self):
+        from app.services.repair_daily_staffing import bulk_set_repair_daily_staffing
+
+        day2, day3 = date(2026, 10, 31), date(2026, 11, 2)
+        repair = Repair.objects.create(
+            equipment_name='Camera', status='in_progress', receive_date=aware(8),
+            expected_return_date=aware(17, day=day3),
+        )
+        bulk_set_repair_daily_staffing(repair, days=[
+            {'work_date': d.isoformat(), 'assignments': [{'user_id': self.worker.id, 'shift': 'full'}]}
+            for d in (D, day2, day3)
+        ])
+        self.assertEqual(RepairDailyStaffing.objects.filter(repair=repair).count(), 3)
+        return repair, day3
+
+    def _days(self, repair):
+        return {
+            (r.work_date, r.shift)
+            for r in RepairDailyStaffing.objects.filter(repair=repair)
+        }
+
+    def test_repair_finished_early_drops_later_days(self):
+        # Lộ trình C1: dự kiến 3 ngày, xong 10:00 ngày đầu → chỉ còn ngày đầu, ca Sáng
+        repair, _ = self._three_day_repair()
+        repair.status = 'completed'
+        repair.actual_return_date = aware(10)
+        repair.save()
+        self.assertEqual(self._days(repair), {(D, 'am')})
+        # Mở lại phiếu không tự thêm lại ô
+        repair.status = 'in_progress'
+        repair.save()
+        self.assertEqual(self._days(repair), {(D, 'am')})
+
+    def test_repair_finished_on_last_day_keeps_all_days(self):
+        repair, day3 = self._three_day_repair()
+        repair.status = 'returned'
+        repair.actual_return_date = aware(16, day=day3)
+        repair.save()
+        self.assertEqual(len(self._days(repair)), 3)
+
+    def test_repair_in_progress_with_return_date_keeps_days(self):
+        # Đang làm mà có ngày trả cũ: không xóa ô (chỉ phiếu đã xong mới tỉa)
+        repair, _ = self._three_day_repair()
+        repair.actual_return_date = aware(10)
+        repair.save()
+        self.assertEqual(RepairDailyStaffing.objects.filter(repair=repair).count(), 3)

@@ -110,6 +110,7 @@ export default function IncidentFormDrawer({
   leaderUsers = [],
   /** Người phụ trách điền sẵn khi mở từ thanh «Gợi ý giao việc» (chỉ khi phiếu chưa có người) */
   presetLeaderId = null,
+  prefill = null,
   canEdit = true,
   selectedBuildingInForm,
   selectedSystemTypeInForm,
@@ -191,9 +192,22 @@ export default function IncidentFormDrawer({
     if (!selectedIncident?.id) {
       setCurrentIncident(null)
       form.resetFields()
-      form.setFieldsValue({ priority: 'medium', result_status: 'resolved' })
+      // Không chọn sẵn mức độ: người ghi nhận phải chọn (hạn xử lý tính theo mức độ)
+      form.setFieldsValue({ priority: undefined, result_status: 'resolved' })
       setActiveStep(0)
       setDailyStaffingChecked(new Map())
+      if (prefill?.building_id) {
+        // Lộ trình E11: «Tạo việc xử lý gốc» — điền sẵn công trình + hệ thống + mô tả, sinh mã như khi chọn công trình
+        const siteKey = siteKeyFromBuildingId(prefill.building_id)
+        form.setFieldsValue({
+          site_key: siteKey,
+          building_id: prefill.building_id,
+          system_type_id: prefill.system_type_id || null,
+          error_description: prefill.error_description || '',
+          priority: prefill.priority || 'high',
+        })
+        onSiteChange?.({ name: prefill.building_name || '', buildingId: prefill.building_id })
+      }
       return
     }
     setCurrentIncident(selectedIncident)
@@ -739,8 +753,13 @@ export default function IncidentFormDrawer({
               >
                 <TextArea rows={4} placeholder="Mô tả chi tiết lỗi gặp phải" />
               </Form.Item>
-              <Form.Item name="priority" label="Mức độ" initialValue="medium">
-                <Select options={PRIORITY_OPTIONS} />
+              <Form.Item
+                name="priority"
+                label="Mức độ"
+                tooltip="Hạn xử lý tính theo mức độ: Khẩn cấp 4 giờ · Cao 8 giờ · Trung bình 24 giờ · Thấp 72 giờ."
+                rules={[{ required: true, message: 'Chọn mức độ sự cố' }]}
+              >
+                <Select options={PRIORITY_OPTIONS} placeholder="Chọn mức độ" />
               </Form.Item>
               <Form.Item
                 label="Ảnh hiện trường"

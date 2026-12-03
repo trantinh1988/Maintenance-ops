@@ -41,6 +41,14 @@ export default function JobRow({ job, showOt, onOpen }) {
       </div>
       <div className="wsb-job__people">
         {job.people.map((p) => <PersonChip key={p.user_id} person={p} showOt={showOt} />)}
+        {job.other_team_count > 0 ? (
+          <span
+            className="wsb-job__other-team"
+            title="Việc này còn người của đội kia — xem ở tab còn lại; trang Hôm nay đếm việc chung một lần."
+          >
+            +{job.other_team_count} {job.people[0]?.team === 'external' ? 'kỹ thuật' : 'đội ngoài'}
+          </span>
+        ) : null}
       </div>
       <div className="wsb-job__side">
         <StatusTag status={job.status}>{STATUS_LABELS[job.status] || job.status_label}</StatusTag>

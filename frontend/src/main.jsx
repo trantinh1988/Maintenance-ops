@@ -16,6 +16,7 @@ import { registerServiceWorker } from './utils/webPush'
 import { installInAppWindow } from './utils/inAppWindow'
 import { installMobileScrollLock } from './utils/mobileScrollLock'
 import { installVisualViewportFix } from './utils/visualViewportFix'
+import { cleanupPersistedCache } from './utils/apiCache'
 
 // Lịch, tên tháng/thứ, "Hôm nay"… của DatePicker theo tiếng Việt
 dayjs.locale('vi')
@@ -31,6 +32,7 @@ registerServiceWorker()
 installInAppWindow()
 installMobileScrollLock()
 installVisualViewportFix()
+cleanupPersistedCache() // H3: bỏ cache cũ / quá lớn trong localStorage
 
 // Sáng / Tối / Hệ thống theo lựa chọn của người dùng (menu tài khoản)
 function ThemedApp() {

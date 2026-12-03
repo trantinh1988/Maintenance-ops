@@ -152,6 +152,8 @@ export default function RepairDrawer({
   // Công trình theo danh mục (customer_sites): có công trình → khách hàng theo công trình; khách lẻ chọn KH trực tiếp
   const workSite = useWorkSite(form, { name: 'building_name', address: 'address', phone: 'phone' }, { walkIn: true })
   const isChargeable = Form.useWatch('is_chargeable', form)
+  const estimatedWatch = Form.useWatch('estimated_cost', form)
+  const actualWatch = Form.useWatch('actual_cost', form)
   const receiveDate = Form.useWatch('receive_date', form)
   const expectedReturnDate = Form.useWatch('expected_return_date', form)
   const actualReturnDate = Form.useWatch('actual_return_date', form)
@@ -163,6 +165,20 @@ export default function RepairDrawer({
   const serialMissing = isCriticalEquipment(equipmentNameWatch) && !String(serialWatch || '').trim()
   const [saving, setSaving] = useState(false)
   const [currentRepair, setCurrentRepair] = useState(null)
+  // Lộ trình E6: ngưỡng do backend trả (`cost_diff_threshold`, services/repair_cost_note.py) — mặc định 20%
+  const costThreshold = Number(currentRepair?.cost_diff_threshold) || 20
+  const costGapPercent = (() => {
+    const est = Number(estimatedWatch)
+    const act = actualWatch == null || actualWatch === '' ? null : Number(actualWatch)
+    if (!(est > 0) || act == null || Number.isNaN(act)) return null
+    const pct = Math.round(((act - est) / est) * 100)
+    return Math.abs(act - est) > est * (costThreshold / 100) ? pct : null
+  })()
+  // Phiếu cũ lưu lại mà giá không đổi thì không bắt buộc (cùng luật backend `repair_cost_note.check`)
+  const costChanged = !currentRepair
+    || Number(currentRepair.estimated_cost || 0) !== Number(estimatedWatch || 0)
+    || Number(currentRepair.actual_cost || 0) !== Number(actualWatch || 0)
+  const costReasonRequired = costGapPercent != null && costChanged && !currentRepair?.cost_diff_reason
   const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   // Cho phép mở khóa để sửa phiếu đã trả (status = returned) khi có sai sót
   const [editingReturned, setEditingReturned] = useState(false)
@@ -226,6 +242,7 @@ export default function RepairDrawer({
       technical_report: source.technical_report || '',
       actual_return_date: source.actual_return_date ? dayjs(source.actual_return_date) : null,
       actual_cost: source.actual_cost != null ? parseFloat(source.actual_cost) : null,
+      cost_diff_reason: source.cost_diff_reason || '',
       // Không điền sẵn chế độ: chỉ gửi khi người dùng chọn (trước đây mặc định «Lên lịch» → mỗi lần Lưu hủy phiếu OT B1)
       execution_mode: undefined,
     })
@@ -349,6 +366,8 @@ export default function RepairDrawer({
     if (values.is_chargeable) {
       const actualCost = parseCost(values.actual_cost)
       if (actualCost != null) put('actual_cost', actualCost)
+      const costReason = (values.cost_diff_reason || '').trim()
+      if (costReason && costReason !== (currentRepair?.cost_diff_reason || '')) put('cost_diff_reason', costReason)
     }
     if (values.technical_report !== undefined) put('technical_report', values.technical_report || '')
     put('status', nextStatus || currentRepair?.status)
@@ -865,6 +884,17 @@ export default function RepairDrawer({
                     parser={(x) => x.replace(/,/g, '')}
                     placeholder="VNĐ"
                   />
+                </Form.Item>
+              )}
+              {isChargeable && costGapPercent != null && (
+                <Form.Item
+                  name="cost_diff_reason"
+                  label="Lý do chênh lệch giá"
+                  tooltip={`Thực thu lệch chi phí dự kiến hơn ${costThreshold}% thì phải ghi lý do`}
+                  extra={`Thực thu ${costGapPercent > 0 ? 'cao' : 'thấp'} hơn dự kiến ${Math.abs(costGapPercent)}%`}
+                  rules={[{ required: costReasonRequired, whitespace: true, message: 'Ghi lý do chênh lệch giá' }]}
+                >
+                  <TextArea rows={2} maxLength={500} placeholder="vd. Thay thêm linh kiện, khách đồng ý báo giá mới" />
                 </Form.Item>
               )}
               <Form.Item name="technical_report" label="Báo cáo kỹ thuật">
