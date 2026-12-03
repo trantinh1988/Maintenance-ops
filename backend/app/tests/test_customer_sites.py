@@ -133,3 +133,10 @@ class CustomerSiteTests(TestCase):
         data = self.client.get(f'/api/incidents/{inc.pk}/').data
         self.assertEqual(data['site_contact'], {'name': 'Chị Lan', 'phone': '0909 123 456', 'address': '12 Lê Văn Sỹ'})
         self.assertEqual(data['customer']['id'], self.smile.pk)
+
+    def test_link_summary_splits_maintenance_and_customer_sites(self):
+        Building.objects.create(organization=self.org, name='CT bảo trì', code='BT1', building_type='building')
+        Building.objects.create(organization=self.org, name='CT ngừng', code='BT2', building_type='building', status='inactive')
+        self.make_site()
+        parts = self.client.get('/api/customers/links-summary/').data['building']['parts']
+        self.assertEqual(parts, {'maintenance_active': 1, 'maintenance_inactive': 1, 'site': 1})

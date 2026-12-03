@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 KINDS = ('building', 'repair', 'construction', 'project', 'warranty')
 KIND_LABEL = {
-    'building': 'Công trình bảo trì',
+    'building': 'Công trình',  # bảo trì + công trình khách hàng (customer_sites) — tách số trong summary()
     'repair': 'Sửa chữa',
     'construction': 'Hạng mục nhỏ',
     'project': 'Dự án',
@@ -347,6 +347,15 @@ def summary():
             'label': KIND_LABEL[kind], 'total': total, 'linked': agg['linked'], 'none': agg['none'],
             'unlinked': max(total - agg['linked'] - agg['none'], 0),
         }
+        if kind == 'building':  # số khớp trang Công trình bảo trì: bảo trì (hoạt động / ngừng) tách khỏi công trình KH
+            from app.models import Building
+
+            maint = Building.objects.filter(building_type='building')
+            out[kind]['parts'] = {
+                'maintenance_active': maint.exclude(status='inactive').count(),
+                'maintenance_inactive': maint.filter(status='inactive').count(),
+                'site': Building.objects.filter(building_type='site').count(),
+            }
     return out
 
 
