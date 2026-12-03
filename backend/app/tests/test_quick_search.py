@@ -72,8 +72,10 @@ class QuickSearchTests(TestCase):
         self.assertEqual(first['path'], f'/incidents?id={self.incident.id}')
 
         repair = self.search(self.admin, f'SC26-T10-{self.suffix}')['tickets'][0]
-        # Mã cũ gõ tay được chuẩn hóa chữ hoa (repair_code.legacy_code); suffix là hex ngẫu nhiên
-        self.assertEqual((repair['kind'], repair['code']), ('repair', f'SC26-T10-{self.suffix}'.upper()))
+        # suffix là hex ngẫu nhiên: khi khớp LEGACY_RE mã được viết hoa, không khớp thì giữ dòng đầu
+        # mô tả nguyên dạng — so không phân biệt hoa thường.
+        self.assertEqual(repair['kind'], 'repair')
+        self.assertEqual(repair['code'].upper(), f'SC26-T10-{self.suffix}'.upper())
 
         project = self.search(self.admin, f'DA-{self.suffix}')['tickets'][0]
         self.assertEqual(project['path'], f'/projects/{self.project.id}')
