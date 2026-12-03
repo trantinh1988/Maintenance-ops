@@ -5303,7 +5303,7 @@ class WorkCompletion(models.Model):
 class InviteEvent(models.Model):
     """Sự kiện có thiệp mời online (Tất niên, Team building, Sinh nhật công ty, Gala, tiệc mini).
 
-    Thiệp công khai ở tên miền riêng (thiepmoi.…) qua `api/public/invite/<mã>/` — chỉ đọc 2 bảng này.
+    Thiệp công khai ở tên miền riêng (sukien.…) qua `api/public/invite/<mã>/` — chỉ đọc 2 bảng này.
     `content` = nội dung các khối (lời mời, chương trình, hành trình…), kiểm tra bằng
     invite_events.clean_content. Link chỉ mở khi `is_active` và trong [valid_from, valid_to];
     trước đó = «Thiệp sẽ mở…», sau đó = trang cảm ơn.

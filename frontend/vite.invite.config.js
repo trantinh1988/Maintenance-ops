@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import path from 'path'
 
-// Trang thiệp mời công khai (tên miền thiepmoi.…) — bản build RIÊNG, không dùng React / antd / mã của app
+// Trang thiệp mời công khai (tên miền sukien.…) — bản build RIÊNG, không dùng React / antd / mã của app
 // quản lý. Ra thư mục dist-invite/; frontend nginx phục vụ ở cổng 8081, nginx chính chỉ mở trang này
 // + /api/public/invite/ cho tên miền thiệp (xem nginx/default.conf). Dev: npm run dev:invite (cổng 5174).
 export default defineConfig(({ mode }) => ({

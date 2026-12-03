@@ -308,7 +308,7 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
       <FormSection title="Đường dẫn">
         <Form.Item name="slug" label="Link chung" extra="Đổi đường dẫn thì link chung cũ (poster, QR chung đã in) không mở được nữa. Link riêng của khách không đổi."
           rules={[{ required: true, pattern: /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/, message: '3–60 ký tự: a-z, 0-9, dấu gạch ngang' }]}>
-          <Input prefix={<span className="ev-prefix">thiepmoi…/</span>} maxLength={60} disabled={disabled} />
+          <Input prefix={<span className="ev-prefix">sukien…/</span>} maxLength={60} disabled={disabled} />
         </Form.Item>
         <Form.Item name="title" label="Tên sự kiện" rules={[{ required: true, whitespace: true, message: 'Nhập tên sự kiện' }]}>
           <Input maxLength={200} disabled={disabled} />
