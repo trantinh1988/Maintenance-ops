@@ -419,6 +419,7 @@ const Projects = () => {
         project_manager: lockOwnManager && ownLeadId ? Number(ownLeadId) : project.project_manager,
         building_name: buildingName,
         customer_id: customerFieldValue(project),
+        site_id: project.site?.id ?? null,
         address: currentAddress,
         contact_person: project.contact_person || '',
         contact_phone: project.contact_phone || '',
@@ -475,7 +476,9 @@ const Projects = () => {
       work_scope: values.work_scope || '',
       // Sửa dự án không gửi trạng thái — đổi trạng thái qua thẻ trạng thái / nút có xác nhận
       ...(editingProject ? {} : { status: values.status || 'planning' }),
-      building: matchedBuilding?.id || null,
+      // Công trình trong danh mục (customer_sites) → khóa building; không thì khớp tên công trình bảo trì như cũ
+      building: values.site_id || matchedBuilding?.id || null,
+      ...(values.site_id ? { site_id: values.site_id } : {}),
       building_name: buildingName,
       address: values.address || '',
       contact_person: values.contact_person || '',

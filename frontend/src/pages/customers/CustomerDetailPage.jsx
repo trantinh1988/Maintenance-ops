@@ -1,23 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, Button, Empty, Input, Segmented, Select, Space, Spin, Tag, Tooltip } from 'antd'
+import { Alert, Button, Empty, Input, Modal, Segmented, Select, Space, Spin, Tag, Tooltip, message } from 'antd'
 import {
   CloseOutlined,
   EditOutlined,
   EnvironmentOutlined,
   MailOutlined,
+  PlusOutlined,
   PhoneOutlined,
   ReloadOutlined,
   SafetyOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api from '../../utils/api'
+import api, { getApiErrorMessage } from '../../utils/api'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import { StatCards } from '../../components/ui'
 import { foldText } from '../../components/filters/filterBarModel'
 import { forgetCustomerOptions } from '../../components/customers/customerOptions'
+import SiteFormModal from '../../components/customers/SiteFormModal'
+import { forgetSiteOptions, SITE_TYPE_LABEL } from '../../components/customers/siteOptions'
 import DrilldownToolbar from '../buildings/components/DrilldownToolbar'
 import { JobSpanRow, KIND_ICON, WorkRow, groupByMonth } from '../buildings/components/ActivityRows'
 import { customerApi } from './customerApi'
@@ -64,6 +67,7 @@ export default function CustomerDetailPage() {
   const kind = searchParams.get('kind') || 'all'
   const site = searchParams.get('site') || ''
   const [siteSearch, setSiteSearch] = useState('')
+  const [siteModal, setSiteModal] = useState(null) // {siteId} | {initial}
   const tab = ['timeline', 'sites', 'revenue'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'open'
   const [year, setYear] = useState(() => Number(searchParams.get('year')) || dayjs().year())
   const [data, setData] = useState(null)
@@ -161,6 +165,25 @@ export default function CustomerDetailPage() {
     return undefined
   }
 
+  /** Tên chỉ ghi trên phiếu → công trình trong danh mục (gắn mọi phiếu ghi tên đó) */
+  const promoteSite = (x) => Modal.confirm({
+    title: `Tạo công trình «${x.name}»?`,
+    content: `Thêm vào danh mục công trình của ${c?.name || 'khách hàng'} và gắn ${x.total} phiếu đang ghi tên này. Sau đó bổ sung địa chỉ, người liên hệ.`,
+    okText: 'Tạo công trình',
+    cancelText: 'Hủy',
+    onOk: async () => {
+      try {
+        const res = await api.post(`/customers/${customerId}/promote-site/`, { name: x.name })
+        forgetSiteOptions()
+        message.success(`Đã tạo ${res.data.site?.code || 'công trình'} · gắn ${res.data.linked} phiếu`)
+        await load()
+        if (res.data.site?.id) setSiteModal({ siteId: res.data.site.id })
+      } catch (err) {
+        message.error(getApiErrorMessage(err, 'Chưa tạo được công trình'))
+      }
+    },
+  })
+
   const pickSite = (key) => {
     const next = new URLSearchParams(searchParams)
     if (key) next.set('site', key)
@@ -257,6 +280,11 @@ export default function CustomerDetailPage() {
                 filterOption={(input, option) => option.search.includes(foldText(input).trim())}
               />
             )}
+            {tab === 'sites' && canEdit && (
+              <Button icon={<PlusOutlined />} onClick={() => setSiteModal({ initial: { customer_id: Number(customerId) } })}>
+                Thêm công trình
+              </Button>
+            )}
             {tab === 'sites' && sites.length > 8 && (
               <Input
                 allowClear
@@ -316,15 +344,16 @@ export default function CustomerDetailPage() {
           )))}
 
           {tab === 'sites' && (sites.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có công trình — gắn ở nút Sửa → Công trình & việc" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có công trình — bấm «Thêm công trình»" />
           ) : shownSites.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có công trình khớp từ khóa" />
           ) : (
             <ul className="bact-list">
               {shownSites.map((x) => {
                 const open = openText(x.open, labelOf)
+                const contact = [x.contact_name, x.contact_phone].filter(Boolean).join(' ')
                 return (
-                  <li key={x.key}>
+                  <li key={x.key} className="cus-site-row">
                     <button type="button" className="bact-row" onClick={() => pickSite(x.key)}>
                       <span className="bact-row-body">
                         <span className="bact-row-title">
@@ -333,15 +362,29 @@ export default function CustomerDetailPage() {
                         </span>
                         <span className="bact-row-sub">
                           {x.in_catalog
-                            ? [x.code, x.zone, x.address].filter(Boolean).join(' · ') || 'Công trình trong danh mục'
+                            ? [x.code, x.type === 'building' ? (x.zone || SITE_TYPE_LABEL.building) : null, x.address]
+                              .filter(Boolean).join(' · ') || SITE_TYPE_LABEL[x.type] || ''
                             : 'Chỉ ghi trên phiếu — chưa có trong danh mục công trình'}
                         </span>
+                        {contact && <span className="bact-row-sub"><PhoneOutlined /> {contact}</span>}
                       </span>
                       <span className="bact-row-right">
                         <span className={open ? 'cus-site-open' : 'bact-row-date'}>{open ? `Đang mở: ${open}` : 'Không có việc mở'}</span>
                         <span className="bact-row-date">{x.total} việc</span>
                       </span>
                     </button>
+                    {canEdit && (
+                      <span className="cus-site-actions">
+                        {x.in_catalog ? (
+                          <Tooltip title="Sửa tên, địa chỉ, người liên hệ tại công trình">
+                            <Button size="small" icon={<EditOutlined />} aria-label="Sửa công trình"
+                              onClick={() => setSiteModal({ siteId: x.building_id })} />
+                          </Tooltip>
+                        ) : (
+                          <Button size="small" icon={<PlusOutlined />} onClick={() => promoteSite(x)}>Tạo công trình</Button>
+                        )}
+                      </span>
+                    )}
                   </li>
                 )
               })}
@@ -368,6 +411,15 @@ export default function CustomerDetailPage() {
           )}
         </div>
       )}
+
+      <SiteFormModal
+        open={!!siteModal}
+        siteId={siteModal?.siteId}
+        initial={siteModal?.initial}
+        lockCustomer={!siteModal?.siteId}
+        onClose={() => setSiteModal(null)}
+        onSaved={() => { setSiteModal(null); load() }}
+      />
 
       <CustomerFormDrawer
         open={editOpen}

@@ -305,6 +305,8 @@ Thẻ: Khách hàng · Chưa có nhóm · Thiếu SĐT / liên hệ · Thiếu �
 
 **Gắn khách hàng vào công trình và việc**: Công trình bảo trì, Sửa chữa, Hạng mục nhỏ, Dự án, Bảo hành có ô **Khách hàng** (chọn khách hàng → tự điền công trình, địa chỉ, người liên hệ, SĐT còn trống; «+ Thêm khách hàng» ngay trong ô). Sự cố và Bảo trì theo khách hàng của công trình (hiện trong chi tiết). Phiếu lưu mà chưa chọn khách hàng được tự gắn khi tên công trình trùng tên / tên khác của đúng một khách hàng. Trang Khách hàng: cột «Công trình · việc», trong chi tiết chọn công trình bảo trì của khách hàng; nút **Gắn phiếu cũ** liệt kê bản ghi chưa gắn (gộp theo tên, có gợi ý) + «Tự gắn theo tên». Sau khi deploy chạy `python manage.py link_customers --apply` để gắn dữ liệu cũ.
 
+**Công trình của khách hàng** (2026-12-03): mỗi công trình (cửa hàng, chi nhánh, kho…) có địa chỉ và **người liên hệ tại công trình** riêng; khách hàng giữ thông tin cấp công ty. Công trình không có hợp đồng bảo trì là «Công trình khách hàng» — không hiện trên cây Công trình bảo trì, quản lý ở trang chi tiết khách hàng → tab **Công trình** (Thêm công trình, Sửa, «Tạo công trình» cho tên chỉ ghi trên phiếu). Form Sửa chữa, Hạng mục nhỏ, Dự án: ô **Công trình** gợi ý theo danh mục — chọn công trình thì địa chỉ, người liên hệ, SĐT và **khách hàng tự lấy theo công trình**; tên chưa có thì «Thêm vào danh mục». Sửa chữa khách lẻ mang máy tới công ty không cần công trình, chọn khách hàng trực tiếp. Đổi khách hàng của một công trình thì mọi phiếu của công trình đổi theo. Sau khi deploy chạy `python manage.py link_sites --create --apply` (bỏ `--apply` để chạy thử) để gắn phiếu cũ vào công trình.
+
 Đang làm tiếp: lọc theo khách hàng ở các trang việc, mã sửa chữa `SC-…-YY-STT`.
 
 ### Quản lý bảo trì

@@ -65,19 +65,21 @@ export function buildIncidentSiteOptions({
       // Hạng mục nhỏ: building_name = tên CT, name = mã CT
       const siteName = (w.building_name || '').trim()
       const siteCode = (w.name || '').trim()
-      const matched = findBuildingByName(buildings, siteName || siteCode)
+      // Hạng mục đã gắn công trình trong danh mục (customer_sites) → đúng công trình đó, liên hệ tại công trình
+      const site = w.site || null
+      const matched = site ? null : findBuildingByName(buildings, siteName || siteCode)
       options.push({
         value: `construction:${w.id}`,
         label: formatSiteLabel(siteName, siteCode) || `#${w.id}`,
         source: 'construction',
-        buildingId: matched?.id ?? null,
+        buildingId: site?.id ?? matched?.id ?? null,
         name: siteName || siteCode,
-        address: w.address || matched?.address || '',
-        contact_person: w.contact_person || '',
-        contact_phone: w.contact_phone || '',
+        address: site?.address || w.address || matched?.address || '',
+        contact_person: site?.contact_name || w.contact_person || '',
+        contact_phone: site?.contact_phone || w.contact_phone || '',
         constructionWorkId: w.id,
         projectId: null,
-        customer: matched?.customer || w.customer || null,
+        customer: site?.customer || matched?.customer || w.customer || null,
       })
     })
   }
@@ -88,22 +90,24 @@ export function buildIncidentSiteOptions({
       // Dự án: building_name = tên CT, code = mã dự án
       const siteName = (p.building_name || p.name || '').trim()
       const siteCode = (p.code || '').trim()
-      const matched =
+      const site = p.site || null
+      const matched = site ? null : (
         (p.building != null
           ? (buildings || []).find((b) => String(b.id) === String(p.building))
           : null) || findBuildingByName(buildings, siteName)
+      )
       options.push({
         value: `project:${p.id}`,
         label: formatSiteLabel(siteName, siteCode) || `#${p.id}`,
         source: 'project',
-        buildingId: matched?.id ?? p.building ?? null,
+        buildingId: site?.id ?? matched?.id ?? p.building ?? null,
         name: siteName || siteCode,
-        address: p.address || matched?.address || '',
-        contact_person: p.contact_person || '',
-        contact_phone: p.contact_phone || '',
+        address: site?.address || p.address || matched?.address || '',
+        contact_person: site?.contact_name || p.contact_person || '',
+        contact_phone: site?.contact_phone || p.contact_phone || '',
         constructionWorkId: null,
         projectId: p.id,
-        customer: matched?.customer || p.customer || null,
+        customer: site?.customer || matched?.customer || p.customer || null,
       })
     })
   }

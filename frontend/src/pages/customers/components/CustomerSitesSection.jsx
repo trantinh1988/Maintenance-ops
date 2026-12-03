@@ -28,7 +28,8 @@ export default function CustomerSitesSection({ customer, canEdit, onChanged }) {
     Promise.all([customerApi.get(customer.id), customerApi.buildingOptions()])
       .then(([detail, opts]) => {
         if (!alive) return
-        const ids = (detail.buildings || []).map((b) => b.id)
+        // Chỉ công trình bảo trì — công trình khách hàng (loại site) quản lý ở tab Công trình của trang chi tiết
+        const ids = (detail.buildings || []).filter((b) => b.type !== 'site').map((b) => b.id)
         setOptions(opts)
         setValue(ids)
         setInitial(ids)
@@ -76,7 +77,7 @@ export default function CustomerSitesSection({ customer, canEdit, onChanged }) {
   return (
     <FormSection
       title="Công trình & việc"
-      description="Sự cố và bảo trì của công trình tính cho khách hàng này"
+      description="Công trình bảo trì của khách hàng. Công trình không có hợp đồng bảo trì: thêm ở tab Công trình của trang chi tiết."
       extra={canEdit && (
         <Button size="small" type="primary" icon={<SaveOutlined />} disabled={!dirty} loading={saving} onClick={save}>
           Lưu công trình

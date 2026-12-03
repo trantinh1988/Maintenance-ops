@@ -276,8 +276,13 @@ def set_customer_buildings(customer, building_ids, user=None):
     """Danh sách công trình của khách hàng = building_ids: công trình mới gắn vào, công trình bỏ ra → chưa gắn."""
     from app.models import CustomerLink
 
-    wanted = set(base_queryset('building').filter(pk__in=building_ids).values_list('pk', flat=True))
-    current = set(CustomerLink.objects.filter(kind='building', customer=customer).values_list('object_id', flat=True))
+    from app.models import Building
+
+    # Chỉ công trình BẢO TRÌ (ô chọn ở form khách hàng); công trình khách hàng (loại site) quản lý ở tab Công trình
+    maint = Building.objects.filter(building_type='building')
+    wanted = set(maint.filter(pk__in=building_ids).values_list('pk', flat=True))
+    current = set(maint.filter(pk__in=CustomerLink.objects.filter(kind='building', customer=customer)
+                               .values_list('object_id', flat=True)).values_list('pk', flat=True))
     with transaction.atomic():
         CustomerLink.objects.filter(kind='building', customer=customer, object_id__in=current - wanted).delete()
         for bid in wanted - current:

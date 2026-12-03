@@ -22,7 +22,9 @@ import {
 } from 'antd'
 import CustomerSelect from '../../../components/customers/CustomerSelect'
 import { customerFieldValue, customerPayload } from '../../../components/customers/customerOptions'
-import useCustomerSite from '../../../components/customers/useCustomerSite'
+import useWorkSite, { siteFieldValue } from '../../../components/customers/useWorkSite'
+import SiteNameInput from '../../../components/customers/SiteNameInput'
+import { sitePayload } from '../../../components/customers/siteOptions'
 import {
   SaveOutlined,
   ArrowRightOutlined,
@@ -146,7 +148,8 @@ export default function RepairDrawer({
   const lockOwnLeader = isTechnicianRole(currentUser)
   const [form] = Form.useForm()
   // Khách hàng ↔ Công trình: Sửa chữa không có ô người liên hệ — chỉ SĐT khách
-  const customerSite = useCustomerSite(form, { name: 'building_name', address: 'address', phone: 'phone' })
+  // Công trình theo danh mục (customer_sites): có công trình → khách hàng theo công trình; khách lẻ chọn KH trực tiếp
+  const workSite = useWorkSite(form, { name: 'building_name', address: 'address', phone: 'phone' }, { walkIn: true })
   const isChargeable = Form.useWatch('is_chargeable', form)
   const receiveDate = Form.useWatch('receive_date', form)
   const expectedReturnDate = Form.useWatch('expected_return_date', form)
@@ -199,6 +202,7 @@ export default function RepairDrawer({
       description: details,
       building_name: source.building_name || source.equipment?.building_name || '',
       customer_id: customerFieldValue(source),
+      site_id: siteFieldValue(source),
       system_type_name: source.system_type_name || source.equipment?.system_type_name || '',
       address: source.address || '',
       phone: source.phone || '',
@@ -305,6 +309,7 @@ export default function RepairDrawer({
     if (statusOverride) payload.status = statusOverride
     // Khách hàng (không chọn = không gửi → máy chủ tự gắn theo tên công trình)
     Object.assign(payload, customerPayload(values.customer_id))
+    Object.assign(payload, sitePayload(values.site_id))
     // «Số ngày thực hiện» (lưu riêng, thước đo KPI) — '' = bỏ
     const days = plannedDaysPayload(values)
     if ('planned_days' in days) payload.planned_days = days.planned_days ?? ''
@@ -610,9 +615,10 @@ export default function RepairDrawer({
                 <Input placeholder="VD: Sửa bơm tăng áp tầng hầm" />
               </Form.Item>
 
-              <Form.Item name="customer_id" label="Khách hàng">
-                <CustomerSelect disabled={readOnly} onCustomer={customerSite.onCustomer} />
+              <Form.Item name="customer_id" label="Khách hàng" extra={workSite.customerExtra}>
+                <CustomerSelect disabled={readOnly || workSite.customerLocked} onCustomer={workSite.onCustomer} />
               </Form.Item>
+              <Form.Item name="site_id" hidden><Input /></Form.Item>
 
               <Row gutter={12}>
                 <Col xs={24} sm={12}>
@@ -620,17 +626,9 @@ export default function RepairDrawer({
                     name="building_name"
                     label="Công trình"
                     rules={[{ required: true, message: 'Chọn hoặc nhập công trình' }]}
-                    extra={customerSite.siteHint}
+                    extra={workSite.siteHint || 'Gõ để tìm công trình trong danh mục; khách lẻ nhập tên khách.'}
                   >
-                    <NameSuggestField
-                      options={buildingOptions}
-                      groupedOptions={customerSite.current ? customerSite.groupSiteOptions(buildingOptions) : null}
-                      placeholder="Tìm trong danh sách hoặc nhập mới"
-                      hint={customerSite.siteHint ? null : 'Gõ để tìm công trình có sẵn; nếu chưa có thì nhập tên mới.'}
-                      disabled={readOnly}
-                      onSelect={customerSite.onSiteChosen}
-                      onBlur={() => customerSite.onSiteChosen(form.getFieldValue('building_name'))}
-                    />
+                    <SiteNameInput ws={workSite} disabled={readOnly} />
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
@@ -867,7 +865,8 @@ export default function RepairDrawer({
               />
             </FormSection>
           )}
-        </Form>
+        {workSite.modal}
+      </Form>
       </Spin>
     </Drawer>
   )

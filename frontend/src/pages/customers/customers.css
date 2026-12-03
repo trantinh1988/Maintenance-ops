@@ -76,3 +76,8 @@
   font-size: 13px;
 }
 .cus-site-open { font-size: 12px; font-weight: 600; color: var(--app-tone-info); }
+
+/* Tab Công trình: dòng bấm = lọc trang, nút Sửa / Tạo công trình bên phải (2026-12-03) */
+.cus-site-row { display: flex; align-items: center; }
+.cus-site-row > .bact-row { flex: 1; min-width: 0; }
+.cus-site-actions { flex-shrink: 0; padding: 0 10px 0 4px; }

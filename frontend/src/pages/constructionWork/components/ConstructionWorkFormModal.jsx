@@ -1,5 +1,6 @@
 import CustomerSelect from '../../../components/customers/CustomerSelect'
-import useCustomerSite from '../../../components/customers/useCustomerSite'
+import useWorkSite from '../../../components/customers/useWorkSite'
+import SiteNameInput from '../../../components/customers/SiteNameInput'
 import { Drawer, Form, Input, Select, Row, Col, AutoComplete, Upload, Button, Typography, Space, Alert, Modal, message } from 'antd'
 import DurationDaysField from '../../../components/workCompletion/DurationDaysField'
 import { PaperClipOutlined } from '@ant-design/icons'
@@ -76,7 +77,8 @@ const ConstructionWorkFormModal = ({
   const watchedStatus = Form.useWatch('status', form)
   const addressAutoFilledRef = useRef(false)
   const [buildingHint, setBuildingHint] = useState(null)
-  const customerSite = useCustomerSite(form, {
+  // Công trình theo danh mục (customer_sites): chọn công trình → địa chỉ, liên hệ, khách hàng theo công trình
+  const workSite = useWorkSite(form, {
     name: 'building_name', address: 'address', contact: 'contact_person', phone: 'contact_phone',
   })
 
@@ -317,10 +319,12 @@ const ConstructionWorkFormModal = ({
           )
         })()}
         <FormSection step={1} title="Thông tin hạng mục">
-          {/* Khách hàng → Công trình (của khách hàng) — đồng bộ hai chiều: useCustomerSite */}
-          <Form.Item name="customer_id" label="Khách hàng">
-            <CustomerSelect onCustomer={customerSite.onCustomer} />
+          {/* Khách hàng → Công trình (danh mục công trình của khách hàng): useWorkSite */}
+          <Form.Item name="customer_id" label="Khách hàng" extra={workSite.customerExtra}>
+            <CustomerSelect disabled={workSite.customerLocked} onCustomer={workSite.onCustomer} />
           </Form.Item>
+          <Form.Item name="site_id" hidden><Input /></Form.Item>
+          {workSite.modal}
 
           <Row gutter={12}>
             <Col span={colSpan}>
@@ -342,24 +346,17 @@ const ConstructionWorkFormModal = ({
                 name="building_name"
                 label="Công trình"
                 rules={[{ required: true, message: 'Vui lòng chọn hoặc nhập tên công trình' }]}
-                extra={customerSite.siteHint}
+                extra={workSite.siteHint}
               >
-                <AutoComplete
-                  options={customerSite.groupSiteOptions(buildingOptions)}
-                  placeholder="Tìm hoặc nhập công trình"
-                  filterOption={filterSuggestOption}
-                  allowClear
+                <SiteNameInput
+                  ws={workSite}
+                  placeholder="Tìm trong danh mục hoặc nhập công trình mới"
                   onSelect={(v) => {
-                    applyAddressFromBuilding(v)
+                    if (!workSite.site) applyAddressFromBuilding(v)
                     loadBuildingHints(v)
-                    customerSite.onSiteChosen(v)
                   }}
-                  onChange={handleBuildingNameChange}
-                  onBlur={() => {
-                    const v = form.getFieldValue('building_name')
-                    loadBuildingHints(v)
-                    customerSite.onSiteChosen(v)
-                  }}
+                  onTextChange={handleBuildingNameChange}
+                  onBlur={() => loadBuildingHints(form.getFieldValue('building_name'))}
                 />
               </Form.Item>
             </Col>
