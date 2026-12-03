@@ -82,6 +82,33 @@ class WorkScheduleBoardTests(TestCase):
         ext = self.board(team='external')
         self.assertEqual(set(self.people_of(ext, D1)), {self.ext.id})
 
+    def test_other_team_count_on_shared_job(self):
+        """Lộ trình A1: việc chung hai đội ghi số người của đội kia."""
+        d1_jobs = self.day(self.board(), D1)['jobs']
+        self.assertEqual(len(d1_jobs), 1)
+        self.assertEqual(d1_jobs[0]['other_team_count'], 1)  # 1 người Đội ngoài
+        ext_jobs = self.day(self.board(team='external'), D1)['jobs']
+        self.assertGreaterEqual(ext_jobs[0]['other_team_count'], 1)  # kỹ thuật cùng việc
+        d2_jobs = self.day(self.board(), D2)['jobs']
+        self.assertEqual(d2_jobs[0]['other_team_count'], 0)
+
+    def test_dashboard_people_split_by_team(self):
+        """Lộ trình A1: Hôm nay đếm người theo đội, cùng luật hai tab Lịch công tác."""
+        from app.services.dashboard_schedule_today import build_dashboard_schedule_today
+
+        payload = build_dashboard_schedule_today(user=self.admin, day=D1)
+        people = payload['people']
+        self.assertEqual(people['external'], 1)
+        self.assertEqual(people['total'], people['tech'] + people['external'])
+        tech_ids = set(self.people_of(self.board(), D1))
+        self.assertTrue(tech_ids)
+        for item in payload['items']:
+            for u in item['user_names']:
+                if u['user_id'] == self.ext.id:
+                    self.assertEqual(u['team'], 'external')
+                if u['user_id'] in tech_ids:
+                    self.assertEqual(u['team'], 'tech')
+
     def test_lead_not_on_grid_shows_as_lead(self):
         d1 = self.people_of(self.board(), D1)
         self.assertTrue(d1[self.lead.id]['lead'])

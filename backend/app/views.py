@@ -3419,6 +3419,21 @@ class MaintenanceLogViewSet(viewsets.ModelViewSet):
         return queryset
 
 
+INCIDENT_PRIORITY_REQUIRED = 'Chọn mức độ sự cố (Khẩn cấp 4 giờ · Cao 8 giờ · Trung bình 24 giờ · Thấp 72 giờ).'
+
+
+def incident_priority_error(value):
+    """Lỗi (tiếng Việt) khi API tạo sự cố thiếu / sai mức độ; None = hợp lệ."""
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    value = (str(value).strip() if value is not None else '')
+    if not value:
+        return INCIDENT_PRIORITY_REQUIRED
+    if value not in {code for code, _ in Incident.PRIORITY_CHOICES}:
+        return 'Mức độ sự cố không hợp lệ.'
+    return None
+
+
 class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     # Lọc ?customer= / ?customer_group= (customer_filters.py)
     customer_filter = ('building', 'building_id')
@@ -3654,6 +3669,20 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             'attention': incident_attention_counts(base),
         })
 
+    @action(detail=False, methods=['get'], url_path='repeat-groups')
+    def repeat_groups(self, request):
+        """Sự cố lặp lại gom theo công trình + hệ thống (lộ trình E11) — cùng tập `?attention=repeat`."""
+        from app.services.incidents_repairs_kpi import REPEAT_WINDOW_DAYS, ROOT_CAUSE_PREFIX, repeat_groups
+        from app.services.technician_work_access import filter_led_queryset
+        base = filter_led_queryset(Incident.objects.all(), request.user, 'leader_id')
+        groups = repeat_groups(base)
+        return Response({
+            'window_days': REPEAT_WINDOW_DAYS,
+            'root_prefix': ROOT_CAUSE_PREFIX,
+            'total': sum(g['count'] for g in groups),
+            'groups': groups,
+        })
+
     def create(self, request, *args, **kwargs):
         """Create incident with equipment associations + snapshot address từ công trình."""
         from app.services.incident_site_resolve import apply_incident_site_building
@@ -3661,6 +3690,12 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         from app.services.technician_work_access import pin_technician_leader
         data = pin_technician_leader(dict(request.data), request.user, 'leader')
         equipment_ids = data.pop('equipment_ids', [])
+
+        # Người ghi nhận phải chọn mức độ (chủ app chốt 2026-12-03): mặc định «Trung bình» làm hạn xử lý
+        # theo INCIDENT_SLA_HOURS sai thực tế. Chỉ áp cho API tạo; model giữ default cho đường tạo tự động.
+        priority_error = incident_priority_error(data.get('priority'))
+        if priority_error:
+            return Response({'priority': [priority_error]}, status=http_status.HTTP_400_BAD_REQUEST)
 
         try:
             data = apply_incident_site_building(data)

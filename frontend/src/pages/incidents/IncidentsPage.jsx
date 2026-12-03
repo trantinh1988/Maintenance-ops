@@ -54,6 +54,7 @@ import IncidentFormDrawer from './components/IncidentFormDrawer'
 import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
 import IncidentsMobileList from './components/mobile/IncidentsMobileList'
+import RepeatGroupsPanel from './components/RepeatGroupsPanel'
 import IncidentSiteBoard from './components/IncidentSiteBoard'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
@@ -669,12 +670,30 @@ const IncidentsPage = () => {
   const closeForm = () => {
     setFormOpen(false)
     setPresetLeaderId(null)
+    setCreatePrefill(null)
     setSuggestKey((k) => k + 1)
     resetFormState()
   }
 
   const handleCreate = () => {
     resetFormState()
+    setCreatePrefill(null)
+    setFormOpen(true)
+  }
+
+  // Lộ trình E11: «Tạo việc xử lý gốc» — form Sự cố điền sẵn công trình + hệ thống + mô tả liệt kê mã lặp lại
+  const [createPrefill, setCreatePrefill] = useState(null)
+  const handleCreateRoot = (group, prefix = 'Xử lý gốc:', windowDays = 90) => {
+    resetFormState()
+    const codes = (group.incidents || []).map((i) => i.title).filter(Boolean)
+    setCreatePrefill({
+      building_id: group.building_id,
+      building_name: group.building_name,
+      system_type_id: group.system_type_id,
+      priority: 'high',
+      error_description: `${prefix} ${group.system_type_name || 'hệ thống'} lặp ${group.count} lần / ${windowDays} ngày\n`
+        + `Các sự cố: ${codes.join(', ')}`,
+    })
     setFormOpen(true)
   }
 
@@ -1329,7 +1348,18 @@ const IncidentsPage = () => {
     </section>
   )
 
+  const repeatPanel = filters.attention === 'repeat' ? (
+    <RepeatGroupsPanel
+      canCreate={canCreate}
+      onCreateRoot={handleCreateRoot}
+      onOpenIncident={(id) => handleViewDetail(id)}
+      reloadKey={suggestKey}
+    />
+  ) : null
+
   const listView = isMobile ? (
+    <>
+    {repeatPanel}
     <section className="incidents-view-card">
       <Spin spinning={loading}>
         <IncidentsMobileList
@@ -1344,7 +1374,10 @@ const IncidentsPage = () => {
       </Spin>
       {paginationBar}
     </section>
+    </>
   ) : (
+    <>
+    {repeatPanel}
     <section className="incidents-view-card">
       <Table
         className="incidents-page-table"
@@ -1364,6 +1397,7 @@ const IncidentsPage = () => {
       />
       {paginationBar}
     </section>
+    </>
   )
 
   // Thanh lọc mới (Theo công trình + Danh sách; Hàng đợi có ô tìm riêng, không theo bộ lọc)
@@ -1574,6 +1608,7 @@ const IncidentsPage = () => {
         saveComplete={saveIncidentComplete}
         onSaved={handleIncidentSaved}
         presetLeaderId={presetLeaderId}
+        prefill={createPrefill}
       />
 
       {!inlineDetail && detailPanel}

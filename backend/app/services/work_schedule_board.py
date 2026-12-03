@@ -502,7 +502,9 @@ def build_board(
                 continue
             leads_all = [p['full_name'] for p in job['people'].values() if p['lead']]
             members.sort(key=lambda p: (not p['lead'], p['full_name']))
-            day_jobs.append({**job, 'people': members, 'leads': leads_all})
+            # Lộ trình A1: người của đội kia cùng việc (tab Kỹ thuật hiện «+N đội ngoài» và ngược lại)
+            other_team = sum(1 for p in job['people'].values() if p['team'] != team)
+            day_jobs.append({**job, 'people': members, 'leads': leads_all, 'other_team_count': other_team})
             for p in members:
                 people_info[p['user_id']] = {k: p[k] for k in ('user_id', 'full_name', 'employee_code', 'team')}
                 cell = person_days[p['user_id']].setdefault(iso, {'shift': None, 'jobs': 0, 'lead_only': True, 'ot_hours': 0.0})

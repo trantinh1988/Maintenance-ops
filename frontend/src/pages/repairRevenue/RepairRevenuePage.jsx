@@ -16,6 +16,7 @@ import {
   ClockCircleOutlined,
   DollarOutlined,
   FileTextOutlined,
+  InfoCircleOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -368,6 +369,11 @@ const RepairRevenuePage = () => {
         return (
           <span className="revenue-cost-cell" title={diff ? `Lệch dự kiến ${diff > 0 ? '+' : ''}${formatVnd(diff)}` : undefined}>
             {formatVnd(val)}
+            {record.cost_diff_reason ? (
+              <Tooltip title={`Lý do chênh lệch: ${record.cost_diff_reason}`}>
+                <InfoCircleOutlined style={{ marginLeft: 6, color: 'var(--app-text-45)' }} />
+              </Tooltip>
+            ) : null}
           </span>
         )
       },

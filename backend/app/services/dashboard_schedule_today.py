@@ -898,6 +898,74 @@ def _attach_field_marks(items: List[dict], day: date) -> None:
         item['field'] = merge_marks(marks, keys, iso)
 
 
+def attach_teams(items: List[dict]) -> dict:
+    """Lộ trình A1: gắn đội (Kỹ thuật / Đội ngoài) cho từng người trên dòng lịch và đếm người theo đội.
+
+    Một người có ở nhiều việc chỉ đếm một lần; việc chung hai đội vẫn là một dòng. Đội theo cùng luật
+    Lịch công tác (`work_schedule_board.team_of`) nên số mỗi đội khớp hai tab của trang đó.
+    """
+    from app.services.work_schedule_board import TEAM_EXTERNAL, team_of
+
+    ids = {u.get('user_id') for it in items for u in (it.get('user_names') or [])
+           if isinstance(u, dict) and u.get('user_id') is not None}
+    teams = {u.id: team_of(u) for u in User.objects.filter(id__in=ids).only('id', 'department')}
+    tech, external = set(), set()
+    for it in items:
+        ext_count = 0
+        for u in it.get('user_names') or []:
+            if not isinstance(u, dict) or u.get('user_id') is None:
+                continue
+            team = teams.get(u['user_id'])
+            u['team'] = team
+            if team == TEAM_EXTERNAL:
+                external.add(u['user_id'])
+                ext_count += 1
+            else:
+                tech.add(u['user_id'])
+        it['external_count'] = ext_count
+    return {'total': len(tech | external), 'tech': len(tech), 'external': len(external)}
+
+
+# Lộ trình A4 (2026-12-03): việc chưa hoàn thành mà đã qua giờ kết thúc của NGÀY CUỐI ≥ ngưỡng này → cờ
+# «Quá giờ chưa đóng». Việc nhiều ngày chưa tới ngày cuối không gắn cờ (mai làm tiếp); Dự án đo theo ngày → bỏ qua.
+OVERRUN_GRACE_MINUTES = 30
+OVERRUN_DONE_STATUSES = frozenset({
+    'completed', 'done', 'resolved', 'closed', 'returned', 'cancelled', 'accepted',
+})
+
+
+def _parse_local(value) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    tz = timezone.get_current_timezone()
+    return timezone.localtime(dt, tz) if timezone.is_aware(dt) else timezone.make_aware(dt, tz)
+
+
+def attach_overrun(items: List[dict], day: date, now: Optional[datetime] = None) -> None:
+    """Gắn `overrun` (+ `overrun_minutes`) cho dòng lịch hôm nay đã quá giờ kết thúc mà chưa xong."""
+    now = timezone.localtime(now or timezone.now())
+    for item in items:
+        item['overrun'] = False
+        if day != now.date() or item.get('work_type') == 'project':
+            continue
+        if (item.get('status') or '') in OVERRUN_DONE_STATUSES:
+            continue
+        last_day = _to_local_date(item.get('end_date')) or day
+        if last_day != day:
+            continue
+        end_at = _parse_local(item.get('incident_end_datetime'))
+        if end_at is None:
+            continue
+        late = int((now - end_at).total_seconds() // 60)
+        if late >= OVERRUN_GRACE_MINUTES:
+            item['overrun'] = True
+            item['overrun_minutes'] = late
+
+
 def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
     """
     Payload cho GET /dashboard/schedule-today/.
@@ -912,9 +980,12 @@ def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
 
     items = _group_items(raw, target)
     _attach_field_marks(items, target)
+    people = attach_teams(items)
+    attach_overrun(items, target)
     return {
         'date': target.isoformat(),
         'updated_at': timezone.now().isoformat(timespec='seconds'),
         'items': items,
         'total': len(items),
+        'people': people,
     }
