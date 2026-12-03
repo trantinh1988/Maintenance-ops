@@ -12,6 +12,12 @@ function roundTip(r) {
       <div>Đến hạn {formatDate(r.due_date)}</div>
       {r.status === 'done' && <div>Làm xong {formatDate(r.done_date || r.start)}</div>}
       {['scheduled', 'scheduled_late', 'in_progress'].includes(r.status) && <div>Lịch làm {formatDate(r.start)}</div>}
+      {r.waiver && (
+        <div>
+          {r.waiver.kind_label}: {r.waiver.reason}
+          {r.waiver.by ? ` (duyệt: ${r.waiver.by})` : ''}
+        </div>
+      )}
       {r.leader && <div>Phụ trách: {r.leader}</div>}
       {r.status === 'done' && <div>{r.has_report ? 'Đã có biên bản' : 'Chưa có biên bản'}</div>}
     </div>

@@ -612,3 +612,39 @@
   gap: 8px;
   margin-bottom: 12px;
 }
+
+/* Đề xuất bỏ / gộp đợt chờ duyệt (tab Quá hạn, lộ trình D2) */
+.mnt-waivers {
+  margin: 0 0 12px;
+  border: 1px solid var(--app-border-strong);
+  border-left: 3px solid var(--app-tone-warning);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+
+.mnt-waivers-head {
+  padding: 8px 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--app-border-split);
+}
+
+.mnt-waiver-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+}
+
+.mnt-waiver-row + .mnt-waiver-row {
+  border-top: 1px solid var(--app-border-split);
+}
+
+.mnt-waiver-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 320px;
+}

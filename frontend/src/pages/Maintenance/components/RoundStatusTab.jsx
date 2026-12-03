@@ -6,6 +6,7 @@ import {
   ExclamationCircleOutlined,
   EyeOutlined,
   FieldTimeOutlined,
+  MergeCellsOutlined,
   SendOutlined,
   UserDeleteOutlined,
 } from '@ant-design/icons'
@@ -20,6 +21,7 @@ import { getBuildingsByCategory } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 import TabToolbar from './TabToolbar'
 import TablePagination from './TablePagination'
+import { PendingWaivers, ProposeWaiverModal, useRoundWaivers } from './RoundWaivers'
 
 /**
  * Tab "Bảo trì tới hạn" / "Bảo trì quá hạn" — dữ liệu GET /maintenance-overview/states/
@@ -102,6 +104,12 @@ export default function RoundStatusTab({ mode }) {
   }))
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [exporting, setExporting] = useState(false)
+  const waivers = useRoundWaivers()
+  const [waiverRow, setWaiverRow] = useState(null)
+  const pendingWaiverKeys = useMemo(
+    () => new Set((waivers.results || []).map((w) => `${w.schedule_id}-${w.dot}`)),
+    [waivers.results]
+  )
 
   useEffect(() => setPagination((p) => ({ ...p, current: 1 })), [bucket, filters])
 
@@ -175,6 +183,14 @@ export default function RoundStatusTab({ mode }) {
     r.dot_task_id
       ? { key: 'task', label: 'Mở việc trên Điều phối', icon: <SendOutlined />, onClick: () => navigate(`/assignments/add?id=${r.dot_task_id}`) }
       : { key: 'dispatch', label: 'Lên lịch điều phối', icon: <SendOutlined />, tone: 'warning', hidden: !canDispatch, onClick: () => dispatchRound(r) },
+    {
+      key: 'waive',
+      label: pendingWaiverKeys.has(`${r.schedule_id}-${r.dot}`) ? 'Đã đề xuất bỏ / gộp (chờ duyệt)' : 'Đề xuất bỏ / gộp đợt',
+      icon: <MergeCellsOutlined />,
+      hidden: mode !== 'overdue' || r.scheduled || !r.dot || !waivers.can_propose || !waivers.ready,
+      disabled: pendingWaiverKeys.has(`${r.schedule_id}-${r.dot}`),
+      onClick: () => setWaiverRow(r),
+    },
   ]
 
   const daysCell = (r) => {
@@ -183,6 +199,9 @@ export default function RoundStatusTab({ mode }) {
     return (
       <span style={{ color: toneColor(tone), fontWeight: 600 }}>
         {text}
+        {pendingWaiverKeys.has(`${r.schedule_id}-${r.dot}`) && (
+          <Tag color="warning" style={{ marginInlineStart: 6 }}>Chờ duyệt bỏ / gộp</Tag>
+        )}
         {r.state === 'overdue' && r.missed > 1 && (
           <Tooltip title={`${r.missed} đợt đã qua ngày bắt đầu mà chưa làm`}>
             <Tag color="error" style={{ marginInlineStart: 6 }}>{r.missed} đợt chưa làm</Tag>
@@ -364,9 +383,20 @@ export default function RoundStatusTab({ mode }) {
 
       {filterBar}
 
+      {mode === 'overdue' && (
+        <PendingWaivers
+          waivers={waivers}
+          onChanged={(approved) => {
+            waivers.reload()
+            if (approved) reloadRoundStates()
+          }}
+        />
+      )}
+      <ProposeWaiverModal row={waiverRow} open={!!waiverRow} onClose={() => setWaiverRow(null)} onDone={waivers.reload} />
+
       <div className="mnt-round-rule">
         {mode === 'overdue'
-          ? 'Quá hạn = đã qua Ngày bắt đầu đợt (ngày đến hạn) mà chưa làm. Ngày bắt đầu đợt = ngày làm đợt trước + chu kỳ.'
+          ? 'Quá hạn = đã qua Ngày bắt đầu đợt (ngày đến hạn) mà chưa làm. Ngày bắt đầu đợt = ngày làm đợt trước + chu kỳ. Đợt đã duyệt bỏ / gộp không còn tính quá hạn.'
           : 'Tới hạn = còn ≤ 20 ngày tới Ngày bắt đầu đợt (ngày đến hạn). Ngày bắt đầu đợt = ngày làm đợt trước + chu kỳ.'}
       </div>
 

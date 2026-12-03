@@ -5685,3 +5685,31 @@ class RepairCode(models.Model):
 
     def __str__(self):
         return self.code
+
+
+class MaintenanceRoundWaiver(models.Model):
+    """Đề xuất bỏ / gộp một đợt bảo trì trễ (lộ trình D2, 2026-12-04, services/round_waivers.py).
+
+    Một dòng / (hợp đồng, số đợt). Đợt «Đã duyệt» không còn tính tới hạn / quá hạn — đợt kế tiếp
+    thành đợt cần theo dõi. Người đề xuất không tự duyệt. Bảng riêng, đọc qua `table_ready()`."""
+
+    KIND_CHOICES = [('skip', 'Bỏ đợt'), ('merge', 'Gộp vào đợt sau')]
+    STATUS_CHOICES = [('pending', 'Chờ duyệt'), ('approved', 'Đã duyệt'), ('rejected', 'Từ chối')]
+
+    schedule = models.ForeignKey(MaintenanceSchedule, on_delete=models.CASCADE, related_name='round_waivers')
+    dot = models.PositiveIntegerField()
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='skip')
+    reason = models.TextField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending', db_index=True)
+    requested_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True, default='')
+
+    class Meta:
+        db_table = 'maintenance_round_waivers'
+        constraints = [models.UniqueConstraint(fields=['schedule', 'dot'], name='round_waiver_schedule_dot')]
+
+    def __str__(self):
+        return f'Waiver {self.schedule_id}#{self.dot} {self.status}'
