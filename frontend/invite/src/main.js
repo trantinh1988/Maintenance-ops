@@ -58,13 +58,14 @@ function statePage(html) {
 }
 
 function renderNotFound() {
-  document.title = 'Không tìm thấy thiệp mời'
-  statePage(`<div class="kicker">Thiệp mời</div><h1>Không tìm thấy thiệp</h1>
-    <p>Link có thể đã sai, đã bị thu hồi hoặc chương trình đã tạm dừng. Vui lòng kiểm tra lại link trong tin nhắn / thiệp giấy, hoặc liên hệ ban tổ chức.</p>`)
+  // Tên miền dùng chung cho Thiệp mời và Thông báo (sukien.…) — lời báo không nhắc riêng thiệp
+  document.title = 'Không tìm thấy nội dung'
+  statePage(`<div class="kicker">Sự kiện · Thông báo</div><h1>Không tìm thấy nội dung</h1>
+    <p>Đường link có thể chưa đúng, đã hết hạn hoặc đã được tạm ẩn. Vui lòng kiểm tra lại link trong tin nhắn, mã QR trên thiệp / thông báo, hoặc liên hệ người đã gửi cho bạn.</p>`)
 }
 
 function renderError() {
-  statePage(`<div class="kicker">Thiệp mời</div><h1>Chưa mở được thiệp</h1><p>Kết nối mạng đang chậm. Vui lòng thử lại sau ít phút.</p>
+  statePage(`<div class="kicker">Sự kiện · Thông báo</div><h1>Chưa mở được trang</h1><p>Kết nối mạng đang chậm. Vui lòng thử lại sau ít phút.</p>
     <button class="btn" type="button" id="retry">Thử lại</button>`)
   document.getElementById('retry').onclick = () => window.location.reload()
 }
