@@ -24,6 +24,8 @@ import CustomerSelect from '../../../components/customers/CustomerSelect'
 import { customerFieldValue, customerPayload } from '../../../components/customers/customerOptions'
 import useWorkSite, { siteFieldValue } from '../../../components/customers/useWorkSite'
 import SiteNameInput from '../../../components/customers/SiteNameInput'
+import CatalogEquipmentField from './CatalogEquipmentField'
+import { isCriticalEquipment } from '../../../utils/criticalEquipment'
 import { sitePayload } from '../../../components/customers/siteOptions'
 import {
   SaveOutlined,
@@ -156,6 +158,11 @@ export default function RepairDrawer({
   const expectedReturnDate = Form.useWatch('expected_return_date', form)
   const actualReturnDate = Form.useWatch('actual_return_date', form)
   const leaderWatch = Form.useWatch('leader_id', form)
+  const siteIdWatch = Form.useWatch('site_id', form)
+  const equipmentNameWatch = Form.useWatch('equipment_name', form)
+  const serialWatch = Form.useWatch('serial_number', form)
+  // F3: thiết bị quan trọng (đầu ghi, tủ báo cháy, motor cổng, barrier) chưa có serial → gợi ý nhập
+  const serialMissing = isCriticalEquipment(equipmentNameWatch) && !String(serialWatch || '').trim()
   const [saving, setSaving] = useState(false)
   const [currentRepair, setCurrentRepair] = useState(null)
   // Lộ trình E6: ngưỡng do backend trả (`cost_diff_threshold`, services/repair_cost_note.py) — mặc định 20%
@@ -222,6 +229,7 @@ export default function RepairDrawer({
       address: source.address || '',
       phone: source.phone || '',
       equipment_name: source.equipment_name || source.equipment?.name || '',
+      equipment_id: (typeof source.equipment === 'object' ? source.equipment?.id : source.equipment) || null,
       model: source.model || '',
       serial_number: source.serial_number || '',
       warranty_status: source.warranty_status || 'unknown',
@@ -301,7 +309,7 @@ export default function RepairDrawer({
 
   const buildIntakePayload = (values, { status: statusOverride } = {}) => {
     const payload = {
-      equipment: null,
+      equipment: values.equipment_id || null,
       building_name: values.building_name || '',
       address: values.address || '',
       phone: values.phone || '',
@@ -664,9 +672,16 @@ export default function RepairDrawer({
                 </Col>
               </Row>
 
+              <Form.Item name="equipment_id" hidden><Input /></Form.Item>
+              <CatalogEquipmentField form={form} siteId={siteIdWatch} disabled={readOnly} />
               <Row gutter={12}>
                 <Col xs={24} sm={12}>
-                  <Form.Item name="equipment_name" label="Thiết bị" rules={[{ required: true, message: 'Nhập tên thiết bị' }]}>
+                  <Form.Item
+                    name="equipment_name"
+                    label="Thiết bị"
+                    rules={[{ required: true, message: 'Nhập tên thiết bị' }]}
+                    extra={serialMissing ? 'Thiết bị quan trọng — nên nhập Serial (mục «Model, serial…» bên dưới).' : null}
+                  >
                     <Input placeholder="Tên thiết bị" />
                   </Form.Item>
                 </Col>
@@ -744,7 +759,7 @@ export default function RepairDrawer({
                 items={[
                   {
                     key: 'more',
-                    label: 'Model, serial, mô tả chi tiết (tuỳ chọn)',
+                    label: serialMissing ? 'Model, serial, mô tả chi tiết — nên nhập Serial' : 'Model, serial, mô tả chi tiết (tuỳ chọn)',
                     children: (
                       <>
                         <Row gutter={12}>

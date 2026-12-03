@@ -2804,6 +2804,10 @@ class RepairSerializer(RepairCostNoteMixin, RepairReturnWaitMixin, RepairCodeFie
 
     def validate(self, attrs):
         attrs = _normalize_schedule_json_fields(attrs)
+        if attrs.get('equipment'):
+            # F3: chọn thiết bị trong danh mục → điền Thiết bị / Model / Serial còn trống
+            from app.services.critical_equipment import fill_from_catalog
+            attrs = fill_from_catalog(attrs, self.instance)
         assigned_ids = attrs.get('assigned_to_ids')
         if assigned_ids is not None:
             from app.services.terminate_assignment_cutover import assert_users_assignable
