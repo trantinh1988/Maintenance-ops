@@ -5,10 +5,12 @@ import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
 import { useMobilePhotoPreview } from '../../../components/photoPreview/MobilePhotoPreview'
 import { fetchRepairPhotoBlob } from '../hooks/useRepairPhotos'
+import './repairPhotos.css'
 
 /**
  * Ảnh phiếu Sửa chữa theo giai đoạn (WorkPhoto chung với Bảng công việc / Telegram).
  * Mỗi nhóm: tiêu đề + số ảnh, lưới ảnh vuông, ô «+ Thêm» cuối lưới (mobile thêm ô «Chụp» mở camera).
+ * Dùng cả cho Sự cố: `basePath='/incidents'`, `labels` = nhãn nhóm riêng.
  * `photos` = useRepairPhotos(); `groups` = nhóm hiện ở khối này; `canUpload` = có quyền Sửa + phiếu chưa khóa.
  */
 export const PHOTO_GROUP_LABEL = {
@@ -19,7 +21,7 @@ export const PHOTO_GROUP_LABEL = {
 
 const HIDDEN = { display: 'none' }
 
-function Thumb({ repairId, photo, onPreview, onDelete, src: localSrc }) {
+function Thumb({ repairId, basePath, photo, onPreview, onDelete, src: localSrc }) {
   const [src, setSrc] = useState(localSrc || null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -27,12 +29,12 @@ function Thumb({ repairId, photo, onPreview, onDelete, src: localSrc }) {
     let alive = true
     let url = null
     setFailed(false)
-    fetchRepairPhotoBlob(repairId, photo, 'thumb')
+    fetchRepairPhotoBlob(repairId, photo, 'thumb', basePath)
       .then((u) => { url = u; if (alive) setSrc(u); else URL.revokeObjectURL(u) })
       .catch(() => { if (alive) setFailed(true) })
     return () => { alive = false; if (url) URL.revokeObjectURL(url) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repairId, photo.id, localSrc])
+  }, [repairId, basePath, photo.id, localSrc])
 
   const tip = failed
     ? 'Không tải được ảnh (file không còn trên máy chủ)'
@@ -70,7 +72,9 @@ function AddTile({ icon, label, onClick }) {
   )
 }
 
-export default function RepairPhotos({ repairId, photos, groups, canUpload, compact = false }) {
+export default function RepairPhotos({
+  repairId, photos, groups, canUpload, compact = false, basePath = '/repairs', labels = PHOTO_GROUP_LABEL,
+}) {
   const isMobile = useIsMobile()
   const mobilePreview = useMobilePhotoPreview()
   const inputs = useRef({})
@@ -83,7 +87,7 @@ export default function RepairPhotos({ repairId, photos, groups, canUpload, comp
       return
     }
     try {
-      setPreview({ src: await fetchRepairPhotoBlob(repairId, photo, 'full') })
+      setPreview({ src: await fetchRepairPhotoBlob(repairId, photo, 'full', basePath) })
     } catch {
       /* ignore */
     }
@@ -108,7 +112,7 @@ export default function RepairPhotos({ repairId, photos, groups, canUpload, comp
           return (
             <div key={group} className="repair-photo-group">
               <div className="repair-photo-head">
-                <span className="repair-photo-label">{PHOTO_GROUP_LABEL[group]}</span>
+                <span className="repair-photo-label">{labels[group] || PHOTO_GROUP_LABEL[group]}</span>
                 {total ? <span className="repair-photo-count">{total}</span> : null}
               </div>
               <div className="repair-photo-grid">
@@ -116,6 +120,7 @@ export default function RepairPhotos({ repairId, photos, groups, canUpload, comp
                   <Thumb
                     key={p.id}
                     repairId={repairId}
+                    basePath={basePath}
                     photo={p}
                     onPreview={openPreview}
                     onDelete={canUpload && p.can_delete ? () => photos.remove(p) : null}

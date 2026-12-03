@@ -3882,6 +3882,84 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             status=http_status.HTTP_200_OK,
         )
 
+    # ─── Ảnh phiếu (bước Ghi nhận) = WorkPhoto chung với Bảng công việc (services/incident_photos.py) ───
+    # Ghi ảnh cần Tạo HOẶC Sửa (người tiếp nhận thường chỉ có quyền Tạo) — kiểm trong action.
+    module_action_map = {'photos': 'view', 'delete_photo': 'view', 'photo_file': 'view'}
+
+    def _can_write_photos(self, user):
+        return any(
+            user_has_module_action(user, module, act)
+            for module in self.write_modules
+            for act in ('create', 'edit')
+        )
+
+    def _photo_payload(self, request, incident, photo):
+        from app.services.incident_photos import PHASE_GROUP, can_delete
+        from app.staff_task_views import _serialize_photo
+        data = _serialize_photo(photo)
+        data['group'] = PHASE_GROUP.get(photo.phase, 'during')
+        data['can_delete'] = can_delete(request.user, photo, incident)
+        return data
+
+    @action(detail=True, methods=['get', 'post'], url_path='photos')
+    def photos(self, request, pk=None):
+        """GET = ảnh của phiếu (phiếu, Bảng công việc, Telegram); POST {phase, file} = thêm ảnh (mặc định Trước)."""
+        from app.services import incident_photos
+        from app.services.staff_task_service import StaffTaskError
+        incident = self.get_object()
+        if request.method == 'POST':
+            if not self._can_write_photos(request.user):
+                return Response({'detail': 'Bạn không có quyền thêm ảnh sự cố.'}, status=http_status.HTTP_403_FORBIDDEN)
+            uploaded = request.FILES.get('file')
+            if uploaded is None:
+                return Response({'detail': 'Chọn một ảnh.'}, status=http_status.HTTP_400_BAD_REQUEST)
+            try:
+                photo = incident_photos.add_photo(
+                    request.user, incident,
+                    phase=(request.data.get('phase') or 'before').strip(),
+                    uploaded=uploaded,
+                    caption=request.data.get('caption') or '',
+                )
+            except StaffTaskError as exc:
+                return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+            return Response(self._photo_payload(request, incident, photo), status=http_status.HTTP_201_CREATED)
+        return Response([self._photo_payload(request, incident, p) for p in incident_photos.list_photos(incident)])
+
+    @action(detail=True, methods=['delete'], url_path=r'photos/(?P<photo_id>[0-9]+)')
+    def delete_photo(self, request, pk=None, photo_id=None):
+        from app.services import incident_photos
+        from app.services.staff_task_service import StaffTaskError
+        incident = self.get_object()
+        if not self._can_write_photos(request.user):
+            return Response({'detail': 'Bạn không có quyền xóa ảnh sự cố.'}, status=http_status.HTTP_403_FORBIDDEN)
+        photo = incident_photos.list_photos(incident).filter(pk=photo_id).first()
+        if photo is None:
+            return Response({'detail': 'Không có ảnh.'}, status=http_status.HTTP_404_NOT_FOUND)
+        try:
+            incident_photos.delete_photo(request.user, photo, incident)
+        except StaffTaskError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_403_FORBIDDEN)
+        return Response(status=http_status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['get'], url_path=r'photos/(?P<photo_id>[0-9]+)/file')
+    def photo_file(self, request, pk=None, photo_id=None):
+        from django.http import FileResponse
+        from app.services import incident_photos
+        incident = self.get_object()
+        photo = incident_photos.list_photos(incident).filter(pk=photo_id).first()
+        image = None
+        if photo is not None:
+            image = photo.thumb if request.query_params.get('variant') == 'thumb' and photo.thumb else photo.file
+        try:
+            path = image.path if image else None
+        except Exception:
+            path = None
+        if not path or not os.path.isfile(path):
+            raise Http404('Không có ảnh')
+        response = FileResponse(open(path, 'rb'), content_type='image/jpeg')
+        response['Cache-Control'] = 'private, max-age=3600'
+        return response
+
     @action(detail=True, methods=['get'], url_path='confirmation-pdf')
     def confirmation_pdf(self, request, pk=None):
         """Serve biên bản PDF qua JWT — ổn định hơn mở /media/ trực tiếp."""

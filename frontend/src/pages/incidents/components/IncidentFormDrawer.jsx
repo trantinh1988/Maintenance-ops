@@ -76,6 +76,8 @@ import {
   buildIncidentSiteOptions,
   siteKeyFromBuildingId,
 } from '../incidentSiteOptions'
+import RepairPhotos from '../../repairs/components/RepairPhotos'
+import { useRepairPhotos } from '../../repairs/hooks/useRepairPhotos'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -83,6 +85,10 @@ const { Text } = Typography
 function statusToStep(status) {
   return INCIDENT_STATUS_STEP[status] ?? 0
 }
+
+// Ảnh lúc ghi nhận = ảnh hiện trường giai đoạn «Trước» của Bảng công việc (WorkPhoto source 'incident')
+const INTAKE_PHOTO_GROUPS = ['before']
+const INTAKE_PHOTO_LABELS = { before: 'Ảnh hiện trường lúc ghi nhận (Trước)' }
 
 const RESULT_STATUS_OPTIONS = [
   { value: 'resolved', label: 'Hoàn thành' },
@@ -123,6 +129,7 @@ export default function IncidentFormDrawer({
   const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   const [pdfFile, setPdfFile] = useState(null)
   const [siteSources, setSiteSources] = useState(() => [...DEFAULT_INCIDENT_SITE_SOURCES])
+  const photos = useRepairPhotos(currentIncident?.id || null, '/incidents')
 
   const executionStart = Form.useWatch('execution_start', form)
   const executionEnd = Form.useWatch('execution_end', form)
@@ -170,6 +177,7 @@ export default function IncidentFormDrawer({
   useEffect(() => {
     if (!open) return
     setPdfFile(null)
+    photos.clearPending()
     setSiteSources([...DEFAULT_INCIDENT_SITE_SOURCES])
     if (!selectedIncident?.id) {
       setCurrentIncident(null)
@@ -326,6 +334,8 @@ export default function IncidentFormDrawer({
       const payload = buildIncidentPayload(values)
       const saved = await saveIntake(currentIncident?.id || null, payload)
       setCurrentIncident(saved)
+      // Ảnh chọn khi phiếu chưa tạo → đẩy lên phiếu vừa tạo (phiếu đã có thì ảnh đã lưu ngay khi chọn)
+      if (saved?.id && photos.pending.length) await photos.flushPending(saved.id)
       onSaved?.(saved)
       message.success(isCreate ? 'Đã ghi nhận sự cố' : 'Đã cập nhật thông tin sự cố')
       if (advance) {
@@ -714,6 +724,22 @@ export default function IncidentFormDrawer({
               </Form.Item>
               <Form.Item name="priority" label="Mức độ" initialValue="medium">
                 <Select options={PRIORITY_OPTIONS} />
+              </Form.Item>
+              <Form.Item
+                label="Ảnh hiện trường"
+                extra={isCreate
+                  ? 'Ảnh tải lên khi bấm Ghi nhận; hiện ở Bảng công việc, mục Ảnh hiện trường — giai đoạn Trước.'
+                  : 'Ảnh lưu ngay khi chọn; hiện ở Bảng công việc, mục Ảnh hiện trường — giai đoạn Trước.'}
+              >
+                <RepairPhotos
+                  repairId={currentIncident?.id || null}
+                  basePath="/incidents"
+                  photos={photos}
+                  groups={INTAKE_PHOTO_GROUPS}
+                  labels={INTAKE_PHOTO_LABELS}
+                  canUpload={canEdit}
+                  compact={isMobile}
+                />
               </Form.Item>
             </FormSection>
           )}
