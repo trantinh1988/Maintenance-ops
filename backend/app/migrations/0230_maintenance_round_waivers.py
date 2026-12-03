@@ -6,7 +6,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('app', '0228_repair_code_site'),
+        ('app', '0229_repair_cost_notes'),
     ]
 
     operations = [
