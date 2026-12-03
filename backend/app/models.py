@@ -5672,6 +5672,10 @@ class RepairCode(models.Model):
     repair = models.OneToOneField(Repair, on_delete=models.CASCADE, related_name='code_row')
     code = models.CharField(max_length=64, unique=True)
     prefix = models.CharField(max_length=56, db_index=True, help_text='SC-<viết tắt>-<YY>')
+    abbrev = models.CharField(max_length=48, db_index=True, blank=True, default='',
+                              help_text='Viết tắt riêng của công trình (trùng thì thêm chữ của từ cuối)')
+    site_key = models.CharField(max_length=255, db_index=True, blank=True, default='',
+                                help_text='Tên công trình chuẩn hóa — mỗi công trình một viết tắt')
     seq = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
 
