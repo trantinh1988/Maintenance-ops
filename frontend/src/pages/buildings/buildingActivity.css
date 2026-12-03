@@ -121,3 +121,14 @@
     display: none;
   }
 }
+
+/* Dòng thời gian: bắt đầu → kết thúc trên cùng một dòng (ActivityRows JobSpanRow) */
+.bact-row-span {
+  font-size: 12px;
+  color: var(--app-text-65);
+  font-variant-numeric: tabular-nums;
+}
+
+.bact-row-span.is-overdue {
+  color: var(--app-tone-danger);
+}

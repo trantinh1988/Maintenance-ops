@@ -144,8 +144,8 @@ def _site(kind, obj) -> str:
 
 
 def _row(kind, obj) -> dict:
-    """Một dòng việc dạng chung: kind, id, title, sub, site, status, status_label, path, date."""
-    return {**_row_base(kind, obj), 'site': _site(kind, obj)}
+    """Một dòng việc dạng chung: kind, id, title, sub, site, building_id, status, status_label, path, date."""
+    return {**_row_base(kind, obj), 'site': _site(kind, obj), 'building_id': getattr(obj, 'building_id', None)}
 
 
 def _row_base(kind, obj) -> dict:
@@ -200,31 +200,51 @@ _DATE_FIELD = {
     'project': 'start_date',
 }
 
-# Sự kiện dòng thời gian: (trường ngày, nhãn) theo loại việc
-_EVENTS = {
-    'incident': (('reported_at', 'Báo sự cố'), ('resolved_at', 'Xử lý xong')),
-    'repair': (('receive_date', 'Bắt đầu sửa chữa'), ('actual_return_date', 'Trả khách')),
-    'maintenance': (('execution_date', 'Làm bảo trì'),),
-    'construction': (('start_date', 'Bắt đầu hạng mục'), ('end_date', 'Kết thúc hạng mục')),
-    'project': (('start_date', 'Bắt đầu dự án'), ('acceptance_date', 'Nghiệm thu'), ('closed_date', 'Đóng dự án')),
+# Dòng thời gian = MỖI VIỆC MỘT DÒNG, bắt đầu → kết thúc (người dùng chốt 2026-12-03; trước đó mỗi sự kiện
+# một dòng nên một việc hiện 2–3 lần). Theo loại việc: (trường bắt đầu, nhãn bắt đầu, các trường kết thúc thật,
+# trường kết thúc dự kiến, trạng thái xong, trạng thái hủy).
+_SPAN = {
+    'incident': ('reported_at', 'Báo', ('resolved_at', 'closed_at'), 'execution_end', ('resolved', 'closed'), ()),
+    'repair': ('receive_date', 'Bắt đầu', ('actual_return_date',), 'expected_return_date', ('completed', 'returned'), ()),
+    'maintenance': ('execution_date', 'Bắt đầu', ('end_date',), 'end_date', ('completed', 'done'), ()),
+    'construction': ('start_date', 'Bắt đầu', ('end_date',), 'end_date', ('completed',), ('cancelled',)),
+    'project': ('start_date', 'Bắt đầu', ('acceptance_date', 'closed_date', 'actual_end_date'), 'planned_end_date',
+                ('accepted', 'closed'), ('cancelled',)),
 }
-
-# Màu nhãn sự kiện (dòng thời gian — nhãn bên phải là SỰ KIỆN, trạng thái hiện tại của phiếu ở dòng phụ;
-# trước 2026-11-28 nhãn là trạng thái phiếu → «Bắt đầu hạng mục … Hoàn thành»)
-_EVENT_TONE = {
-    'reported_at': 'warning', 'resolved_at': 'success', 'receive_date': 'info', 'actual_return_date': 'success',
-    'start_date': 'info', 'end_date': 'success', 'acceptance_date': 'success', 'closed_date': 'neutral',
-}
-_DONE = {'construction': ('completed',), 'maintenance': ('completed', 'done')}
+_END_LABEL = {'incident': 'Xử lý xong', 'project': 'Nghiệm thu'}
 
 
-def _event_meta(kind, field, label, obj) -> tuple[str, str]:
-    """(nhãn, màu) của sự kiện. Ngày kết thúc của hạng mục chưa xong chỉ là ngày dự kiến; bảo trì chưa xong = lịch."""
-    if kind == 'construction' and field == 'end_date' and obj.status not in _DONE['construction']:
-        return 'Hạn kết thúc (dự kiến)', 'neutral'
-    if kind == 'maintenance':
-        return ('Làm bảo trì', 'success') if obj.status in _DONE['maintenance'] else ('Lịch bảo trì', 'info')
-    return label, _EVENT_TONE.get(field, 'neutral')
+def _local_day(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return timezone.localtime(value).date() if timezone.is_aware(value) else value.date()
+    return value
+
+
+def job_span(kind, obj) -> dict:
+    """Bắt đầu → kết thúc của một việc. end_state: done (kết thúc thật) · planned (dự kiến, chưa xong) ·
+    open (chưa có ngày kết thúc) · cancelled. overdue = chưa xong mà đã qua ngày kết thúc dự kiến."""
+    start_f, start_label, done_fs, plan_f, done_st, cancel_st = _SPAN[kind]
+    start = getattr(obj, start_f, None)
+    if obj.status in cancel_st:
+        end, state = None, 'cancelled'
+    elif obj.status in done_st:
+        end = next((getattr(obj, f) for f in done_fs if getattr(obj, f, None)), None)
+        state = 'done'
+    else:
+        end = getattr(obj, plan_f, None)
+        state = 'planned' if end else 'open'
+    overdue = False
+    if state == 'planned':
+        now = timezone.now() if isinstance(end, datetime) else timezone.localdate()
+        overdue = end < now
+    return {
+        'start': _iso(start), 'start_label': start_label, 'start_day': _local_day(start),
+        'end': _iso(end), 'end_day': _local_day(end), 'end_state': state,
+        'end_label': _END_LABEL.get(kind, 'Xong') if state == 'done' else ('Dự kiến' if state == 'planned' else ''),
+        'overdue': overdue,
+    }
 
 
 OPEN_LIMIT = 50
@@ -252,26 +272,22 @@ def activity_from_querysets(qsets: dict, year: int) -> dict:
         qs = _select(kind, qs)
         open_qs = qs.filter(_open_q(kind)).order_by(f'-{_DATE_FIELD[kind]}')
         open_rows[kind] = [_row(kind, o) for o in open_qs[:OPEN_LIMIT]]
-        fields = [f for f, _ in _EVENTS[kind]]
+        start_f, _, done_fs, plan_f, _, _ = _SPAN[kind]
         year_q = Q()
-        for f in fields:
+        for f in {start_f, plan_f, *done_fs}:
             year_q |= Q(**{f'{f}__year': year})
         year_objs = list(qs.filter(year_q).order_by(f'-{_DATE_FIELD[kind]}')[:TIMELINE_LIMIT])
-        counts[kind] = {'open': open_qs.count(), 'year': len(year_objs)}
+        n_year = 0
         for obj in year_objs:
-            base = _row(kind, obj)
-            for field, label in _EVENTS[kind]:
-                value = getattr(obj, field, None)
-                if value is None:
-                    continue
-                d = timezone.localtime(value).date() if isinstance(value, datetime) and timezone.is_aware(value) else (
-                    value.date() if isinstance(value, datetime) else value
-                )
-                if d.year != year:
-                    continue
-                event_label, tone = _event_meta(kind, field, label, obj)
-                events.append({**base, 'event': event_label, 'event_tone': tone, 'at': _iso(value), 'day': d.isoformat()})
-    events.sort(key=lambda e: e['at'] or '', reverse=True)
+            span = job_span(kind, obj)
+            sd, ed = span.pop('start_day'), span.pop('end_day')
+            day = sd if sd and sd.year == year else (ed if ed and ed.year == year else None)
+            if day is None:
+                continue
+            n_year += 1
+            events.append({**_row(kind, obj), **span, 'day': day.isoformat(), 'at': span['start'] or span['end']})
+        counts[kind] = {'open': open_qs.count(), 'year': n_year}
+    events.sort(key=lambda e: (e['day'], e['at'] or ''), reverse=True)
     return {
         'year': year,
         'kinds': [{'key': k, 'label': KIND_LABEL[k]} for k in qsets],

@@ -62,3 +62,17 @@
 }
 .cus-revenue__table td:last-child, .cus-revenue__table th:last-child { text-align: right; }
 .cus-revenue__table tr.is-zero td { color: var(--app-text-45); }
+
+/* Chi tiết khách hàng — đang lọc theo một công trình (2026-12-03) */
+.cus-site-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--app-border-split);
+  border-radius: 8px;
+  background: var(--app-fill-quaternary, var(--app-surface));
+  font-size: 13px;
+}
+.cus-site-open { font-size: 12px; font-weight: 600; color: var(--app-tone-info); }

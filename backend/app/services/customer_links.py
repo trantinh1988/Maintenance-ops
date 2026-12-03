@@ -361,7 +361,7 @@ def customer_buildings(customer_id):
     ids = CustomerLink.objects.filter(kind='building', customer_id=customer_id).values_list('object_id', flat=True)
     return [
         {'id': b.id, 'name': b.name, 'code': b.code, 'zone': b.parent.name if b.parent_id else '',
-         'status': b.status}
+         'address': b.address or '', 'status': b.status}
         for b in Building.objects.filter(pk__in=list(ids)).select_related('parent').order_by('name')
     ]
 

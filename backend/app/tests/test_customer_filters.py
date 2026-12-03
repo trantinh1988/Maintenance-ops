@@ -117,15 +117,31 @@ class CustomerActivityTests(CustomerFilterTests):
             self.assertIn(real.pk, ids, url)
             self.assertNotIn(plan.pk, ids, url)
 
-    def test_timeline_labels_are_events_not_ticket_status(self):
-        """Dòng thời gian: nhãn = sự kiện; ngày kết thúc của hạng mục chưa xong = «Hạn kết thúc (dự kiến)»."""
+    def test_timeline_one_row_per_job_with_start_and_end(self):
+        """Dòng thời gian: mỗi việc MỘT dòng, bắt đầu → kết thúc; việc chưa xong = ngày kết thúc dự kiến."""
         now = timezone.now()
         done = ConstructionWork.objects.create(name='GBC-SC3', building_name='BAT', status='completed',
                                                start_date=now, end_date=now)
         open_cw = ConstructionWork.objects.create(name='GBC-SC9', building_name='BAT', status='in_progress',
-                                                  start_date=now, end_date=now)
-        rows = self.client.get(f'/api/customers/{self.bat.pk}/activity/').data['timeline']
-        ev = {(r['id'], r['event']): r['event_tone'] for r in rows if r['kind'] == 'construction'}
-        self.assertEqual(ev[(done.pk, 'Bắt đầu hạng mục')], 'info')
-        self.assertEqual(ev[(done.pk, 'Kết thúc hạng mục')], 'success')
-        self.assertEqual(ev[(open_cw.pk, 'Hạn kết thúc (dự kiến)')], 'neutral')
+                                                  start_date=now, end_date=now - timezone.timedelta(days=1))
+        rows = [r for r in self.client.get(f'/api/customers/{self.bat.pk}/activity/').data['timeline']
+                if r['kind'] == 'construction']
+        self.assertEqual(sorted(r['id'] for r in rows), sorted([done.pk, open_cw.pk]))
+        by_id = {r['id']: r for r in rows}
+        self.assertEqual((by_id[done.pk]['end_state'], by_id[done.pk]['end_label']), ('done', 'Xong'))
+        self.assertEqual(by_id[open_cw.pk]['end_state'], 'planned')
+        self.assertTrue(by_id[open_cw.pk]['overdue'])
+
+    def test_sites_include_catalog_and_names_only_on_tickets(self):
+        """Tab Công trình: công trình đã gắn + tên chỉ ghi trên phiếu, kèm việc đang mở; dòng việc có site_key."""
+        ConstructionWork.objects.create(name='HM-X', building_name='BAT kho Bình Dương', status='pending')
+        cl.set_link('construction', ConstructionWork.objects.get(name='HM-X').pk, self.bat.pk)
+        data = self.client.get(f'/api/customers/{self.bat.pk}/activity/').data
+        sites = {s['key']: s for s in data['sites']}
+        self.assertEqual(sites[f'b{self.b_bat.pk}']['open'].get('incident'), 1)
+        self.assertEqual(sites[f'b{self.b_bat.pk}']['open'].get('repair'), 1)
+        other = next(s for s in data['sites'] if not s['in_catalog'])
+        self.assertEqual(other['name'], 'BAT kho Bình Dương')
+        self.assertEqual(other['open'], {'construction': 1})
+        inc = next(r for r in data['open']['incident'] if r['id'] == self.i_bat.pk)
+        self.assertEqual(inc['site_key'], f'b{self.b_bat.pk}')
