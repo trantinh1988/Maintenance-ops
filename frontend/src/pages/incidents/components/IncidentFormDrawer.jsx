@@ -77,6 +77,7 @@ import {
   siteKeyFromBuildingId,
 } from '../incidentSiteOptions'
 import RepairPhotos from '../../repairs/components/RepairPhotos'
+import { equipmentLabel, isCriticalEquipment } from '../../../utils/criticalEquipment'
 import { useRepairPhotos } from '../../repairs/hooks/useRepairPhotos'
 
 const { TextArea } = Input
@@ -136,6 +137,14 @@ export default function IncidentFormDrawer({
   const leaderId = Form.useWatch('leader_id', form)
   const selectedSiteKey = Form.useWatch('site_key', form)
   const assignStatus = Form.useWatch('assign_status', form)
+  const equipmentIdsWatch = Form.useWatch('equipment_ids', form)
+  // F3: thiết bị quan trọng đã chọn mà danh mục chưa có serial → gợi ý bổ sung ở trang Thiết bị
+  const criticalNoSerial = useMemo(() => {
+    const ids = new Set(equipmentIdsWatch || [])
+    return equipmentOptions
+      .filter((eq) => ids.has(eq.id) && isCriticalEquipment(eq.name) && !String(eq.serial_number || '').trim())
+      .map((eq) => eq.name)
+  }, [equipmentIdsWatch, equipmentOptions])
 
   const isCreate = !currentIncident?.id
   const status = currentIncident?.status || 'open'
@@ -672,7 +681,14 @@ export default function IncidentFormDrawer({
                   </Form.Item>
                 </Col>
                 <Col span={24}>
-                  <Form.Item name="equipment_ids" label="Thiết bị (nếu có)">
+                  <Form.Item
+                    name="equipment_ids"
+                    label="Thiết bị (nếu có)"
+                    tooltip="Chọn từ danh mục Thiết bị của công trình + hệ thống — lịch sử sự cố gắn với từng thiết bị."
+                    extra={criticalNoSerial.length
+                      ? `${criticalNoSerial.join(', ')} chưa có serial trong danh mục — nên bổ sung ở trang Thiết bị.`
+                      : null}
+                  >
                     <Select
                       mode="multiple"
                       placeholder={
@@ -687,9 +703,10 @@ export default function IncidentFormDrawer({
                         || !selectedSystemTypeInForm
                         || equipmentOptions.length === 0
                       }
+                      optionFilterProp="label"
                       options={equipmentOptions.map((eq) => ({
                         value: eq.id,
-                        label: `${eq.name} - ${eq.model || 'N/A'}`,
+                        label: equipmentLabel(eq),
                       }))}
                     />
                   </Form.Item>
