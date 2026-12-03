@@ -58,7 +58,6 @@ import { useWorkQueue } from '../../components/workQueue/useWorkQueue'
 import PageHeader from '../../components/workQueue/PageHeader'
 import KpiFilterCards from '../../components/workQueue/KpiFilterCards'
 import SummaryList from '../../components/workQueue/SummaryList'
-import LeadSuggestionBar from '../../components/workQueue/LeadSuggestionBar'
 import ViewSwitch from '../../components/workQueue/ViewSwitch'
 import StepQueue from '../../components/workQueue/StepQueue'
 import RepairsMobileList from './components/mobile/RepairsMobileList'
@@ -417,9 +416,6 @@ const RepairsPage = () => {
     setDrawerOpen(true)
   }
 
-  // Thanh gợi ý giao việc: người phụ trách điền sẵn khi mở phiếu từ gợi ý; đổi suggestKey = tải lại gợi ý
-  const [presetLeaderId, setPresetLeaderId] = useState(null)
-  const [suggestKey, setSuggestKey] = useState(0)
 
   const openRepair = async (record) => {
     setDrawerMode('edit')
@@ -1142,18 +1138,6 @@ const RepairsPage = () => {
 
       <SummaryList items={summaryItems} activeKey={kpiActiveKey} onSelect={handleSelectKpi} />
 
-      {/* Gợi ý giao việc: phiếu chưa có người + người nên giao (services/lead_suggest) */}
-      <LeadSuggestionBar
-        kind="repair"
-        enabled={canEdit}
-        refreshKey={suggestKey}
-        onOpen={(id) => { setPresetLeaderId(null); openRepair({ id }) }}
-        onAssign={(id, leaderId) => {
-          setPresetLeaderId(leaderId)
-          openRepair({ id })
-        }}
-      />
-
       <ViewSwitch
         value={repairView}
         onChange={setRepairView}
@@ -1194,10 +1178,7 @@ const RepairsPage = () => {
         onClose={() => {
           setDrawerOpen(false)
           setSelectedRepair(null)
-          setPresetLeaderId(null)
-          setSuggestKey((k) => k + 1)
         }}
-        presetLeaderId={presetLeaderId}
         onSaved={(updated) => {
           fetchRepairs(true, pagination.current, pagination.pageSize, true)
           refreshKpi()

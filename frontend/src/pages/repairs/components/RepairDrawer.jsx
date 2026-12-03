@@ -135,7 +135,6 @@ export default function RepairDrawer({
   leaderUsers = [],
   canEdit = true,
   /** Người phụ trách điền sẵn khi mở từ thanh «Gợi ý giao việc» (chỉ khi phiếu chưa có người) */
-  presetLeaderId = null,
   onClose,
   onSaved,
   saveIntake,
@@ -243,9 +242,6 @@ export default function RepairDrawer({
     }
     setCurrentRepair(repair)
     fillFormFromRepair(repair)
-    if (presetLeaderId && !lockOwnLeader && !(repair.leader || repair.leader_id)) {
-      form.setFieldsValue({ leader_id: presetLeaderId })
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, repair])
 
