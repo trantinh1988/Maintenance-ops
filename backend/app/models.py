@@ -5731,3 +5731,70 @@ class MaintenanceRoundWaiver(models.Model):
 
     def __str__(self):
         return f'Waiver {self.schedule_id}#{self.dot} {self.status}'
+
+
+class ZaloSettings(models.Model):
+    """Bot Zalo (singleton pk=1, services/zalo_service.py). Bảng riêng: worker Telegram không đọc bảng này.
+
+    Giai đoạn thử nghiệm: token, trạng thái bot, cách nhận tin. Gửi việc / liên kết nhân viên làm ở GĐ1+."""
+
+    is_active = models.BooleanField(default=False, help_text='Nhận tin từ bot (poller / webhook)')
+    bot_token = models.TextField(blank=True, default='', help_text='Token bot, mã hóa bằng secret_box')
+    bot_ok = models.BooleanField(default=False)
+    bot_id = models.CharField(max_length=64, blank=True, default='')
+    bot_name = models.CharField(max_length=128, blank=True, default='')
+    bot_checked_at = models.DateTimeField(null=True, blank=True)
+    webhook_on = models.BooleanField(default=False)
+    last_update_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'zalo_settings'
+
+    def __str__(self):
+        return 'Cài đặt bot Zalo'
+
+
+class ZaloChat(models.Model):
+    """Người đã nhắn bot Zalo (chat id do Zalo cấp). GĐ1 sẽ gắn với nhân viên qua mã liên kết."""
+
+    chat_id = models.CharField(max_length=128, unique=True)
+    chat_type = models.CharField(max_length=16, blank=True, default='')
+    display_name = models.CharField(max_length=255, blank=True, default='')
+    user = models.ForeignKey(
+        'User', null=True, blank=True, on_delete=models.SET_NULL, related_name='zalo_chats',
+    )
+    first_seen_at = models.DateTimeField(auto_now_add=True)
+    last_in_at = models.DateTimeField(null=True, blank=True)
+    last_out_at = models.DateTimeField(null=True, blank=True)
+    last_out_ok = models.BooleanField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'zalo_chats'
+        ordering = ['-last_in_at']
+
+    def __str__(self):
+        return self.display_name or self.chat_id
+
+
+class ZaloMessageLog(models.Model):
+    """Nhật ký tin Zalo đến / đi (giữ tối đa zalo_service.LOG_KEEP dòng). Không lưu token."""
+
+    DIR_IN = 'in'
+    DIR_OUT = 'out'
+    DIR_CHOICES = [(DIR_IN, 'Đến'), (DIR_OUT, 'Đi')]
+
+    direction = models.CharField(max_length=3, choices=DIR_CHOICES)
+    chat_id = models.CharField(max_length=128, blank=True, default='')
+    display_name = models.CharField(max_length=255, blank=True, default='')
+    kind = models.CharField(max_length=40, blank=True, default='', help_text='Sự kiện Zalo hoặc loại tin thử')
+    ok = models.BooleanField(default=True)
+    text = models.TextField(blank=True, default='')
+    detail = models.TextField(blank=True, default='', help_text='Lỗi / mô tả kết quả')
+    photo_url = models.TextField(blank=True, default='')
+    ms = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'zalo_message_logs'
+        ordering = ['-id']

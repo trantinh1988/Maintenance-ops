@@ -4,6 +4,7 @@ import {
   AlertOutlined,
   ClockCircleOutlined,
   EyeOutlined,
+  MessageOutlined,
   RobotOutlined,
   SendOutlined,
   TeamOutlined,
@@ -19,14 +20,15 @@ import DeliveryTab from './telegram/DeliveryTab'
 import HealthTab from './telegram/HealthTab'
 import LogTab from './telegram/LogTab'
 import RecipientsTab from './telegram/RecipientsTab'
+import ZaloTab from './telegram/ZaloTab'
 import { errorText } from './telegram/shared'
 import './telegram/telegram.css'
 
-const TABS = ['health', 'delivery', 'recipients', 'connection', 'logs']
+const TABS = ['health', 'delivery', 'recipients', 'connection', 'logs', 'zalo']
 const MODE_LABEL = { webhook: 'Webhook', poller: 'Long polling', tick: 'Dự phòng mỗi phút' }
 
 /**
- * Hệ thống → Telegram. 5 tab: Giám sát (mặc định) · Gửi việc · Người nhận · Kết nối bot · Nhật ký.
+ * Hệ thống → Telegram. 6 tab: Giám sát (mặc định) · Gửi việc · Người nhận · Kết nối bot · Nhật ký · Zalo (thử nghiệm).
  * Mỗi tab có form và nút Lưu riêng, chỉ gửi trường của tab đó (PUT từng phần).
  * Xem = đọc cấu hình, tình trạng, nhật ký; Sửa = lưu, kiểm tra bot, webhook, gửi ngay (khớp backend system_telegram).
  */
@@ -220,6 +222,11 @@ const TelegramSettingsPage = () => {
       key: 'logs',
       label: label('logs', 'Nhật ký', <ClockCircleOutlined />),
       children: <LogTab filters={logFilters} onFiltersChange={setLogFilters} reloadKey={logReload} />,
+    },
+    {
+      key: 'zalo',
+      label: label('zalo', 'Zalo (thử nghiệm)', <MessageOutlined />),
+      children: <ZaloTab canEdit={canEdit} />,
     },
   ]
 

@@ -1,9 +1,10 @@
 """Nhận update Telegram liên tục (long polling) để nút bấm trên tin phản hồi ngay khi chưa đặt webhook.
 
-Chạy trong container telegram-poller. Khi tiến trình này sống, telegram_tick không gọi getUpdates nữa
+Chạy trong container telegram-poller (kèm luồng nhận tin bot Zalo — zalo_service.run_poller_loop). Khi tiến trình này sống, telegram_tick không gọi getUpdates nữa
 (hai nơi cùng gọi thì Telegram ngắt nhau); dừng quá POLLER_TTL giây thì telegram_tick tự nhận thay.
 """
 import logging
+import threading
 import time
 
 from django.core.management.base import BaseCommand
@@ -30,6 +31,11 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         self.stdout.write('Telegram poller starting...')
+        if not options['once']:
+            # Bot Zalo (services/zalo_service.py): nhận tin bằng getUpdates ở luồng riêng, không chặn Telegram.
+            from app.services.zalo_service import run_poller_loop
+
+            threading.Thread(target=run_poller_loop, name='zalo-poller', daemon=True).start()
         network_fails = 0
         while True:
             close_old_connections()

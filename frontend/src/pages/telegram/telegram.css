@@ -402,3 +402,16 @@
   align-items: flex-start;
   flex-wrap: wrap;
 }
+
+/* Tab Zalo (thử nghiệm) */
+.zl-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border-split);
+}
+.zl-log-text { word-break: break-word; }
+.zl-result { padding-left: 18px; margin: 0; max-height: 360px; overflow: auto; }
+.zl-result li { margin-bottom: 4px; }

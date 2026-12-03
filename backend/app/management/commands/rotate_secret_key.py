@@ -13,14 +13,15 @@ import os
 
 from cryptography.fernet import Fernet, InvalidToken
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import connection, transaction
 
-from app.models import BackupDriveSettings, GeminiSettings, SystemDeviceConfig, TelegramSettings
+from app.models import BackupDriveSettings, GeminiSettings, SystemDeviceConfig, TelegramSettings, ZaloSettings
 from app.secret_box import decrypt_secret, encrypt_secret
 
 FIELDS = [
     (SystemDeviceConfig, 'password_encrypted', 'Tài khoản thiết bị'),
     (TelegramSettings, 'bot_token', 'Token bot Telegram'),
+    (ZaloSettings, 'bot_token', 'Token bot Zalo'),
     (GeminiSettings, 'api_key', 'Gemini API key'),
     (BackupDriveSettings, 'credentials', 'Khóa Google Drive'),
 ]
@@ -45,6 +46,8 @@ class Command(BaseCommand):
         counts = {'rotated': 0, 'already_new': 0, 'unreadable': 0}
         with transaction.atomic():
             for model, field, label in FIELDS:
+                if model._meta.db_table not in connection.introspection.table_names():
+                    continue
                 for row in model.objects.exclude(**{field: ''}).only('pk', field):
                     value = (getattr(row, field) or '').strip()
                     try:

@@ -402,6 +402,12 @@ Gửi việc trong ngày cho nhân viên qua Telegram, lấy dữ liệu từ **
 - Tin tạm `schedule_junk`: tin thay câu trả lời lượt bấm quá hạn (`_answer`), «👍 Có mặt» đã bấm (60 giây), «Tiếp theo?» sau khi xong việc (cuối ngày; bấm Để sau = 60 giây, bấm Về / Đi tiếp = `forget` vì tin thành bảng chọn chuyến). Không phụ thuộc công tắc theo loại việc.
 - API `GET/PUT /api/system/telegram/cleanup/` (`system_telegram`), tab Giám sát có `cleanup` (`summary`). FE `pages/telegram/CleanupCard.jsx` (dưới thẻ Gửi việc, lưu riêng). Đợt 2 (chưa làm): tin OT / di chuyển, xin duyệt OT, nhắc Thiệp mời, mật khẩu tạm quá hạn.
 
+**Bot Zalo — thử nghiệm** (2026-12-03, người dùng chốt: người liên kết cả hai kênh nhận ở MỘT kênh chính, sau này gộp trang thành «Bot nhắn tin»; hiện mới GĐ0 — chưa gửi việc / liên kết nhân viên) — `services/zalo_service.py` (docstring đầu file), `zalo_views.py`, tab `?tab=zalo` `pages/telegram/ZaloTab.jsx`, test `test_zalo_bot.py`, migration `0231`
+
+- Bảng riêng `ZaloSettings` (token mã hóa `secret_box`, có trong `rotate_secret_key`), `ZaloChat` (người đã nhắn bot), `ZaloMessageLog` (đến / đi, giữ 2000 dòng); đọc qua `tables_ready()`. Zalo Bot API: POST JSON `https://bot-api.zaloplatforms.com/bot<TOKEN>/<method>`, không nút bấm / sửa / xóa tin, tin ≤ 2000 ký tự, sendPhoto chỉ nhận URL.
+- Nhận tin: luồng `zalo-poller` trong `telegram_poll` (getUpdates long polling, heartbeat `zl:poller:alive`) khi chưa bật webhook — máy local chỉ dùng được cách này; webhook `POST /api/zalo/webhook/` header `X-Bot-Api-Secret-Token` = HMAC(SECRET_KEY, token), cần «Địa chỉ ứng dụng» https của tab Kết nối bot.
+- API (`system_telegram`, GET = Xem, còn lại = Sửa): `system/zalo/` (GET/PUT), `…/check/`, `…/webhook/` {set|delete|test}, `…/chats/`, `…/poll/` (lấy tay khi poller chưa chạy), `…/test-send/` {chat_id, kind text|format|card|length|burst|photo}, `…/logs/`. Thẻ việc mẫu trả lời mã A1–A3 → bot xác nhận (mẫu cho cách thay nút bấm ở GĐ3). Script ngoài hệ thống: `scripts/zalo_probe.py`.
+
 **Lưu ý khi sửa**
 
 - `kind` dùng thống nhất: `maintenance`, `incident`, `repair`, `construction`, `project`. Trạng thái đóng (không gửi) khai báo ở `CLOSED_*` đầu file service.

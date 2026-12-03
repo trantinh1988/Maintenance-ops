@@ -77,6 +77,16 @@ from .backup_drive_views import (
     DriveUploadView,
 )
 from .host_status_views import HostStatusView, JobListView, JobRunNowView, JobRunsView
+from .zalo_views import (
+    ZaloChatsView,
+    ZaloCheckView,
+    ZaloLogView,
+    ZaloPollView,
+    ZaloSettingsView,
+    ZaloTestSendView,
+    ZaloWebhookAdminView,
+    ZaloWebhookView,
+)
 from .telegram_views import (
     TelegramAlertTestView,
     TelegramCheckView,
@@ -430,6 +440,14 @@ urlpatterns = [
     path('system/telegram/watchers/', TelegramWatchersView.as_view(), name='system-telegram-watchers'),
     path('system/telegram/watchers/test/', TelegramWatcherTestView.as_view(), name='system-telegram-watchers-test'),
     path('telegram/webhook/', TelegramWebhookView.as_view(), name='telegram-webhook'),
+    path('system/zalo/', ZaloSettingsView.as_view(), name='system-zalo'),
+    path('system/zalo/check/', ZaloCheckView.as_view(), name='system-zalo-check'),
+    path('system/zalo/webhook/', ZaloWebhookAdminView.as_view(), name='system-zalo-webhook'),
+    path('system/zalo/chats/', ZaloChatsView.as_view(), name='system-zalo-chats'),
+    path('system/zalo/poll/', ZaloPollView.as_view(), name='system-zalo-poll'),
+    path('system/zalo/test-send/', ZaloTestSendView.as_view(), name='system-zalo-test-send'),
+    path('system/zalo/logs/', ZaloLogView.as_view(), name='system-zalo-logs'),
+    path('zalo/webhook/', ZaloWebhookView.as_view(), name='zalo-webhook'),
     path('system/settings/', SystemSettingsView.as_view(), name='system-settings'),
     path('system/settings/gemini-check/', GeminiCheckView.as_view(), name='system-settings-gemini-check'),
     path('system/company/', SystemCompanyView.as_view(), name='system-company'),
