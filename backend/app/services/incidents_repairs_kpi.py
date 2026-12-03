@@ -206,6 +206,26 @@ def repair_not_returned_q() -> Q:
     return Q(status='completed', repair_location='at_company')
 
 
+# Lộ trình E3 (2026-12-03): chờ trả khách quá RETURN_WAIT_DAYS ngày (tính từ «Hoàn thành lúc» = actual_return_date)
+RETURN_WAIT_DAYS = 3
+
+
+def repair_return_overdue_q(now=None) -> Q:
+    now = now or timezone.now()
+    return repair_not_returned_q() & Q(
+        actual_return_date__isnull=False, actual_return_date__lt=now - timedelta(days=RETURN_WAIT_DAYS),
+    )
+
+
+def return_wait(repair, now=None) -> dict:
+    """{'days': số ngày đã chờ trả (None khi không chờ), 'overdue': quá RETURN_WAIT_DAYS} — cùng luật not_returned."""
+    if repair.status != 'completed' or repair.repair_location != 'at_company' or not repair.actual_return_date:
+        return {'days': None, 'overdue': False}
+    now = now or timezone.now()
+    waited = now - repair.actual_return_date
+    return {'days': max(0, waited.days), 'overdue': waited > timedelta(days=RETURN_WAIT_DAYS)}
+
+
 def repair_no_cost_q() -> Q:
     return Q(is_chargeable=True, status__in=DONE_REPAIR_STATUSES) & (
         Q(actual_cost__isnull=True) | Q(actual_cost__lte=0)
@@ -246,6 +266,7 @@ def repair_attention_counts(qs, now=None) -> dict:
         overdue=Count('id', filter=repair_overdue_q(now)),
         no_due=Count('id', filter=repair_no_due_q()),
         not_returned=Count('id', filter=repair_not_returned_q()),
+        not_returned_overdue=Count('id', filter=repair_return_overdue_q(now)),
         no_cost=Count('id', filter=repair_no_cost_q()),
     )
     out = {k: agg[k] or 0 for k in agg}

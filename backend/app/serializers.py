@@ -621,6 +621,19 @@ class RepairCodeFieldMixin:
         return cache['map'].get(obj.pk) or None
 
 
+class RepairReturnWaitMixin:
+    """Chờ trả khách bao lâu (lộ trình E3, `incidents_repairs_kpi.return_wait`): `return_wait_days`, `return_overdue`."""
+
+    def to_representation(self, instance):
+        from app.services.incidents_repairs_kpi import RETURN_WAIT_DAYS, return_wait
+
+        data = super().to_representation(instance)
+        wait = return_wait(instance)
+        data['return_wait_days'] = wait['days']
+        data['return_overdue'] = wait['overdue']
+        data['return_wait_limit'] = RETURN_WAIT_DAYS
+        return data
+
 class RepairCostNoteMixin:
     """Lý do thực thu lệch dự kiến (lộ trình E6, services/repair_cost_note.py) — không phải cột của model:
     ghi `cost_diff_reason` (chuỗi), đọc `cost_diff_reason` + `cost_diff_threshold` (phần trăm, FE dùng để hiện ô).
@@ -2682,7 +2695,7 @@ def _repair_revenue_date(obj):
     return obj.actual_return_date or obj.expected_return_date or getattr(obj, 'updated_at', None)
 
 
-class RepairListSerializer(RepairCostNoteMixin, RepairCodeFieldMixin, CustomerFieldMixin, serializers.ModelSerializer):
+class RepairListSerializer(RepairCostNoteMixin, RepairReturnWaitMixin, RepairCodeFieldMixin, CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
     site_kind = 'repair'
     """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
@@ -2747,7 +2760,7 @@ def _repair_image_file_exists(instance, field_name):
         return False
 
 
-class RepairSerializer(RepairCostNoteMixin, RepairCodeFieldMixin, CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
+class RepairSerializer(RepairCostNoteMixin, RepairReturnWaitMixin, RepairCodeFieldMixin, CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
     site_kind = 'repair'
     plan_kind = 'repair'
