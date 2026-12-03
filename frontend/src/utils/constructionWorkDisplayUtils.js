@@ -381,7 +381,16 @@ export function getConstructionDueInfo(work) {
   const end = dayjs(work.end_date).startOf('day')
   const days = end.diff(today, 'day')
   if (days < 0) return { kind: 'overdue', days: -days, label: `Quá hạn ${-days} ngày`, tone: 'danger' }
-  if (days === 0) return { kind: 'due_today', days: 0, label: 'Hết hạn hôm nay', tone: 'warning' }
+  if (days === 0) {
+    // Lộ trình A4: đã qua giờ kết thúc ≥ 30 phút mà chưa hoàn thành → «Quá giờ chưa đóng» (cùng ngưỡng backend
+    // OVERRUN_GRACE_MINUTES ở dashboard_schedule_today). Giờ 00:00 = không ghi giờ → giữ nhãn cũ.
+    const endAt = dayjs(work.end_date)
+    const hasTime = endAt.hour() !== 0 || endAt.minute() !== 0
+    if (hasTime && dayjs().diff(endAt, 'minute') >= 30) {
+      return { kind: 'due_today', days: 0, overrun: true, label: `Quá giờ ${endAt.format('HH:mm')} chưa đóng`, tone: 'danger' }
+    }
+    return { kind: 'due_today', days: 0, label: 'Hết hạn hôm nay', tone: 'warning' }
+  }
   if (days <= 2) return { kind: 'due_soon', days, label: `Còn ${days} ngày`, tone: 'warning' }
   return { kind: 'ok', days, label: `Còn ${days} ngày`, tone: 'neutral' }
 }
