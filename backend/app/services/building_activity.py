@@ -94,17 +94,29 @@ def scoped_querysets(user, building) -> dict:
     out = {}
     if 'incident' in kinds:
         out['incident'] = filter_led_queryset(Incident.objects.filter(building=building), user, 'leader_id')
-    if 'repair' in kinds and name:
-        out['repair'] = filter_repairs_queryset_for_user(Repair.objects.filter(building_name__iexact=name), user)
+    def at_site(kind):  # phiếu gắn công trình (customer_sites.WorkSite) hoặc ghi đúng tên công trình
+        try:
+            from app.services.customer_sites import work_ids_at
+
+            ids = work_ids_at([building.pk], kind)
+        except Exception:  # noqa: BLE001 — bảng chưa migrate
+            ids = []
+        q = Q(pk__in=ids)
+        if name:
+            q |= Q(building_name__iexact=name)
+        return q
+
+    if 'repair' in kinds:
+        out['repair'] = filter_repairs_queryset_for_user(Repair.objects.filter(at_site('repair')), user)
     if 'maintenance' in kinds:
         # Bỏ việc tạo từ «Kế hoạch thực hiện» đời cũ (from_execution_plan, còn `active` mãi) — cùng luật
         # trang Điều phối bảo trì / Lịch công tác (exclude_from_execution_plan); trước 2026-11-28 lọt vào «Đang mở»
         out['maintenance'] = filter_personnel_tasks_for_user(
             PersonnelTask.objects.filter(building=building, work_type='maintenance', from_execution_plan=False), user,
         )
-    if 'construction' in kinds and name:
+    if 'construction' in kinds:
         out['construction'] = filter_construction_works_queryset_for_user(
-            ConstructionWork.objects.filter(building_name__iexact=name), user,
+            ConstructionWork.objects.filter(at_site('construction')), user,
         )
     if 'project' in kinds:
         q = Q(building=building)

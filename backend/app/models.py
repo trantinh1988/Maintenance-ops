@@ -58,6 +58,9 @@ class Building(models.Model):
         ('category', 'Danh mục'),
         ('zone', 'Khu vực'),
         ('building', 'Công trình'),
+        # Công trình của khách hàng chỉ có Sửa chữa / Hạng mục nhỏ / Dự án / Sự cố, không có hợp đồng bảo trì —
+        # không hiện trên cây Công trình bảo trì (2026-12-03, services/customer_sites.py)
+        ('site', 'Công trình khách hàng'),
     ]
     
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='buildings')
@@ -5611,7 +5614,7 @@ class CustomerLink(models.Model):
         ('project', 'Dự án'),
         ('warranty', 'Công trình bảo hành'),
     ]
-    METHOD_CHOICES = [('auto', 'Tự gắn theo tên'), ('manual', 'Chọn tay')]
+    METHOD_CHOICES = [('auto', 'Tự gắn theo tên'), ('manual', 'Chọn tay'), ('site', 'Theo công trình')]
 
     kind = models.CharField(max_length=20, choices=KIND_CHOICES)
     object_id = models.PositiveIntegerField()
@@ -5624,3 +5627,38 @@ class CustomerLink(models.Model):
         db_table = 'customer_links'
         constraints = [models.UniqueConstraint(fields=['kind', 'object_id'], name='customer_link_unique_object')]
         indexes = [models.Index(fields=['customer', 'kind'], name='customer_link_cust_kind_idx')]
+
+
+class SiteContact(models.Model):
+    """Người liên hệ tại một công trình (2026-12-03) — mỗi cửa hàng / công trình một SĐT riêng, khác liên hệ chung
+    của khách hàng. Bảng riêng, không thêm cột vào `buildings` (worker nền đọc bảng đó)."""
+
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='site_contacts')
+    name = models.CharField(max_length=120)
+    position = models.CharField(max_length=120, blank=True, default='')
+    phone = models.CharField(max_length=40, blank=True, default='')
+    note = models.CharField(max_length=255, blank=True, default='')
+    is_primary = models.BooleanField(default=False)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = 'site_contacts'
+        ordering = ['-is_primary', 'sort_order', 'id']
+
+
+class WorkSite(models.Model):
+    """Công trình của phiếu Sửa chữa / Hạng mục nhỏ (2026-12-03) — hai loại phiếu chỉ có tên công trình gõ tay.
+    Dự án dùng khóa `Project.building` sẵn có. Bảng riêng (kind + object_id), không thêm cột vào repairs /
+    construction_works. Luật: services/customer_sites.py."""
+
+    KIND_CHOICES = [('repair', 'Sửa chữa'), ('construction', 'Hạng mục nhỏ')]
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    object_id = models.PositiveIntegerField()
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='work_sites')
+    linked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'work_sites'
+        constraints = [models.UniqueConstraint(fields=['kind', 'object_id'], name='work_site_unique_object')]
+        indexes = [models.Index(fields=['building', 'kind'], name='work_site_building_kind_idx')]

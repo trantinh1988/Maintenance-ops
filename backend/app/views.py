@@ -2119,6 +2119,13 @@ def _building_delete_blockers(building):
         ('sự cố', Incident.objects.filter(building_id__in=ids)),
         ('thiết bị', Equipment.objects.filter(building_id__in=ids)),
     ]
+    try:  # phiếu Sửa chữa / Hạng mục nhỏ gắn công trình (services/customer_sites.py) — xóa sẽ mất liên kết
+        from .models import WorkSite
+
+        checks.append(('phiếu sửa chữa / hạng mục nhỏ', WorkSite.objects.filter(building_id__in=ids)))
+        checks.append(('dự án', Project.objects.filter(building_id__in=ids)))
+    except Exception:  # noqa: BLE001
+        pass
     blockers = []
     for label, qs in checks:
         count = qs.count()
@@ -2170,7 +2177,12 @@ class BuildingViewSet(viewsets.ModelViewSet):
         queryset = super().get_queryset()
         tree = self.request.query_params.get('tree', 'false')
         if tree == 'true':
-            return queryset.filter(parent__isnull=True)
+            return queryset.filter(parent__isnull=True).exclude(building_type='site')
+        params = self.request.query_params
+        # Công trình khách hàng (không bảo trì, services/customer_sites.py) không nằm trong danh sách / cây của
+        # Công trình bảo trì; xem / sửa / xóa từng công trình vẫn được (trang Khách hàng)
+        if self.action == 'list' and not params.get('building_type') and params.get('include_sites') != '1':
+            queryset = queryset.exclude(building_type='site')
         return queryset
 
     def destroy(self, request, *args, **kwargs):
@@ -2200,7 +2212,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
 
         from .models import BuildingSystemType as _BST  # noqa: F811 — local alias tránh shadow import module
         all_buildings = list(
-            Building.objects.select_related('organization', 'parent').prefetch_related(
+            Building.objects.exclude(building_type='site').select_related('organization', 'parent').prefetch_related(
                 Prefetch(
                     'building_system_types',
                     queryset=_BST.objects.filter(is_active=True).select_related('system_type'),

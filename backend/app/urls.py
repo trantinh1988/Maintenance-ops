@@ -15,7 +15,7 @@ from .maintenance_overview_views import (
     MaintenanceRoundStatesView,
 )
 from .staffing_busy_views import StaffingBusyView, LeadSuggestionView
-from .customer_views import CustomerGroupViewSet, CustomerOptionsView, CustomerViewSet
+from .customer_views import CustomerGroupViewSet, CustomerOptionsView, CustomerViewSet, SiteOptionsView, SiteView
 from .announcement_views import (
     AnnouncementTemplateViewSet,
     AnnouncementViewSet,
@@ -438,6 +438,11 @@ urlpatterns = [
     path('public/login-theme/', PublicLoginThemeView.as_view(), name='public-login-theme'),
     # Dải thông báo trang Hôm nay (đường dẫn riêng — không đụng route chi tiết announcements/<id>/)
     path('customer-options/', CustomerOptionsView.as_view(), name='customer-options'),
+    # Công trình của khách hàng (services/customer_sites.py)
+    path('site-options/', SiteOptionsView.as_view(), name='site-options'),
+    path('sites/', SiteView.as_view(), name='site-create'),
+    path('sites/<int:pk>/', SiteView.as_view(), name='site-detail'),
+    path('sites/<int:pk>/<str:op>/', SiteView.as_view(), name='site-op'),
     path('announcements-current/', AnnouncementCurrentView.as_view(), name='announcements-current'),
     path('announcements-current/<int:pk>/poster/', AnnouncementCurrentPosterView.as_view(),
          name='announcements-current-poster'),

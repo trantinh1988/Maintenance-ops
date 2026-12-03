@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from .models import Customer, CustomerContact, CustomerGroup
 from .permissions import HasModulePermission
 from .services import customer_links as cl
+from .services import customer_sites as cs_sites
 from .services import customers as cs
 
 
@@ -151,7 +152,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
     module_key = 'customers'
     module_action_map = {
         'import_excel': 'create', 'bulk_group': 'edit', 'merge': 'delete',  # gộp xóa bản trùng
-        'set_buildings': 'edit', 'building_options': 'view',
+        'set_buildings': 'edit', 'building_options': 'view', 'promote_site': 'edit',
         'links_summary': 'view', 'unlinked': 'view', 'assign_links': 'edit', 'auto_link': 'edit',
         'activity': 'view',
     }
@@ -174,6 +175,16 @@ class CustomerViewSet(viewsets.ModelViewSet):
         return context
 
     # ---------------------------------------------------------------- Công trình của khách hàng (GĐ2)
+
+    @action(detail=True, methods=['post'], url_path='promote-site')
+    def promote_site(self, request, pk=None):
+        """{name} — tên công trình chỉ ghi trên phiếu → tạo công trình khách hàng, gắn mọi phiếu ghi tên đó."""
+        customer = self.get_object()
+        try:
+            building, n = cs_sites.promote_name(customer, request.data.get('name'), user=request.user)
+        except cs_sites.SiteError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'site': cs_sites.sites_by_id([building.pk]).get(building.pk), 'linked': n})
 
     @action(detail=True, methods=['post'], url_path='buildings')
     def set_buildings(self, request, pk=None):
@@ -319,3 +330,102 @@ class CustomerOptionsView(APIView):
             'groups': list(CustomerGroup.objects.order_by('sort_order', 'name').values('id', 'name', 'color')),
             'can_create': user_has_module_action(user, 'customers', 'create'),
         })
+
+
+# ---------------------------------------------------------------- Công trình của khách hàng (2026-12-03)
+
+SITE_WRITE_MODULES = ('customers', 'buildings', 'repairs', 'assignments_construction', 'projects', 'incidents')
+
+
+def _can_site(user, write):
+    from .permissions import user_has_module_action
+
+    actions = ('create', 'edit') if write else ('view', 'create', 'edit')
+    return any(user_has_module_action(user, m, a) for m in SITE_WRITE_MODULES for a in actions)
+
+
+def _site_data(data):
+    out = {k: data.get(k) for k in ('name', 'code', 'address') if k in data}
+    if 'contacts' in data:
+        out['contacts'] = data.get('contacts') if isinstance(data.get('contacts'), list) else []
+    if 'customer_id' in data:
+        raw = data.get('customer_id')
+        if raw in (None, '', 'none', 'null'):
+            out['customer_id'] = None
+        else:
+            try:
+                out['customer_id'] = int(raw)
+            except (TypeError, ValueError):
+                raise cs_sites.SiteError('Khách hàng không hợp lệ.')
+            if not Customer.objects.filter(pk=out['customer_id']).exists():
+                raise cs_sites.SiteError('Khách hàng không tồn tại.')
+    return out
+
+
+
+class SiteOptionsView(APIView):
+    """Công trình cho ô «Công trình» của Sửa chữa / Hạng mục nhỏ / Dự án / Sự cố: bảo trì + công trình khách
+    hàng, kèm địa chỉ, liên hệ chính, khách hàng (services/customer_sites.py)."""
+
+    def get(self, request):
+        if not _can_site(request.user, write=False):
+            return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
+        return Response({'sites': cs_sites.site_options(), 'can_create': _can_site(request.user, write=True)})
+
+
+class SiteView(APIView):
+    """POST sites/ = tạo công trình khách hàng · GET / PATCH sites/<id>/ = xem / sửa (tên, mã, địa chỉ, liên hệ,
+    khách hàng) · POST sites/<id>/to-maintenance/ = chuyển thành công trình bảo trì (lên cây, quyền Sửa
+    Công trình bảo trì)."""
+
+    def _get(self, pk):
+        from .models import Building
+
+        return Building.objects.filter(pk=pk, building_type__in=cs_sites.SITE_TYPES).select_related('parent').first()
+
+    def _payload(self, b):
+        return cs_sites.sites_by_id([b.pk]).get(b.pk)
+
+    def get(self, request, pk):
+        if not _can_site(request.user, write=False):
+            return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
+        b = self._get(pk)
+        if b is None:
+            return Response({'detail': 'Không tìm thấy công trình.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(self._payload(b))
+
+    def post(self, request, pk=None, op=None):
+        from .permissions import user_has_module_action
+
+        if pk is None:
+            if not _can_site(request.user, write=True):
+                return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
+            try:
+                data = _site_data(request.data)
+                b = cs_sites.create_site(data, customer_id=data.get('customer_id'), user=request.user)
+            except cs_sites.SiteError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(self._payload(b), status=status.HTTP_201_CREATED)
+        if op != 'to-maintenance':
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if not user_has_module_action(request.user, 'buildings', 'edit'):
+            return Response({'detail': 'Cần quyền Sửa Công trình bảo trì.'}, status=status.HTTP_403_FORBIDDEN)
+        b = self._get(pk)
+        if b is None:
+            return Response({'detail': 'Không tìm thấy công trình.'}, status=status.HTTP_404_NOT_FOUND)
+        if b.building_type == 'site':
+            b.building_type = 'building'
+            b.save(update_fields=['building_type', 'updated_at'])
+        return Response(self._payload(b))
+
+    def patch(self, request, pk):
+        if not _can_site(request.user, write=True):
+            return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
+        b = self._get(pk)
+        if b is None:
+            return Response({'detail': 'Không tìm thấy công trình.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            cs_sites.update_site(b, _site_data(request.data), user=request.user)
+        except cs_sites.SiteError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self._payload(b))

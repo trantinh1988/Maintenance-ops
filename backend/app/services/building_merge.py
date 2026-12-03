@@ -90,7 +90,7 @@ def merge_building(source, target) -> dict:
 
     if source.pk == target.pk:
         raise MergeError('Chọn công trình khác để gộp vào.')
-    if source.building_type != 'building' or target.building_type != 'building':
+    if source.building_type not in ('building', 'site') or target.building_type not in ('building', 'site'):
         raise MergeError('Chỉ gộp được công trình (không gộp danh mục / khu vực).')
     if MaintenanceSchedule.objects.filter(building=source).exists():
         raise MergeError('Công trình này có hợp đồng bảo trì — gộp tay ở trang Kế hoạch bảo trì trước.')
@@ -120,6 +120,12 @@ def merge_building(source, target) -> dict:
                 src_link.save(update_fields=['object_id'])
             else:
                 src_link.delete()
+        from app.models import ConstructionWork, Project, Repair, WorkSite
+
+        for kind, model in (('repair', Repair), ('construction', ConstructionWork)):  # tên trên phiếu = công trình đích
+            ids = WorkSite.objects.filter(kind=kind, building=target).values_list('object_id', flat=True)
+            model.objects.filter(pk__in=list(ids)).update(building_name=target.name)
+        Project.objects.filter(building=target).update(building_name=target.name)
         if not target.address and source.address:
             Building.objects.filter(pk=target.pk).update(address=source.address)
         source.delete()

@@ -605,10 +605,15 @@ class CustomerFieldMixin:
       • đọc `customer` = {id, code, name} | None;
       • ghi `customer_id`: id = gắn, null / '' = xác nhận không thuộc khách hàng nào; không gửi = giữ nguyên.
     Lớp con đặt `customer_kind` (building · repair · construction · project · warranty) hoặc
-    `customer_via_building = True` (Sự cố, Bảo trì: chỉ đọc, theo công trình)."""
+    `customer_via_building = True` (Sự cố, Bảo trì: chỉ đọc, theo công trình).
+    Công trình của phiếu (2026-12-03, services/customer_sites.py) — lớp con đặt `site_kind` (repair · construction ·
+    project): đọc `site` = {id, name, code, type, address, contact_name, contact_phone, contacts, customer} | None;
+    ghi `site_id`: id = gắn công trình (khách hàng của phiếu theo công trình), null / '' / 'none' = bỏ, không gửi =
+    giữ nguyên."""
 
     customer_kind = None
     customer_via_building = False
+    site_kind = None
 
     def get_fields(self):
         fields = super().get_fields()
@@ -617,7 +622,54 @@ class CustomerFieldMixin:
             fields['customer_id'] = serializers.CharField(
                 write_only=True, required=False, allow_null=True, allow_blank=True,
             )
+        if self.site_kind:
+            fields['site'] = serializers.SerializerMethodField()
+            fields['site_id'] = serializers.CharField(
+                write_only=True, required=False, allow_null=True, allow_blank=True,
+            )
         return fields
+
+    def get_site(self, obj):
+        from app.services import customer_sites
+
+        cache = _customer_cache(self, f'site:{self.site_kind}')
+        if 'map' not in cache or obj.pk not in cache['keys']:
+            objs = [o for o in cache['objs'] if hasattr(o, 'pk')] + [obj]
+            ids = {o.pk for o in objs}
+            try:
+                if self.site_kind == 'project':
+                    bmap = {o.pk: o.building_id for o in objs if getattr(o, 'building_id', None)}
+                else:
+                    bmap = customer_sites.site_ids_for(self.site_kind, list(ids))
+                sites = customer_sites.sites_by_id(bmap.values())
+            except Exception:  # bảng chưa migrate
+                bmap, sites = {}, {}
+            cache['map'] = {oid: sites.get(bid) for oid, bid in bmap.items()}
+            cache['keys'] = ids
+        return cache['map'].get(obj.pk)
+
+    def validate_site_id(self, value):
+        from app.models import Building
+
+        if value in (None, '', 'null', 'none'):
+            return None
+        try:
+            bid = int(value)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError('Công trình không hợp lệ.')
+        if not Building.objects.filter(pk=bid, building_type__in=('building', 'site')).exists():
+            raise serializers.ValidationError('Công trình không tồn tại.')
+        return bid
+
+    def _apply_site(self, instance, missing, bid, cid):
+        from app.services import customer_sites
+
+        if missing or not self.site_kind:
+            return
+        request = self.context.get('request')
+        customer_sites.set_site(self.site_kind, instance, bid, user=getattr(request, 'user', None),
+                                job_customer_id=cid)
+        self.root._customer_caches = {}
 
     def _customer_key(self, obj):
         return getattr(obj, 'building_id', None) if self.customer_via_building else obj.pk
@@ -670,15 +722,21 @@ class CustomerFieldMixin:
     def create(self, validated_data):
         missing = 'customer_id' not in validated_data
         cid = validated_data.pop('customer_id', None)
+        site_missing = 'site_id' not in validated_data
+        bid = validated_data.pop('site_id', None)
         instance = super().create(validated_data)
         self._apply_customer(instance, missing, cid)
+        self._apply_site(instance, site_missing, bid, cid)  # sau khách hàng: công trình có KH thì phiếu theo KH đó
         return instance
 
     def update(self, instance, validated_data):
         missing = 'customer_id' not in validated_data
         cid = validated_data.pop('customer_id', None)
+        site_missing = 'site_id' not in validated_data
+        bid = validated_data.pop('site_id', None)
         instance = super().update(instance, validated_data)
         self._apply_customer(instance, missing, cid)
+        self._apply_site(instance, site_missing, bid, cid)
         return instance
 
 
@@ -1877,6 +1935,7 @@ class ProjectPhaseSerializer(serializers.ModelSerializer):
 
 class ProjectListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'project'
+    site_kind = 'project'
     """Serializer gọn cho danh sách — không nested phases/tasks."""
     organization_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
@@ -2019,6 +2078,7 @@ class ProjectListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
 
 class ProjectSerializer(CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'project'
+    site_kind = 'project'
     phases = ProjectPhaseSerializer(many=True, read_only=True)
     organization_name = serializers.CharField(source='organization.name', read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
@@ -2536,6 +2596,7 @@ def _repair_revenue_date(obj):
 
 class RepairListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
+    site_kind = 'repair'
     """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
@@ -2600,6 +2661,7 @@ def _repair_image_file_exists(instance, field_name):
 
 class RepairSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
+    site_kind = 'repair'
     plan_kind = 'repair'
     planned_days = planned_days_field()
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
@@ -2770,6 +2832,7 @@ class ConstructionWorkFileSerializer(serializers.ModelSerializer):
 
 class ConstructionWorkListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'construction'
+    site_kind = 'construction'
     """Serializer list — gồm description để Dashboard / Lịch công tác hiển thị."""
     leader_name = serializers.SerializerMethodField()
     employee_name = serializers.SerializerMethodField()
@@ -2898,6 +2961,7 @@ def _construction_creator_name(obj):
 
 class ConstructionWorkSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
     customer_kind = 'construction'
+    site_kind = 'construction'
     plan_kind = 'construction'
     planned_days = planned_days_field()
     created_by_name = serializers.SerializerMethodField()

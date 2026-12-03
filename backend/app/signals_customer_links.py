@@ -19,7 +19,7 @@ LINKED_MODELS = (Building, Repair, ConstructionWork, Project, WarrantyProject)
 def _auto(kind, pk):
     try:
         obj = cl._model(kind).objects.filter(pk=pk).first()
-        if obj is not None and (kind != 'building' or obj.building_type == 'building'):
+        if obj is not None and (kind != 'building' or obj.building_type in ('building', 'site')):
             with transaction.atomic():
                 cl.auto_link_one(kind, obj)
     except Exception:  # noqa: BLE001 — bảng chưa migrate / lỗi khác: không chặn lưu phiếu
@@ -43,5 +43,9 @@ def customer_link_cleanup(sender, instance, **kwargs):
     try:
         if kind:
             cl.clear_link(kind, instance.pk)
+        if kind in ('repair', 'construction'):  # công trình của phiếu (services/customer_sites.py)
+            from app.models import WorkSite
+
+            WorkSite.objects.filter(kind=kind, object_id=instance.pk).delete()
     except Exception:  # noqa: BLE001
         logger.warning('Không bỏ được liên kết khách hàng của %s #%s', kind, instance.pk, exc_info=True)

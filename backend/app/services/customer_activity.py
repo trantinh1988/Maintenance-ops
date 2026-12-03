@@ -20,6 +20,7 @@ from django.utils import timezone
 from app.permissions import user_has_module_action
 from app.services import building_activity as ba
 from app.services import customer_links as cl
+from app.services import customer_sites as cs_sites
 from app.services.customers import fold
 
 
@@ -139,7 +140,7 @@ def _sites(qsets, buildings, keys: _SiteKeys) -> list[dict]:
     def bump(key, name, kind, is_open, n):
         if key not in rows:
             rows[key] = {'key': key, 'building_id': None, 'name': name or '(Chưa ghi công trình)', 'code': '',
-                         'zone': '', 'address': '', 'status': 'active', 'in_catalog': False,
+                         'zone': '', 'address': '', 'status': 'active', 'in_catalog': False, 'type': None,
                          'open': {}, 'open_total': 0, 'total': 0}
         r = rows[key]
         r['total'] += n
@@ -150,23 +151,36 @@ def _sites(qsets, buildings, keys: _SiteKeys) -> list[dict]:
     extra_ids = set()
     for kind, qs in qsets.items():
         open_q = ba._open_q(kind)
-        has_fk = kind in ('incident', 'maintenance', 'project')
-        name_f = _NAME_FIELD.get(kind)
-        fields = [f for f in (('building_id' if has_fk else None), name_f) if f]
         for is_open, sub in ((True, qs.filter(open_q)), (False, qs.exclude(open_q))):
-            for row in sub.order_by().values(*fields).annotate(n=Count('id')):
-                bid = row.get('building_id')
-                name = row.get(name_f) if name_f else ''
+            if kind in cs_sites.WORK_SITE_KINDS:  # Sửa chữa / Hạng mục nhỏ: công trình qua WorkSite, không thì tên
+                pairs = list(sub.order_by().values_list('id', 'building_name'))
+                site_of = cs_sites.site_ids_for(kind, [i for i, _ in pairs])
+                grouped = {}
+                for oid, name in pairs:
+                    k = (site_of.get(oid), name if not site_of.get(oid) else '')
+                    grouped[k] = grouped.get(k, 0) + 1
+                items = [(bid, name, n) for (bid, name), n in grouped.items()]
+            else:
+                fields = ['building_id'] + ([_NAME_FIELD[kind]] if kind in _NAME_FIELD else [])
+                items = [(r['building_id'], r.get(_NAME_FIELD.get(kind, ''), '') or '', r['n'])
+                         for r in sub.order_by().values(*fields).annotate(n=Count('id'))]
+            for bid, name, n in items:
                 key = keys.key(bid, name)
                 if bid and key not in rows:
-                    extra_ids.add(bid)  # dự án gắn công trình chưa gắn khách hàng
-                bump(key, name, kind, is_open, row['n'])
+                    extra_ids.add(bid)  # phiếu gắn công trình chưa gắn khách hàng này
+                bump(key, name, kind, is_open, n)
     if extra_ids:
         for b in Building.objects.filter(pk__in=extra_ids).select_related('parent'):
             r = rows.get(f'b{b.id}')
             if r:
                 r.update(building_id=b.id, name=b.name, code=b.code, zone=b.parent.name if b.parent_id else '',
-                         address=b.address or '', in_catalog=True)
+                         address=b.address or '', in_catalog=True, type=b.building_type)
+    contacts = cs_sites.contacts_of([r['building_id'] for r in rows.values() if r['building_id']])
+    for r in rows.values():
+        c = contacts.get(r['building_id']) or []
+        r['contacts'] = c
+        r['contact_name'] = c[0]['name'] if c else ''
+        r['contact_phone'] = c[0]['phone'] if c else ''
     return sorted(rows.values(), key=lambda r: (-r['open_total'], -r['total'], fold(r['name'])))
 
 
@@ -177,9 +191,14 @@ def customer_activity(user, customer, year: int | None = None) -> dict:
     qsets = scoped_querysets(user, customer, building_ids)
     activity = ba.activity_from_querysets(qsets, year)
     keys = _SiteKeys(buildings)
-    for rows in [*activity['open'].values(), activity['timeline']]:
-        for r in rows:
-            r['site_key'] = keys.key(r.get('building_id'), r.get('site'))
+    all_rows = [r for rows in [*activity['open'].values(), activity['timeline']] for r in rows]
+    for kind in cs_sites.WORK_SITE_KINDS:  # Sửa chữa / Hạng mục nhỏ: công trình qua WorkSite
+        site_of = cs_sites.site_ids_for(kind, {r['id'] for r in all_rows if r['kind'] == kind})
+        for r in all_rows:
+            if r['kind'] == kind and site_of.get(r['id']):
+                r['building_id'] = site_of[r['id']]
+    for r in all_rows:
+        r['site_key'] = keys.key(r.get('building_id'), r.get('site'))
     return {
         'customer': {'id': customer.id, 'code': customer.code, 'name': customer.name},
         'buildings': buildings,

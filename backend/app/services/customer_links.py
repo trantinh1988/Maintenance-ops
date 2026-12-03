@@ -59,8 +59,8 @@ def kind_of(instance):
 def base_queryset(kind):
     """Bản ghi được gắn: công trình = loại «Công trình» (bỏ Danh mục / Khu vực)."""
     qs = _model(kind).objects.all()
-    if kind == 'building':
-        qs = qs.filter(building_type='building')
+    if kind == 'building':  # công trình bảo trì + công trình khách hàng (services/customer_sites.py)
+        qs = qs.filter(building_type__in=('building', 'site'))
     return qs
 
 
@@ -193,6 +193,10 @@ def set_link(kind, object_id, customer_id, *, method='manual', user=None):
             'linked_by': user if getattr(user, 'is_authenticated', False) else None,
         },
     )
+    if kind == 'building' and customer_id:  # phiếu của công trình đổi khách hàng theo (customer_sites)
+        from app.services.customer_sites import propagate_customer
+
+        propagate_customer(object_id, customer_id)
     return row
 
 
@@ -204,11 +208,17 @@ def clear_link(kind, object_id):
 
 
 def guess_customer(kind, obj, index=None):
-    """Khách hàng tự gắn cho một bản ghi: dự án theo công trình đã gắn, còn lại theo tên."""
-    if kind == 'project' and obj.building_id:
-        cid = customer_id_of('building', obj.building_id)
-        if cid:
-            return cid
+    """Khách hàng tự gắn cho một bản ghi: phiếu có công trình (Dự án: khóa ngoại; Sửa chữa / Hạng mục nhỏ:
+    WorkSite) theo khách hàng của công trình, còn lại theo tên."""
+    if kind in ('repair', 'construction', 'project'):
+        from app.services.customer_sites import site_ids_for, tables_ready
+
+        bid = obj.building_id if kind == 'project' else (
+            site_ids_for(kind, [obj.pk]).get(obj.pk) if tables_ready() else None)
+        if bid:
+            cid = customer_id_of('building', bid)
+            if cid:
+                return cid
     return match(display_name(kind, obj), index)
 
 
@@ -361,7 +371,7 @@ def customer_buildings(customer_id):
     ids = CustomerLink.objects.filter(kind='building', customer_id=customer_id).values_list('object_id', flat=True)
     return [
         {'id': b.id, 'name': b.name, 'code': b.code, 'zone': b.parent.name if b.parent_id else '',
-         'address': b.address or '', 'status': b.status}
+         'address': b.address or '', 'status': b.status, 'type': b.building_type}
         for b in Building.objects.filter(pk__in=list(ids)).select_related('parent').order_by('name')
     ]
 
