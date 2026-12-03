@@ -11,10 +11,14 @@ function normName(value) {
   return String(value || '').trim().toLowerCase()
 }
 
-/** Label dropdown: "Tên công trình — Mã công trình" (bỏ tiền tố nguồn). */
+/** Mã nội bộ máy tự cấp (công trình khách hàng CT-…, Sự cố tự tạo SITE-…) — không hiện cho người dùng. */
+const AUTO_SITE_CODE = /^(SITE|CT|TMP)-/i
+
+/** Label dropdown: "Tên công trình — Mã công trình" (bỏ tiền tố nguồn; bỏ mã tự cấp). */
 function formatSiteLabel(buildingName, code) {
   const name = String(buildingName || '').trim()
-  const siteCode = String(code || '').trim()
+  const rawCode = String(code || '').trim()
+  const siteCode = AUTO_SITE_CODE.test(rawCode) ? '' : rawCode
   if (name && siteCode && name !== siteCode) return `${name} — ${siteCode}`
   return name || siteCode || ''
 }

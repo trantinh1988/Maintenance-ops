@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Form, InputNumber, Typography } from 'antd'
+import { Form, InputNumber, Tooltip, Typography } from 'antd'
+import { QuestionCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
 import { endForDays, formatDays, planDays, planDaysBreakdown } from './planModel'
@@ -43,6 +44,9 @@ function breakdownText(start, end, days) {
  * Đặt trong <Form>: startName / endName = tên ô ngày bắt đầu / kết thúc; kind + sourceId khi sửa phiếu.
  * Form gửi API phải kèm `plannedDaysPayload(values)` (hoặc trải toàn bộ values).
  */
+const DAYS_TIP = 'Đếm Thứ 2 – Thứ 7, không tính lễ, nửa ngày = 0,5. Nhập được trước khi chọn ngày bắt đầu. '
+  + 'Số ngày chốt khi việc bắt đầu và dùng chấm Tiến độ KPI; muốn đổi sau đó thì Gia hạn.'
+
 export default function DurationDaysField({ startName, endName, kind, sourceId, disabled = false }) {
   const form = Form.useFormInstance()
   const start = Form.useWatch(startName, form)
@@ -108,19 +112,16 @@ export default function DurationDaysField({ startName, endName, kind, sourceId, 
     if (start) applyDays(rounded)
   }
 
-  let hint
+  // Dòng dưới ô chỉ khi nói về CHÍNH phiếu này (đã chốt / cách tính ra số ngày); luật chung nằm ở ⓘ.
+  let hint = null
   if (lock) {
     const differs = derived != null && lock.days != null && derived !== lock.days
-    hint = `Đã chốt ${formatDays(lock.days)} ngày khi việc bắt đầu — dùng chấm Tiến độ KPI, muốn đổi thì Gia hạn`
-      + (differs ? ` · theo ngày trên phiếu hiện là ${formatDays(derived)} ngày` : '')
+    hint = `Đã chốt ${formatDays(lock.days)} ngày — đổi bằng Gia hạn`
+      + (differs ? ` · theo ngày trên phiếu: ${formatDays(derived)} ngày` : '')
   } else if (!start) {
-    hint = formDays != null
-      ? `Đã ghi ${formatDays(formDays)} ngày — ngày kết thúc tự tính khi chọn ngày bắt đầu · dùng chấm Tiến độ KPI`
-      : 'Nhập được trước khi chọn ngày · dùng chấm Tiến độ KPI'
+    hint = formDays != null ? `Ngày kết thúc tự tính khi chọn ngày bắt đầu` : null
   } else if (hasRange) {
     hint = breakdownText(dayjs(start), dayjs(end), derived)
-  } else {
-    hint = 'Thứ 2 – Thứ 7, không tính lễ, nửa ngày = 0,5 · dùng chấm Tiến độ KPI'
   }
 
   const value = lock ? lock.days : (derived ?? formDays ?? null)
@@ -130,7 +131,12 @@ export default function DurationDaysField({ startName, endName, kind, sourceId, 
       <Form.Item name={PLANNED_DAYS_FIELD} hidden noStyle>
         <input type="hidden" />
       </Form.Item>
-      <Text>Số ngày thực hiện</Text>
+      <Text>
+        Số ngày thực hiện{' '}
+        <Tooltip title={DAYS_TIP}>
+          <QuestionCircleOutlined style={{ color: 'var(--app-text-45)', cursor: 'help' }} />
+        </Tooltip>
+      </Text>
       <InputNumber
         min={0.5}
         max={366}
@@ -143,7 +149,7 @@ export default function DurationDaysField({ startName, endName, kind, sourceId, 
         style={{ width: 120 }}
         addonAfter="ngày"
       />
-      <Text type="secondary">{hint}</Text>
+      {hint ? <Text type="secondary">{hint}</Text> : null}
     </div>
   )
 }
