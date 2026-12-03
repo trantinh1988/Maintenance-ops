@@ -109,3 +109,41 @@ class RepairCodeTests(TestCase):
         found = [t for t in search(self.admin, data['code'])['tickets'] if t['kind'] == 'repair']
         self.assertEqual(found[0]['id'], data['id'])
         self.assertEqual(found[0]['code'], data['code'])
+
+
+class RepairCodePerSiteTests(TestCase):
+    """Mỗi công trình một viết tắt + một dãy số (người dùng chốt 2026-12-03)."""
+
+    def make(self, name, created):
+        repair = Repair.objects.create(building_name=name, description='Ktra', status='received', receive_date=created)
+        Repair.objects.filter(pk=repair.pk).update(created_at=created)
+        RepairCode.objects.filter(repair=repair).delete()  # bỏ mã signal (nếu có) — test gọi ensure_code
+        return repair
+
+    def test_same_abbrev_sites_get_own_letters_and_sequence(self):
+        tuan = self.make('Nhà Anh Tuấn', _at(2026, 1, 1))
+        thinh = self.make('Nhà Anh Thịnh', _at(2026, 1, 2))
+        thieu = self.make('Nhà Anh Thiệu', _at(2026, 1, 3))
+        tuan2 = self.make('nha anh tuan', _at(2026, 1, 4))  # cùng công trình, gõ khác
+        self.assertEqual(rc.ensure_code(tuan.pk), 'SC-NAT-26-001')
+        self.assertEqual(rc.ensure_code(thinh.pk), 'SC-NATH-26-001')
+        self.assertEqual(rc.ensure_code(thieu.pk), 'SC-NATHI-26-001')
+        self.assertEqual(rc.ensure_code(tuan2.pk), 'SC-NAT-26-002')
+        # Năm sau giữ đúng viết tắt của công trình
+        thinh27 = self.make('Nhà Anh Thịnh', _at(2027, 2, 1))
+        self.assertEqual(rc.ensure_code(thinh27.pk), 'SC-NATH-27-001')
+
+    def test_letters_run_out_then_number(self):
+        self.assertEqual(list(rc.abbrev_candidates('Nhà Anh Tô'))[:3], ['NAT', 'NATO', 'NAT2'])
+
+    def test_rebuild_reassigns_shared_codes(self):
+        a = self.make('Nhà Anh Tuấn', _at(2026, 1, 1))
+        b = self.make('Nhà Anh Thịnh', _at(2026, 1, 2))
+        # Mã cấp theo luật cũ: chung NAT
+        RepairCode.objects.create(repair=a, prefix='SC-NAT-26', seq=1, code='SC-NAT-26-001', abbrev='NAT', site_key='nha anh tuan')
+        RepairCode.objects.create(repair=b, prefix='SC-NAT-26', seq=2, code='SC-NAT-26-002', abbrev='NAT', site_key='nha anh thinh')
+        call_command('assign_repair_codes', '--rebuild')  # chạy thử
+        self.assertEqual(RepairCode.objects.get(repair=b).code, 'SC-NAT-26-002')
+        call_command('assign_repair_codes', '--rebuild', '--apply')
+        self.assertEqual(RepairCode.objects.get(repair=a).code, 'SC-NAT-26-001')
+        self.assertEqual(RepairCode.objects.get(repair=b).code, 'SC-NATH-26-001')
