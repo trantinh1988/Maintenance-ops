@@ -3,30 +3,31 @@ import { message } from 'antd'
 import api from '../../../utils/api'
 
 /**
- * Ảnh của phiếu Sửa chữa = ảnh hiện trường (WorkPhoto) chung với Bảng công việc / Telegram.
+ * Ảnh của phiếu Sửa chữa (và Sự cố — `basePath` '/incidents') = ảnh hiện trường (WorkPhoto) chung với Bảng công việc / Telegram.
  * GET/POST /repairs/:id/photos/, DELETE /repairs/:id/photos/:pid/ — lưu ngay, không chờ nút Lưu của phiếu.
  * Ảnh thêm khi phiếu chưa tạo (`pending`) được đẩy lên bằng `flushPending(id)` ngay sau khi tạo.
  * Mỗi dòng: { id, group: before|during|after, phase, uploaded_by_name, taken_at, can_delete, legacy?, field? }
  */
-export function photoUrl(repairId, photo, variant = 'thumb') {
-  if (photo.legacy) return `/repairs/${repairId}/image/${photo.field}/`
-  return `/repairs/${repairId}/photos/${photo.id}/file/${variant === 'thumb' ? '?variant=thumb' : ''}`
+// `basePath` = gốc API của phiếu: '/repairs' (mặc định) hoặc '/incidents' (Sự cố, cùng API photos/)
+export function photoUrl(repairId, photo, variant = 'thumb', basePath = '/repairs') {
+  if (photo.legacy) return `${basePath}/${repairId}/image/${photo.field}/`
+  return `${basePath}/${repairId}/photos/${photo.id}/file/${variant === 'thumb' ? '?variant=thumb' : ''}`
 }
 
-export async function fetchRepairPhotoBlob(repairId, photo, variant = 'thumb') {
-  const res = await api.get(photoUrl(repairId, photo, variant), { responseType: 'blob' })
+export async function fetchRepairPhotoBlob(repairId, photo, variant = 'thumb', basePath = '/repairs') {
+  const res = await api.get(photoUrl(repairId, photo, variant, basePath), { responseType: 'blob' })
   return URL.createObjectURL(res.data)
 }
 
-export async function fetchRepairPhotos(repairId) {
+export async function fetchRepairPhotos(repairId, basePath = '/repairs') {
   if (!repairId) return []
-  const { data } = await api.get(`/repairs/${repairId}/photos/`)
+  const { data } = await api.get(`${basePath}/${repairId}/photos/`)
   return Array.isArray(data) ? data : []
 }
 
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
-export function useRepairPhotos(repairId) {
+export function useRepairPhotos(repairId, basePath = '/repairs') {
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -37,13 +38,13 @@ export function useRepairPhotos(repairId) {
     if (!repairId) { setRows([]); return }
     setLoading(true)
     try {
-      setRows(await fetchRepairPhotos(repairId))
+      setRows(await fetchRepairPhotos(repairId, basePath))
     } catch {
       setRows([])
     } finally {
       setLoading(false)
     }
-  }, [repairId])
+  }, [repairId, basePath])
 
   useEffect(() => { reload() }, [reload])
 
@@ -58,7 +59,7 @@ export function useRepairPhotos(repairId) {
     const body = new FormData()
     body.append('phase', group)
     body.append('file', file)
-    await api.post(`/repairs/${id}/photos/`, body)
+    await api.post(`${basePath}/${id}/photos/`, body)
   }
 
   const add = async (group, files) => {
@@ -99,7 +100,7 @@ export function useRepairPhotos(repairId) {
   const remove = async (photo) => {
     setBusy(true)
     try {
-      await api.delete(`/repairs/${repairId}/photos/${photo.id}/`)
+      await api.delete(`${basePath}/${repairId}/photos/${photo.id}/`)
       message.success('Đã xóa ảnh')
       await reload()
     } catch (err) {
@@ -124,7 +125,19 @@ export function useRepairPhotos(repairId) {
     queue.forEach((p) => URL.revokeObjectURL(p.preview))
     setPendingList([])
     if (failed) message.warning(`${failed} ảnh chưa tải lên được — thêm lại trong phiếu`)
+    // Hook có thể vẫn giữ id cũ (null) ở lần render này → tải lại theo id mới
+    try {
+      setRows(await fetchRepairPhotos(id, basePath))
+    } catch {
+      /* giữ danh sách cũ */
+    }
   }
 
-  return { rows, loading, busy, pending, add, remove, removePending, flushPending, reload }
+  /** Bỏ ảnh đang chờ (đóng form tạo mới mà chưa lưu). */
+  const clearPending = () => {
+    pendingRef.current.forEach((p) => URL.revokeObjectURL(p.preview))
+    setPendingList([])
+  }
+
+  return { rows, loading, busy, pending, add, remove, removePending, clearPending, flushPending, reload }
 }
