@@ -102,7 +102,7 @@ function CreateDrawer({ open, onClose, onCreated }) {
           extra="Chữ thường không dấu, số, dấu gạch ngang. Link chung dùng cho poster / QR chung."
           rules={[{ required: true, pattern: /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/, message: '3–60 ký tự: a-z, 0-9, dấu gạch ngang' }]}
         >
-          <Input prefix={<span className="ev-prefix">thiepmoi…/</span>} maxLength={60} onChange={() => setSlugTouched(true)} />
+          <Input prefix={<span className="ev-prefix">sukien…/</span>} maxLength={60} onChange={() => setSlugTouched(true)} />
         </Form.Item>
         {templates.length ? (
           <Form.Item name="template_id" label="Bắt đầu từ" extra={templateId ? 'Dùng khung, màu, nội dung và ảnh nền của mẫu; chỉ cần đổi ngày giờ, địa điểm, khách mời.' : 'Chọn mẫu của công ty để khỏi nhập lại nội dung.'}>

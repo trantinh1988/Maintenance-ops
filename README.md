@@ -429,7 +429,7 @@ Thiệp mời online cho Tất niên, Team building, Sinh nhật công ty, Gala,
 - **Nội dung thiệp**: phần đầu, lời mời, thông tin sự kiện, chương trình, hành trình nhiều ngày, đồ cần mang, các mốc năm, số liệu «Nhìn lại năm», câu hỏi xác nhận tham dự (số người đi cùng, ăn chay, size áo, điểm đón), lời nhắn trước ngày mở và trang cảm ơn.
 - **Giao diện & hiệu lực**: 40 mẫu, mỗi loại 10 — Tất niên, Team building (biển, núi, rừng…), Sinh nhật công ty, Gala & tiệc khác (tri ân, khai trương, đêm nhạc, tiệc vườn…); card «Mẫu thiệp» hiện ảnh thu nhỏ thật của từng mẫu bằng nội dung sự kiện, lọc theo nhãn (Trang trọng, Vui tươi, Biển, Núi, Tết, Nền sáng…), chọn bảng màu ngay trên mẫu, «Xem lớn» chưa cần lưu × bảng màu, hiệu ứng Mạnh / Nhẹ / Tắt, bật / tắt từng khối, thời gian **Mở từ … Hết hiệu lực** (trước = «Thiệp sẽ mở vào…», sau = trang cảm ơn), đường dẫn link chung.
 
-Thiệp công khai nằm ở tên miền riêng **`thiepmoi.giabaosecurity.vn`** (`INVITE_PUBLIC_BASE_URL`): link chung `/<đường-dẫn>` (chỉ xem), link riêng `/<mã 10 ký tự>` (chào theo tên, xác nhận tham dự, QR check-in). Tên miền này chỉ mở trang thiệp + API thiệp, không truy cập được app quản lý (xem «Tên miền thiệp mời» ở phần Vận hành).
+Thiệp công khai nằm ở tên miền riêng **`sukien.giabaosecurity.vn`** (tên cũ `thiepmoi.giabaosecurity.vn` vẫn mở được) (`INVITE_PUBLIC_BASE_URL`): link chung `/<đường-dẫn>` (chỉ xem), link riêng `/<mã 10 ký tự>` (chào theo tên, xác nhận tham dự, QR check-in). Tên miền này chỉ mở trang thiệp + API thiệp, không truy cập được app quản lý (xem «Tên miền sự kiện» ở phần Vận hành).
 
 ### Thông báo nghỉ lễ & sự kiện — `/announcements`
 
@@ -440,7 +440,7 @@ Poster thông báo ngày nghỉ lễ và sự kiện trong năm, gửi nhân vi�
 - **Trình soạn**: xem trước poster, chuyển **Gửi nhân viên** (ngày đi làm lại, người trực sự cố) / **Gửi khách hàng** (hotline trực 24/7, lời chúc); sửa tiêu đề, lời gửi, lời chúc, ghi chú, người trực, hotline, điểm đến (Team Building). Chọn mẫu bằng ảnh thu nhỏ thật: mỗi dịp 5 mẫu riêng (Tết Dương lịch, Tết Nguyên đán, Giỗ Tổ, 30/4 – 1/5, 27/7, 2/9, 24/11, Team Building), 3 mẫu «Ảnh nền» và 3 mẫu chung có màu theo dịp.
 - **Ảnh nền**: tải ảnh riêng (PNG / JPG / WEBP ≤ 10 MB) + chỉnh độ tối lớp phủ, dùng với 3 mẫu «Ảnh nền».
 - **Mẫu của công ty**: lưu mẫu poster, lời gửi, lời chúc, hotline, người trực, ảnh nền của một thông báo để dùng lại (cho dịp đó hoặc mọi dịp); khi tạo thông báo, ô **Bắt đầu từ** chọn mẫu của công ty hoặc **thông báo cùng dịp năm trước**. Quản lý ở nút «Mẫu của công ty».
-- **Gửi & chia sẻ**: **Gửi Telegram** cho nhân viên (tất cả / theo phòng ban / chọn người; xem trước ai nhận được, ai chưa liên kết; gửi lại) — mỗi người nhận ảnh poster bản nhân viên kèm ngày nghỉ, ngày đi làm lại, người trực; xem trạng thái từng người. **Link công khai cho khách** `thiepmoi…/tb/<mã>` (bật / tắt; trang có ảnh poster bản khách hàng, hotline bấm gọi, nút tải ảnh; dán vào Zalo / Facebook hiện ảnh xem trước) và **Copy lời nhắn cho khách**. Ảnh trên link / Telegram tự cập nhật sau mỗi lần Lưu.
+- **Gửi & chia sẻ**: **Gửi Telegram** cho nhân viên (tất cả / theo phòng ban / chọn người; xem trước ai nhận được, ai chưa liên kết; gửi lại) — mỗi người nhận ảnh poster bản nhân viên kèm ngày nghỉ, ngày đi làm lại, người trực; xem trạng thái từng người. **Link công khai cho khách** `sukien…/tb/<mã>` (bật / tắt; trang có ảnh poster bản khách hàng, hotline bấm gọi, nút tải ảnh; dán vào Zalo / Facebook hiện ảnh xem trước) và **Copy lời nhắn cho khách**. Ảnh trên link / Telegram tự cập nhật sau mỗi lần Lưu.
 - **Trang Hôm nay**: thông báo «Đã chốt» hiện thành dải dưới lời chào từ 10 ngày trước kỳ nghỉ tới hết ngày nghỉ cuối (mọi người dùng; nút Xem poster, ẩn từng thông báo). **Trang Đăng nhập**: khi chủ đề ngày lễ đang chạy và dịp đó có thông báo «Đã chốt», lời chào lấy lời chúc của thông báo kèm một dòng lịch nghỉ.
 - **Nhắc HR**: khoảng 14 ngày và 5 ngày trước mỗi dịp có ngày nghỉ, nếu chưa có thông báo «Đã chốt», bot Telegram nhắc người có quyền tạo thông báo.
 - **Xuất**: ảnh JPG dọc 1080×1350, vuông 1080×1080, story 1080×1920 (điện thoại mở bảng Chia sẻ để gửi Zalo), hoặc In / lưu PDF khổ A4 — cho cả hai bản.
@@ -755,13 +755,13 @@ Chưa tạo user này trợ lý vẫn chỉ đọc (router + chặn câu lệnh 
 VITE_API_URL=http://localhost:8000/api
 ```
 
-### Tên miền thiệp mời (thiepmoi.giabaosecurity.vn)
+### Tên miền sự kiện (sukien.giabaosecurity.vn)
 
 Làm một lần trên máy chủ:
 
-1. DNS: bản ghi `A` `thiepmoi` → IP VPS (cùng IP với `baotri`).
-2. Proxy HTTPS ngoài của VPS (nơi đang cấp chứng chỉ cho `baotri`): thêm tên miền `thiepmoi.giabaosecurity.vn`, chuyển vào cổng `3001` như `baotri`, cấp chứng chỉ (vd. certbot).
-3. Nếu `.env` có `ALLOWED_HOSTS`: thêm `thiepmoi.giabaosecurity.vn`. Đổi tên miền khác: đặt `INVITE_PUBLIC_BASE_URL` (link + QR) và sửa `server_name` khối thiệp trong `nginx/default.conf`.
+1. DNS: bản ghi `A` `sukien` → IP VPS (cùng IP với `baotri`).
+2. Proxy HTTPS ngoài của VPS (nơi đang cấp chứng chỉ cho `baotri`): thêm tên miền `sukien.giabaosecurity.vn`, chuyển vào cổng `3001` như `baotri`, cấp chứng chỉ (vd. certbot).
+3. Nếu `.env` có `ALLOWED_HOSTS` / `CORS_ALLOWED_ORIGINS` / `INVITE_PUBLIC_BASE_URL`: thêm `sukien.giabaosecurity.vn` (và đặt `INVITE_PUBLIC_BASE_URL=https://sukien.giabaosecurity.vn`). Giữ `thiepmoi.giabaosecurity.vn` (DNS + chứng chỉ + proxy) để link / QR đã gửi trước 03/12/2026 vẫn mở được — khối nginx nhận cả hai tên. Đổi tên miền khác: đặt `INVITE_PUBLIC_BASE_URL` (link + QR) và sửa `server_name` khối thiệp trong `nginx/default.conf`.
 4. `docker compose build frontend && docker compose up -d frontend nginx` (frontend có thêm bản build `dist-invite`, phục vụ ở cổng nội bộ 8081).
    VPS chạy `scripts/deploy-vps.sh` (build trên host, không build image): `npm run build` đã tạo cả `frontend/dist-invite`; file `docker-compose.vps.yml` trên VPS phải mount thêm cho service `frontend`: `./frontend/dist-invite:/usr/share/nginx/invite:ro` và `./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro` (khối cổng 8081 nằm trong file này).
 

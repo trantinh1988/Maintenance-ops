@@ -137,7 +137,7 @@ class InviteError(ValueError):
 
 
 def public_base_url():
-    base = (getattr(settings, 'INVITE_PUBLIC_BASE_URL', '') or 'https://thiepmoi.giabaosecurity.vn').strip()
+    base = (getattr(settings, 'INVITE_PUBLIC_BASE_URL', '') or 'https://sukien.giabaosecurity.vn').strip()
     return base.rstrip('/')
 
 

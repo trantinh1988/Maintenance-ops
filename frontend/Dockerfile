@@ -41,7 +41,7 @@ FROM ${NGINX_IMAGE}
 
 # Copy built files from builder
 COPY --from=builder /app/dist /usr/share/nginx/html
-# Trang thiệp mời công khai — bản build riêng, phục vụ ở cổng 8081 (tên miền thiepmoi.…)
+# Trang thiệp mời công khai — bản build riêng, phục vụ ở cổng 8081 (tên miền sukien.…)
 COPY --from=builder /app/dist-invite /usr/share/nginx/invite
 
 # Copy nginx config

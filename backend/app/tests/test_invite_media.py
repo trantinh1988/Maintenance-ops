@@ -112,7 +112,7 @@ class MediaTests(TestCase):
         self.addCleanup(setattr, it, 'RUN_INLINE', False)
         url = f'/api/invite-events/{self.event.pk}/checkin-code/'
         with mock.patch.object(it, 'notify_vip_checkin') as vip:
-            res = self.client.post(url, {'code': f'https://thiepmoi.giabaosecurity.vn/{self.guest.code.upper()}'}, format='json')
+            res = self.client.post(url, {'code': f'https://sukien.giabaosecurity.vn/{self.guest.code.upper()}'}, format='json')
         self.assertEqual(res.data['result'], 'ok')
         self.assertEqual(res.data['guest']['table_no'], '1')
         vip.assert_called_once()

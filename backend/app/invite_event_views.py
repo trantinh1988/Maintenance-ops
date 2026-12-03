@@ -7,7 +7,7 @@ Quản trị (module `events`: Xem / Tạo / Sửa / Xóa; mặc định admin, 
 - /api/invite-events/staff-options/      hồ sơ nhân viên đang làm để chọn (Tạo hoặc Sửa)
 - /api/invite-guests/?event=<id>         khách mời (CRUD), `<id>/checkin/` check-in tay (Sửa)
 
-Công khai (không JWT, giới hạn theo IP — tên miền thiepmoi.… chỉ mở đúng các đường này):
+Công khai (không JWT, giới hạn theo IP — tên miền sukien.… chỉ mở đúng các đường này):
 - GET  /api/public/invite/<code>/        thiệp theo link chung (slug) hoặc link riêng (mã khách)
 - POST /api/public/invite/<code>/rsvp/   xác nhận tham dự (chỉ link riêng)
 """
