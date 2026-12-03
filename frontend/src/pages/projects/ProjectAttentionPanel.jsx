@@ -1,4 +1,4 @@
-import { Empty, Segmented, Tooltip } from 'antd'
+import { Alert, Empty, Segmented, Tooltip } from 'antd'
 import dayjs from 'dayjs'
 import { StatusTag } from '../../components/ui'
 import { TONE } from '../../theme'
@@ -14,8 +14,20 @@ const ProjectAttentionPanel = ({ insights, group, onGroupChange, onOpenTask, max
   const current = ATTENTION_GROUPS.find((g) => g.key === group) || ATTENTION_GROUPS[0]
   const rows = insights?.groups?.[current.key] || []
 
+  const plan = insights?.planIncomplete
   return (
     <div className="pa-panel">
+      {plan ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 8 }}
+          message={plan.label}
+          description={plan.empty_phases?.length
+            ? `Chưa có công việc: ${plan.empty_phases.join(', ')}. Tiến độ kế hoạch chưa đáng tin tới khi lập đủ công việc.`
+            : 'Tiến độ kế hoạch chưa đáng tin tới khi lập đủ công việc.'}
+        />
+      ) : null}
       <Segmented
         size="small"
         value={current.key}
