@@ -1,4 +1,5 @@
 import React from 'react'
+import { customerDiffers } from '../../../components/customers/SiteCustomerCell'
 import { Select, Tag, Tooltip } from 'antd'
 import { RowActions, StatusTag } from '../../../components/ui'
 import { MAINTENANCE_STEPS, maintenanceListRow } from '../maintenanceQueueModel'
@@ -210,7 +211,13 @@ export const buildAssignmentsColumns = ({
             <Tooltip title={record.building_name || null}>
               <strong className="mlist-main">{record.building_name || '—'}</strong>
             </Tooltip>
-            {zone && zone !== '-' && <span className="mlist-sub">{zone}</span>}
+            {(zone && zone !== '-') || customerDiffers(record.customer, record.building_name) ? (
+              <span className="mlist-sub">
+                {[zone && zone !== '-' ? zone : null,
+                  customerDiffers(record.customer, record.building_name) ? `KH: ${record.customer.name}` : null,
+                ].filter(Boolean).join(' · ')}
+              </span>
+            ) : null}
           </div>
         )
       },

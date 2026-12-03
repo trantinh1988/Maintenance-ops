@@ -156,7 +156,7 @@ MODULE_SPECS = [
     # ---------- Công trình & tài sản ----------
     {
         'key': 'customers', 'label': 'Khách hàng', 'section': _ASSETS,
-        'tables': ['customers', 'customer_groups', 'customer_contacts', 'customer_links'],
+        'tables': ['customers', 'customer_groups', 'customer_contacts', 'customer_links', 'site_contacts', 'work_sites'],
     },
     {
         'key': 'buildings', 'label': 'Công trình bảo trì', 'section': _ASSETS,

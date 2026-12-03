@@ -1,4 +1,5 @@
 import useCustomerFilters, { customerFilterFromUrl, customerFilterParams } from '../../components/customers/useCustomerFilters'
+import { customerDiffers } from '../../components/customers/SiteCustomerCell'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -624,9 +625,12 @@ const RepairsPage = () => {
             {getRepairTitle(record)}
           </span>
           <span className="repairs-title-sub">
-            {[record.building_name || record.equipment?.building_name, record.system_type_name]
-              .filter(Boolean)
-              .join(' · ') || '—'}
+            {[
+              record.building_name || record.equipment?.building_name,
+              record.system_type_name,
+              // Khách hàng chỉ khi khác tên công trình (khách lẻ ghi tên người → trùng, không lặp)
+              customerDiffers(record.customer, record.building_name) ? `KH: ${record.customer.name}` : null,
+            ].filter(Boolean).join(' · ') || '—'}
           </span>
         </div>
       ),

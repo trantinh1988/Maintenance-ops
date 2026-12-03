@@ -1,4 +1,5 @@
 import useCustomerFilters, { customerFilterParams } from '../../components/customers/useCustomerFilters'
+import SiteCustomerCell from '../../components/customers/SiteCustomerCell'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -1069,20 +1070,13 @@ const IncidentsPage = () => {
       ),
     },
     {
+      // Khách hàng (theo công trình) ở dòng phụ, chỉ khi khác tên công trình — bỏ cột riêng 2026-12-03
       title: 'Công trình',
       dataIndex: 'building_name',
       key: 'building_name',
-      width: 150,
+      width: 220,
       ellipsis: true,
-      render: (v) => v || '-',
-    },
-    {
-      // Khách hàng theo công trình (API trả `customer`)
-      title: 'Khách hàng',
-      key: 'customer',
-      width: 150,
-      ellipsis: true,
-      render: (_, record) => record.customer?.name || <span style={{ color: 'var(--app-text-45)' }}>—</span>,
+      render: (v, record) => <SiteCustomerCell name={v} customer={record.customer} />,
     },
     {
       title: 'Hệ thống',

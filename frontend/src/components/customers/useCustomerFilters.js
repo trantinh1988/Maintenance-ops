@@ -9,7 +9,7 @@ export const CUSTOMER_NONE = 'none'
  *   onChange(patch) — patch chỉ có khóa vừa đổi
  * Máy chủ nhận ?customer= / ?customer_group= (customer_filters.py); trang lọc ở trình duyệt dùng
  * `matchCustomerFilter`. Không đọc được danh sách khách hàng (không có quyền) → không có chip.
- * Chip Khách hàng luôn hiện; chip Nhóm KH nằm sau «+ Lọc thêm» tới khi được chọn (`more`).
+ * Chip Khách hàng + Nhóm KH nằm sau «+ Lọc thêm» tới khi được chọn (`more`, 2026-12-03 — trước đó chip Khách hàng luôn hiện).
  */
 export default function useCustomerFilters({ value = {}, onChange, more = true } = {}) {
   const [data, setData] = useState(null)
@@ -32,6 +32,7 @@ export default function useCustomerFilters({ value = {}, onChange, more = true }
         key: 'customer',
         label: 'Khách hàng',
         width: 200,
+        more, // sau «+ Lọc thêm» (2026-12-03) — mở từ trang Khách hàng (?customer=) thì có giá trị nên tự hiện
         value: value.customer ?? null,
         options: [
           { value: CUSTOMER_NONE, label: 'Chưa gắn khách hàng' },

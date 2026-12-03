@@ -111,10 +111,13 @@ class QuickSearchTests(TestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual([r['id'] for r in res.data['open']['incident']], [self.incident.id])
         self.assertEqual(res.data['counts']['incident'], {'open': 1, 'year': 2})
-        events = {(e['kind'], e['event']) for e in res.data['timeline']}
-        self.assertIn(('incident', 'Xử lý xong'), events)
-        self.assertIn(('repair', 'Bắt đầu sửa chữa'), events)
-        days = [e['at'] for e in res.data['timeline']]
+        # Mỗi việc một dòng (bắt đầu → kết thúc)
+        rows = res.data['timeline']
+        kinds_ids = [(e['kind'], e['id']) for e in rows]
+        self.assertEqual(len(kinds_ids), len(set(kinds_ids)))
+        self.assertIn('repair', {e['kind'] for e in rows})
+        self.assertIn(('done', 'Xử lý xong'), {(e['end_state'], e['end_label']) for e in rows if e['kind'] == 'incident'})
+        days = [e['day'] for e in rows]
         self.assertEqual(days, sorted(days, reverse=True))
 
     def test_building_activity_requires_buildings_view(self):

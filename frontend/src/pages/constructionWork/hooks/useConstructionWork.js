@@ -1,5 +1,6 @@
 import { customerFilterFromUrl, customerFilterParams } from '../../../components/customers/useCustomerFilters'
 import { customerFieldValue } from '../../../components/customers/customerOptions'
+import { siteFieldValue } from '../../../components/customers/useWorkSite'
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Form, message } from 'antd'
 import { useSearchParams } from 'react-router-dom'
@@ -476,6 +477,7 @@ export function useConstructionWork() {
       ...record,
       building_name: record.building_name || '',
       customer_id: customerFieldValue(record),
+      site_id: siteFieldValue(record),
       address: record.address || '',
       contact_person: record.contact_person || '',
       contact_phone: record.contact_phone || '',

@@ -1,26 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, Button, Empty, Segmented, Select, Space, Spin, Tag, Tooltip } from 'antd'
+import { Alert, Button, Empty, Input, Modal, Segmented, Select, Space, Spin, Tag, Tooltip, message } from 'antd'
 import {
-  AlertOutlined,
-  ApartmentOutlined,
-  BuildOutlined,
-  CalendarOutlined,
+  CloseOutlined,
   EditOutlined,
+  EnvironmentOutlined,
   MailOutlined,
+  PlusOutlined,
   PhoneOutlined,
-  ProjectOutlined,
   ReloadOutlined,
   SafetyOutlined,
-  ToolOutlined,
+  SearchOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api from '../../utils/api'
+import api, { getApiErrorMessage } from '../../utils/api'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useModulePermission } from '../../hooks/useModulePermission'
-import { StatCards, StatusTag } from '../../components/ui'
+import { StatCards } from '../../components/ui'
+import { foldText } from '../../components/filters/filterBarModel'
 import { forgetCustomerOptions } from '../../components/customers/customerOptions'
+import SiteFormModal from '../../components/customers/SiteFormModal'
+import { forgetSiteOptions, SITE_TYPE_LABEL } from '../../components/customers/siteOptions'
 import DrilldownToolbar from '../buildings/components/DrilldownToolbar'
+import { JobSpanRow, KIND_ICON, WorkRow, groupByMonth } from '../buildings/components/ActivityRows'
 import { customerApi } from './customerApi'
 import { KIND_LABEL, STATUS_LABEL, primaryContact } from './customerModel'
 import CustomerFormDrawer from './components/CustomerFormDrawer'
@@ -29,14 +31,6 @@ import '../buildings/buildings.css'
 import '../buildings/drilldown/drilldown.css'
 import '../buildings/buildingActivity.css'
 import './customers.css'
-
-const KIND_ICON = {
-  incident: <AlertOutlined />,
-  repair: <ToolOutlined />,
-  maintenance: <CalendarOutlined />,
-  construction: <ApartmentOutlined />,
-  project: <ProjectOutlined />,
-}
 
 /** «Xem tất cả» → trang nguồn đã lọc theo khách hàng (GĐ4a: ?customer=) */
 const LIST_PATH = {
@@ -47,39 +41,22 @@ const LIST_PATH = {
   project: (id) => `/projects?customer=${id}`,
 }
 
-const fmt = (iso) => {
-  if (!iso) return '—'
-  const d = dayjs(iso)
-  return iso.length > 10 ? d.format('DD/MM/YYYY HH:mm') : d.format('DD/MM/YYYY')
-}
 const money = (v) => `${Math.round(v || 0).toLocaleString('vi-VN')} đ`
 
-/** Một dòng việc — dòng phụ có tên công trình (khách hàng có nhiều công trình) */
-const WorkRow = ({ row, kindLabel, onGo, event }) => (
-  <li>
-    <button type="button" className="bact-row" onClick={() => onGo(row.path)}>
-      <Tag bordered={false} icon={KIND_ICON[row.kind]} className="bact-type">{kindLabel}</Tag>
-      <span className="bact-row-body">
-        <span className="bact-row-title">{row.title}</span>
-        <span className="bact-row-sub">
-          {[row.site, row.sub, event ? `Hiện: ${row.status_label}` : null].filter(Boolean).join(' · ')}
-        </span>
-      </span>
-      <span className="bact-row-right">
-        {/* Dòng thời gian: nhãn = SỰ KIỆN (Bắt đầu / Kết thúc…), trạng thái hiện tại của phiếu ở dòng phụ */}
-        {event
-          ? <StatusTag tone={row.event_tone || 'neutral'}>{event}</StatusTag>
-          : <StatusTag status={row.status}>{row.status_label}</StatusTag>}
-        <span className="bact-row-date">{fmt(event ? row.at : row.date)}</span>
-      </span>
-    </button>
-  </li>
-)
+/** «2 sự cố · 1 hạng mục nhỏ» — việc đang mở của một công trình */
+const openText = (open = {}, labelOf = {}) => Object.entries(open)
+  .filter(([, n]) => n > 0)
+  .map(([k, n]) => `${n} ${(labelOf[k] || k).toLowerCase()}`)
+  .join(' · ')
 
 /**
- * Trang chi tiết khách hàng — `/customers/:customerId` (GĐ4b). Dữ liệu `GET /customers/<id>/activity/?year=`
- * (services/customer_activity.py): công trình, việc đang mở, dòng thời gian theo năm, bảo hành, doanh thu.
- * ?tab=open|timeline|sites|revenue · ?kind= lọc loại việc · ?year=.
+ * Trang chi tiết khách hàng — `/customers/:customerId` (GĐ4b, làm lại 2026-12-03). Dữ liệu
+ * `GET /customers/<id>/activity/?year=` (services/customer_activity.py).
+ * Mỗi con số một chỗ: thẻ = việc đang mở theo loại (bấm = lọc), Bảo hành, Doanh thu; tab Công trình = từng
+ * địa điểm (công trình trong danh mục + tên chỉ ghi trên phiếu) với việc đang mở của nó, bấm = lọc cả trang
+ * theo công trình đó (thay thẻ «Công trình» + link sang Tổng hợp công trình — trùng số với các thẻ).
+ * Dòng thời gian: mỗi việc một dòng bắt đầu → kết thúc.
+ * ?tab=open|timeline|sites|revenue · ?kind= · ?site= (b<id> | n:<tên>) · ?year=.
  */
 export default function CustomerDetailPage() {
   const { customerId } = useParams()
@@ -88,6 +65,9 @@ export default function CustomerDetailPage() {
   const { canEdit } = useModulePermission('customers')
   const [searchParams, setSearchParams] = useSearchParams()
   const kind = searchParams.get('kind') || 'all'
+  const site = searchParams.get('site') || ''
+  const [siteSearch, setSiteSearch] = useState('')
+  const [siteModal, setSiteModal] = useState(null) // {siteId} | {initial}
   const tab = ['timeline', 'sites', 'revenue'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'open'
   const [year, setYear] = useState(() => Number(searchParams.get('year')) || dayjs().year())
   const [data, setData] = useState(null)
@@ -122,25 +102,27 @@ export default function CustomerDetailPage() {
   const kinds = data?.kinds || []
   const labelOf = useMemo(() => Object.fromEntries(kinds.map((k) => [k.key, k.label])), [kinds])
 
+  const sites = data?.sites || []
+  const siteOf = useMemo(() => Object.fromEntries(sites.map((x) => [x.key, x])), [sites])
+  const currentSite = site ? siteOf[site] : null
+  const matchSite = useCallback((row) => !site || row.site_key === site, [site])
+
   const openRows = useMemo(() => {
     if (!data) return []
     const keys = kind === 'all' ? kinds.map((k) => k.key) : [kind]
-    return keys.flatMap((k) => data.open?.[k] || [])
-  }, [data, kinds, kind])
+    return keys.flatMap((k) => data.open?.[k] || []).filter(matchSite)
+  }, [data, kinds, kind, matchSite])
 
-  const months = useMemo(() => {
-    const groupsOut = []
-    ;(data?.timeline || []).filter((e) => kind === 'all' || e.kind === kind).forEach((e) => {
-      const key = String(e.day || '').slice(0, 7)
-      let g = groupsOut[groupsOut.length - 1]
-      if (!g || g.key !== key) {
-        g = { key, label: dayjs(`${key}-01`).format('[Tháng] M/YYYY'), items: [] }
-        groupsOut.push(g)
-      }
-      g.items.push(e)
-    })
-    return groupsOut
-  }, [data, kind])
+  const months = useMemo(
+    () => groupByMonth((data?.timeline || []).filter((e) => (kind === 'all' || e.kind === kind) && matchSite(e))),
+    [data, kind, matchSite],
+  )
+
+  const shownSites = useMemo(() => {
+    const q = foldText(siteSearch).trim()
+    return q ? sites.filter((x) => foldText(`${x.name} ${x.code} ${x.zone} ${x.address}`).includes(q)) : sites
+  }, [sites, siteSearch])
+  const showSite = !site && sites.length > 1
 
   const openEdit = async () => {
     try {
@@ -151,18 +133,16 @@ export default function CustomerDetailPage() {
     setEditOpen(true)
   }
 
+  // Thẻ theo loại việc: chọn một công trình thì số đang mở là của công trình đó
+  const openOf = (k) => (currentSite ? currentSite.open?.[k] || 0 : data?.counts?.[k]?.open ?? 0)
   const cards = [
-    {
-      key: 'sites', label: 'Công trình', value: data?.buildings?.length ?? 0, icon: <BuildOutlined />,
-      tone: 'neutral', hint: 'Bảo trì + sự cố theo công trình',
-    },
     ...kinds.map((k) => ({
       key: k.key,
       label: `${k.label} đang mở`,
-      value: data?.counts?.[k.key]?.open ?? 0,
-      tone: (data?.counts?.[k.key]?.open || 0) > 0 ? 'info' : 'neutral',
+      value: openOf(k.key),
+      tone: openOf(k.key) > 0 ? 'info' : 'neutral',
       icon: KIND_ICON[k.key],
-      hint: `${data?.counts?.[k.key]?.year ?? 0} việc năm ${year}`,
+      hint: currentSite ? 'tại công trình đang chọn' : `${data?.counts?.[k.key]?.year ?? 0} việc năm ${year}`,
     })),
     data?.warranty && {
       key: 'warranty', label: 'Bảo hành còn hiệu lực', value: data.warranty.active, icon: <SafetyOutlined />,
@@ -175,15 +155,41 @@ export default function CustomerDetailPage() {
   ].filter(Boolean)
 
   const onCard = (key) => {
-    if (key === 'sites') return setParam('tab', 'sites', 'open')
     if (key === 'revenue') return setParam('tab', 'revenue', 'open')
     if (key === 'warranty') return navigate(`/maintenance/warranty-projects?customer=${customerId}`)
     const next = new URLSearchParams(searchParams)
     if (key === kind) next.delete('kind')
     else next.set('kind', key)
-    next.delete('tab')
+    if (!['open', 'timeline'].includes(tab)) next.delete('tab')
     setSearchParams(next, { replace: true })
     return undefined
+  }
+
+  /** Tên chỉ ghi trên phiếu → công trình trong danh mục (gắn mọi phiếu ghi tên đó) */
+  const promoteSite = (x) => Modal.confirm({
+    title: `Tạo công trình «${x.name}»?`,
+    content: `Thêm vào danh mục công trình của ${c?.name || 'khách hàng'} và gắn ${x.total} phiếu đang ghi tên này. Sau đó bổ sung địa chỉ, người liên hệ.`,
+    okText: 'Tạo công trình',
+    cancelText: 'Hủy',
+    onOk: async () => {
+      try {
+        const res = await api.post(`/customers/${customerId}/promote-site/`, { name: x.name })
+        forgetSiteOptions()
+        message.success(`Đã tạo ${res.data.site?.code || 'công trình'} · gắn ${res.data.linked} phiếu`)
+        await load()
+        if (res.data.site?.id) setSiteModal({ siteId: res.data.site.id })
+      } catch (err) {
+        message.error(getApiErrorMessage(err, 'Chưa tạo được công trình'))
+      }
+    },
+  })
+
+  const pickSite = (key) => {
+    const next = new URLSearchParams(searchParams)
+    if (key) next.set('site', key)
+    else next.delete('site')
+    if (key) next.delete('tab')
+    setSearchParams(next, { replace: true })
   }
 
   const yearOptions = Array.from({ length: 6 }, (_, i) => dayjs().year() - i).map((y) => ({ value: y, label: `Năm ${y}` }))
@@ -223,7 +229,7 @@ export default function CustomerDetailPage() {
           <div className="cus-detail-info">
             <div className="cus-detail-info__main">
               <GroupTag name={c.group_name} color={c.group_color} />
-              {c.address && <div className="cus-detail-line">{c.address}</div>}
+              {c.address && <div className="cus-detail-line"><EnvironmentOutlined /> {c.address}</div>}
               <div className="cus-detail-line cus-detail-chips">
                 {c.phone && <a href={`tel:${c.phone}`}><PhoneOutlined /> {c.phone}</a>}
                 {c.email && <a href={`mailto:${c.email}`}><MailOutlined /> {c.email}</a>}
@@ -250,7 +256,7 @@ export default function CustomerDetailPage() {
               options={[
                 { value: 'open', label: `Đang mở ${openRows.length}` },
                 { value: 'timeline', label: 'Dòng thời gian' },
-                { value: 'sites', label: `Công trình ${data.buildings.length}` },
+                { value: 'sites', label: `Công trình ${sites.length}` },
                 data.revenue && { value: 'revenue', label: 'Doanh thu' },
               ].filter(Boolean)}
             />
@@ -260,6 +266,33 @@ export default function CustomerDetailPage() {
                 style={{ width: 170 }}
                 onChange={(v) => setParam('kind', v, 'all')}
                 options={[{ value: 'all', label: 'Mọi loại việc' }, ...kinds.map((k) => ({ value: k.key, label: k.label }))]}
+              />
+            )}
+            {(tab === 'open' || tab === 'timeline') && sites.length > 1 && (
+              <Select
+                value={site || undefined}
+                allowClear
+                showSearch
+                placeholder="Mọi công trình"
+                style={{ width: isMobile ? '100%' : 240 }}
+                onChange={(v) => pickSite(v || '')}
+                options={sites.map((x) => ({ value: x.key, label: x.name, search: foldText(`${x.name} ${x.code}`) }))}
+                filterOption={(input, option) => option.search.includes(foldText(input).trim())}
+              />
+            )}
+            {tab === 'sites' && canEdit && (
+              <Button icon={<PlusOutlined />} onClick={() => setSiteModal({ initial: { customer_id: Number(customerId) } })}>
+                Thêm công trình
+              </Button>
+            )}
+            {tab === 'sites' && sites.length > 8 && (
+              <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder="Tìm công trình, địa chỉ…"
+                style={{ width: isMobile ? '100%' : 260 }}
+                value={siteSearch}
+                onChange={(e) => setSiteSearch(e.target.value)}
               />
             )}
             {(tab === 'timeline' || tab === 'revenue') && (
@@ -277,12 +310,22 @@ export default function CustomerDetailPage() {
             )}
           </div>
 
+          {currentSite && (tab === 'open' || tab === 'timeline') && (
+            <div className="cus-site-banner">
+              <span>
+                Công trình: <b>{currentSite.name}</b>
+                {currentSite.address ? <span className="cus-sub"> · {currentSite.address}</span> : null}
+              </span>
+              <Button size="small" type="text" icon={<CloseOutlined />} onClick={() => pickSite('')}>Mọi công trình</Button>
+            </div>
+          )}
+
           {tab === 'open' && (openRows.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có việc đang mở" />
           ) : (
             <ul className="bact-list">
               {openRows.map((row) => (
-                <WorkRow key={`${row.kind}:${row.id}`} row={row} kindLabel={labelOf[row.kind]} onGo={navigate} />
+                <WorkRow key={`${row.kind}:${row.id}`} row={row} showSite={showSite} kindLabel={labelOf[row.kind]} onGo={navigate} />
               ))}
             </ul>
           ))}
@@ -294,31 +337,57 @@ export default function CustomerDetailPage() {
               <div className="bact-month-title">{m.label} <span>{m.items.length}</span></div>
               <ul className="bact-list">
                 {m.items.map((e, i) => (
-                  <WorkRow key={`${e.kind}:${e.id}:${e.event}:${i}`} row={e} event={e.event} kindLabel={labelOf[e.kind]} onGo={navigate} />
+                  <JobSpanRow key={`${e.kind}:${e.id}:${i}`} row={e} year={year} showSite={showSite} kindLabel={labelOf[e.kind]} onGo={navigate} />
                 ))}
               </ul>
             </section>
           )))}
 
-          {tab === 'sites' && (data.buildings.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa gắn công trình bảo trì nào — gắn ở nút Sửa → Công trình & việc" />
+          {tab === 'sites' && (sites.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có công trình — bấm «Thêm công trình»" />
+          ) : shownSites.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có công trình khớp từ khóa" />
           ) : (
             <ul className="bact-list">
-              {data.buildings.map((b) => (
-                <li key={b.id}>
-                  <button type="button" className="bact-row" onClick={() => navigate(`/buildings/${b.id}/activity`)}>
-                    <Tag bordered={false} icon={<BuildOutlined />} className="bact-type">Công trình</Tag>
-                    <span className="bact-row-body">
-                      <span className="bact-row-title">{b.name}</span>
-                      <span className="bact-row-sub">{[b.code, b.zone].filter(Boolean).join(' · ')}</span>
-                    </span>
-                    <span className="bact-row-right">
-                      {b.status !== 'active' && <Tag>Ngừng</Tag>}
-                      <span className="bact-row-date">Mọi việc →</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {shownSites.map((x) => {
+                const open = openText(x.open, labelOf)
+                const contact = [x.contact_name, x.contact_phone].filter(Boolean).join(' ')
+                return (
+                  <li key={x.key} className="cus-site-row">
+                    <button type="button" className="bact-row" onClick={() => pickSite(x.key)}>
+                      <span className="bact-row-body">
+                        <span className="bact-row-title">
+                          {x.name}
+                          {x.status && x.status !== 'active' ? <Tag style={{ marginLeft: 6 }}>Ngừng</Tag> : null}
+                        </span>
+                        <span className="bact-row-sub">
+                          {x.in_catalog
+                            ? [x.code, x.type === 'building' ? (x.zone || SITE_TYPE_LABEL.building) : null, x.address]
+                              .filter(Boolean).join(' · ') || SITE_TYPE_LABEL[x.type] || ''
+                            : 'Chỉ ghi trên phiếu — chưa có trong danh mục công trình'}
+                        </span>
+                        {contact && <span className="bact-row-sub"><PhoneOutlined /> {contact}</span>}
+                      </span>
+                      <span className="bact-row-right">
+                        <span className={open ? 'cus-site-open' : 'bact-row-date'}>{open ? `Đang mở: ${open}` : 'Không có việc mở'}</span>
+                        <span className="bact-row-date">{x.total} việc</span>
+                      </span>
+                    </button>
+                    {canEdit && (
+                      <span className="cus-site-actions">
+                        {x.in_catalog ? (
+                          <Tooltip title="Sửa tên, địa chỉ, người liên hệ tại công trình">
+                            <Button size="small" icon={<EditOutlined />} aria-label="Sửa công trình"
+                              onClick={() => setSiteModal({ siteId: x.building_id })} />
+                          </Tooltip>
+                        ) : (
+                          <Button size="small" icon={<PlusOutlined />} onClick={() => promoteSite(x)}>Tạo công trình</Button>
+                        )}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           ))}
 
@@ -342,6 +411,15 @@ export default function CustomerDetailPage() {
           )}
         </div>
       )}
+
+      <SiteFormModal
+        open={!!siteModal}
+        siteId={siteModal?.siteId}
+        initial={siteModal?.initial}
+        lockCustomer={!siteModal?.siteId}
+        onClose={() => setSiteModal(null)}
+        onSaved={() => { setSiteModal(null); load() }}
+      />
 
       <CustomerFormDrawer
         open={editOpen}

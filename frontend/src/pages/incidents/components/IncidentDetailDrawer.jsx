@@ -34,6 +34,7 @@ import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import { INCIDENT_STEPS, incidentStep } from '../incidentQueueModel'
 import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
+import { CustomerValue, SiteCustomerValue, customerDiffers } from '../../../components/customers/SiteCustomerCell'
 
 function staffNamesFromDailyPool(incident) {
   // Nhân viên = người thực hiện trên lưới Phân công theo ngày (có thể trùng Người phụ trách)
@@ -88,16 +89,21 @@ export default function IncidentDetailDrawer({
     }
   }
 
+  // Phiếu chưa ghi liên hệ → người liên hệ tại công trình (services/customer_sites.py, API `site_contact`)
+  const siteContact = incident?.site_contact || null
+  const fromSite = (own, other) => (own ? own : other ? (
+    <span>{other} <span style={{ color: 'var(--app-text-45)' }}>· theo công trình</span></span>
+  ) : '-')
   const contactPanel = (
     <Descriptions bordered size="small" column={1}>
       <Descriptions.Item label="Người liên hệ">
-        {incident?.contact_person || '-'}
+        {fromSite(incident?.contact_person, siteContact?.name)}
       </Descriptions.Item>
       <Descriptions.Item label="Số điện thoại">
-        {incident?.contact_phone || '-'}
+        {fromSite(incident?.contact_phone, siteContact?.phone)}
       </Descriptions.Item>
       <Descriptions.Item label="Địa chỉ">
-        {incident?.address || '-'}
+        {fromSite(incident?.address, siteContact?.address)}
       </Descriptions.Item>
     </Descriptions>
   )
@@ -207,11 +213,11 @@ export default function IncidentDetailDrawer({
 
           <Descriptions bordered size="small" column={1} className="incident-detail-kv">
             <Descriptions.Item label="Công trình">
-              {incident.building_name || '-'}
+              <SiteCustomerValue name={incident.building_name} customer={incident.customer} />
             </Descriptions.Item>
-            {incident.customer ? (
+            {customerDiffers(incident.customer, incident.building_name) ? (
               <Descriptions.Item label="Khách hàng">
-                {incident.customer.name} <span style={{ color: 'var(--app-text-45)' }}>· {incident.customer.code}</span>
+                <CustomerValue customer={incident.customer} />
               </Descriptions.Item>
             ) : null}
             <Descriptions.Item label="Hệ thống">

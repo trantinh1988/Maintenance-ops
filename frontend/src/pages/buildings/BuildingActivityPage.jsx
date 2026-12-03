@@ -1,61 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, Button, Empty, Segmented, Select, Space, Spin, Tag, Tooltip } from 'antd'
-import {
-  AlertOutlined,
-  ApartmentOutlined,
-  CalendarOutlined,
-  DashboardOutlined,
-  ProjectOutlined,
-  ReloadOutlined,
-  ToolOutlined,
-} from '@ant-design/icons'
+import { Alert, Button, Empty, Segmented, Select, Space, Spin, Tooltip } from 'antd'
+import { DashboardOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
-import { StatCards, StatusTag } from '../../components/ui'
+import { StatCards } from '../../components/ui'
 import BuildingsPageShell from './components/BuildingsPageShell'
 import DrilldownToolbar from './components/DrilldownToolbar'
+import { JobSpanRow, KIND_ICON, WorkRow, groupByMonth } from './components/ActivityRows'
 import './buildings.css'
 import './drilldown/drilldown.css'
 import './buildingActivity.css'
-
-const KIND_ICON = {
-  incident: <AlertOutlined />,
-  repair: <ToolOutlined />,
-  maintenance: <CalendarOutlined />,
-  construction: <ApartmentOutlined />,
-  project: <ProjectOutlined />,
-}
-
-const fmt = (iso) => {
-  if (!iso) return '—'
-  const d = dayjs(iso)
-  return iso.length > 10 ? d.format('DD/MM/YYYY HH:mm') : d.format('DD/MM/YYYY')
-}
-
-/** Một dòng việc (đang mở / sự kiện) — bấm mở đúng phiếu ở trang nguồn */
-const WorkRow = ({ row, kindLabel, onGo, event }) => (
-  <li>
-    <button type="button" className="bact-row" onClick={() => onGo(row.path)}>
-      <Tag bordered={false} icon={KIND_ICON[row.kind]} className="bact-type">{kindLabel}</Tag>
-      <span className="bact-row-body">
-        <span className="bact-row-title">{row.title}</span>
-        {(row.sub || event) && (
-          <span className="bact-row-sub">
-            {[row.sub, event ? `Hiện: ${row.status_label}` : null].filter(Boolean).join(' · ')}
-          </span>
-        )}
-      </span>
-      <span className="bact-row-right">
-        {/* Dòng thời gian: nhãn = SỰ KIỆN, trạng thái hiện tại của phiếu ở dòng phụ */}
-        {event
-          ? <StatusTag tone={row.event_tone || 'neutral'}>{event}</StatusTag>
-          : <StatusTag status={row.status}>{row.status_label}</StatusTag>}
-        <span className="bact-row-date">{fmt(event ? row.at : row.date)}</span>
-      </span>
-    </button>
-  </li>
-)
 
 /**
  * Tổng hợp công trình — `/buildings/:buildingId/activity` (mở từ ô tìm Ctrl+K hoặc Dashboard công trình).
@@ -113,20 +68,8 @@ const BuildingActivityPage = () => {
     [data, kind],
   )
 
-  // Dòng thời gian gom theo tháng
-  const months = useMemo(() => {
-    const groups = []
-    timeline.forEach((e) => {
-      const key = String(e.day || '').slice(0, 7)
-      let g = groups[groups.length - 1]
-      if (!g || g.key !== key) {
-        g = { key, label: dayjs(`${key}-01`).format('[Tháng] M/YYYY'), items: [] }
-        groups.push(g)
-      }
-      g.items.push(e)
-    })
-    return groups
-  }, [timeline])
+  // Dòng thời gian: mỗi việc một dòng, gom theo tháng bắt đầu
+  const months = useMemo(() => groupByMonth(timeline), [timeline])
 
   const cards = kinds.map((k) => ({
     key: k.key,
@@ -220,10 +163,10 @@ const BuildingActivityPage = () => {
                 <div className="bact-month-title">{m.label} <span>{m.items.length}</span></div>
                 <ul className="bact-list">
                   {m.items.map((e, i) => (
-                    <WorkRow
-                      key={`${e.kind}:${e.id}:${e.event}:${i}`}
+                    <JobSpanRow
+                      key={`${e.kind}:${e.id}:${i}`}
                       row={e}
-                      event={e.event}
+                      year={year}
                       kindLabel={labelOf[e.kind]}
                       onGo={navigate}
                     />

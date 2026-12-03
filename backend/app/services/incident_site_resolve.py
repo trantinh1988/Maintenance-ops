@@ -45,7 +45,7 @@ def _find_building_by_name(name: str, customer_id=None):
     key = _norm(name)
     if not key:
         return None
-    buildings = list(Building.objects.filter(building_type='building').only('id', 'name', 'parent_id'))
+    buildings = list(Building.objects.filter(building_type__in=('building', 'site')).only('id', 'name', 'parent_id'))
     same = [b for b in buildings if _norm(b.name) == key]
     if same:
         return _pick(same)
@@ -90,7 +90,8 @@ def _ensure_building(*, name: str, address=None, organization=None, customer_id=
         name=clean_name[:255],
         code=code,
         address=(address or '')[:500] if address else None,
-        building_type='building',
+        # Công trình khách hàng (không bảo trì) — không lên cây Công trình bảo trì (services/customer_sites.py)
+        building_type='site',
         status='active',
     )
     if customer_id:  # công trình mới thuộc khách hàng của hạng mục / dự án nguồn
@@ -116,6 +117,25 @@ def _customer_of(kind, object_id):
         return customer_id_of(kind, object_id)
     except Exception:  # noqa: BLE001
         return None
+
+
+def _site_of(kind, object_id):
+    try:
+        from app.services.customer_sites import site_ids_for
+
+        return site_ids_for(kind, [object_id]).get(object_id)
+    except Exception:  # noqa: BLE001 — bảng chưa migrate
+        return None
+
+
+def _remember_site(kind, obj, building):
+    """Phiếu nguồn chưa có công trình → gắn luôn công trình vừa tìm / tạo (lần sau không phải dò tên)."""
+    try:
+        from app.services.customer_sites import set_site
+
+        set_site(kind, obj, building.id, job_customer_id=_customer_of(kind, obj.id))
+    except Exception:  # noqa: BLE001
+        logger.warning('Không gắn được công trình cho %s #%s', kind, obj.id, exc_info=True)
 
 
 def apply_incident_site_building(data: dict) -> dict:
@@ -175,10 +195,15 @@ def apply_incident_site_building(data: dict) -> dict:
                 customer_id=_customer_of('project', project.id),
             )
             out['building'] = building.id
+            _remember_site('project', project, building)
             return out
 
     if cw_id:
         work = ConstructionWork.objects.filter(pk=cw_id).first()
+        site_id = _site_of('construction', cw_id) if work else None
+        if site_id:  # hạng mục đã gắn công trình (customer_sites) → dùng đúng công trình đó
+            out['building'] = site_id
+            return out
         if work:
             name = (work.building_name or work.name or '').strip()
             if not out.get('address') and work.address:
@@ -194,6 +219,7 @@ def apply_incident_site_building(data: dict) -> dict:
                 customer_id=_customer_of('construction', work.id),
             )
             out['building'] = building.id
+            _remember_site('construction', work, building)
             return out
 
     return out
