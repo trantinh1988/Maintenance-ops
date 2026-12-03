@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python manage.py test *)",
+      "Bash(python manage.py check*)",
+      "Bash(python manage.py makemigrations*)",
+      "Bash(npm run build*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ],
+    "deny": [
+      "Bash(git push*)",
+      "Bash(git merge*)",
+      "Bash(git reset --hard*)",
+      "Bash(docker *)",
+      "Read(./.env)",
+      "Read(./backend/.env)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/verify.py\"",
+            "timeout": 1200
+          }
+        ]
+      }
+    ]
+  }
+}
