@@ -5664,6 +5664,24 @@ class WorkSite(models.Model):
         indexes = [models.Index(fields=['building', 'kind'], name='work_site_building_kind_idx')]
 
 
+class RepairCostNote(models.Model):
+    """Lý do thực thu lệch chi phí dự kiến của phiếu Sửa chữa thu phí (lộ trình E6, 2026-12-03,
+    services/repair_cost_note.py). Bảng riêng — không thêm cột vào `repairs` (worker nền đọc bảng đó)."""
+
+    repair = models.OneToOneField(Repair, on_delete=models.CASCADE, related_name='cost_note')
+    reason = models.TextField()
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'repair_cost_notes'
+
+    def __str__(self):
+        return f'Lý do giá #{self.repair_id}'
+
+
 class RepairCode(models.Model):
     """Mã phiếu Sửa chữa máy tự cấp `SC-<viết tắt công trình>-<YY>-<STT>` (2026-12-03, services/repair_code.py).
     Bảng riêng — không thêm cột vào `repairs` (worker nền đọc bảng đó). Phiếu cũ gõ mã tay ở dòng đầu mô tả

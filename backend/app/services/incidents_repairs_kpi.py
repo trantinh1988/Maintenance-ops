@@ -96,6 +96,53 @@ def incident_repeat_q(qs, now=None) -> Q:
     return pair_q & Q(reported_at__gte=now - timedelta(days=REPEAT_WINDOW_DAYS))
 
 
+# Lộ trình E11 (2026-12-03): việc xử lý gốc cho sự cố lặp lại = một Sự cố thường, nhận biết bằng tiền tố của
+# «Mô tả lỗi» (tiêu đề Sự cố là mã tự cấp nên không dùng) — không thêm loại phiếu / bảng mới.
+ROOT_CAUSE_PREFIX = 'Xử lý gốc:'
+
+
+def repeat_groups(qs, now=None) -> list:
+    """Nhóm lặp lại theo công trình + hệ thống (cùng `repeat_pairs` → tổng `count` = `attention.repeat`):
+    số lần, lần gần nhất, người xử lý gần nhất, mã các sự cố, việc xử lý gốc đang mở (nếu có)."""
+    now = now or timezone.now()
+    pairs = repeat_pairs(qs, now)
+    if not pairs:
+        return []
+    since = now - timedelta(days=REPEAT_WINDOW_DAYS)
+    rows = list(
+        qs.filter(incident_repeat_q(qs, now))
+        .select_related('building', 'system_type', 'leader')
+        .order_by('-reported_at')
+    )
+    roots = {}
+    for inc in qs.filter(incident_open_q(), error_description__startswith=ROOT_CAUSE_PREFIX).order_by('-reported_at'):
+        roots.setdefault((inc.building_id, inc.system_type_id), {
+            'id': inc.id, 'title': inc.title, 'status': inc.status,
+        })
+    groups = []
+    for building_id, system_type_id, n in pairs:
+        items = [r for r in rows if r.building_id == building_id and r.system_type_id == system_type_id
+                 and r.reported_at and r.reported_at >= since]
+        if not items:
+            continue
+        last = items[0]
+        groups.append({
+            'key': f'{building_id}:{system_type_id}',
+            'building_id': building_id,
+            'building_name': last.building.name if last.building_id else '',
+            'system_type_id': system_type_id,
+            'system_type_name': last.system_type.name if last.system_type_id else '',
+            'count': n,
+            'last_reported_at': last.reported_at,
+            'last_leader_name': next(
+                (r.leader.full_name for r in items if r.leader_id and r.leader), None),
+            'incidents': [{'id': r.id, 'title': r.title, 'status': r.status} for r in items],
+            'root_task': roots.get((building_id, system_type_id)),
+        })
+    groups.sort(key=lambda g: (-g['count'], g['building_name']))
+    return groups
+
+
 def filter_incidents_attention(qs, attention, now=None):
     now = now or timezone.now()
     if attention == 'open':

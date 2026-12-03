@@ -90,13 +90,27 @@ def _default_shift_for_work_date(repair: Repair, work_date: date) -> str:
     return infer_shift_for_work_date(work_date, *_shift_range(repair))
 
 
+DONE_STATUSES = ('completed', 'returned')
+
+
 def fit_repair_daily_staffing_to_window(repair: Repair) -> int:
-    """Đổi giờ nhận / trả (kể cả server tự đặt ngày trả khi hoàn thành) → ca ngày đầu / cuối về ca hợp lệ."""
+    """Đổi giờ nhận / trả (kể cả server tự đặt ngày trả khi hoàn thành) → ca ngày đầu / cuối về ca hợp lệ.
+
+    Phiếu đã xong (Hoàn thành / Đã trả) mà xong sớm: bỏ ô lưới SAU ngày hoàn thành — như Hạng mục nhỏ / Bảo trì
+    (`prune_*_out_of_window`). Trước 2026-12-03 Sửa chữa chỉ chỉnh ca nên phiếu dự kiến 26–28/11 xong 10:05 26/11
+    vẫn giữ 27–28/11 → 2,5 công và lịch bị chiếm ảo (lộ trình C1). Phiếu đang làm có `actual_return_date` cũ
+    không bị xóa ô; mở lại phiếu không tự thêm lại ô.
+    """
     from django.db import connection
 
     if RepairDailyStaffing._meta.db_table not in connection.introspection.table_names():
         return 0
-    return fit_rows_to_window(RepairDailyStaffing.objects.filter(repair_id=repair.id), *_shift_range(repair))
+    qs = RepairDailyStaffing.objects.filter(repair_id=repair.id)
+    removed = 0
+    done_day = _to_date(repair.actual_return_date) if repair.status in DONE_STATUSES else None
+    if done_day is not None:
+        removed, _ = qs.filter(work_date__gt=done_day).delete()
+    return int(removed or 0) + fit_rows_to_window(qs, *_shift_range(repair))
 
 
 def _parse_day_assignments(entry: dict, *, default_shift: str = 'full') -> List[tuple]:

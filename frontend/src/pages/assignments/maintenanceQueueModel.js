@@ -178,3 +178,29 @@ export function maintenanceListRow(record, today = dayjs().startOf('day')) {
     canComplete,
   }
 }
+
+/**
+ * Nhóm «Quá hạn chưa điều phối» đầu hàng đợi (lộ trình D1, 2026-12-03): gom các đợt Quá hạn chưa có việc
+ * (`rows` của `/maintenance-overview/dispatch/`, backend đã xếp quá hạn lâu nhất trước) theo công trình.
+ * Không tự tính hạn — chỉ nhóm dữ liệu backend. Số trên tiêu đề lấy `rounds.overdue_unplanned_buildings`
+ * (cùng số thẻ «Bảo trì quá hạn»).
+ */
+export function overdueUnplannedSites(rows = []) {
+  const map = new Map()
+  rows.forEach((r) => {
+    if (r?.state !== 'overdue' || r.scheduled) return
+    const site = map.get(r.building_id) || {
+      key: r.building_id,
+      buildingName: r.building_name,
+      zoneName: r.zone_name,
+      days: r.days,
+      missed: 0,
+      rows: [],
+    }
+    site.rows.push(r)
+    site.missed = Math.max(site.missed, r.missed || 0)
+    if (r.days != null && (site.days == null || r.days < site.days)) site.days = r.days
+    map.set(r.building_id, site)
+  })
+  return [...map.values()].sort((a, b) => (a.days ?? 0) - (b.days ?? 0))
+}
