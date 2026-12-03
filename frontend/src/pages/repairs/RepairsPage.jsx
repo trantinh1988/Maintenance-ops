@@ -856,8 +856,10 @@ const RepairsPage = () => {
       key: 'attention:not_returned',
       label: 'Chờ trả khách',
       value: attention.not_returned,
-      tone: attention.not_returned ? 'info' : 'neutral',
-      hint: 'Đã sửa xong tại công ty',
+      tone: attention.not_returned_overdue ? 'warning' : attention.not_returned ? 'info' : 'neutral',
+      hint: attention.not_returned_overdue
+        ? `${attention.not_returned_overdue} phiếu quá 3 ngày`
+        : 'Đã sửa xong tại công ty',
     },
     {
       key: 'attention:in_progress',

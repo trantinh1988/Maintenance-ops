@@ -132,6 +132,24 @@ class RepairAttentionTests(_Base):
             self.assertEqual(kpi[key], len(ids), key)
         self.assertEqual((kpi['open'], kpi['received'], kpi['in_progress']), (4, 3, 1))
 
+    def test_return_overdue_after_three_days(self):
+        """Lộ trình E3: chờ trả khách > 3 ngày tính từ «Hoàn thành lúc» → return_overdue."""
+        old = self._repair(status='completed', repair_location='at_company')
+        fresh = self._repair(status='completed', repair_location='at_company')
+        Repair.objects.filter(pk=old.pk).update(actual_return_date=self.now - timedelta(days=4))
+        Repair.objects.filter(pk=fresh.pk).update(actual_return_date=self.now - timedelta(days=1))
+
+        kpi = self.client.get('/api/repairs/kpi-summary/').data['attention']
+        self.assertEqual(kpi['not_returned'], 2)
+        self.assertEqual(kpi['not_returned_overdue'], 1)
+        rows = {r['id']: r for r in self.client.get(
+            '/api/repairs/', {'attention': 'not_returned', 'page_size': 50}).data['results']}
+        self.assertTrue(rows[old.id]['return_overdue'])
+        self.assertEqual(rows[old.id]['return_wait_days'], 4)
+        self.assertFalse(rows[fresh.id]['return_overdue'])
+        detail = self.client.get(f'/api/repairs/{old.id}/').data
+        self.assertTrue(detail['return_overdue'])
+
     def test_status_in(self):
         a = self._repair(status='completed')
         b = self._repair(status='returned')
