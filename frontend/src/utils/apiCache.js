@@ -15,6 +15,14 @@ const fromSchedulesInflight = new Map()
 // Giữ dữ liệu qua F5 / mở lại tab để lần vào trang sau hiển thị tức thì (SWR),
 // không phải chờ mạng. Chỉ là lớp lưu — không đổi luồng fetch/logic hiện tại.
 const PERSIST_PREFIX = 'mo_cache:'
+/**
+ * Lộ trình H3 (2026-12-03): localStorage chỉ ~5 MB và dùng chung cả app (phiên đăng nhập, cài đặt…).
+ * from_schedules mỗi năm ~1,4 MB → 3 khóa đã chiếm gần hết. Giá trị lớn hơn ngưỡng này chỉ giữ trong RAM.
+ * Đo bằng độ dài chuỗi JSON (ký tự ≈ byte với dữ liệu chủ yếu ASCII; tiếng Việt UTF-16 vẫn ≤ 2× ngưỡng).
+ */
+export const PERSIST_MAX_CHARS = 200 * 1024
+/** Phiên bản khóa dashboard-summary hiện tại — khóa `mo_cache:v<số>:` khác phiên bản này là rác */
+const DASHBOARD_SUMMARY_VERSION = 'v6'
 
 const hasLocalStorage = (() => {
   try {
@@ -44,7 +52,17 @@ function persistRead(cacheKey, ttlMs) {
 function persistWrite(cacheKey, data, fetchedAt) {
   if (!hasLocalStorage) return
   const storageKey = PERSIST_PREFIX + cacheKey
-  const payload = JSON.stringify({ data, fetchedAt })
+  let payload
+  try {
+    payload = JSON.stringify({ data, fetchedAt })
+  } catch (_) {
+    return
+  }
+  if (payload.length > PERSIST_MAX_CHARS) {
+    // Quá lớn: không lưu bền (RAM vẫn giữ), bỏ luôn bản cũ còn trong localStorage
+    try { window.localStorage.removeItem(storageKey) } catch (_) { /* ignore */ }
+    return
+  }
   try {
     window.localStorage.setItem(storageKey, payload)
   } catch (_) {
@@ -61,6 +79,33 @@ function persistWrite(cacheKey, data, fetchedAt) {
       // Bỏ qua — cache in-memory vẫn hoạt động bình thường.
     }
   }
+}
+
+/**
+ * Dọn localStorage khi mở app (gọi một lần ở main.jsx): xóa khóa `mo_cache:` của phiên bản cũ
+ * (`v<số>:` khác phiên bản hiện tại) và mọi khóa `mo_cache:` lớn hơn PERSIST_MAX_CHARS (vd. from_schedules cũ).
+ * Trả số khóa đã xóa.
+ */
+export function cleanupPersistedCache() {
+  if (!hasLocalStorage) return 0
+  let removed = 0
+  try {
+    const versionRe = /^v\d+:/
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const k = window.localStorage.key(i)
+      if (!k || !k.startsWith(PERSIST_PREFIX)) continue
+      const rest = k.slice(PERSIST_PREFIX.length)
+      const oldVersion = versionRe.test(rest) && !rest.startsWith(`${DASHBOARD_SUMMARY_VERSION}:`)
+      const tooBig = (window.localStorage.getItem(k) || '').length > PERSIST_MAX_CHARS
+      if (oldVersion || tooBig) {
+        window.localStorage.removeItem(k)
+        removed += 1
+      }
+    }
+  } catch (_) {
+    // ignore
+  }
+  return removed
 }
 
 function persistRemoveByPrefix(urlPrefix) {
@@ -146,7 +191,7 @@ function normalizeDashboardSummaryParams(params = {}) {
 export function dashboardSummaryCacheKey(params = {}) {
   const norm = normalizeDashboardSummaryParams(params)
   // v6: Đang BT theo đợt đang làm trong tháng, không lấy từ quá hạn
-  return `v6:${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
+  return `${DASHBOARD_SUMMARY_VERSION}:${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
 }
 
 /** Kiểm tra cache client còn hiệu lực — không gọi network. */
