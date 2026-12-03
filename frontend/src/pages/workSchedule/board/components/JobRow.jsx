@@ -4,6 +4,7 @@ import {
 import StatusTag from '../../../../components/ui/StatusTag'
 import { STATUS_LABELS } from '../../constants'
 import PersonChip from './PersonChip'
+import { jobHeadline } from '../boardModel'
 
 const SOURCE_ICON = {
   maintenance: <ToolOutlined />,
@@ -15,7 +16,7 @@ const SOURCE_ICON = {
 
 /** Một việc trong một ngày: loại, công trình, giờ, trạng thái, người làm. Bấm = xem chi tiết. */
 export default function JobRow({ job, showOt, onOpen }) {
-  const subtitle = [job.site_name, job.system_type_name].filter(Boolean).join(' · ')
+  const head = jobHeadline(job)
   const leadsOutside = (job.leads || []).filter((name) => !job.people.some((p) => p.lead && p.full_name === name))
   return (
     <div
@@ -32,11 +33,8 @@ export default function JobRow({ job, showOt, onOpen }) {
         ) : null}
       </div>
       <div className="wsb-job__main">
-        <div className="wsb-job__title">{job.title || subtitle || '—'}</div>
-        {subtitle && job.title ? <div className="wsb-job__sub">{subtitle}</div> : null}
-        {job.source === 'project' && job.task_titles?.length ? (
-          <div className="wsb-job__sub">Công việc: {job.task_titles.join('; ')}</div>
-        ) : null}
+        <div className="wsb-job__title">{head.title}</div>
+        {head.lines.map((line) => <div key={line} className="wsb-job__sub">{line}</div>)}
         {leadsOutside.length ? <div className="wsb-job__sub">Phụ trách: {leadsOutside.join(', ')}</div> : null}
       </div>
       <div className="wsb-job__people">

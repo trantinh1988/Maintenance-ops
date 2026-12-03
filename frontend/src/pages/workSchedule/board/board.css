@@ -126,6 +126,7 @@
 }
 
 .wsb-job__title {
+  font-size: 14px;
   font-weight: 600;
   color: var(--app-text);
   overflow-wrap: anywhere;
