@@ -20,9 +20,9 @@ const countBuildings = (rows) => new Set(rows.map((r) => r.building_id)).size
  * (đếm công trình). Đợt chưa có việc có nút "Điều phối" (mở form điền sẵn công trình + hệ thống + đợt);
  * đợt đã lên lịch hiện ngày làm và nút "Mở việc".
  */
-const NeedDispatchPanel = ({ data, loading, state, onStateChange, onDispatch, onOpenTask, onClose, canCreate, isMobile }) => {
+const NeedDispatchPanel = ({ data, loading, state, onStateChange, onDispatch, onOpenTask, onClose, canCreate, isMobile, defaultOnlyUnplanned = false }) => {
   const [keyword, setKeyword] = useState('')
-  const [onlyUnplanned, setOnlyUnplanned] = useState(false)
+  const [onlyUnplanned, setOnlyUnplanned] = useState(defaultOnlyUnplanned)
   const all = data?.rows || []
 
   const byState = useMemo(() => ({

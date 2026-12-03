@@ -114,6 +114,7 @@ import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMo
 import useCompleteWork from '../components/workCompletion/useCompleteWork'
 import MaintenanceSiteBoard from './assignments/components/MaintenanceSiteBoard'
 import NeedDispatchPanel from './assignments/components/NeedDispatchPanel'
+import OverdueDispatchGroup from './assignments/components/OverdueDispatchGroup'
 import { useDispatchSummary } from './assignments/hooks/useDispatchSummary'
 import { useWorkQueue } from '../components/workQueue/useWorkQueue'
 import {
@@ -298,6 +299,7 @@ const Assignments = () => {
   const [needState, setNeedStateRaw] = useState(() => (
     NEED_STATES.includes(searchParams.get('need')) ? searchParams.get('need') : null
   ))
+  const [needOnlyUnplanned, setNeedOnlyUnplanned] = useState(false)
   const { data: dispatchData, loading: dispatchLoading, refresh: refreshDispatch } = useDispatchSummary({
     enabled: isMaintenancePage,
   })
@@ -2689,9 +2691,10 @@ const Assignments = () => {
                 next.set('id', String(row.task_id))
                 setSearchParams(next, { replace: true })
               }}
-              onClose={() => setNeedState(null)}
+              onClose={() => { setNeedState(null); setNeedOnlyUnplanned(false) }}
               canCreate={canCreate}
               isMobile={isMobile}
+              defaultOnlyUnplanned={needOnlyUnplanned}
             />
           )}
 
@@ -2739,6 +2742,14 @@ const Assignments = () => {
 
       {/* Nội dung theo kiểu xem (ẩn khi đang mở bảng Cần điều phối) */}
       {isMaintenancePage && needState ? null : isMaintenancePage && maintenanceView === 'queue' ? (
+        <>
+        <OverdueDispatchGroup
+          rows={dispatchData?.rows || []}
+          count={dispatchRounds?.overdue_unplanned_buildings}
+          canCreate={canCreate}
+          onDispatch={handleDispatchRound}
+          onShowAll={() => { setNeedOnlyUnplanned(true); setNeedState('overdue') }}
+        />
         <div className="dispatch-queue-layout">
           <StepQueue
             items={maintenanceQueueItems}
@@ -2762,6 +2773,7 @@ const Assignments = () => {
             />
           )}
         </div>
+        </>
       ) : isMaintenancePage && maintenanceView === 'calendar' ? (
         <div className="dispatch-cal-layout">
           <PendingDispatchList
