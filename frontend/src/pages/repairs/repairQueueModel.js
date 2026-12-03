@@ -48,7 +48,7 @@ export function returnWaitDue(record) {
   }
 }
 
-    due: isNotReturned(record) ? returnWaitDue(record) : group === 'done' ? null : describeRepairDue(record),record, { canEdit, onStart, onComplete, onReturned, onAssign }, now = dayjs()) {
+export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onReturned, onAssign }, now = dayjs()) {
   const group = groupOf(record, now)
   const names = Array.isArray(record.assigned_to_names) ? record.assigned_to_names.filter(Boolean) : []
   const flags = []
