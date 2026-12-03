@@ -100,6 +100,27 @@ class IncidentAttentionTests(_Base):
         self.assertEqual(kpi['urgent'], 1)
         self.assertEqual((kpi['repeat'], kpi['repeat_pairs']), (3, 1))
 
+    def test_repeat_groups_match_attention_and_show_root_task(self):
+        """Lộ trình E11: nhóm lặp lại theo công trình + hệ thống, đếm khớp ?attention=repeat."""
+        a = self._incident(5)
+        b = self._incident(50, status='resolved')
+        self._incident(24 * 100, status='resolved')                 # ngoài 90 ngày
+        self._incident(3, building=self.other_building)             # chỉ 1 lần ở CT khác
+        data = self.client.get('/api/incidents/repeat-groups/').data
+        kpi = self.client.get('/api/incidents/kpi-summary/').data['attention']
+        self.assertEqual(data['total'], kpi['repeat'])
+        self.assertEqual(len(data['groups']), kpi['repeat_pairs'])
+        group = data['groups'][0]
+        self.assertEqual((group['building_id'], group['system_type_id'], group['count']),
+                         (self.building.id, self.system.id, 2))
+        self.assertEqual([i['id'] for i in group['incidents']], [a.id, b.id])  # mới nhất trước
+        self.assertEqual(group['last_leader_name'], 'IR Tech')
+        self.assertIsNone(group['root_task'])
+
+        root = self._incident(0, error_description=f'{data["root_prefix"]} Camera IR lặp 2 lần / 90 ngày')
+        group = self.client.get('/api/incidents/repeat-groups/').data['groups'][0]
+        self.assertEqual(group['root_task']['id'], root.id)
+
     def test_list_returns_deadline(self):
         inc = self._incident(2, priority='high')
         res = self.client.get('/api/incidents/', {'page_size': 50})

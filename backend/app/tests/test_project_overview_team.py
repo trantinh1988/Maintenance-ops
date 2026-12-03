@@ -294,3 +294,42 @@ class ProjectListSignalsTests(_Base):
         self.project.refresh_from_db()
         self.assertEqual(self.project.status, 'in_progress')
         self.assertEqual(self.project.name, 'Dự án A mới')
+
+
+class PlanIncompleteTests(_Base):
+    """Lộ trình G2: kế hoạch chưa đủ thì không kết luận Chậm / Vượt theo % kế hoạch."""
+
+    def _phases(self, n):
+        return [ProjectPhase.objects.create(project=self.project, name=f'GĐ {i}', order=10 + i) for i in range(n)]
+
+    def test_empty_phases_flag_plan_incomplete(self):
+        self._phases(3)  # 4 giai đoạn, chỉ «Thi công» có việc
+        data = build_project_overview(self.project, today=self.today)
+        plan = data['health']['plan']
+        self.assertTrue(plan['incomplete'])
+        self.assertEqual(len(plan['empty_phases']), 3)
+        self.assertEqual(data['health']['verdict']['key'], 'plan_incomplete')
+        self.assertIn('3 giai đoạn chưa có công việc', data['health']['verdict']['label'])
+        self.assertNotIn('Chậm', data['health']['verdict']['label'])
+        self.assertEqual(data['attention_counts']['plan_incomplete'], 1)
+
+    def test_full_plan_keeps_schedule_verdict(self):
+        t = self.today
+        for ph in self._phases(3):
+            ProjectTask.objects.create(
+                project=self.project, phase=ph, name=f'Việc {ph.name}', status='pending',
+                start_date=t, due_date=t + timedelta(days=5),
+            )
+        data = build_project_overview(self.project, today=self.today)
+        self.assertFalse(data['health']['plan']['incomplete'])
+        self.assertEqual(data['health']['verdict']['key'], 'behind')
+        self.assertEqual(data['attention_counts']['plan_incomplete'], 0)
+
+    def test_low_coverage_flags_plan_incomplete(self):
+        self.project.planned_end_date = self.today + timedelta(days=200)
+        self.project.save(update_fields=['planned_end_date'])
+        data = build_project_overview(self.project, today=self.today)
+        plan = data['health']['plan']
+        self.assertTrue(plan['incomplete'])
+        self.assertLess(plan['coverage_percent'], 50)
+        self.assertIn('phủ', data['health']['verdict']['label'])

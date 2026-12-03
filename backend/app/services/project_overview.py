@@ -147,7 +147,55 @@ def _verdict(project: Project, actual: int, planned: int) -> dict:
     return {'key': 'on_track', 'label': 'Đúng tiến độ', 'tone': 'info'}
 
 
-def _health(project: Project, tasks: List[dict], today: date) -> dict:
+PLAN_COVERAGE_MIN = 50  # % thời gian dự án mà các Công việc lá phải phủ (lộ trình G2)
+
+
+def plan_coverage(project: Project, tasks: List[dict], phases: List[dict]) -> dict:
+    """Kế hoạch đã đủ để so tiến độ chưa (lộ trình G2, 2026-12-03).
+
+    `incomplete` khi có giai đoạn chưa có Công việc lá nào, hoặc khoảng ngày của các Công việc lá (hợp các
+    đoạn bắt đầu → hạn) phủ < `PLAN_COVERAGE_MIN` % thời gian dự án. Khi đó % kế hoạch (`planned_progress`,
+    `calc_planned_progress` KHÔNG đổi — quyết định G1) chỉ dựa trên vài việc đầu nên không kết luận Chậm / Vượt.
+    """
+    empty = [ph['name'] for ph in phases if ph.get('id') is not None and not ph.get('tasks_total')]
+    start, end = _project_dates(project, tasks)
+    coverage = None
+    if start and end and end >= start:
+        total = (end - start).days + 1
+        spans = sorted(
+            (max(t['start_date'], start), min(t['due_date'], end))
+            for t in tasks if t.get('start_date') and t.get('due_date') and t['due_date'] >= t['start_date']
+        )
+        covered, cur_s, cur_e = 0, None, None
+        for s_, e_ in spans:
+            if e_ < s_:
+                continue
+            if cur_e is None or s_ > cur_e + timedelta(days=1):
+                if cur_e is not None:
+                    covered += (cur_e - cur_s).days + 1
+                cur_s, cur_e = s_, e_
+            else:
+                cur_e = max(cur_e, e_)
+        if cur_e is not None:
+            covered += (cur_e - cur_s).days + 1
+        coverage = round(100 * covered / total)
+    low = coverage is not None and coverage < PLAN_COVERAGE_MIN
+    if empty:
+        label = f'Kế hoạch chưa đủ — {len(empty)} giai đoạn chưa có công việc'
+    elif low:
+        label = f'Kế hoạch chưa đủ — công việc mới phủ {coverage}% thời gian dự án'
+    else:
+        label = ''
+    return {
+        'incomplete': bool(empty or low),
+        'empty_phases': empty,
+        'coverage_percent': coverage,
+        'min_percent': PLAN_COVERAGE_MIN,
+        'label': label,
+    }
+
+
+def _health(project: Project, tasks: List[dict], today: date, plan: Optional[dict] = None) -> dict:
     actual = int(project.overall_progress or 0)
     planned = int(project.planned_progress or 0)
     start, end = _project_dates(project, tasks)
@@ -171,12 +219,16 @@ def _health(project: Project, tasks: List[dict], today: date) -> dict:
             forecast_end = today + timedelta(days=math.ceil((100 - actual) / rate))
             if end:
                 forecast_delay = (forecast_end - end).days
+    verdict = _verdict(project, actual, planned)
+    if plan and plan.get('incomplete') and verdict['key'] in ('behind', 'ahead', 'on_track'):
+        verdict = {'key': 'plan_incomplete', 'label': plan['label'], 'tone': 'warning'}
     return {
         'actual': actual,
         'planned': planned,
         'variance': actual - planned,
         'threshold': SCHEDULE_STATUS_THRESHOLD,
-        'verdict': _verdict(project, actual, planned),
+        'verdict': verdict,
+        'plan': plan,
         'start_date': start,
         'end_date': end,
         'total_days': total_days,
@@ -515,11 +567,14 @@ def build_project_overview(project: Project, *, today: Optional[date] = None) ->
     today_events = [e for e in activity if timezone.localtime(e['at']).date() == today]
 
     lead = project.project_manager
+    phases = _phases(project, tasks, today)
+    plan = plan_coverage(project, tasks, phases)
+    attention_counts['plan_incomplete'] = 1 if plan['incomplete'] else 0
     return {
         'project_id': project.id,
         'as_of': today,
         'lead': {'id': lead.id, 'name': lead.full_name or lead.username} if lead else None,
-        'health': _health(project, tasks, today),
+        'health': _health(project, tasks, today, plan),
         'tasks': {
             'total': len(tasks),
             'states': [{'key': k, 'label': label, 'count': counts[k]} for k, label in TASK_STATES],
@@ -527,7 +582,7 @@ def build_project_overview(project: Project, *, today: Optional[date] = None) ->
         },
         'attention_counts': attention_counts,
         'attention': attention,
-        'phases': _phases(project, tasks, today),
+        'phases': phases,
         'labor': _labor(staffing, canon, today),
         'activity': activity,
         # {id công việc: lần cập nhật gần nhất} — Bảng tiến độ đánh dấu «mới cập nhật» từng dòng

@@ -20,7 +20,7 @@ import TeamTimelineCard from './components/TeamTimelineCard'
 import WorkQueueCard from './components/WorkQueueCard'
 import WorkPeekDrawer from './components/workPeek/WorkPeekDrawer'
 import AnnouncementStrip from './components/AnnouncementStrip'
-import { greeting, schedulePeopleCount, todayLabel, workGroups } from './dashboardModel'
+import { greeting, schedulePeopleLabel, todayLabel, workGroups } from './dashboardModel'
 import '../constructionOverview/overviewBoard.css'
 import '../incidentsRepairsOverview/irOverview.css'
 import './dashboard.css'
@@ -82,7 +82,7 @@ const Dashboard = () => {
   const summary = [
     todayLabel(),
     schedule.length ? `${schedule.length} việc hôm nay` : null,
-    schedule.length ? `${schedulePeopleCount(schedule)} người có lịch` : null,
+    schedule.length ? schedulePeopleLabel(schedule) : null,
     kt ? `${kt.on_site || 0} kỹ thuật ngoài công trình` : null,
     hr?.on_site_buildings ? `${hr.on_site_buildings} công trình có người` : null,
   ].filter(Boolean).join(' · ')
@@ -94,7 +94,11 @@ const Dashboard = () => {
           <span className="dash-hello-title">
             {greeting()}{userName ? `, ${userName}` : ''}
           </span>
-          <Text type="secondary" className="dash-hello-sub">
+          <Text
+            type="secondary"
+            className="dash-hello-sub"
+            title="Số việc / người gồm cả Kỹ thuật và Đội ngoài; việc có người của cả hai đội chỉ đếm một lần."
+          >
             {summary}
             {updatedAt ? ` · cập nhật ${updatedAt.format('HH:mm')}` : ''}
           </Text>

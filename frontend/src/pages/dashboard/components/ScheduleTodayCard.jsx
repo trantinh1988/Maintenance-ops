@@ -178,6 +178,11 @@ const ScheduleTodayCard = ({ items = [], loading, onItemClick, onSeeAll }) => {
                         </span>
                         <span className="dash-schedule-state">
                           <StatusTag tone={scheduleStatusTone(item)}>{status.label}</StatusTag>
+                          {item.overrun && (
+                            <span title={`Đã qua giờ kết thúc ${item.overrun_minutes || 0} phút mà chưa xác nhận hoàn thành`}>
+                              <StatusTag tone="danger">Quá giờ chưa đóng</StatusTag>
+                            </span>
+                          )}
                           {(item.field?.photos > 0 || item.field?.day_done) && (
                             <span className="dash-schedule-field">
                               {item.field.photos > 0 && (

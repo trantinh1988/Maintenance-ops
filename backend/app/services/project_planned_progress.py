@@ -72,12 +72,13 @@ def calc_planned_progress(
     as_of: Optional[date] = None,
 ) -> int:
     """
-    Planned progress as of `as_of` date (inclusive span, consistent with calc_duration_days).
+    Kế hoạch tới hôm nay (%) — chỉ tính những ngày ĐÃ QUA TRỌN (chủ app chốt 2026-12-03, lộ trình G1).
 
-    Both total_days and elapsed use inclusive counting so a task that spans Mon–Wed
-    is 3 days, and on Tue (day 2 of 3) the planned progress is round(2/3*100) = 67%.
-    The boundary `as_of >= finish_date` returns 100 early, so the finish day itself
-    always yields 100%.
+    total_days đếm cả hai đầu (Thứ 2–Thứ 4 = 3 ngày). Ngày đang diễn ra chưa tính: Thứ 2 (ngày đầu) = 0%,
+    Thứ 3 = round(1/3*100) = 33%. Trước đó đếm trọn hôm nay nên ngày đầu đã 33% kế hoạch → dự án / công việc
+    vừa bắt đầu, đội đang làm, đã bị báo «chậm 33%» (TTTM Sense City 03/12/2026).
+    Giữ mốc cũ: từ ngày kết thúc trở đi = 100% (việc một ngày đúng ngày của nó = 100%, xong trong ngày không
+    bị coi là vượt kế hoạch — test_project_rollup).
     """
     if not start_date or not finish_date:
         return 0
@@ -89,7 +90,7 @@ def calc_planned_progress(
     total_days = (finish_date - start_date).days + 1  # inclusive duration
     if total_days <= 0:
         return 100
-    elapsed = (as_of - start_date).days + 1  # inclusive elapsed (1 on start day)
+    elapsed = (as_of - start_date).days  # ngày đã qua trọn (0 vào ngày bắt đầu)
     return min(100, max(0, round(elapsed / total_days * 100)))
 
 

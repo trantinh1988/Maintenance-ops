@@ -233,3 +233,57 @@ class IncidentDetailDeadlineTests(TestCase):
         res = client.get(f'/api/incidents/{incident.id}/')
         self.assertEqual(res.status_code, 200)
         self.assertIsNotNone(res.data.get('deadline'))
+
+
+class ScheduleOverrunTests(TestCase):
+    """Lộ trình A4: việc quá giờ kết thúc ≥ 30 phút mà chưa xong → cờ «Quá giờ chưa đóng»."""
+
+    def setUp(self):
+        from app.services.dashboard_schedule_today import attach_overrun
+        self.attach = attach_overrun
+        self.day = date(2026, 12, 3)
+        self.end = timezone.make_aware(datetime(2026, 12, 3, 17, 0))
+
+    def _item(self, **extra):
+        item = {
+            'work_type': 'construction',
+            'status': 'in_progress',
+            'end_date': self.end.isoformat(),
+            'incident_end_datetime': self.end.isoformat(),
+        }
+        item.update(extra)
+        return item
+
+    def _at(self, hour, minute):
+        return timezone.make_aware(datetime(2026, 12, 3, hour, minute))
+
+    def test_flag_after_grace(self):
+        item = self._item()
+        self.attach([item], self.day, now=self._at(17, 40))
+        self.assertTrue(item['overrun'])
+        self.assertEqual(item['overrun_minutes'], 40)
+
+    def test_no_flag_within_grace(self):
+        item = self._item()
+        self.attach([item], self.day, now=self._at(17, 10))
+        self.assertFalse(item['overrun'])
+
+    def test_done_work_not_flagged(self):
+        for status in ('completed', 'resolved', 'returned', 'cancelled'):
+            item = self._item(status=status)
+            self.attach([item], self.day, now=self._at(18, 0))
+            self.assertFalse(item['overrun'], status)
+
+    def test_not_last_day_not_flagged(self):
+        later = timezone.make_aware(datetime(2026, 12, 5, 17, 0)).isoformat()
+        item = self._item(end_date=later)
+        self.attach([item], self.day, now=self._at(18, 0))
+        self.assertFalse(item['overrun'])
+
+    def test_project_and_other_days_skipped(self):
+        project = self._item(work_type='project')
+        self.attach([project], self.day, now=self._at(18, 0))
+        self.assertFalse(project['overrun'])
+        other = self._item()
+        self.attach([other], date(2026, 12, 2), now=self._at(18, 0))
+        self.assertFalse(other['overrun'])
