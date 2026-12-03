@@ -13,6 +13,7 @@ from app.models import (
     PersonnelTask,
     Project,
     Repair,
+    RepairCode,
     StaffTask,
     SystemType,
     User,
@@ -101,6 +102,8 @@ class StaffTaskSourceDeleteTests(TransactionTestCase):
         )
         orphan_id = repair.id
         # Xóa thẳng bằng SQL (không qua signal): mô phỏng việc mồ côi có từ trước khi có signal.
+        # Mã phiếu (repair_codes, khóa ngoại tới repairs) xóa trước — ORM vốn xóa theo (CASCADE).
+        RepairCode.objects.filter(repair_id=orphan_id)._raw_delete(RepairCode.objects.db)
         Repair.objects.filter(pk=orphan_id)._raw_delete(Repair.objects.db)
         StaffTask.objects.create(
             source_type='repair', source_id=orphan_id, assignee=self.owner,
