@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { customerDiffers } from '../../../components/customers/SiteCustomerCell'
 import { Table, Button, Tag, Tooltip } from 'antd'
 import { RowActions, StatusTag } from '../../../components/ui'
 import StepProgress from '../../../components/workQueue/StepProgress'
@@ -112,7 +113,11 @@ const ConstructionWorkList = ({
                 onClick={() => onView?.(record)}
               >
                 <HomeOutlined style={{ color: '#1677ff', flexShrink: 0 }} />
-                <span className="construction-work-cell-ellipsis">{text || '-'}</span>
+                <span className="construction-work-cell-ellipsis">
+                  {text || '-'}
+                  {customerDiffers(record.customer, text)
+                    ? <span style={{ color: 'var(--app-text-45)', fontSize: 12 }}> · KH: {record.customer.name}</span> : null}
+                </span>
               </button>
             </Tooltip>
           )

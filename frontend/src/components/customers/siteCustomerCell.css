@@ -1,0 +1,4 @@
+/* Công trình + khách hàng (dòng phụ khi khác tên) — components/customers/SiteCustomerCell */
+.site-customer-cell { display: flex; flex-direction: column; min-width: 0; }
+.site-customer-cell__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-customer-cell__sub { overflow: hidden; font-size: 12px; color: var(--app-text-45); text-overflow: ellipsis; white-space: nowrap; }

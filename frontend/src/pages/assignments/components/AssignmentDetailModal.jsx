@@ -1,4 +1,6 @@
 import { Button, Drawer, Form, Image, Input, Space, Tag, Typography } from 'antd'
+import { Link } from 'react-router-dom'
+import { CustomerValue, customerDiffers } from '../../../components/customers/SiteCustomerCell'
 import { CheckOutlined, EditOutlined, PlusOutlined, SaveOutlined, TeamOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { formatStaffingLaborStats } from '../staffingUtils'
@@ -209,7 +211,12 @@ const AssignmentDetailModal = ({
               {record.customer && (
                 <div className="assignments-detail-wide">
                   <div className="assignments-detail-label">Khách hàng</div>
-                  <div className="assignments-detail-value">{record.customer.name} · {record.customer.code}</div>
+                  <div className="assignments-detail-value">
+                    {/* Trùng tên công trình (tiêu đề) → chỉ mã KH */}
+                    {customerDiffers(record.customer, record.building_name)
+                      ? <CustomerValue customer={record.customer} />
+                      : <Link to={`/customers/${record.customer.id}`}>{record.customer.code}</Link>}
+                  </div>
                 </div>
               )}
               {isIncident && record.incident_title && (

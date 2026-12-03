@@ -123,3 +123,13 @@ class CustomerSiteTests(TestCase):
         res = self.client.post(f'/api/sites/{b.pk}/to-maintenance/')
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data['type'], 'building')
+
+    def test_incident_detail_has_site_contact(self):
+        from app.models import Incident, SystemType
+
+        site = self.make_site()
+        st = SystemType.objects.create(code='CCTV', name='Camera')
+        inc = Incident.objects.create(building_id=site['id'], system_type=st, title='SMILE-26-001', status='open')
+        data = self.client.get(f'/api/incidents/{inc.pk}/').data
+        self.assertEqual(data['site_contact'], {'name': 'Chị Lan', 'phone': '0909 123 456', 'address': '12 Lê Văn Sỹ'})
+        self.assertEqual(data['customer']['id'], self.smile.pk)

@@ -1329,6 +1329,28 @@ class IncidentListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
 
 class IncidentSerializer(CustomerFieldMixin, serializers.ModelSerializer):
     customer_via_building = True
+
+    def get_fields(self):
+        fields = super().get_fields()
+        # Người liên hệ chính + địa chỉ TẠI công trình (services/customer_sites.py) — chi tiết sự cố dùng khi phiếu
+        # chưa ghi liên hệ
+        fields['site_contact'] = serializers.SerializerMethodField()
+        return fields
+
+    def get_site_contact(self, obj):
+        if not getattr(obj, 'building_id', None):
+            return None
+        try:
+            from app.services.customer_sites import contacts_of
+
+            contacts = contacts_of([obj.building_id]).get(obj.building_id) or []
+        except Exception:  # bảng chưa migrate
+            contacts = []
+        c = contacts[0] if contacts else {}
+        address = obj.building.address if obj.building_id and obj.building else ''
+        if not c and not address:
+            return None
+        return {'name': c.get('name', ''), 'phone': c.get('phone', ''), 'address': address or ''}
     building_name = serializers.CharField(source='building.name', read_only=True)
     building_address = serializers.CharField(source='building.address', read_only=True, allow_null=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
