@@ -172,10 +172,21 @@ def _repair_equipment_text(row):
     return ' · '.join(part for part in parts if part)
 
 
+def _repair_code_text(row):
+    """Mã phiếu (services/repair_code.py) + tiêu đề khi khác mã."""
+    from app.services.repair_code import code_for
+
+    code = code_for(row)
+    title = repair_title(row.description, '')
+    if code and title and title.casefold() != code.casefold():
+        return f'{code} · {title}'
+    return code or title
+
+
 def _repair_overview(row):
     building = _building_by_name(row.building_name)
     return {
-        'code': repair_title(row.description, ''),
+        'code': _repair_code_text(row),
         'zone_name': getattr(getattr(building, 'parent', None), 'name', None),
         'contact': _contact('', row.phone),
         'facts': _clean([

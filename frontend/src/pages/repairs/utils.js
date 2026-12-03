@@ -40,7 +40,14 @@ export function joinRepairDescription(title, details) {
   return t || d || ''
 }
 
-export function getRepairTitle(repair) {
+/** Mã phiếu (API `code`, backend services/repair_code.py): `SC-<viết tắt công trình>-YY-STT` máy tự cấp,
+ *  phiếu cũ = mã gõ tay ở dòng đầu mô tả (`SC26-T11-123E`). '' khi phiếu không có mã. */
+export function getRepairCode(repair) {
+  return String(repair?.code || '').trim()
+}
+
+/** Tiêu đề phiếu (dòng đầu mô tả), không kèm mã. */
+export function getRepairPlainTitle(repair) {
   const fullDesc = repair?.description || ''
   if (fullDesc) {
     const { title } = splitRepairDescription(fullDesc)
@@ -53,6 +60,15 @@ export function getRepairTitle(repair) {
     .filter(Boolean)
     .join(' - ')
   return fallback
+}
+
+/** Tiêu đề hiển thị = «Mã · Tiêu đề» (phiếu cũ có tiêu đề chính là mã → chỉ mã). */
+export function getRepairTitle(repair) {
+  const title = getRepairPlainTitle(repair)
+  const code = getRepairCode(repair)
+  if (!code) return title
+  if (!title || title.toLowerCase() === code.toLowerCase()) return code
+  return `${code} · ${title}`
 }
 
 export function labelRepairLocation(loc) {

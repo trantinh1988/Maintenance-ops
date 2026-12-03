@@ -64,6 +64,27 @@ def repair_title(description: str | None, fallback: str = 'Sửa chữa') -> str
     return first[:120] or fallback
 
 
+def _attach_repair_codes(objs) -> None:
+    """Gắn mã phiếu (services/repair_code.py) một truy vấn cho cả danh sách."""
+    from app.services.repair_code import codes_for
+
+    codes = codes_for(objs)
+    for obj in objs:
+        obj._repair_code = codes.get(obj.pk, '')
+
+
+def _repair_heading(obj) -> str:
+    title = repair_title(obj.description, obj.equipment_name or 'Sửa chữa')
+    code = getattr(obj, '_repair_code', None)
+    if code is None:
+        from app.services.repair_code import code_for
+
+        code = code_for(obj)
+    if code and code.casefold() != title.casefold():
+        return f'{code} · {title}'
+    return code or title
+
+
 def _iso(value) -> str | None:
     if value is None:
         return None
@@ -169,7 +190,7 @@ def _row_base(kind, obj) -> dict:
         }
     if kind == 'repair':
         return {
-            'kind': kind, 'id': obj.id, 'title': repair_title(obj.description, obj.equipment_name or 'Sửa chữa'),
+            'kind': kind, 'id': obj.id, 'title': _repair_heading(obj),
             'sub': ' · '.join(x for x in (obj.equipment_name, obj.model) if x),
             'status': obj.status, 'status_label': REPAIR_STATUS.get(obj.status, obj.status),
             'date': _iso(obj.receive_date), 'path': f'/repairs?id={obj.id}',
@@ -283,12 +304,15 @@ def activity_from_querysets(qsets: dict, year: int) -> dict:
     for kind, qs in qsets.items():
         qs = _select(kind, qs)
         open_qs = qs.filter(_open_q(kind)).order_by(f'-{_DATE_FIELD[kind]}')
-        open_rows[kind] = [_row(kind, o) for o in open_qs[:OPEN_LIMIT]]
+        open_objs = list(open_qs[:OPEN_LIMIT])
         start_f, _, done_fs, plan_f, _, _ = _SPAN[kind]
         year_q = Q()
         for f in {start_f, plan_f, *done_fs}:
             year_q |= Q(**{f'{f}__year': year})
         year_objs = list(qs.filter(year_q).order_by(f'-{_DATE_FIELD[kind]}')[:TIMELINE_LIMIT])
+        if kind == 'repair':
+            _attach_repair_codes(open_objs + year_objs)
+        open_rows[kind] = [_row(kind, o) for o in open_objs]
         n_year = 0
         for obj in year_objs:
             span = job_span(kind, obj)

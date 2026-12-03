@@ -58,14 +58,27 @@ def _tickets(user, q: str) -> list[dict]:
                 'status_label': INCIDENT_STATUS.get(i.status, i.status), 'path': f'/incidents?id={i.id}',
             })
     if 'repair' in kinds:
+        from app.services.repair_code import codes_for, repair_ids_matching
+
+        code_ids = repair_ids_matching(q)
         qs = filter_repairs_queryset_for_user(
-            Repair.objects.filter(Q(description__icontains=q) | Q(serial_number__iexact=q)), user,
+            Repair.objects.filter(
+                Q(description__icontains=q) | Q(serial_number__iexact=q) | Q(pk__in=code_ids)
+            ), user,
         )
-        for r in qs.annotate(r=_rank('description', q)).order_by('r', '-receive_date')[:LIMIT]:
+        rows = list(qs.annotate(r=_rank('description', q)).order_by('r', '-receive_date')[:LIMIT])
+        codes = codes_for(rows)
+        for r in rows:
             title = repair_title(r.description, r.equipment_name or 'Sửa chữa')
+            code = codes.get(r.id) or ''
+            if code and r.id in code_ids:
+                rank = 0 if code.casefold() == q.casefold() else (1 if code.casefold().startswith(q.casefold()) else 2)
+            else:
+                rank = 0 if title.casefold() == q.casefold() else r.r
             out.append({
-                'kind': 'repair', 'id': r.id, 'code': title, 'rank': 0 if title.casefold() == q.casefold() else r.r,
-                'title': title, 'sub': ' · '.join(x for x in (r.building_name, r.equipment_name) if x),
+                'kind': 'repair', 'id': r.id, 'code': code or title, 'rank': rank,
+                'title': f'{code} · {title}' if code and code.casefold() != title.casefold() else title,
+                'sub': ' · '.join(x for x in (r.building_name, r.equipment_name) if x),
                 'status_label': REPAIR_STATUS.get(r.status, r.status), 'path': f'/repairs?id={r.id}',
             })
     if 'construction' in kinds:

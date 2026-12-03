@@ -246,14 +246,20 @@ def _incident_slots(incidents):
 
 
 def _repair_slots(repairs):
+    from app.services.repair_code import codes_for
+
+    repairs = [r for r in repairs if (r.status or '') not in CLOSED_REPAIR]
+    codes = codes_for(repairs)
     slots = []
     for repair in repairs:
-        if (repair.status or '') in CLOSED_REPAIR:
-            continue
         title = repair.equipment_name or ''
         equipment = getattr(repair, 'equipment', None)
         if not title and equipment is not None:
             title = getattr(equipment, 'name', '') or ''
+        code = codes.get(repair.id) or ''
+        # Mã phiếu đứng đầu tiêu đề (services/repair_code.py) — tìm / nhận ra việc theo mã.
+        if code:
+            title = f'{code} · {title}' if title else code
         if not title:
             title = f'Sửa chữa #{repair.id}'
         slot = _leader_slot(

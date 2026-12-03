@@ -4186,7 +4186,7 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     write_modules = ('repairs', 'repairs_revenue')
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     filterset_fields = ['warranty_status', 'is_chargeable', 'status']
-    search_fields = ['model', 'serial_number', 'description', 'equipment_name']
+    search_fields = ['model', 'serial_number', 'description', 'equipment_name', 'code_row__code']
     pagination_class = LargeResultsPagination
 
     def get_serializer_class(self):
@@ -4558,6 +4558,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             repair.warranty_status = repair.calculate_warranty_status()
             repair.save(update_fields=['warranty_status'])
         self._apply_staffing_from_request(repair)
+        # Mã SC-<viết tắt công trình>-YY-STT — cấp ngay để response có mã (signal on_commit là dự phòng).
+        from app.services.repair_code import ensure_code
+        ensure_code(repair.id)
         from app.services.ot_requests import queue_urgent_ticket
         queue_urgent_ticket('repair', repair.id, self.request.user, self.request.data.get('execution_mode'))
 

@@ -89,12 +89,16 @@ def _project_label(project) -> str:
 
 
 def _repair_label(instance) -> str:
-    return (
-        instance.equipment_name
-        or instance.model
-        or instance.serial_number
-        or f'Sửa chữa #{instance.id}'
-    )
+    label = instance.equipment_name or instance.model or instance.serial_number or ''
+    try:
+        from app.services.repair_code import code_for
+
+        code = code_for(instance)
+    except Exception:
+        code = ''
+    if code:
+        return f'{code} · {label}' if label else code
+    return label or f'Sửa chữa #{instance.id}'
 
 
 def _construction_label(instance) -> str:

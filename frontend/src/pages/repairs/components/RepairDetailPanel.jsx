@@ -8,7 +8,7 @@ import CompletionInfo from '../../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../../components/workCompletion/PlanBaselineInfo'
 import api from '../../../utils/api'
 import { formatVndCompact } from '../../repairRevenue/utils'
-import { isChargeableRepair } from '../utils'
+import { getRepairPlainTitle, isChargeableRepair } from '../utils'
 import { useRepairPhotos } from '../hooks/useRepairPhotos'
 import RepairPhotos from './RepairPhotos'
 import {
@@ -94,7 +94,7 @@ const RepairDetailPanel = ({ item, onClose, onOpenFull, inline = true, open = tr
     <DetailPanel
       inline={inline}
       open={open}
-      title={`Phiếu #${r.id}`}
+      title={r.code || `Phiếu #${r.id}`}
       onClose={onClose}
       footer={footer}
       extra={inline ? null : (
@@ -102,7 +102,7 @@ const RepairDetailPanel = ({ item, onClose, onOpenFull, inline = true, open = tr
       )}
     >
       <div>
-        <div className="repair-detail-title">{item.title}</div>
+        <div className="repair-detail-title">{r.code ? getRepairPlainTitle(r) : item.title}</div>
         <div className="wqp-muted">{[r.building_name, r.system_type_name].filter(Boolean).join(' · ') || '—'}</div>
       </div>
 

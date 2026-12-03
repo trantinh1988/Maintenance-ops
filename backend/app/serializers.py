@@ -600,6 +600,27 @@ def _customer_cache(serializer, key):
     return caches[key]
 
 
+
+class RepairCodeFieldMixin:
+    """`code` = mã phiếu Sửa chữa (services/repair_code.py): mã máy cấp, không có thì mã gõ tay đời cũ ở dòng đầu
+    mô tả, không có nữa = None. Chỉ đọc; danh sách đọc một truy vấn."""
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['code'] = serializers.SerializerMethodField()
+        return fields
+
+    def get_code(self, obj):
+        from app.services.repair_code import codes_for
+
+        cache = _customer_cache(self, 'repair_code')
+        if 'map' not in cache or obj.pk not in cache['keys']:
+            objs = [o for o in cache['objs'] if hasattr(o, 'pk')] + [obj]
+            cache['map'] = codes_for(objs)
+            cache['keys'] = {o.pk for o in objs}
+        return cache['map'].get(obj.pk) or None
+
+
 class CustomerFieldMixin:
     """Khách hàng của phiếu / công trình (2026-11-28, services/customer_links.py) — không phải cột của model:
       • đọc `customer` = {id, code, name} | None;
@@ -2616,7 +2637,7 @@ def _repair_revenue_date(obj):
     return obj.actual_return_date or obj.expected_return_date or getattr(obj, 'updated_at', None)
 
 
-class RepairListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+class RepairListSerializer(RepairCodeFieldMixin, CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
     site_kind = 'repair'
     """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
@@ -2681,7 +2702,7 @@ def _repair_image_file_exists(instance, field_name):
         return False
 
 
-class RepairSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
+class RepairSerializer(RepairCodeFieldMixin, CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
     customer_kind = 'repair'
     site_kind = 'repair'
     plan_kind = 'repair'

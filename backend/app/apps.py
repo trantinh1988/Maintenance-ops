@@ -18,3 +18,4 @@ class MaintenanceOpsAppConfig(DjangoAppConfig):
         import app.signals_ot_travel  # noqa: F401
         import app.signals_telegram_cleanup  # noqa: F401
         import app.signals_customer_links  # noqa: F401
+        import app.signals_repair_code  # noqa: F401
