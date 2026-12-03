@@ -171,7 +171,18 @@ export default function LinkRecordsDrawer({ open, isMobile, canEdit, onClose, on
           message={`${current.label}: ${current.linked}/${current.total} đã gắn khách hàng`
             + `${current.none ? ` · ${current.none} không thuộc khách hàng nào` : ''}`
             + `${current.unlinked ? ` · còn ${current.unlinked} chưa gắn` : ' · đã gắn hết'}`}
-          description={totalUnlinked && current.unlinked
+          description={current.parts ? (
+            <>
+              <div className="cus-sub" style={{ marginBottom: 4 }}>
+                Gồm {current.parts.maintenance_active} công trình bảo trì đang hoạt động
+                {current.parts.maintenance_inactive ? ` · ${current.parts.maintenance_inactive} công trình bảo trì Ngừng` : ''}
+                {' · '}{current.parts.site} công trình khách hàng (không có hợp đồng bảo trì, không hiện trên cây Công trình bảo trì)
+              </div>
+              {totalUnlinked && current.unlinked
+                ? 'Bấm một gợi ý để gắn ngay, hoặc chọn khách hàng rồi bấm «Gắn». Mọi bản ghi cùng tên được gắn một lần. Chọn «Không thuộc khách hàng nào» để bỏ khỏi danh sách này.'
+                : null}
+            </>
+          ) : totalUnlinked && current.unlinked
             ? 'Bấm một gợi ý để gắn ngay, hoặc chọn khách hàng rồi bấm «Gắn». Mọi bản ghi cùng tên được gắn một lần. Chọn «Không thuộc khách hàng nào» để bỏ khỏi danh sách này.'
             : null}
         />

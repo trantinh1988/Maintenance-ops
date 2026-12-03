@@ -124,7 +124,7 @@ export const jobCount = (stats) => STAT_KINDS.filter((k) => k.key !== 'building'
 
 /** Loại bản ghi ở màn «Gắn phiếu cũ» */
 export const LINK_KINDS = [
-  { key: 'building', label: 'Công trình bảo trì' },
+  { key: 'building', label: 'Công trình' },
   { key: 'repair', label: 'Sửa chữa' },
   { key: 'construction', label: 'Hạng mục nhỏ' },
   { key: 'project', label: 'Dự án' },
