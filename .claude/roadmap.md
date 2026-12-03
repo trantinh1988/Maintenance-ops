@@ -14,9 +14,84 @@ ghi chú sửa lỗi dạng file rời; điều cần nhớ lâu dài thì ghi v
 
 ## Thứ tự chạy
 
-A1, C1, A4, D1, G2, E3, H3
+E10, C1, G1, A1, A4, E6, D1, G2, E3, H3, E11, D2, F3
 
 ---
+
+### E10 · Sự cố: bắt buộc chọn mức độ khi ghi nhận
+- Ưu tiên: P1 · Tự động: có · Trạng thái: chưa làm
+- Quyết định: chủ app đồng ý 03/12/2026
+- Hiện trạng: `Incident.priority` default `'medium'`, form `IncidentFormDrawer` đặt sẵn `initialValue="medium"` →
+  20/20 sự cố gần nhất đều «Trung bình» (kể cả «10 camera mất hình»), hạn xử lý theo `INCIDENT_SLA_HOURS` sai thực tế.
+- Yêu cầu: form Ghi nhận (tạo mới) không chọn sẵn mức độ, ô bắt buộc, tooltip ghi giờ xử lý của từng mức
+  (Khẩn cấp 4 · Cao 8 · Trung bình 24 · Thấp 72 giờ). Backend: API **tạo** sự cố thiếu `priority` → 400 «Chọn mức
+  độ sự cố». Không đổi default của model (không migration), không đổi sự cố cũ, không áp cho đường tạo tự động
+  (Telegram / tạo từ Hạng mục nhỏ / Dự án — kiểm từng đường, đường nào không có người chọn thì giữ `medium`).
+- Nghiệm thu: test API tạo không `priority` → 400; có → 201; sửa sự cố cũ không gửi `priority` → vẫn lưu được.
+  `npm run build` qua.
+
+### G1 · Dự án: «kế hoạch tới hôm nay» tính tới hết ngày hôm qua
+- Ưu tiên: P1 · Tự động: có · Trạng thái: chưa làm
+- Quyết định: chủ app đồng ý 03/12/2026
+- Hiện trạng: `calc_planned_progress` (`services/project_planned_progress.py`) đếm trọn ngày hôm nay → việc 3 ngày
+  ngày đầu = 33% kế hoạch, 0% thực tế = «chậm 33%» dù đội đang làm.
+- Yêu cầu: kế hoạch tới hôm nay = số ngày **đã qua trọn** (bắt đầu → hết hôm qua) ÷ tổng ngày; ngày bắt đầu = 0%,
+  ngày kết thúc = (n−1)/n, sau ngày kết thúc = 100%. Sửa docstring. Đây là **đổi luật có chủ đích**: được sửa giá trị
+  kỳ vọng trong test cũ liên quan (`test_project_earned_value.py`, `test_project_rollup.py`,
+  `test_project_overview_team.py`, `test_construction_overview_kpi.py`, …) — mỗi chỗ sửa phải đúng luật mới, ghi
+  rõ trong commit. Ghi luật mới vào CLAUDE.md mục 3.4.
+- Nghiệm thu: việc 03–05/12: ngày 03 → 0%, 04 → 33%, 05 → 67%, 06 → 100%. Toàn bộ test dự án xanh.
+
+### E6 · Sửa chữa: thực thu lệch dự kiến > 20% phải ghi lý do
+- Ưu tiên: P2 · Tự động: có · Trạng thái: chưa làm
+- Quyết định: chủ app đồng ý 03/12/2026 (bước 1; «đã thu / số hóa đơn» làm sau)
+- Hiện trạng: `Repair.estimated_cost` / `actual_cost` không có lý do chênh lệch (500.000 → 3.200.000; 800.000 → 2.700.000).
+- Yêu cầu: lý do lưu ở **bảng riêng** (vd. `RepairCostNote`: repair, lý do, người ghi, lúc ghi) — không thêm cột vào
+  `repairs` (worker đọc bảng này; CLAUDE.md khuyên bảng riêng + `table_ready()`). Lưu phiếu thu phí có cả hai giá
+  mà |thực thu − dự kiến| > 20% dự kiến và chưa có lý do → 400 kèm câu báo; form hiện ô «Lý do chênh lệch giá»
+  ngay khi vượt ngưỡng. Hằng số ngưỡng một chỗ (backend), FE đọc từ API. Tab Doanh thu: dòng có lý do hiện ⓘ.
+  Phiếu cũ không bị chặn khi lưu lại nếu giá không đổi.
+- Nghiệm thu: test: 500k → 3,2tr không lý do → 400; có lý do → lưu; 1tr → 1,1tr → không cần; sửa phiếu cũ không đổi
+  giá → lưu được. Có migration (bảng mới), `makemigrations --check` sạch.
+
+### E11 · Sự cố lặp lại: tạo việc xử lý gốc
+- Ưu tiên: P3 · Tự động: có · Trạng thái: chưa làm
+- Quyết định: chủ app đồng ý 03/12/2026
+- Hiện trạng: thẻ «Lặp lại 90 ngày: 16 hệ thống · 53 sự cố» (`?attention=repeat`) chỉ liệt kê sự cố.
+- Yêu cầu: chế độ xem gom theo **công trình + hệ thống** (số lần, lần gần nhất, người xử lý gần nhất) với nút
+  «Tạo việc xử lý gốc» → mở form Sự cố có sẵn công trình + hệ thống, tiêu đề «Xử lý gốc: <hệ thống> lặp N lần / 90
+  ngày», mô tả liệt kê mã các sự cố lặp. Nhóm đã có việc xử lý gốc đang mở thì hiện việc đó thay nút. Không thêm
+  loại phiếu mới (dùng Sự cố); nhận biết việc xử lý gốc bằng tiền tố tiêu đề hoặc bảng liên kết riêng — chọn cách
+  đơn giản nhất không cần migration nếu được.
+- Nghiệm thu: test backend cho API gom nhóm (đếm khớp `?attention=repeat`); `npm run build` qua.
+
+### D2 · Bảo trì: gộp / bỏ đợt trễ có lý do và người duyệt
+- Ưu tiên: P2 · Tự động: có · Trạng thái: chưa làm
+- Quyết định: chủ app đồng ý 03/12/2026 (từng trường hợp do người dùng quyết trên app)
+- Hiện trạng: đợt trễ chỉ có cách làm bù; vd. PCCC Co.opmart Văn Thánh đợt 2/8 quá 141 ngày, trễ 2 đợt. Luật tới
+  hạn / quá hạn chốt 2026-10-24 (CLAUDE.md 3.5) đã coi «đợt chưa làm nằm trước đợt đã làm» là gộp.
+- Yêu cầu: bảng riêng ghi quyết định theo hợp đồng + số đợt (vd. `MaintenanceRoundWaiver`: schedule, so_thu_tu_dot,
+  loại `merge` (gộp vào đợt kế tiếp) | `skip` (bỏ), lý do bắt buộc, người đề xuất, người duyệt, lúc duyệt) — không sửa
+  `MaintenancePlanItem` (cache kế hoạch + `plan-cache-warmer` đọc / ghi bảng đó). Đợt đã duyệt gộp / bỏ: không còn
+  tính Quá hạn / Tới hạn trong `maintenance_overview` (một nguồn số liệu), ngày đến hạn đợt sau tính như đợt đó đã
+  xong vào ngày duyệt. Quyền: đề xuất = Sửa `maintenance_plans`, duyệt = Xóa `maintenance_plans` (không tự duyệt đề
+  xuất của mình). Giao diện: nút «Gộp / bỏ đợt» ở tab Quá hạn của Kế hoạch bảo trì và dòng tương ứng ở Điều phối;
+  ma trận Lịch sử hiện ô «Gộp» / «Bỏ». Nhớ hết hạn cache kế hoạch khi duyệt.
+- Nghiệm thu: test `test_maintenance_overview.py`: đợt quá hạn → duyệt bỏ → hết quá hạn, đợt kế tiếp tính từ ngày
+  duyệt; đề xuất chưa duyệt → vẫn quá hạn; tự duyệt → 403. Có migration.
+
+### F3 · Phiếu Sửa chữa / Sự cố chọn thiết bị từ danh mục
+- Ưu tiên: P3 · Tự động: có · Trạng thái: chưa làm
+- Quyết định: chủ app đồng ý 03/12/2026
+- Hiện trạng: `Repair.equipment` (FK Equipment) và `incident_equipment` đã có nhưng form chủ yếu dùng
+  `equipment_name` gõ tay → trang Thiết bị «Lỗi / đang bảo trì 0». `Equipment` có `serial_number`, `quantity`.
+- Yêu cầu: (1) form Sửa chữa và Sự cố: ô Thiết bị gợi ý thiết bị của công trình (+ hệ thống) đã chọn, chọn thì gắn
+  FK, vẫn cho gõ tay khi không có; (2) trang Thiết bị: «Lỗi / đang bảo trì» = số thiết bị có phiếu Sửa chữa / Sự cố
+  **đang mở** gắn FK (một nguồn ở backend); chi tiết thiết bị liệt kê phiếu liên quan; (3) nhóm thiết bị quan trọng
+  (đầu ghi, tủ báo cháy, motor cổng, barrier — khai báo hằng số một chỗ, khớp theo hệ thống / tên): form Thiết bị gợi
+  ý nhập Serial và SL = 1 / dòng (cảnh báo, không chặn). Không làm hạn bảo hành theo thiết bị trong hạng mục này.
+- Nghiệm thu: test: phiếu sửa chữa mở gắn thiết bị → thiết bị tính «Lỗi / đang bảo trì»; đóng phiếu → hết.
+  `npm run build` qua.
 
 ### A1 · Trang Hôm nay ghi rõ số liệu gồm đội nào
 - Ưu tiên: P2 · Tự động: có · Trạng thái: chưa làm
@@ -106,18 +181,13 @@ A1, C1, A4, D1, G2, E3, H3
 
 ---
 
-## Cần chủ app quyết (chưa giao tự động)
+## Quyết định của chủ app (03/12/2026)
 
-| Mã | Câu hỏi | Ghi chú |
-|----|---------|---------|
-| B1 | Bắt buộc ảnh trước / sau (+ checklist theo hệ thống) mới cho «Xác nhận hoàn thành»? Ngoại lệ ai duyệt? | 116/191 việc đã kết thúc có ảnh; 421 đợt bảo trì xong thiếu biên bản. Đội hiện trường có thể vướng — nên chọn: bắt buộc cho Bảo trì + Sửa chữa trước. |
-| E10 | Sự cố bỏ mặc định «Trung bình», bắt buộc chọn mức độ khi ghi nhận? | 20/20 sự cố gần nhất đều Trung bình (kể cả «10 camera mất hình") → hạn SLA không phản ánh mức thật. |
-| G1 | Kế hoạch tới hôm nay tính hết ngày hôm qua thay vì tính trọn hôm nay? | `calc_planned_progress` cố ý đếm trọn ngày (docstring + test). Đổi sẽ ảnh hưởng SPI, Tổng quan, rollup. |
-| E6–E8 | Thêm báo giá được khách đồng ý, trạng thái đã thu / công nợ / số hóa đơn, giá vốn linh kiện? | Thực thu lệch xa dự kiến không có lý do (500.000 → 3.200.000; 800.000 → 2.700.000). Tính năng mới, cần phạm vi. |
-| E9 | Chặn đóng phiếu thu phí khi chưa nhập giá? | Hiện là thẻ «Thu phí chưa nhập giá» (cố ý cho Sale Admin nhập sau). |
-| D2 | Đợt bảo trì trễ (vd. PCCC trễ 2 đợt) cho phép gộp / bỏ đợt có lý do + báo khách? | Cần thống nhất với khách trước; liên quan luật tới hạn đã chốt 2026-10-24. |
-| F1/F3 | Thiết bị quan trọng quản lý theo serial; phiếu Sửa chữa / Sự cố chọn thiết bị từ danh mục? | Hiện «Lỗi / đang bảo trì 0» và «Còn bảo hành 0» vì chưa nối. |
-| E11 | Từ «Lặp lại 90 ngày» (16 hệ thống / 53 sự cố) tạo phiếu xử lý nguyên nhân gốc? | |
+- B1 bắt buộc ảnh / checklist mới cho hoàn thành: **không làm** — có việc không được chụp ảnh. Không thêm điều kiện
+  ảnh vào luồng hoàn thành ở bất kỳ hạng mục nào.
+- E10, G1, E6 (bước 1), E11, D2, F3: đồng ý theo đề xuất → đã thành hạng mục ở trên.
+- E9 chặn đóng phiếu thu phí chưa nhập giá: **không chặn**, giữ thẻ «Thu phí chưa nhập giá».
+- E7 (đã thu / công nợ / số hóa đơn), E8 (giá vốn linh kiện): để đợt sau.
 
 ## Đã xem và bỏ (không phải lỗi / đã có / trái quyết định đã chốt)
 
