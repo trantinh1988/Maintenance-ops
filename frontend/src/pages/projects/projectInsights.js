@@ -50,6 +50,8 @@ export function insightsFromOverview(overview, tasks = []) {
     counts,
     nextDeadline: groups.dueSoon[0] || null,
     onsiteToday: overview?.labor?.today_count ?? 0,
+    // Lộ trình G2: kế hoạch chưa đủ (giai đoạn chưa có việc / việc phủ < 50% thời gian) — backend plan_coverage
+    planIncomplete: overview?.health?.plan?.incomplete ? overview.health.plan : null,
     ready: Boolean(overview),
   }
 }

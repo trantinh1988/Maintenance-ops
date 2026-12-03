@@ -51,7 +51,9 @@ const ProjectSummaryStrip = ({ project, stats, insights, overview, onOpenAttenti
       <div className="pss-progress">
         <div className="pss-progress-head">
           <span>Đã xong / kế hoạch</span>
-          {!finished && schedule && <strong>{getOptionLabel(SCHEDULE_STATUS_OPTIONS, schedule)}</strong>}
+          {!finished && insights?.planIncomplete && project.status !== 'planning' ? (
+            <strong title={insights.planIncomplete.label} style={{ color: TONE.warning.color }}>Kế hoạch chưa đủ</strong>
+          ) : !finished && schedule && <strong>{getOptionLabel(SCHEDULE_STATUS_OPTIONS, schedule)}</strong>}
         </div>
         <ProjectProgress
           project={{
