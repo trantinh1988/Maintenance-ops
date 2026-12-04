@@ -21,6 +21,8 @@ from django.core.cache import cache
 from django.db import connection, transaction
 from django.utils import timezone
 
+from app.services.messaging import reachable, reachable_q
+
 logger = logging.getLogger(__name__)
 
 WINDOW_SECONDS = 60
@@ -224,7 +226,7 @@ def watcher_payload(*, can_edit=True):
             'user_id': row.user_id,
             'name': row.user.full_name or row.user.username,
             'username': (row.user.telegram_username or '') if can_edit else '',
-            'linked': bool(row.user.telegram_chat_id),
+            'linked': reachable(row.user),
             'kinds': [kind for kind in row.kinds or [] if kind in KINDS],
             'events': [event for event in row.events or [] if event in EVENTS],
             'is_active': row.is_active,
@@ -235,8 +237,8 @@ def watcher_payload(*, can_edit=True):
     candidates = []
     if can_edit:
         for user in User.objects.filter(
-            status='active', is_terminated=False, telegram_chat_id__isnull=False,
-        ).order_by('full_name', 'username'):
+            reachable_q(), status='active', is_terminated=False,
+        ).distinct().order_by('full_name', 'username'):
             kinds = allowed_kinds(user)
             if kinds:
                 candidates.append({
@@ -265,10 +267,10 @@ def save_watchers(rows):
         except (TypeError, ValueError):
             raise ValueError('Chọn người giám sát')
         user = User.objects.filter(
-            pk=user_id, status='active', is_terminated=False, telegram_chat_id__isnull=False,
+            reachable_q(), pk=user_id, status='active', is_terminated=False,
         ).first()
         if user is None:
-            raise ValueError('Người giám sát phải đang làm việc và đã liên kết Telegram')
+            raise ValueError('Người giám sát phải đang làm việc và đã liên kết Telegram hoặc Zalo')
         kinds = [kind for kind in KINDS if kind in (item.get('kinds') or [])]
         events = [event for event in EVENTS if event in (item.get('events') or [])]
         if not kinds or not events:
@@ -343,7 +345,7 @@ def _recipients(kind, event_types, actor_ids):
     result = []
     for watcher in TelegramWatcher.objects.select_related('user').filter(is_active=True):
         user = watcher.user
-        if not user.telegram_chat_id or user.is_terminated or (user.status or '') != 'active':
+        if not reachable(user) or user.is_terminated or (user.status or '') != 'active':
             continue
         if kind not in (watcher.kinds or []) or not set(event_types) & set(watcher.events or []):
             continue
@@ -376,13 +378,13 @@ def dispatch_due(now=None):
 
 def _dispatch(now):
     from app.models import TelegramMessageLog, TelegramWatchEvent
-    from app.services.telegram_service import _deliver, bot_token, get_settings
+    from app.services.telegram_service import _any_channel, _deliver, bot_token, get_settings
 
     pending = list(TelegramWatchEvent.objects.filter(dispatched_at__isnull=True).order_by('created_at', 'id')[:500])
     if not pending:
         return {'sent': 0}
     row = get_settings()
-    active = row.is_active and bool(bot_token(row))
+    active = row.is_active and _any_channel(row)
     cutoff = now - timedelta(seconds=WINDOW_SECONDS)
     groups = {}
     for event in pending:
@@ -423,10 +425,8 @@ def send_test(user):
     from app.services.telegram_service import _deliver, bot_token, get_settings
 
     row = get_settings()
-    if not bot_token(row):
-        raise RuntimeError('Chưa có token bot')
-    if not user.telegram_chat_id:
-        raise RuntimeError('Người này chưa liên kết Telegram')
+    if not reachable(user):
+        raise RuntimeError('Người này chưa liên kết Telegram / Zalo')
     text = '👁️ Giám sát · Tin thử\nBạn sẽ nhận tin tạo mới / cập nhật / hoàn thành công việc theo lựa chọn ở Hệ thống → Telegram.'
     if not _deliver(row, user, text, kind=TelegramMessageLog.KIND_WATCH):
         raise RuntimeError('Không gửi được tin thử')

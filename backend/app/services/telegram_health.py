@@ -144,8 +144,17 @@ def _staff_links():
         .values_list('staff_profile_id', flat=True)
     )
     staff = profiles
+    zalo_ids = set()
+    from app.services import zalo_service
+
+    if zalo_service.tables_ready():
+        from app.models import ZaloChat
+
+        zalo_ids = set(ZaloChat.objects.filter(user_id__in=[user.id for user in profiles])
+                       .values_list('user_id', flat=True))
     unlinked = sorted(
-        (user.full_name or user.username for user in staff if not user.telegram_chat_id and user.id not in via_account),
+        (user.full_name or user.username for user in staff
+         if not user.telegram_chat_id and user.id not in via_account and user.id not in zalo_ids),
         key=str.casefold,
     )
     return {'total': len(staff), 'linked': len(staff) - len(unlinked), 'unlinked': unlinked[:40],

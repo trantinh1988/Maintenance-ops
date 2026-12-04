@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Card, DatePicker, Empty, Input, Pagination, Select, Space, Table, Typography, message } from 'antd'
-import { HistoryOutlined } from '@ant-design/icons'
+import { Card, DatePicker, Empty, Input, Pagination, Select, Space, Table, Tabs, Typography, message } from 'antd'
+import { HistoryOutlined, MessageOutlined, RobotOutlined } from '@ant-design/icons'
 import api, { getResponseObject } from '../../utils/api'
 import useIsMobile from '../../hooks/useIsMobile'
 import { ReloadButton, StatusTag } from '../../components/ui'
 import { LOG_KINDS, LOG_STATUSES, STATUS_TONE, formatTime } from './shared'
+import ZaloLogs from './ZaloLogs'
 
 const { Text } = Typography
 const PAGE_SIZE = 20
 
-/** Tab Nhật ký: lọc theo loại tin, kết quả, khoảng ngày, tìm người nhận / nội dung. */
-export default function LogTab({ filters, onFiltersChange, reloadKey }) {
+/**
+ * Nhật ký Telegram (TelegramMessageLog, channel=telegram: bỏ dòng «[Zalo] …» — tin gửi qua Zalo xem ở tab Zalo).
+ * Lọc theo loại tin, kết quả, khoảng ngày, tìm người nhận / nội dung.
+ */
+function TelegramLogs({ filters, onFiltersChange, reloadKey }) {
   const isMobile = useIsMobile()
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
@@ -25,6 +29,7 @@ export default function LogTab({ filters, onFiltersChange, reloadKey }) {
         params: {
           limit: PAGE_SIZE,
           offset: (page - 1) * PAGE_SIZE,
+          channel: 'telegram',
           kind: filters.kind || undefined,
           status: filters.status || undefined,
           q: filters.q || undefined,
@@ -81,7 +86,7 @@ export default function LogTab({ filters, onFiltersChange, reloadKey }) {
       title={(
         <Space size={8}>
           <HistoryOutlined />
-          <span>Nhật ký gửi</span>
+          <span>Nhật ký Telegram</span>
           <Text type="secondary" style={{ fontWeight: 400 }}>{total} tin</Text>
         </Space>
       )}
@@ -138,5 +143,28 @@ export default function LogTab({ filters, onFiltersChange, reloadKey }) {
         />
       )}
     </Card>
+  )
+}
+
+/** Mục Nhật ký gửi: hai tab theo kênh — Telegram (mặc định) · Zalo. Kênh nhớ ở `?log=zalo`. */
+export default function LogTab({ filters, onFiltersChange, reloadKey, channel = 'telegram', onChannelChange }) {
+  return (
+    <Tabs
+      activeKey={channel}
+      onChange={onChannelChange}
+      className="tg-log-tabs"
+      items={[
+        {
+          key: 'telegram',
+          label: <span className="tg-tab-label"><RobotOutlined />Telegram</span>,
+          children: <TelegramLogs filters={filters} onFiltersChange={onFiltersChange} reloadKey={reloadKey} />,
+        },
+        {
+          key: 'zalo',
+          label: <span className="tg-tab-label"><MessageOutlined />Zalo</span>,
+          children: <ZaloLogs reloadKey={reloadKey} />,
+        },
+      ]}
+    />
   )
 }

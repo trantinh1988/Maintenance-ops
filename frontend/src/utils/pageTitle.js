@@ -117,7 +117,7 @@ const ROUTE_ENTRIES = [
   { path: '/buildings', title: 'Công trình bảo trì' },
   { path: '/projects', title: 'Dự án' },
   { path: '/equipment', title: 'Thiết bị bảo trì' },
-  { path: '/system/telegram', title: 'Telegram' },
+  { path: '/system/telegram', title: 'Bot nhắn tin' },
   { path: '/system/settings', title: 'Cài đặt' },
   { path: '/system/host', title: 'Cấu hình máy chủ' },
   { path: '/backup', title: 'Backup' },

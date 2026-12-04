@@ -360,7 +360,9 @@ def keyboard_for_items(user, items, *, numbered=True):
     """reply_markup cho các việc người nhận cập nhật được. None nếu không có nút nào."""
     from app.services.telegram_project_actions import entries_for_item
 
-    if user is None or not getattr(user, 'telegram_chat_id', None):
+    from app.services.messaging import reachable
+
+    if user is None or not reachable(user):
         return None
     entries = []
     for index, item in enumerate(items, 1):
@@ -408,6 +410,19 @@ def _entries_from_message(message):
 
 def _active_user(chat_id):
     if chat_id is None:
+        return None
+    from app.services import zalo_bridge
+    if zalo_bridge.is_ref(chat_id):
+        # Chat ảo Zalo: người đã liên kết với đúng chat Zalo đó (zalo_service._linked_user cùng luật).
+        from app.services import zalo_service
+        if not zalo_service.tables_ready():
+            return None
+        from app.models import ZaloChat
+        record = ZaloChat.objects.select_related('user').filter(chat_id=zalo_bridge.zalo_id(chat_id)).first()
+        return zalo_service._linked_user(record) if record is not None else None
+    try:
+        int(chat_id)
+    except (TypeError, ValueError):
         return None
     user = User.objects.filter(telegram_chat_id=chat_id).first()
     if user is None or getattr(user, 'is_terminated', False) or (user.status or '') != 'active':
@@ -598,13 +613,21 @@ def _photo_callback(token, callback_id, user, chat, message, prefix, obj_id, act
 
 
 def handle_callback(row, callback):
+    """Một lượt bấm nút. Zalo (services/zalo_bridge.py) gọi với row=None, chat ảo `zl:<id>` ở from / chat / id."""
+    from app.services import zalo_bridge
     from app.services.telegram_service import _log, bot_token
 
-    token = bot_token(row)
+    sender = callback.get('from') or {}
+    if zalo_bridge.is_ref(sender.get('id')):
+        if callback.get('id') != sender.get('id'):
+            return
+        from app.services.messaging import zalo_ready
+        token = zalo_bridge.TOKEN if zalo_ready() else ''
+    else:
+        token = bot_token(row) if row is not None else ''
     if not token:
         return
     callback_id = callback.get('id')
-    sender = callback.get('from') or {}
     message = callback.get('message') or {}
     chat = message.get('chat') or {}
     match = CALLBACK_RE.match(str(callback.get('data') or ''))

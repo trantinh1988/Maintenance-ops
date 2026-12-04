@@ -268,7 +268,9 @@ def recipients(row):
 
 
 def can_deliver(row):
-    return bool(row.alert_enabled and bot_token(row) and row.alert_user_ids)
+    from app.services.messaging import any_channel
+
+    return bool(row.alert_enabled and any_channel(row) and row.alert_user_ids)
 
 
 def _header(row):
@@ -343,8 +345,10 @@ def active_alerts():
 
 
 def send_test_alert():
+    from app.services.messaging import any_channel
+
     row = get_settings()
-    if not bot_token(row):
+    if not any_channel(row):
         raise RuntimeError('Chưa có token bot')
     if not recipients(row):
         raise RuntimeError('Chưa chọn người nhận cảnh báo, hoặc đã chọn nhưng chưa bấm Lưu')

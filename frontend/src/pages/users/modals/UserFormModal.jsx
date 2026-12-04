@@ -6,6 +6,7 @@ import api, { getResponseObject } from '../../../utils/api'
 import useIsMobile from '../../../hooks/useIsMobile'
 import { TONE } from '../../../theme'
 import { linkableStaffProfiles, roleMissingPermissions, sortRoles } from '../userAdminUtils'
+import ZaloLinkField from './ZaloLinkField'
 import '../../Maintenance/maintenance.css'
 
 const PASSWORD_HINT = 'Ít nhất 8 ký tự, không toàn chữ số, không giống tên đăng nhập hay mật khẩu phổ biến.'
@@ -312,6 +313,7 @@ const UserFormModal = ({
             </Space>
           </Form.Item>
         )}
+        {mode === 'employee' && editingUser?.id ? <ZaloLinkField userId={editingUser.id} /> : null}
 
         <Form.Item
           name="department"

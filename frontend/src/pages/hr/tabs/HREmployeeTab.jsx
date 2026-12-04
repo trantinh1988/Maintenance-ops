@@ -268,12 +268,21 @@ const HREmployeeTab = ({
       render: (_, r) => (r.login_account ? <Tag bordered={false}>@{r.login_account.username}</Tag> : <Text type="secondary">—</Text>),
     },
     {
-      title: 'Telegram',
+      title: 'Nhận tin',
       key: 'telegram',
-      width: 140,
-      render: (_, r) => (r.telegram_linked
-        ? <StatusTag tone="success">{r.telegram_username ? `@${r.telegram_username}` : 'Đã liên kết'}</StatusTag>
-        : <StatusTag tone="neutral">Chưa liên kết</StatusTag>),
+      width: 150,
+      // Kênh nhận tin công việc (message_channel): Telegram / Zalo; liên kết cả hai thì ghi thêm kênh còn lại.
+      render: (_, r) => {
+        if (!r.message_channel) return <StatusTag tone="neutral">Chưa liên kết</StatusTag>
+        const zalo = r.message_channel === 'zalo'
+        const label = zalo ? 'Zalo' : (r.telegram_username ? `Telegram @${r.telegram_username}` : 'Telegram')
+        const both = r.telegram_linked && r.zalo_linked
+        return (
+          <StatusTag tone="success">
+            {label}{both ? ` · có cả ${zalo ? 'Telegram' : 'Zalo'}` : ''}
+          </StatusTag>
+        )
+      },
     },
     { title: 'Trạng thái', key: 'status', width: 110, render: (_, r) => statusTag(r) },
     {

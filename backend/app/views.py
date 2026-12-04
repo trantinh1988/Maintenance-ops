@@ -1828,6 +1828,36 @@ class UserViewSet(viewsets.ModelViewSet):
             return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
         return Response({'detail': 'action phải là link, test hoặc unlink'}, status=http_status.HTTP_400_BAD_REQUEST)
 
+    @action(detail=True, methods=['get', 'post'], url_path='zalo')
+    def zalo(self, request, pk=None):
+        """Liên kết bot Zalo (mã 6 số), gửi thử, gỡ, chọn kênh chính. Cùng luật quyền với Telegram."""
+        from app.services import zalo_link
+        from app.services.telegram_service import can_manage_link
+
+        user = self.get_object()
+        allowed = can_manage_link(request.user, user)
+        if request.method.lower() == 'get':
+            return Response(zalo_link.link_status(user, can_manage=allowed))
+        if not allowed:
+            return Response(
+                {'detail': 'Chỉ quản trị viên được liên kết Zalo cho tài khoản đăng nhập và hồ sơ của tài khoản quản lý.'},
+                status=http_status.HTTP_403_FORBIDDEN,
+            )
+        action_name = (request.data.get('action') or 'link').strip()
+        try:
+            if action_name == 'link':
+                return Response(zalo_link.prepare_link(user))
+            if action_name == 'test':
+                return Response(zalo_link.send_test(user))
+            if action_name == 'unlink':
+                return Response(zalo_link.unlink(user))
+            if action_name == 'prefer':
+                return Response(zalo_link.set_prefer(user, bool(request.data.get('prefer'))))
+        except RuntimeError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': 'action phải là link, test, unlink hoặc prefer'},
+                        status=http_status.HTTP_400_BAD_REQUEST)
+
     @action(detail=False, methods=['post'], url_path='me/change-password', permission_classes=[IsAuthenticated])
     def change_password(self, request):
         """Cho phép user đang đăng nhập tự đổi mật khẩu."""

@@ -390,9 +390,19 @@ class HROverviewService:
             if e.get('probation_end_date') and e['probation_end_date'] <= probation_limit
         ]
         no_department = [e for e in active if not (e.get('department') or '').strip()]
+        zalo_ids = set()
+        try:
+            from app.services import zalo_service
+
+            if zalo_service.tables_ready():
+                from app.models import ZaloChat
+
+                zalo_ids = set(ZaloChat.objects.filter(user_id__isnull=False).values_list('user_id', flat=True))
+        except Exception:
+            zalo_ids = set()
         telegram_unlinked = [
             e for e in active
-            if _is_ky_thuat(e.get('department')) and not e.get('telegram_chat_id')
+            if _is_ky_thuat(e.get('department')) and not e.get('telegram_chat_id') and e.get('id') not in zalo_ids
         ]
         by_dept_map: dict[str, int] = defaultdict(int)
         for e in active:
@@ -1231,7 +1241,7 @@ class HROverviewService:
             items.append({
                 'key': 'telegram_unlinked',
                 'severity': 'info',
-                'title': 'Kỹ thuật chưa liên kết Telegram',
+                'title': 'Kỹ thuật chưa liên kết Telegram / Zalo',
                 'message': 'Không nhận được tin việc trong ngày từ bot',
                 'count': workforce['telegram_unlinked'],
             })

@@ -57,3 +57,7 @@ frontend/assets/img/
 
 # Sinh ra bởi collectstatic
 backend/staticfiles/
+
+# Thử nghiệm Zalo Bot (GĐ0) — chứa chat id / tên người dùng
+zalo_probe_log.jsonl
+zalo_probe_state.json

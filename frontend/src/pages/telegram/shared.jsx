@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Form, Switch } from 'antd'
+import { Collapse, Form, Switch } from 'antd'
+import { QuestionCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
 /** Loại việc: công tắc gửi tin, công tắc gửi ngay khi lưu, nút trên tin. */
@@ -60,6 +61,28 @@ export const SettingSwitch = ({ name, label, desc, disabled }) => (
       <Switch disabled={disabled} />
     </Form.Item>
   </div>
+)
+
+/** Cặp nhãn – giá trị (thẻ tình trạng của các mục kênh, Tổng quan). */
+export const KV = ({ label, children }) => (
+  <div className="tg-kv">
+    <span className="tg-kv-label">{label}</span>
+    <span className="tg-kv-value">{children}</span>
+  </div>
+)
+
+/** Hướng dẫn thiết lập kênh: thu gọn, mở sẵn khi kênh chưa kết nối. */
+export const ChannelGuide = ({ title, steps, defaultOpen }) => (
+  <Collapse
+    size="small"
+    className="tg-guide"
+    defaultActiveKey={defaultOpen ? ['guide'] : []}
+    items={[{
+      key: 'guide',
+      label: <span className="tg-tab-label"><QuestionCircleOutlined />{title}</span>,
+      children: <ol className="tg-guide-steps">{steps.map((step, index) => <li key={index}>{step}</li>)}</ol>,
+    }]}
+  />
 )
 
 export const Section = ({ title, children, extra }) => (

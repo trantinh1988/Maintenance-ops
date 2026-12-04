@@ -470,6 +470,36 @@ _connect_leader_normalizer()
 
 # ── Nghỉ việc / ngừng hoạt động: gỡ liên kết Telegram (không còn nhận việc, không bấm nút được) ──
 @receiver(post_save, sender='app.User')
+def unlink_zalo_when_inactive(sender, instance, **kwargs):
+    """Nghỉ việc / ngừng hoạt động: gỡ Zalo như Telegram (services/zalo_link.py)."""
+    if kwargs.get('raw'):
+        return
+    if not instance.is_terminated and (instance.status or '') == 'active':
+        return
+    user_id = instance.pk
+
+    def _run():
+        from app.models import User
+        from app.services import zalo_link, zalo_service
+
+        if not zalo_service.tables_ready():
+            return
+        from app.models import ZaloChat
+
+        if not ZaloChat.objects.filter(user_id=user_id).exists():
+            return
+        user = User.objects.filter(pk=user_id).first()
+        if user is None:
+            return
+        try:
+            zalo_link.unlink(user, reason='nhân viên đã nghỉ việc hoặc ngừng hoạt động.')
+        except Exception:
+            logger.warning('zalo unlink on termination failed user=%s', user_id, exc_info=True)
+
+    transaction.on_commit(_run)
+
+
+@receiver(post_save, sender='app.User')
 def unlink_telegram_when_inactive(sender, instance, **kwargs):
     if kwargs.get('raw') or not (instance.telegram_chat_id or instance.telegram_link_code):
         return

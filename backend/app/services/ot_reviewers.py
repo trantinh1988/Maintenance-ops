@@ -81,8 +81,10 @@ def options():
 
 
 def _telegram_linked(person):
+    """Đã liên kết bot nhắn tin (Telegram hoặc Zalo) ở tài khoản hoặc hồ sơ nhân viên của nó."""
+    from app.services.messaging import is_linked
     profile = getattr(person, 'staff_profile', None)
-    return bool(person.telegram_chat_id or (profile is not None and profile.telegram_chat_id))
+    return is_linked(person) or (profile is not None and is_linked(profile))
 
 
 def current_escalate_ids():

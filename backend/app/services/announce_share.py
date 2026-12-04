@@ -353,13 +353,19 @@ def send_photo(token, chat_id, image, text):
 
 
 def _deliver(row, settings_row, user):
-    from app.services.telegram_service import bot_token, send_text
+    """Telegram: ảnh poster bản nhân viên + chú thích. Zalo (sendPhoto chỉ nhận link công khai, link công khai là
+    bản khách): chỉ chú thích — đã đủ ngày nghỉ, đi làm lại, người trực, lời chúc."""
+    from app.services import messaging
+    from app.services.telegram_service import bot_token
 
     text = caption(row)
+    if messaging.channel_of(user) == messaging.CHANNEL_ZALO:
+        messaging.send_to(user, text, kind='event')
+        return
     if row.image_staff:
         send_photo(bot_token(settings_row), user.telegram_chat_id, row.image_staff, text)
     else:
-        send_text(settings_row, user.telegram_chat_id, text, parse_mode='HTML')
+        messaging.send_to(user, text, kind='event')
 
 
 def process_queue(ids=None):
@@ -475,7 +481,7 @@ def reminder_text(key, year, occ, span, days, link):
 def run_due(now=None):
     """Gọi mỗi phút từ telegram_tick: gửi nốt lượt gửi đang chờ + nhắc HR (08:00–20:00)."""
     from app.models import AnnouncementSend, TelegramMessageLog
-    from app.services.telegram_service import send_text
+    from app.services.messaging import send_to
 
     if not tables_ready():
         return {'reason': 'not_migrated'}
@@ -501,7 +507,7 @@ def run_due(now=None):
             if TelegramMessageLog.objects.filter(source_type=source, work_date=occ, user=user).exists():
                 continue
             try:
-                send_text(settings_row, user.telegram_chat_id, text, parse_mode='HTML')
+                send_to(user, text, kind='event')
             except Exception as exc:
                 _log(user, 'failed', f'Nhắc thông báo {an.THEMES[key]["name"]}: {exc}'[:300], source_type=source, work_date=occ)
                 continue

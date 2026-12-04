@@ -251,11 +251,15 @@ def find_account(phone):
 
 
 def telegram_chat_for(user):
-    if user.telegram_chat_id:
-        return user.telegram_chat_id
+    """Nơi nhận mật khẩu tạm: kênh của tài khoản (Telegram / Zalo), không có thì của hồ sơ nó trỏ tới.
+    Zalo = chat ảo `zl:<id>` (services/zalo_bridge.py)."""
+    from app.services.messaging import chat_ref
+    chat = chat_ref(user)
+    if chat:
+        return chat
     profile = getattr(user, 'staff_profile', None)
-    if profile is not None and profile.telegram_chat_id:
-        return profile.telegram_chat_id
+    if profile is not None:
+        return chat_ref(profile)
     return None
 
 
@@ -279,16 +283,16 @@ def _phone_allowed(phone):
 
 # Kết quả báo cho người dùng (người dùng chốt 2026-11-12: hiện rõ đã gửi / chưa liên kết Telegram).
 RESULT_MESSAGES = {
-    'sent': 'Đã gửi mật khẩu tạm tới Telegram của {name}. Mở Telegram, đăng nhập bằng mật khẩu tạm '
+    'sent': 'Đã gửi mật khẩu tạm tới Telegram / Zalo của {name}. Mở tin của bot, đăng nhập bằng mật khẩu tạm '
             f'trong {TEMP_MINUTES} phút rồi đặt mật khẩu mới.',
-    'no_telegram': 'Tài khoản của {name} chưa liên kết Telegram nên không gửi được mật khẩu tạm. '
-                   'Vui lòng liên hệ quản trị viên để liên kết Telegram hoặc cấp lại mật khẩu.',
+    'no_telegram': 'Tài khoản của {name} chưa liên kết Telegram / Zalo nên không gửi được mật khẩu tạm. '
+                   'Vui lòng liên hệ quản trị viên để liên kết Telegram / Zalo hoặc cấp lại mật khẩu.',
     'no_account': 'Không tìm thấy tài khoản đăng nhập dùng số điện thoại này. '
                   'Vui lòng kiểm tra lại số hoặc liên hệ quản trị viên.',
     'ambiguous': 'Số điện thoại này đang gắn với nhiều tài khoản. Vui lòng liên hệ quản trị viên.',
     'rate_limited': 'Bạn vừa yêu cầu cho số này. Vui lòng đợi 2 phút rồi thử lại '
                     f'(tối đa {PHONE_DAILY_LIMIT} lần / ngày).',
-    'send_failed': 'Bot Telegram không gửi được tin cho {name} (có thể đã chặn bot hoặc chưa bấm Start). '
+    'send_failed': 'Bot không gửi được tin cho {name} (có thể đã chặn bot hoặc chưa nhắn bot). '
                    'Vui lòng liên hệ quản trị viên.',
     'not_ready': 'Chức năng chưa sẵn sàng. Vui lòng liên hệ quản trị viên.',
     'invalid_phone': 'Số điện thoại không hợp lệ.',
@@ -334,14 +338,17 @@ def request_reset(phone, ip_address=''):
         UserPasswordState.objects.filter(user_id=user.pk).update(temp_password='', temp_expires_at=None)
         _log_activity(user, f'Quên mật khẩu: bot không gửi được tin (IP {ip_address or "?"}).')
         return 'send_failed', user
-    _log_activity(user, f'Quên mật khẩu: đã gửi mật khẩu tạm qua Telegram (IP {ip_address or "?"}).')
+    channel = 'Zalo' if isinstance(chat_id, str) else 'Telegram'
+    _log_activity(user, f'Quên mật khẩu: đã gửi mật khẩu tạm qua {channel} (IP {ip_address or "?"}).')
     return 'sent', user
 
 
-def _bot():
+def _bot(chat_id=None):
+    """(telegram_service, cài đặt, token cho chat). Chat ảo Zalo → token giả của cầu nối (zalo_bridge)."""
     from app.services import telegram_service as ts
+    from app.services.messaging import bot_token_for
     row = ts.get_settings()
-    token = ts.bot_token(row)
+    token = bot_token_for(chat_id, row) if chat_id is not None else ts.bot_token(row)
     return ts, row, token
 
 
@@ -351,10 +358,10 @@ def _send_temp_password(user_id, chat_id, password, expires, ip_address):
     user = User.objects.filter(pk=user_id).first()
     if user is None:
         return False
-    ts, row, token = _bot()
+    ts, row, token = _bot(chat_id)
     if not token:
         ts._log(user, kind=TelegramMessageLog.KIND_ACCOUNT, status=TelegramMessageLog.STATUS_FAILED,
-                detail='Mật khẩu tạm: chưa cấu hình bot Telegram')
+                detail='Mật khẩu tạm: bot nhắn tin chưa cấu hình / đang tắt')
         return False
     local_expires = timezone.localtime(expires)
     text = (
@@ -366,23 +373,27 @@ def _send_temp_password(user_id, chat_id, password, expires, ip_address):
         'Không phải bạn yêu cầu? Bỏ qua tin này — mật khẩu hiện tại của bạn vẫn dùng được.'
     )
     try:
-        body = ts.telegram_api(token, 'sendMessage', {
-            'chat_id': chat_id, 'text': text, 'parse_mode': 'HTML',
-            'disable_web_page_preview': True,
-        })
+        # `_secret` (chỉ chat ảo Zalo): cầu nối không ghi nội dung tin — có mật khẩu — vào nhật ký Zalo.
+        payload = {'chat_id': chat_id, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': True}
+        if isinstance(chat_id, str):
+            payload['_secret'] = True
+        body = ts.telegram_api(token, 'sendMessage', payload)
     except RuntimeError as exc:
         ts._log(user, kind=TelegramMessageLog.KIND_ACCOUNT, status=TelegramMessageLog.STATUS_FAILED,
                 detail=f'Mật khẩu tạm (đã ẩn): {exc}')
         return False
     message_id = (body.get('result') or {}).get('message_id')
     from app.models import UserPasswordState
+    if isinstance(chat_id, str):
+        # Zalo không xóa được tin: không nhớ chat ảo (cột số); mật khẩu tạm dùng một lần, hết hạn TEMP_MINUTES.
+        chat_id, message_id = None, None
     UserPasswordState.objects.filter(user_id=user_id).update(
         temp_chat_id=chat_id, temp_message_id=message_id,
     )
     ts._log(user, kind=TelegramMessageLog.KIND_ACCOUNT, status=TelegramMessageLog.STATUS_SENT,
             detail='Mật khẩu tạm (đã ẩn) — Quên mật khẩu')
     if user.role == 'admin':
-        _alert_admins_async(ts, token, user, ip_address)
+        _alert_admins_async(ts, None, user, ip_address)
     return True
 
 
@@ -410,12 +421,13 @@ def _alert_other_admins(ts, token, user, ip_address):
         '⚠️ <b>Tài khoản quản trị yêu cầu mật khẩu tạm</b>\n'
         f'{html.escape(user.full_name or user.username)} (<code>{html.escape(user.username)}</code>) '
         f'vừa dùng «Quên mật khẩu» từ IP {html.escape(ip_address or "không rõ")}. '
-        'Mật khẩu tạm đã gửi tới Telegram của tài khoản đó.'
+        'Mật khẩu tạm đã gửi tới Telegram / Zalo của tài khoản đó.'
     )
     for admin in User.objects.filter(role='admin', status='active', is_terminated=False).exclude(pk=user.pk):
         chat_id = telegram_chat_for(admin)
         if not chat_id or chat_id == telegram_chat_for(user):
             continue
+        _ts, _row, token = _bot(chat_id)
         try:
             ts.telegram_api(token, 'sendMessage', {
                 'chat_id': chat_id, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': True,
@@ -430,7 +442,7 @@ def _alert_other_admins(ts, token, user, ip_address):
 
 def _delete_message(chat_id, message_id):
     try:
-        ts, _row, token = _bot()
+        ts, _row, token = _bot(chat_id)
         if token:
             ts.telegram_api(token, 'deleteMessage', {'chat_id': chat_id, 'message_id': message_id})
     except Exception:

@@ -107,7 +107,7 @@ function SendTelegramModal({ id, open, onClose, beforeSend, onSent }) {
       okButtonProps={{ disabled: !count || plan?.bot_ready === false, icon: <SendOutlined /> }}
     >
       <p className="ann-modal-hint">Mỗi người nhận ảnh poster bản nhân viên kèm ngày nghỉ, ngày đi làm lại và người trực. Ảnh được dựng lại từ nội dung đang hiện trước khi gửi.</p>
-      {plan?.bot_ready === false ? <Alert type="warning" showIcon className="ann-hint" message="Bot Telegram đang tắt hoặc chưa cấu hình (Hệ thống → Telegram)." /> : null}
+      {plan?.bot_ready === false ? <Alert type="warning" showIcon className="ann-hint" message="Bot Telegram đang tắt hoặc chưa cấu hình (Hệ thống → Bot nhắn tin → Telegram)." /> : null}
       <Radio.Group value={mode} onChange={(e) => setMode(e.target.value)} className="ann-send-mode">
         <Radio value="all">Tất cả nhân viên đang làm</Radio>
         <Radio value="dept">Theo phòng ban</Radio>
