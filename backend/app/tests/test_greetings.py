@@ -164,6 +164,75 @@ class SendTests(TestCase):
         self.assertEqual(ok.data['types']['welcome']['send_time'], '07:45')
         self.assertFalse(ok.data['show_logo'])
 
+    def test_manual_card_replaces_auto_and_repeats_yearly(self):
+        res = self.client.post('/api/greetings/cards/', {
+            'kind': 'birthday', 'person_id': self.a.pk, 'occasion_date': TODAY.isoformat(),
+            'send_at': _at(10).isoformat(), 'message': 'Chúc {ten_goi} sinh nhật thật vui!', 'template': 'bday_gifts',
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        card = GreetingCard.objects.get(pk=res.data['id'])
+        self.assertTrue(card.repeat_yearly)  # mặc định lặp cho sinh nhật
+        # Lịch sắp gửi chỉ còn thiệp lập tay, không thêm thiệp tự động của cùng dịp
+        items = self.client.get(f'/api/greetings/upcoming/?start={TODAY.isoformat()}&days=1').data['items']
+        self.assertEqual([(i['kind'], i['auto']) for i in items if i['person_id'] == self.a.pk], [('birthday', False)])
+        gs.run_due(_at(8, 5))
+        self.assertEqual(self.photos, [])
+        self.assertFalse(GreetingCard.objects.filter(auto_key__isnull=False, person=self.a).exists())
+        gs.run_due(_at(10, 1))
+        self.assertIn('Chúc An sinh nhật thật vui!', self.photos[0][2])
+        nxt = GreetingCard.objects.get(person=self.a, occasion_date=date(2028, 3, 15))
+        self.assertEqual((nxt.status, nxt.kind, nxt.template, nxt.repeat_yearly), ('scheduled', 'birthday', 'bday_gifts', True))
+        self.assertEqual(timezone.localtime(nxt.send_at).hour, 10)
+        listed = self.client.get('/api/greetings/cards/?kind=birthday').data['items']
+        self.assertEqual([i['id'] for i in listed], [nxt.pk])
+        self.assertEqual(self.client.get('/api/greetings/cards/?kind=commend').data['items'], [])
+
+    def test_anniversary_years_follow_chain(self):
+        card = gs.create_card({'kind': 'anniversary', 'person_id': self.b.pk, 'occasion_date': TODAY.isoformat()},
+                              self.admin)
+        self.assertEqual(card.years, 5)
+        nxt = gs._schedule_next(card, today=TODAY)
+        self.assertEqual((nxt.occasion_date, nxt.years), (date(2028, 3, 15), 6))
+        self.assertIsNone(gs._schedule_next(card, today=TODAY))  # đã có bản năm sau → không lập trùng
+
+    def test_manual_card_of_disabled_type_still_sends_and_welcome_does_not_repeat(self):
+        res = self.client.post('/api/greetings/cards/', {
+            'kind': 'welcome', 'person_id': self.a.pk, 'occasion_date': TODAY.isoformat(),
+            'send_at': _at(11).isoformat(), 'repeat_yearly': True,
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        gs.run_due(_at(11, 1))
+        card = GreetingCard.objects.get(kind='welcome')
+        self.assertEqual((card.status, card.repeat_yearly), ('sent', False))
+        self.assertEqual(GreetingCard.objects.filter(kind='welcome').count(), 1)
+        # Thiệp đã gửi xóa được khỏi lịch sử
+        self.assertEqual(self.client.delete(f'/api/greetings/cards/{card.pk}/').status_code, 204)
+
+    def test_create_validation(self):
+        base = {'kind': 'birthday', 'person_id': self.a.pk, 'occasion_date': TODAY.isoformat()}
+        self.assertEqual(self.client.post('/api/greetings/cards/', base, format='json').status_code, 201)
+        dup = self.client.post('/api/greetings/cards/', base, format='json')
+        self.assertEqual(dup.status_code, 400)
+        past = self.client.post('/api/greetings/cards/', {**base, 'occasion_date': '2020-01-01'}, format='json')
+        self.assertEqual(past.status_code, 400)
+        commend = self.client.post('/api/greetings/cards/', {'kind': 'commend', 'person_id': self.a.pk,
+                                                             'occasion_date': TODAY.isoformat()}, format='json')
+        self.assertEqual(commend.status_code, 400)  # thiếu nội dung tuyên dương
+        dates = self.client.get(f'/api/greetings/person-dates/?person_id={self.b.pk}').data
+        self.assertTrue(dates['allowed'])
+        self.assertEqual(dates['welcome'], '2022-03-15')
+
+    def test_wish_bank_settings(self):
+        res = self.client.put('/api/greetings/settings/', {'types': {'birthday': {
+            'wishes': ['Chúc {ten_goi} vui!', 'Chúc {ten_goi} vui!', '  ']}}}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['types']['birthday']['wishes'], ['Chúc {ten_goi} vui!'])
+        self.assertTrue(res.data['wish_bank']['commend'])
+        thumb = self.client.post('/api/greetings/preview/?size=thumb', {'kind': 'commend', 'template': 'commend_certificate'},
+                                 format='json')
+        self.assertEqual(thumb.status_code, 200)
+        self.assertLess(len(thumb.content), 60 * 1024)
+
     def test_zalo_person_gets_signed_photo(self):
         zs._tables.update(ok=False, at=0.0)
         ZaloSettings.objects.create(pk=1, is_active=True, bot_token=encrypt_secret('1:zalo'))

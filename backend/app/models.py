@@ -5576,6 +5576,7 @@ class GreetingCard(models.Model):
     send_at = models.DateTimeField(null=True, blank=True, help_text='Trống = theo giờ gửi của loại thiệp')
     auto_key = models.CharField(max_length=60, unique=True, null=True, blank=True)
     years = models.PositiveSmallIntegerField(null=True, blank=True)
+    repeat_yearly = models.BooleanField(default=False, help_text='Gửi xong thì tự lập thiệp cùng ngày năm sau')
     template = models.CharField(max_length=40, blank=True, default='')
     eyebrow = models.CharField(max_length=60, blank=True, default='')
     headline = models.CharField(max_length=120, blank=True, default='')
