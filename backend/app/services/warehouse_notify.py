@@ -73,7 +73,7 @@ def queue_work_done_notice(movement_ids):
 
 def _settings():
     row = tg.get_settings()
-    if not row.is_active or not row.notify_warehouse or not tg.bot_token(row):
+    if not row.is_active or not row.notify_warehouse or not tg._any_channel(row):
         return None
     return row
 

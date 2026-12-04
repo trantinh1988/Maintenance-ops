@@ -240,7 +240,9 @@ def mask_token(token):
 
 
 def settings_payload(row, *, can_edit=True):
-    linked = User.objects.filter(status='active', is_terminated=False, telegram_chat_id__isnull=False)
+    from app.services.messaging import reachable_q
+
+    linked = User.objects.filter(reachable_q(), status='active', is_terminated=False).distinct()
     alert_ids = [int(uid) for uid in (row.alert_user_ids or []) if str(uid).isdigit()]
     return {
         'is_active': row.is_active,
@@ -333,11 +335,13 @@ def apply_settings(row, data):
         if not isinstance(ids, list):
             raise ValueError('alert_user_ids phải là danh sách')
         wanted = {int(uid) for uid in ids if str(uid).isdigit()}
+        from app.services.messaging import reachable_q
+
         valid = set(User.objects.filter(
-            pk__in=wanted, status='active', is_terminated=False, telegram_chat_id__isnull=False,
+            reachable_q(), pk__in=wanted, status='active', is_terminated=False,
         ).values_list('id', flat=True))
         if wanted - valid:
-            raise ValueError('Người nhận cảnh báo phải là nhân viên đang làm việc và đã liên kết Telegram')
+            raise ValueError('Người nhận cảnh báo phải là nhân viên đang làm việc và đã liên kết Telegram hoặc Zalo')
         row.alert_user_ids = sorted(valid)
     if 'alert_disk_percent' in data and data['alert_disk_percent'] not in (None, ''):
         percent = int(data['alert_disk_percent'])
@@ -752,8 +756,21 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
         _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail='Tài khoản không còn hoạt động',
              source_type=source_type, source_id=source_id, work_date=work_date)
         return False
+    from app.services import messaging
+
+    channel = messaging.channel_of(user)
+    if channel == messaging.CHANNEL_ZALO:
+        ok, error = messaging.deliver_zalo(user, text, reply_markup, kind=kind)
+        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SENT if ok else TelegramMessageLog.STATUS_FAILED,
+             detail=f'[Zalo] {_log_headline(text) if ok else error}',
+             source_type=source_type, source_id=source_id, work_date=work_date)
+        return ok
     if not user.telegram_chat_id:
-        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail='Chưa liên kết Telegram',
+        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail='Chưa liên kết Telegram / Zalo',
+             source_type=source_type, source_id=source_id, work_date=work_date)
+        return False
+    if not bot_token(row):
+        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail='Bot Telegram chưa có token',
              source_type=source_type, source_id=source_id, work_date=work_date)
         return False
     try:
@@ -773,6 +790,15 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
         except Exception:
             logger.warning('telegram cleanup register failed', exc_info=True)
     return True
+
+
+def _any_channel(row):
+    """Có bot gửi được: Telegram có token hoặc Zalo có token (services/messaging.py)."""
+    try:
+        from app.services.messaging import any_channel
+        return any_channel(row)
+    except Exception:
+        return bool(bot_token(row))
 
 
 def _group_rows(rows, key_fn):
@@ -918,16 +944,18 @@ def _name_key(name):
 
 
 def _resolve_lead_recipient(leader):
-    """Người nhận tin phụ trách: chính người đó, hoặc tài khoản / hồ sơ nhân viên đã liên kết có Telegram."""
+    """Người nhận tin phụ trách: chính người đó, hoặc tài khoản / hồ sơ nhân viên đã liên kết (Telegram hoặc Zalo)."""
+    from app.services.messaging import reachable, reachable_q
+
     if leader is None:
         return None
-    if getattr(leader, 'telegram_chat_id', None):
+    if reachable(leader):
         return leader.id
     if getattr(leader, 'staff_profile_id', None):
         linked = User.objects.filter(pk=leader.staff_profile_id)
     else:
         linked = User.objects.filter(staff_profile_id=leader.id)
-    return linked.exclude(telegram_chat_id=None).values_list('id', flat=True).first()
+    return linked.filter(reachable_q()).values_list('id', flat=True).first()
 
 
 def _bind_lead_recipients(slots):
@@ -1154,7 +1182,7 @@ def _send_digest_messages(row, user, day, items, notified):
 
 def send_digest_for_date(day, row=None, *, force=False):
     row = row or get_settings()
-    if not row.is_active or not bot_token(row):
+    if not row.is_active or not _any_channel(row):
         return {'sent': 0, 'skipped': 0}
     grouped = assignments_by_user(day, row)
     users = {
@@ -1185,7 +1213,7 @@ def send_digest_for_date(day, row=None, *, force=False):
 def run_due_digest(now=None, force=False):
     row = get_settings()
     now = now or timezone.now()
-    if not row.is_active or not bot_token(row):
+    if not row.is_active or not _any_channel(row):
         return {'sent': 0, 'reason': 'inactive'}
     if not force and (row.next_run is None or row.next_run > now):
         return {'sent': 0, 'reason': 'waiting'}
@@ -1410,7 +1438,7 @@ def _sends_immediately(row, kind):
 
 def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=None):
     row = get_settings()
-    if not row.is_active or not bot_token(row) or not _enabled(row, kind):
+    if not row.is_active or not _any_channel(row) or not _enabled(row, kind):
         return {'sent': 0}
     before = before or {}
     if after is None:

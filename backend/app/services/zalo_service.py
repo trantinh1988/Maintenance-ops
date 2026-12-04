@@ -321,16 +321,20 @@ def probe_photo(url):
     return f'tải được ảnh {size // 1024} KB, {kind}, {ms} ms ({parts.hostname})'
 
 
-REPLY_CODES = {
-    'A1': '▶️ Đang làm',
-    'A2': '📷 Gửi ảnh',
-    'A3': '📝 Ghi chú',
-}
+def _linked_user(record):
+    """Nhân viên đang làm việc đã gắn với chat này (None nếu chưa / đã nghỉ)."""
+    user = record.user if record.user_id else None
+    if user is None or getattr(user, 'is_terminated', False) or (user.status or '') != 'active':
+        return None
+    return user
 
 
 def handle_update(row, update):
-    """Một update (webhook hoặc getUpdates). Ghi người nhắn + nhật ký; trả lời mã A1–A3 của thẻ thử."""
+    """Một update (webhook hoặc getUpdates): ghi người nhắn + nhật ký, rồi
+    mã liên kết 6 số → zalo_link; người đã liên kết → zalo_actions (mã trả lời, ảnh, ghi chú);
+    còn lại chỉ trả lời mã của tin thử / hướng dẫn liên kết."""
     from app.models import ZaloChat
+    from app.services import messaging, zalo_link
 
     if not isinstance(update, dict):
         return False
@@ -344,7 +348,7 @@ def handle_update(row, update):
         return False
     now = timezone.now()
     name = str(sender.get('display_name') or '')[:255]
-    record, _ = ZaloChat.objects.get_or_create(chat_id=chat_id[:128])
+    record, _ = ZaloChat.objects.select_related('user').get_or_create(chat_id=chat_id[:128])
     record.display_name = name or record.display_name
     record.chat_type = str(chat.get('chat_type') or '')[:16]
     record.last_in_at = now
@@ -355,18 +359,37 @@ def handle_update(row, update):
     event = str(update.get('event_name') or message.get('message_type') or '')
     text = str(message.get('text') or message.get('caption') or '')
     photo = str(message.get('photo_url') or message.get('photo') or '')
+    user = _linked_user(record)
     detail = ''
-    if photo:
+    if photo and user is None:
         detail = probe_photo(photo)
-    elif event and event not in ('message.text.received',):
+    elif not photo and event and event not in ('message.text.received',):
         detail = json.dumps({k: v for k, v in message.items() if k not in ('from', 'chat')},
                             ensure_ascii=False)[:1500]
     log_message('in', chat_id, name, event, True, text, detail, photo)
 
-    code = text.strip().upper()
-    if code in REPLY_CODES:
-        send_text(row, chat_id, f'✅ Bot đã nhận mã <b>{code}</b> = {REPLY_CODES[code]} (thử nghiệm, chưa đổi gì).',
-                  kind='reply_code', parse_mode='html')
+    if record.chat_type and record.chat_type.upper() != 'PRIVATE':
+        return True  # chỉ làm việc trong chat riêng với bot
+    if not photo and zalo_link.is_link_text(text):
+        messaging.send_plain(chat_id, zalo_link.handle_link_text(record, text), kind='link')
+        return True
+    if user is not None:
+        from app.services import zalo_actions
+        zalo_actions.dispatch(record, user, text=text, photo_url=photo, event=event)
+        return True
+    code, data = messaging.lookup_code(chat_id, text)
+    if code and data and data.startswith('test:'):
+        messaging.send_plain(chat_id, f'✅ Bot đã nhận mã <b>{code}</b> (thử nghiệm, chưa đổi gì).', kind='reply_code')
+        return True
+    if text or photo:
+        try:
+            first = cache.add(f'zl:unlinked:{chat_id}', 1, 3600)
+        except Exception:
+            first = True
+        if first:
+            messaging.send_plain(chat_id, 'Zalo này chưa liên kết với nhân viên. Nhờ quản lý mở hồ sơ của bạn '
+                                          '(trang Nhân viên) → «Liên kết Zalo» để lấy mã 6 số, rồi nhắn mã đó vào đây.',
+                                 kind='link')
     return True
 
 
@@ -543,12 +566,6 @@ CARD = (
     '🗓️ Thứ Năm 03/12 · Cả ngày\n'
     '⭐ Bạn phụ trách\n'
     '👥 Thực hiện: Nguyễn Văn A, Trần Văn B\n'
-    '\n'
-    '<b>Trả lời bằng mã:</b>\n'
-    'A1 = ▶️ Đang làm\n'
-    'A2 = 📷 Gửi ảnh\n'
-    'A3 = 📝 Ghi chú\n'
-    '\n'
     'Mở trên web: {link}'
 )
 
@@ -584,7 +601,13 @@ def send_test(row, chat_id, kind, count=None, url=''):
         from app.services.telegram_service import app_base_url, get_settings as tg_settings
 
         base = app_base_url(tg_settings()) or 'https://example.com'
-        push('Thẻ việc mẫu', CARD.format(link=f'{base}/tasks'), 'html')
+        from app.services import messaging
+
+        markup = {'inline_keyboard': [[{'text': '▶️ Đang làm', 'callback_data': 'test:start'}],
+                                      [{'text': '📷 Ảnh', 'callback_data': 'test:photo'},
+                                       {'text': '📝 Ghi chú', 'callback_data': 'test:note'}]]}
+        for part in messaging.render(chat_id, CARD.format(link=f'{base}/tasks'), markup):
+            push('Thẻ việc mẫu', part, 'html', 'test_card')
     elif kind == 'length':
         push('2000 ký tự', 'x' * TEXT_LIMIT)
         push('2001 ký tự (mong đợi lỗi)', 'y' * (TEXT_LIMIT + 1))

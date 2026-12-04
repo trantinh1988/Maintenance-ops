@@ -360,7 +360,9 @@ def keyboard_for_items(user, items, *, numbered=True):
     """reply_markup cho các việc người nhận cập nhật được. None nếu không có nút nào."""
     from app.services.telegram_project_actions import entries_for_item
 
-    if user is None or not getattr(user, 'telegram_chat_id', None):
+    from app.services.messaging import reachable
+
+    if user is None or not reachable(user):
         return None
     entries = []
     for index, item in enumerate(items, 1):

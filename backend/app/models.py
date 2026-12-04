@@ -5768,6 +5768,10 @@ class ZaloChat(models.Model):
     last_in_at = models.DateTimeField(null=True, blank=True)
     last_out_at = models.DateTimeField(null=True, blank=True)
     last_out_ok = models.BooleanField(null=True, blank=True)
+    linked_at = models.DateTimeField(null=True, blank=True)
+    prefer = models.BooleanField(
+        default=False, help_text='Người có cả Telegram: nhận ở Zalo thay vì Telegram (kênh chính, services/messaging.py)',
+    )
 
     class Meta:
         db_table = 'zalo_chats'

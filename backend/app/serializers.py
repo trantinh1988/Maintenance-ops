@@ -88,6 +88,8 @@ class UserSerializer(serializers.ModelSerializer):
     permissions = serializers.JSONField(required=False, allow_null=True)
     emergency_contact = serializers.JSONField(required=False, allow_null=True)
     telegram_linked = serializers.SerializerMethodField()
+    zalo_linked = serializers.SerializerMethodField()
+    message_channel = serializers.SerializerMethodField()
     staff_profile = serializers.PrimaryKeyRelatedField(
         queryset=User.objects.all(), required=False, allow_null=True,
     )
@@ -107,12 +109,12 @@ class UserSerializer(serializers.ModelSerializer):
             'employee_code', 'contract_type', 'contract_start_date', 'contract_end_date',
             'probation_end_date', 'date_of_birth', 'id_card_number', 'emergency_contact',
             'is_terminated', 'termination_date', 'termination_reason',
-            'telegram_linked', 'telegram_username',
+            'telegram_linked', 'telegram_username', 'zalo_linked', 'message_channel',
             'staff_profile', 'staff_profile_detail', 'login_account', 'avatar_url',
         ]
         read_only_fields = [
             'id', 'created_at', 'last_login', 'is_terminated', 'termination_date', 'termination_reason',
-            'telegram_linked', 'telegram_username', 'avatar_url',
+            'telegram_linked', 'telegram_username', 'zalo_linked', 'message_channel', 'avatar_url',
         ]
 
     # Hồ sơ nhân sự riêng tư: danh sách /users/ mọi người đăng nhập đọc được (dropdown chọn người), nên các trường
@@ -145,6 +147,35 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_telegram_linked(self, obj):
         return bool(getattr(obj, 'telegram_chat_id', None))
+
+    def _zalo_map(self):
+        """{user_id: prefer} của mọi người đã liên kết Zalo — đọc một lần cho cả danh sách."""
+        root = self.root
+        cached = getattr(root, '_zalo_prefer', None)
+        if cached is None:
+            cached = {}
+            try:
+                from app.services import zalo_service
+
+                if zalo_service.tables_ready():
+                    from app.models import ZaloChat
+
+                    cached = dict(ZaloChat.objects.filter(user_id__isnull=False).values_list('user_id', 'prefer'))
+            except Exception:
+                cached = {}
+            root._zalo_prefer = cached
+        return cached
+
+    def get_zalo_linked(self, obj):
+        return obj.pk in self._zalo_map()
+
+    def get_message_channel(self, obj):
+        """Kênh nhận tin công việc: telegram | zalo | None (services/messaging.channel_of)."""
+        zalo = self._zalo_map()
+        has_tg = bool(getattr(obj, 'telegram_chat_id', None))
+        if obj.pk in zalo and (zalo[obj.pk] or not has_tg):
+            return 'zalo'
+        return 'telegram' if has_tg else None
 
     def get_avatar_url(self, obj):
         # Danh sách: đọc bảng ảnh một lần cho cả trang (chỉ cột version, không đọc ảnh).

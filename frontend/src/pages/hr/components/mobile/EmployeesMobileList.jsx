@@ -115,7 +115,7 @@ const EmployeesMobileList = ({
             <div className="mnt-m-card-subtitle">
               {record.employee_code || record.username || '—'}
               {' · '}
-              {record.telegram_linked ? 'Telegram đã liên kết' : 'Telegram chưa liên kết'}
+              {record.message_channel === 'zalo' ? 'Nhận tin qua Zalo' : record.message_channel === 'telegram' ? 'Nhận tin qua Telegram' : 'Chưa liên kết Telegram / Zalo'}
               {record.login_account ? ` · Đăng nhập @${record.login_account.username}` : ''}
             </div>
             <div className="mnt-m-card-meta">

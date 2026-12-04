@@ -1,0 +1,302 @@
+"""Hai chiều trên Zalo (GĐ3): mã trả lời thay nút bấm, ảnh hiện trường, ghi chú ngày.
+
+Tin việc gửi qua Zalo mang dòng «↩️ Trả lời mã: A12 = ▶️ Bắt đầu làm · A13 = 📝 Ghi chú …» (services/messaging.py
+ghi mã → callback_data của nút Telegram). Người dùng nhắn mã → `dispatch`:
+- st / pt / pw / pj (trạng thái việc, tiến độ dự án, «Đã làm hôm nay», chuyển Chờ nghiệm thu) → gọi ĐÚNG hàm xử lý
+  nút của Telegram (`telegram_actions.apply_action`, `telegram_project_actions.HANDLERS`) dưới `set_current_user`
+  + `via_telegram` → trả lời kết quả + mã của bước kế tiếp (`telegram_actions._render`).
+- 📷 Ảnh / 📝 Ghi chú → `telegram_photos._prepare` (cùng luật: người phụ trách, việc đang mở, hôm nay trong khoảng
+  việc, 120 phút sau Hoàn thành) → phiên 10 phút ở cache `zl:sess:<chat>`; ảnh đến (photo_url của Zalo, chỉ tải từ
+  máy chủ ảnh Zalo — `PHOTO_HOSTS`) → `add_work_photo`; chữ đến → nối dòng vào ghi chú ngày. Nhắn «xong» = đóng phiên.
+- ot / tv (tăng ca, di chuyển): chưa làm trên Zalo → báo mở trang web.
+Người không liên kết / đã nghỉ việc: không đổi gì. Nhật ký ghi vào TelegramMessageLog (kind action, «[Zalo] …»).
+"""
+import logging
+import time
+import urllib.parse
+import urllib.request
+
+from django.core.cache import cache
+from django.core.files.base import ContentFile
+from django.utils import timezone
+
+from app.models import StaffTask, TelegramMessageLog
+
+logger = logging.getLogger(__name__)
+
+SESSION_TTL = 600
+PHOTO_MAX = 8 * 1024 * 1024
+# Ảnh người dùng gửi cho bot nằm ở photo-stal-*.zdn.vn (thử thật 2026-12-04). Chỉ tải từ máy chủ của Zalo.
+PHOTO_HOSTS = ('.zdn.vn', '.zadn.vn', '.zalo.me', '.zaloapp.com')
+DONE_WORDS = {'xong', 'xong.', 'done', 'ok xong', 'het', 'hết'}
+HELP_TTL = 3600
+
+
+def _session_key(chat_id):
+    return f'zl:sess:{chat_id}'
+
+
+def _reply(chat_id, text, markup=None):
+    from app.services.messaging import send_plain
+
+    return send_plain(chat_id, text, kind='reply', markup=markup)
+
+
+def _log(user, detail, *, changed=True, source_type='', source_id=None):
+    from app.services.telegram_service import _log as tg_log
+
+    try:
+        tg_log(user, kind=TelegramMessageLog.KIND_ACTION,
+               status=TelegramMessageLog.STATUS_SENT if changed else TelegramMessageLog.STATUS_SKIPPED,
+               detail=f'[Zalo] {detail}', source_type=source_type, source_id=source_id)
+    except Exception:
+        logger.warning('zalo action log failed', exc_info=True)
+
+
+def _web_tasks_link():
+    from app.services.telegram_service import app_base_url, get_settings
+
+    base = app_base_url(get_settings())
+    return f'{base}/tasks' if base else ''
+
+
+# ---------------------------------------------------------------- vào
+
+def dispatch(chat, user, *, text='', photo_url='', event=''):
+    """Tin của người đã liên kết. Trả True nếu đã xử lý (đã trả lời)."""
+    from app.services import messaging
+
+    text = (text or '').strip()
+    session = _get_session(chat.chat_id, user)
+    if photo_url:
+        return _photo(chat, user, session, photo_url, caption=text)
+    if not text:
+        if event and 'sticker' in event:
+            return False
+        return False
+    if session and text.lower() in DONE_WORDS:
+        return _close(chat, session)
+    code, data = messaging.lookup_code(chat.chat_id, text)
+    if code:
+        if not data:
+            _reply(chat.chat_id, f'Mã {code} đã hết hạn hoặc không phải của bạn. Dùng mã trên tin việc mới nhất.')
+            return True
+        return handle_data(chat, user, data)
+    if session and session.get('mode') == 'note':
+        return _note(chat, user, session, text)
+    if session and session.get('mode') == 'photo':
+        _reply(chat.chat_id, 'Đang chờ ảnh. Gửi ảnh vào đây, hoặc nhắn «xong» để kết thúc.')
+        return True
+    return _help_once(chat)
+
+
+def _help_once(chat):
+    try:
+        first = cache.add(f'zl:help:{chat.chat_id}', 1, HELP_TTL)
+    except Exception:
+        first = True
+    if first:
+        _reply(chat.chat_id, 'Bot nhận lệnh bằng <b>mã trả lời</b> in trên tin việc (ví dụ A12). '
+                             'Nhắn đúng mã để cập nhật việc, gửi ảnh hoặc ghi chú.')
+    return True
+
+
+# ---------------------------------------------------------------- mã → thao tác
+
+def handle_data(chat, user, data):
+    from app.middleware.current_user import get_current_user, set_current_user
+    from app.services import telegram_actions as ta
+    from app.services.telegram_cleanup import via_telegram
+    from app.services.telegram_project_actions import HANDLERS
+
+    if data.startswith('test:'):
+        _reply(chat.chat_id, f'✅ Bot đã nhận mã (thử nghiệm: {data[5:]}). Chưa đổi gì.')
+        return True
+    match = ta.CALLBACK_RE.match(data)
+    if not match:
+        _reply(chat.chat_id, 'Mã không hợp lệ.')
+        return True
+    prefix, action, obj_id, n = match.group(1), match.group(2), int(match.group(3)), int(match.group(4))
+    if prefix in ('ot', 'tv'):
+        link = _web_tasks_link()
+        _reply(chat.chat_id, 'Tăng ca / di chuyển chưa làm được trên Zalo. Mở Bảng công việc trên web để thao tác'
+                             + (f': {link}' if link else '.'))
+        return True
+    if action in (ta.ACT_PHOTO, ta.ACT_NOTE) and prefix in ('st', 'pt'):
+        return _open_session(chat, user, prefix, obj_id, 'note' if action == ta.ACT_NOTE else 'photo')
+    if prefix == 'ph':
+        session = _get_session(chat.chat_id, user)
+        return _close(chat, session) if session else True
+    handler = ta.apply_action if prefix == 'st' else HANDLERS.get(prefix)
+    if handler is None:
+        _reply(chat.chat_id, 'Mã không hợp lệ.')
+        return True
+    previous = get_current_user()
+    set_current_user(user)
+    try:
+        with via_telegram():
+            outcome = handler(user, obj_id, action)
+    except Exception:
+        logger.exception('zalo action failed %s#%s', prefix, obj_id)
+        _reply(chat.chat_id, 'Không cập nhật được việc. Thử lại hoặc mở Bảng công việc trên web.')
+        return True
+    finally:
+        set_current_user(previous)
+    task = outcome.task
+    found = task is not None or outcome.found
+    markup = None
+    if found:
+        try:
+            markup = ta._render(user, [(prefix, obj_id, n)],
+                                confirming=(prefix, obj_id) if outcome.confirming else None)
+        except Exception:
+            logger.warning('zalo next codes failed', exc_info=True)
+    head = ('⚠️ ' if outcome.alert else '✅ ' if outcome.changed else '') + (outcome.text or 'Đã nhận.')
+    if markup and markup.get('inline_keyboard'):
+        head += '\nBước tiếp theo:'
+    _reply(chat.chat_id, head, markup=markup)
+    if action in ta.WRITE_ACTIONS or not found:
+        _log(user, f'{"Cập nhật" if outcome.changed else "Không đổi"} {prefix}#{obj_id}: {outcome.text}',
+             changed=outcome.changed,
+             source_type=outcome.source_type or getattr(task, 'source_type', '') or '',
+             source_id=outcome.source_id if outcome.source_id is not None else getattr(task, 'source_id', None))
+    return True
+
+
+# ---------------------------------------------------------------- phiên ảnh / ghi chú
+
+def _get_session(chat_id, user):
+    try:
+        session = cache.get(_session_key(chat_id))
+    except Exception:
+        return None
+    if not session or session.get('user_id') != user.id or session.get('expires_at', 0) < time.time():
+        return None
+    return session
+
+
+def _store(chat_id, session):
+    session['expires_at'] = time.time() + SESSION_TTL
+    try:
+        cache.set(_session_key(chat_id), session, SESSION_TTL + 60)
+    except Exception:
+        logger.warning('zalo session store failed', exc_info=True)
+
+
+def _open_session(chat, user, prefix, obj_id, mode):
+    from app.services.telegram_photos import _prepare
+
+    outcome, session = _prepare(user, prefix, obj_id, mode)
+    if session is None:
+        _reply(chat.chat_id, '⚠️ ' + (outcome.text or 'Không mở được.'))
+        return True
+    _store(chat.chat_id, session)
+    if mode == 'note':
+        prompt = (f'📝 Ghi chú cho <b>{session["label"]}</b>\nHôm nay còn vướng gì? Nhắn nội dung vào đây '
+                  '(mỗi tin thành một dòng ghi chú ngày). Nhắn «xong» để kết thúc. Phiên mở 10 phút.')
+    else:
+        prompt = (f'📷 Gửi ảnh cho <b>{session["label"]}</b>\nGửi ảnh vào đây trong 10 phút (gửi nhiều ảnh được). '
+                  'Nhắn «xong» khi gửi hết.')
+    _reply(chat.chat_id, prompt)
+    return True
+
+
+def _close(chat, session):
+
+    saved = int(session.get('saved') or 0)
+    try:
+        cache.delete(_session_key(chat.chat_id))
+    except Exception:
+        pass
+    what = 'ghi chú' if session.get('mode') == 'note' else 'ảnh'
+    tail = f'đã lưu {saved} {what}.' if saved else f'chưa lưu {what} nào.'
+    _reply(chat.chat_id, f'✔️ Kết thúc phiên {session.get("label") or ""}: {tail}')
+    return True
+
+
+def _photo_allowed(url):
+    parts = urllib.parse.urlsplit(url or '')
+    host = (parts.hostname or '').lower()
+    return parts.scheme == 'https' and any(host.endswith(suffix) for suffix in PHOTO_HOSTS)
+
+
+def download_photo(url):
+    if not _photo_allowed(url):
+        raise ValueError('Link ảnh không phải máy chủ ảnh của Zalo')
+    with urllib.request.urlopen(url, timeout=30) as resp:
+        data = resp.read(PHOTO_MAX + 1)
+    if len(data) > PHOTO_MAX:
+        raise ValueError('Ảnh vượt 8 MB')
+    return data
+
+
+def _photo(chat, user, session, url, caption=''):
+    from app.services.staff_task_service import StaffTaskError, add_work_photo
+    from app.services.telegram_photos import DONE_GRACE_MINUTES, DONE_PHASE, PHASE
+
+    if not session or session.get('mode') != 'photo':
+        _reply(chat.chat_id, 'Ảnh chưa được lưu: nhắn mã «📷 Ảnh» trên tin việc trước, rồi gửi ảnh trong 10 phút.')
+        return True
+    if session.get('caption_prefix'):
+        caption = f'{session["caption_prefix"]}: {caption}' if caption else session['caption_prefix']
+    try:
+        data = download_photo(url)
+        add_work_photo(
+            user,
+            source_type=session['source_type'],
+            source_id=session['source_id'],
+            work_date=timezone.localdate(),
+            phase=session.get('phase') or PHASE,
+            caption=caption,
+            uploaded=ContentFile(data, name='zalo.jpg'),
+            done_grace_minutes=DONE_GRACE_MINUTES if session.get('phase') == DONE_PHASE else 0,
+        )
+    except StaffTaskError as exc:
+        _reply(chat.chat_id, f'⚠️ {exc.message}')
+        _store(chat.chat_id, session)
+        return True
+    except Exception as exc:
+        logger.warning('zalo photo save failed', exc_info=True)
+        _reply(chat.chat_id, f'⚠️ Không lưu được ảnh: {str(exc)[:80]}')
+        _store(chat.chat_id, session)
+        return True
+    session['saved'] = int(session.get('saved') or 0) + 1
+    _store(chat.chat_id, session)
+    _log(user, f'Lưu ảnh hiện trường: {session["label"]}', source_type=session['source_type'],
+         source_id=session['source_id'])
+    _reply(chat.chat_id, f'📷 Đã lưu ảnh {session["saved"]} — {session["label"]}. Gửi tiếp hoặc nhắn «xong».')
+    return True
+
+
+def _note(chat, user, session, text):
+    from app.models import WorkDailyNote
+    from app.services.staff_task_service import StaffTaskError, save_daily_note
+    from app.services.telegram_photos import NOTE_MAX
+
+    body_text = ' '.join(text.split())
+    if session.get('caption_prefix'):
+        body_text = f'{session["caption_prefix"]}: {body_text}'
+    today = timezone.localdate()
+    line = f'{timezone.localtime().strftime("%H:%M")} {body_text}'
+    try:
+        current = WorkDailyNote.objects.filter(
+            source_type=session['source_type'], source_id=session['source_id'], work_date=today,
+        ).values_list('body', flat=True).first() or ''
+        body = f'{current.rstrip()}\n{line}' if current.strip() else line
+        if len(body) > NOTE_MAX:
+            raise StaffTaskError(f'Ghi chú ngày đã đủ {NOTE_MAX} ký tự, sửa bớt trên Bảng công việc.')
+        save_daily_note(user, source_type=session['source_type'], source_id=session['source_id'],
+                        work_date=today, body=body)
+    except StaffTaskError as exc:
+        _reply(chat.chat_id, f'⚠️ {exc.message}')
+        return True
+    except Exception as exc:
+        logger.warning('zalo note save failed', exc_info=True)
+        _reply(chat.chat_id, f'⚠️ Không lưu được ghi chú: {str(exc)[:80]}')
+        return True
+    session['saved'] = int(session.get('saved') or 0) + 1
+    _store(chat.chat_id, session)
+    _log(user, f'Lưu ghi chú ngày: {session["label"]}', source_type=session['source_type'],
+         source_id=session['source_id'])
+    _reply(chat.chat_id, f'📝 Đã ghi: {body_text[:150]}\nNhắn tiếp hoặc «xong».')
+    return True

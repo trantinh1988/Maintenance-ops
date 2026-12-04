@@ -53,10 +53,10 @@ export const QUICK_FILTERS = {
     match: (u, today) => contractExpiring(u, today),
   },
   no_telegram: {
-    label: 'Chưa liên kết Telegram',
-    // Đã liên kết = hồ sơ hoặc tài khoản đăng nhập của người đó có Telegram (khớp tab Giám sát Telegram)
+    label: 'Chưa liên kết Telegram / Zalo',
+    // Đã liên kết = hồ sơ hoặc tài khoản đăng nhập của người đó có Telegram, hoặc hồ sơ có Zalo
     match: (u) => isActiveEmployee(u) && FIELD_DEPTS.includes(norm(u.department))
-      && !u.telegram_linked && !u.login_account?.telegram_linked,
+      && !u.telegram_linked && !u.zalo_linked && !u.login_account?.telegram_linked,
   },
   no_department: { label: 'Chưa có phòng ban', match: (u) => isActiveEmployee(u) && !norm(u.department) },
   inactive: { label: 'Tạm ngưng', match: (u) => !u.is_terminated && u.status !== 'active' },

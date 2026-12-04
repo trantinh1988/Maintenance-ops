@@ -75,16 +75,20 @@ class ZaloBotTests(TestCase):
         chat = ZaloChat.objects.get(chat_id='chat-1')
         self.assertEqual(chat.display_name, 'Anh A')
         self.assertIsNotNone(chat.last_in_at)
-        api.assert_not_called()
-        # Mã của thẻ việc mẫu → bot trả lời xác nhận.
-        zs.handle_update(row, _text_update(text=' a1 '))
-        method = api.call_args[0][1]
+        # Chưa liên kết → một lời nhắc lấy mã liên kết.
+        self.assertEqual(api.call_count, 1)
+        self.assertIn('chưa liên kết', api.call_args[0][2]['text'])
+        # Mã của thẻ việc mẫu (gửi thử) → bot trả lời xác nhận, không đổi gì.
+        from app.services import messaging
+
+        code = messaging.register_code('chat-1', 'test:start')
+        zs.handle_update(row, _text_update(text=f' {code.lower()} '))
         payload = api.call_args[0][2]
-        self.assertEqual(method, 'sendMessage')
+        self.assertEqual(api.call_args[0][1], 'sendMessage')
         self.assertEqual(payload['chat_id'], 'chat-1')
-        self.assertIn('A1', payload['text'])
+        self.assertIn(code, payload['text'])
         self.assertEqual(ZaloMessageLog.objects.filter(direction='in').count(), 2)
-        self.assertEqual(ZaloMessageLog.objects.filter(direction='out', ok=True).count(), 1)
+        self.assertEqual(ZaloMessageLog.objects.filter(direction='out', ok=True).count(), 2)
 
     @patch(API)
     def test_poll_once_handles_list_and_single(self, api):
