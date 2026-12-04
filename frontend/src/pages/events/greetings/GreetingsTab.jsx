@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Alert, Button, Empty, Modal, Segmented, Select, Skeleton, Table, Tooltip, message } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
+import { PageToolbar, ReloadButton, RowActions, StatusTag } from '../../../components/ui'
+import useModulePermission from '../../../hooks/useModulePermission'
+import useIsMobile from '../../../hooks/useIsMobile'
+import { getApiErrorMessage } from '../../../utils/api'
+import { greetingApi } from './greetingApi'
+import { CHANNEL_LABEL, STATUS_META, fmtDay, fmtSendAt, isOpen, kindLabel } from './greetingModel'
+import CardDrawer from './CardDrawer'
+import GreetingSettingsPanel from './GreetingSettingsPanel'
+import './greetings.css'
+
+function ChannelCell({ item }) {
+  if (item.channel) return <span>{CHANNEL_LABEL[item.channel] || item.channel}</span>
+  return <span className="gr-muted">Chưa liên kết bot</span>
+}
+
+function StatusCell({ item }) {
+  const meta = STATUS_META[item.status] || { label: item.status, tone: 'neutral' }
+  const tag = <StatusTag tone={meta.tone}>{meta.label}</StatusTag>
+  return item.error ? <Tooltip title={item.error}>{tag}</Tooltip> : tag
+}
+
+function ImageModal({ id, onClose }) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    if (!id) return undefined
+    let alive = true
+    let made = null
+    setUrl(null)
+    greetingApi.image(id).then((u) => { made = u; if (alive) setUrl(u) }).catch(() => message.error('Không tải được ảnh thiệp'))
+    return () => { alive = false; if (made) URL.revokeObjectURL(made) }
+  }, [id])
+  return (
+    <Modal open={!!id} onCancel={onClose} footer={null} title="Thiệp đã gửi" width={460} destroyOnHidden>
+      {url ? <img src={url} alt="Thiệp đã gửi" className="gr-preview-img" /> : <Skeleton.Image active />}
+    </Modal>
+  )
+}
+
+function UpcomingList({ settings, perm, onEdit, reloadKey }) {
+  const isMobile = useIsMobile()
+  const [days, setDays] = useState(30)
+  const [data, setData] = useState(null)
+
+  const load = useCallback(() => {
+    setData(null)
+    greetingApi.upcoming({ days }).then(setData).catch((err) => {
+      setData({ items: [], hidden_birthdays: 0 })
+      message.error(getApiErrorMessage(err, 'Không tải được lịch thiệp'))
+    })
+  }, [days])
+  useEffect(() => { load() }, [load, reloadKey])
+
+  const skip = async (item, value) => {
+    try {
+      if (item.id && !item.auto) await greetingApi.updateCard(item.id, { skip: value })
+      else await greetingApi.override({ kind: item.kind, person_id: item.person_id, occasion_date: item.occasion_date, skip: value })
+      message.success(value ? 'Đã bỏ qua thiệp này' : 'Thiệp sẽ được gửi')
+      load()
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Chưa lưu được'))
+    }
+  }
+  const sendNow = async (item) => {
+    try {
+      let id = item.id
+      if (!id) id = (await greetingApi.override({ kind: item.kind, person_id: item.person_id, occasion_date: item.occasion_date })).id
+      const res = await greetingApi.sendNow(id)
+      message.success(`Đã gửi qua ${CHANNEL_LABEL[res.channel] || 'bot'}`)
+      load()
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Chưa gửi được'))
+      load()
+    }
+  }
+  const remove = async (item) => {
+    try {
+      await greetingApi.removeCard(item.id)
+      message.success(item.auto ? 'Đã trả thiệp về nội dung mặc định' : 'Đã xóa thiệp')
+      load()
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Chưa xóa được'))
+    }
+  }
+
+  const actions = (item) => {
+    const open = isOpen(item)
+    return [
+      { key: 'edit', label: 'Sửa / xem trước', onClick: () => onEdit(item), hidden: !perm.canEdit || !open },
+      { key: 'skip', label: 'Bỏ qua', onClick: () => skip(item, true), hidden: !perm.canEdit || !open || item.status === 'skipped' || item.status === 'off' },
+      { key: 'unskip', label: 'Gửi lại như lịch', onClick: () => skip(item, false), hidden: !perm.canEdit || item.status !== 'skipped' },
+      {
+        key: 'now', label: 'Gửi ngay', onClick: () => sendNow(item), hidden: !perm.canEdit || !open,
+        confirm: `Gửi thiệp cho ${item.person_name} ngay bây giờ?`, okText: 'Gửi ngay',
+      },
+      {
+        key: 'del', label: item.auto ? 'Bỏ chỉnh sửa' : 'Xóa thiệp', danger: !item.auto, onClick: () => remove(item),
+        hidden: !item.id || !open || (item.auto ? !perm.canEdit : !perm.canDelete),
+        confirm: item.auto ? 'Trả thiệp về nội dung và giờ gửi mặc định?' : undefined,
+      },
+    ]
+  }
+
+  const columns = [
+    { title: 'Gửi lúc', dataIndex: 'send_at', width: 120, render: (v) => fmtSendAt(v) },
+    { title: 'Loại', key: 'kind', width: 190, render: (_, r) => kindLabel(r) },
+    { title: 'Nhân viên', key: 'person', render: (_, r) => <><b>{r.person_name}</b>{r.department ? <div className="gr-muted">{r.department}</div> : null}</> },
+    { title: 'Nhận qua', key: 'channel', width: 130, render: (_, r) => <ChannelCell item={r} /> },
+    { title: 'Trạng thái', key: 'status', width: 150, render: (_, r) => <StatusCell item={r} /> },
+    { title: '', key: 'act', width: 110, render: (_, r) => <RowActions actions={actions(r)} max={2} /> },
+  ]
+
+  const enabledOff = settings && ['birthday', 'anniversary', 'welcome'].every((k) => !settings.types?.[k]?.enabled)
+  return (
+    <>
+      <div className="gr-bar">
+        <Select value={days} onChange={setDays} style={{ width: 160 }}
+          options={[7, 30, 60, 90].map((d) => ({ value: d, label: `${d} ngày tới` }))} />
+        <ReloadButton onClick={load} />
+      </div>
+      {enabledOff ? <Alert type="warning" showIcon className="gr-gap" message="Thiệp tự động (sinh nhật, kỷ niệm, chào mừng) đang tắt — bật ở tab Cài đặt." /> : null}
+      {data?.hidden_birthdays ? <Alert type="info" showIcon className="gr-gap" message={`Có ${data.hidden_birthdays} thiệp sinh nhật không hiện vì bạn không có quyền xem ngày sinh nhân viên.`} /> : null}
+      {data === null ? <Skeleton active paragraph={{ rows: 5 }} /> : !data.items.length ? (
+        <Empty description={`Không có thiệp nào trong ${days} ngày tới`} />
+      ) : isMobile ? (
+        <div className="gr-cards">
+          {data.items.map((it) => (
+            <div key={`${it.kind}-${it.person_id}-${it.occasion_date}-${it.id || ''}`} className="gr-card">
+              <div className="gr-card-head"><span>{kindLabel(it)}</span><StatusCell item={it} /></div>
+              <b>{it.person_name}</b>
+              <div className="gr-muted">{fmtSendAt(it.send_at)} · <ChannelCell item={it} /></div>
+              <RowActions actions={actions(it)} max={3} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Table size="middle" rowKey={(r) => `${r.kind}-${r.person_id}-${r.occasion_date}-${r.id || ''}`}
+          columns={columns} dataSource={data.items} pagination={{ pageSize: 50, hideOnSinglePage: true }} />
+      )}
+    </>
+  )
+}
+
+function HistoryList() {
+  const isMobile = useIsMobile()
+  const [year, setYear] = useState(dayjs().year())
+  const [items, setItems] = useState(null)
+  const [imageId, setImageId] = useState(null)
+  const load = useCallback(() => {
+    setItems(null)
+    greetingApi.history({ year }).then(setItems).catch((err) => {
+      setItems([])
+      message.error(getApiErrorMessage(err, 'Không tải được lịch sử'))
+    })
+  }, [year])
+  useEffect(() => { load() }, [load])
+  const columns = [
+    { title: 'Ngày', dataIndex: 'occasion_date', width: 110, render: fmtDay },
+    { title: 'Loại', key: 'kind', width: 190, render: (_, r) => kindLabel(r) },
+    { title: 'Nhân viên', dataIndex: 'person_name', render: (v) => <b>{v}</b> },
+    { title: 'Kênh', dataIndex: 'channel', width: 100, render: (v) => CHANNEL_LABEL[v] || '—' },
+    { title: 'Trạng thái', key: 'status', width: 140, render: (_, r) => <StatusCell item={r} /> },
+    { title: '', key: 'img', width: 100, render: (_, r) => (r.has_image ? <Button size="small" onClick={() => setImageId(r.id)}>Xem thiệp</Button> : null) },
+  ]
+  const years = Array.from({ length: 4 }, (_, i) => dayjs().year() - i)
+  return (
+    <>
+      <div className="gr-bar">
+        <Select value={year} onChange={setYear} style={{ width: 120 }} options={years.map((y) => ({ value: y, label: `Năm ${y}` }))} />
+        <ReloadButton onClick={load} />
+      </div>
+      {items === null ? <Skeleton active paragraph={{ rows: 5 }} /> : !items.length ? <Empty description="Chưa có thiệp nào trong năm" /> : (
+        <Table size="middle" rowKey="id" columns={columns} dataSource={items} scroll={isMobile ? { x: 720 } : undefined}
+          pagination={{ pageSize: 50, hideOnSinglePage: true }} />
+      )}
+      <ImageModal id={imageId} onClose={() => setImageId(null)} />
+    </>
+  )
+}
+
+/** Tab «Thiệp chúc mừng» của trang Sự kiện: Sắp gửi · Đã gửi · Cài đặt (`?view=greetings&gtab=`). */
+export default function GreetingsTab() {
+  const perm = useModulePermission('events')
+  const [params, setParams] = useSearchParams()
+  const sub = params.get('gtab') || 'upcoming'
+  const [settings, setSettings] = useState(null)
+  const [drawer, setDrawer] = useState(null) // { mode, item }
+  const [reloadKey, setReloadKey] = useState(0)
+
+  const loadSettings = useCallback(() => {
+    greetingApi.settings().then(setSettings).catch((err) => message.error(getApiErrorMessage(err, 'Không tải được cài đặt thiệp')))
+  }, [])
+  useEffect(() => { loadSettings() }, [loadSettings])
+
+  const setSub = (value) => {
+    const next = new URLSearchParams(params)
+    next.set('view', 'greetings')
+    if (value === 'upcoming') next.delete('gtab')
+    else next.set('gtab', value)
+    setParams(next)
+  }
+
+  return (
+    <div className="gr-page">
+      <PageToolbar
+        left={(
+          <Segmented value={sub} onChange={setSub} options={[
+            { value: 'upcoming', label: 'Sắp gửi' },
+            { value: 'history', label: 'Đã gửi' },
+            { value: 'settings', label: 'Cài đặt' },
+          ]} />
+        )}
+        right={perm.canCreate ? (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setDrawer({ mode: 'commend' })}>Lập thiệp tuyên dương</Button>
+        ) : null}
+      />
+      {sub === 'upcoming' ? (
+        <UpcomingList settings={settings} perm={perm} reloadKey={reloadKey} onEdit={(item) => setDrawer({ mode: 'edit', item })} />
+      ) : null}
+      {sub === 'history' ? <HistoryList /> : null}
+      {sub === 'settings' ? (
+        settings ? <GreetingSettingsPanel settings={settings} canEdit={perm.canEdit} onSaved={setSettings} /> : <Skeleton active />
+      ) : null}
+      <CardDrawer
+        open={!!drawer} mode={drawer?.mode} item={drawer?.item} settings={settings}
+        onClose={() => setDrawer(null)}
+        onSaved={() => { setDrawer(null); setReloadKey((k) => k + 1) }}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,25 @@
+/* Tab Thiệp chúc mừng (trang Sự kiện) */
+.gr-page { display: flex; flex-direction: column; gap: 12px; }
+.gr-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gr-gap { margin: 0; }
+.gr-muted { color: var(--app-text-45); font-size: 12px; }
+.gr-cards { display: flex; flex-direction: column; gap: 8px; }
+.gr-card {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px;
+  border: 1px solid var(--app-border-split); border-radius: 10px; background: var(--app-surface);
+}
+.gr-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.gr-editor { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.gr-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; }
+.gr-preview-img { width: 100%; border-radius: 10px; border: 1px solid var(--app-border-split); display: block; }
+.gr-preview-spin { align-self: center; }
+.gr-settings { display: flex; flex-direction: column; gap: 4px; max-width: 920px; }
+.gr-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.gr-row .ant-form-item { margin-bottom: 12px; }
+.gr-grow { flex: 1 1 320px; }
+.gr-save { position: sticky; bottom: 0; padding: 12px 0; background: var(--app-surface); }
+@media (max-width: 767px) {
+  .gr-editor { grid-template-columns: 1fr; }
+  .gr-preview { position: static; }
+  .gr-save { bottom: var(--app-bottom-nav-h, 0); }
+}

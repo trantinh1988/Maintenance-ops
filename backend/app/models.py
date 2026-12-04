@@ -5535,6 +5535,67 @@ class AnnouncementSend(models.Model):
         unique_together = [('announcement', 'person')]
 
 
+
+# =====================================================
+# THIỆP CHÚC MỪNG (2026-12-04) — tab «Thiệp chúc mừng» trong trang Sự kiện. Luật: services/greetings.py
+# =====================================================
+
+class GreetingSettings(models.Model):
+    """Cài đặt thiệp chúc mừng (singleton pk=1). `types` = {loại: {enabled, send_time, template, eyebrow,
+    headline, message}} cho sinh nhật / kỷ niệm năm làm việc / chào mừng nhân viên mới / tuyên dương."""
+
+    show_company = models.BooleanField(default=True)
+    show_logo = models.BooleanField(default=True)
+    company_label = models.CharField(max_length=80, blank=True, default='',
+                                     help_text='Tên công ty trong lời chúc ({cong_ty}); trống = tên ngắn ở Cài đặt')
+    types = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'greeting_settings'
+
+
+class GreetingCard(models.Model):
+    """Một thiệp gửi riêng cho một nhân viên (hồ sơ). Thiệp tự động chỉ thành dòng khi tới giờ gửi hoặc khi
+    người quản lý sửa / bỏ qua trước (`auto_key` = loại:hồ sơ:ngày, chống tạo trùng); thiệp tuyên dương do
+    người quản lý lập. `image` = ảnh JPEG đã gửi (dựng lúc gửi)."""
+
+    KIND_CHOICES = [
+        ('birthday', 'Sinh nhật'), ('anniversary', 'Kỷ niệm năm làm việc'),
+        ('welcome', 'Chào mừng nhân viên mới'), ('commend', 'Tuyên dương / khen thưởng'),
+    ]
+    STATUS_CHOICES = [
+        ('scheduled', 'Chờ gửi'), ('sending', 'Đang gửi'), ('sent', 'Đã gửi'),
+        ('failed', 'Lỗi'), ('skipped', 'Bỏ qua'),
+    ]
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    person = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    occasion_date = models.DateField()
+    send_at = models.DateTimeField(null=True, blank=True, help_text='Trống = theo giờ gửi của loại thiệp')
+    auto_key = models.CharField(max_length=60, unique=True, null=True, blank=True)
+    years = models.PositiveSmallIntegerField(null=True, blank=True)
+    template = models.CharField(max_length=40, blank=True, default='')
+    eyebrow = models.CharField(max_length=60, blank=True, default='')
+    headline = models.CharField(max_length=120, blank=True, default='')
+    message = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='scheduled', db_index=True)
+    channel = models.CharField(max_length=10, blank=True, default='')
+    error = models.CharField(max_length=200, blank=True, default='')
+    sent_at = models.DateTimeField(null=True, blank=True)
+    image = models.BinaryField(null=True, blank=True)
+    image_version = models.CharField(max_length=32, blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'greeting_cards'
+        ordering = ['-occasion_date', '-id']
+        indexes = [models.Index(fields=['status', 'occasion_date'], name='greeting_status_date_idx')]
+
+
 # =====================================================
 # KHÁCH HÀNG (2026-11-28, GĐ1) — Nhóm → Khách hàng → Công trình
 # Bảng riêng, chưa có cột nào trên phiếu / công trình (liên kết ở GĐ2). Luật: services/customers.py

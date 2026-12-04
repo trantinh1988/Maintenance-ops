@@ -41,6 +41,18 @@ from .work_completion_views import (
     WorkCompletionStatsView,
 )
 from .quick_search_views import BuildingActivityView, QuickSearchView
+from .greeting_views import (
+    GreetingCardDetailView,
+    GreetingCardImageView,
+    GreetingCardsView,
+    GreetingHistoryView,
+    GreetingOverrideView,
+    GreetingPreviewView,
+    GreetingSendNowView,
+    GreetingSettingsView,
+    GreetingTestView,
+    GreetingUpcomingView,
+)
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from rest_framework.decorators import api_view, permission_classes
@@ -470,6 +482,17 @@ urlpatterns = [
     path('announcements-current/<int:pk>/poster/', AnnouncementCurrentPosterView.as_view(),
          name='announcements-current-poster'),
     # Thông báo công khai (cùng tiền tố public/invite/ để tên miền thiệp chuyển vào; đặt trước đường dẫn thiệp)
+    # Thiệp chúc mừng (tab trong trang Sự kiện) — greeting_views.py
+    path('greetings/settings/', GreetingSettingsView.as_view(), name='greeting-settings'),
+    path('greetings/upcoming/', GreetingUpcomingView.as_view(), name='greeting-upcoming'),
+    path('greetings/history/', GreetingHistoryView.as_view(), name='greeting-history'),
+    path('greetings/override/', GreetingOverrideView.as_view(), name='greeting-override'),
+    path('greetings/cards/', GreetingCardsView.as_view(), name='greeting-cards'),
+    path('greetings/cards/<int:pk>/', GreetingCardDetailView.as_view(), name='greeting-card'),
+    path('greetings/cards/<int:pk>/send-now/', GreetingSendNowView.as_view(), name='greeting-card-send'),
+    path('greetings/cards/<int:pk>/image/', GreetingCardImageView.as_view(), name='greeting-card-image'),
+    path('greetings/preview/', GreetingPreviewView.as_view(), name='greeting-preview'),
+    path('greetings/test/', GreetingTestView.as_view(), name='greeting-test'),
     # Ảnh có chữ ký, có hạn (bot Zalo tải ảnh poster bản nhân viên) — services/signed_media.py
     path('public/invite/sm/<str:token>.jpg', PublicSignedMediaView.as_view(), name='public-signed-media'),
     path('public/invite/tb/<str:code>/', PublicAnnouncementView.as_view(), name='public-announcement'),

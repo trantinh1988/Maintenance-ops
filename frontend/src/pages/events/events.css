@@ -188,3 +188,4 @@
 .tpl-list { display: flex; flex-direction: column; gap: 8px; }
 .tpl-row { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--app-border-split); border-radius: 12px; }
 .tpl-main { flex: 1; min-width: 0; }
+.ev-top-tabs { margin-bottom: -8px; }
