@@ -226,7 +226,7 @@ const TelegramSettingsPage = () => {
     {
       key: 'zalo',
       label: label('zalo', 'Zalo (thử nghiệm)', <MessageOutlined />),
-      children: <ZaloTab canEdit={canEdit} />,
+      children: <ZaloTab canEdit={canEdit} workActive={settings ? Boolean(settings.is_active) : undefined} />,
     },
   ]
 
@@ -237,7 +237,7 @@ const TelegramSettingsPage = () => {
           <>
             {canEdit ? (
               <Button type="primary" icon={<SendOutlined />} loading={sending} onClick={sendNow}
-                disabled={!settings?.is_active || !settings?.bot_token_set}>
+                disabled={!settings?.is_active || !(settings?.bot_token_set || settings?.zalo_ready)}>
                 Gửi ngay
               </Button>
             ) : <StatusTag tone="neutral">Chỉ xem</StatusTag>}

@@ -49,7 +49,7 @@ const POLL_MODE_LABEL = {
  * Tab Zalo (thử nghiệm): token, kiểm tra bot, cách nhận tin, người đã nhắn bot + gửi thử, nhật ký đến / đi.
  * Chưa gửi việc thật — mục đích là biết Zalo làm được gì (nhắn trước sau 24 giờ, định dạng, hạn mức, ảnh).
  */
-const ZaloTab = ({ canEdit }) => {
+const ZaloTab = ({ canEdit, workActive }) => {
   const [form] = Form.useForm()
   const [cfg, setCfg] = useState(null)
   const [chats, setChats] = useState([])
@@ -237,15 +237,22 @@ const ZaloTab = ({ canEdit }) => {
 
   return (
     <div>
+      {workActive === false ? (
+        <Alert
+          type="warning" showIcon style={{ marginBottom: 16 }}
+          message="Đang tắt gửi tin công việc"
+          description="Tin việc (theo giờ, gửi ngay khi lưu lưới, đổi lịch) qua cả Telegram lẫn Zalo dùng chung công tắc «Bật bot gửi tin» và các công tắc theo loại việc ở tab Gửi việc. Bật ở đó rồi bấm Lưu."
+        />
+      ) : null}
       <Alert
         type="info" showIcon style={{ marginBottom: 16 }}
-        message="Bot Zalo đang ở giai đoạn thử nghiệm — chưa gửi việc cho nhân viên"
+        message="Bot Zalo gửi việc cho nhân viên đã liên kết Zalo"
         description={(
           <ol style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Trên app Zalo, tìm <b>Zalo Bot Manager</b> → <b>Tạo bot</b> (tên phải bắt đầu bằng «Bot»). Zalo nhắn token cho bạn.</li>
-            <li>Dán token bên dưới, bật «Nhận tin», bấm Lưu.</li>
-            <li>Nhờ vài người tìm bot trên Zalo và nhắn cho nó (chữ, ảnh chụp mới, ảnh chuyển tiếp, sticker).</li>
-            <li>Bấm «Gửi thử» từng người. Sau hơn 24 giờ và vài ngày không nhắn, gửi lại «Tin thử» để biết bot có nhắn trước được không.</li>
+            <li>Trên app Zalo, tìm <b>Zalo Bot Manager</b> → <b>Tạo bot</b> (tên phải bắt đầu bằng «Bot»). Dán token bên dưới, bật «Nhận tin», bấm Lưu.</li>
+            <li>Liên kết nhân viên: Nhân sự → sửa hồ sơ → khối Zalo → «Lấy mã liên kết» → nhân viên nhắn mã 6 số cho bot.</li>
+            <li>Người có cả Telegram và Zalo chỉ nhận ở kênh chính (chọn trên hồ sơ). Lịch gửi và loại việc theo tab Gửi việc.</li>
+            <li>Zalo không có nút bấm: tin việc kèm dòng «Trả lời mã: A1 = …», nhân viên nhắn mã để Bắt đầu / Hoàn thành / gửi ảnh / ghi chú.</li>
           </ol>
         )}
       />

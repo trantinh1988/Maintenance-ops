@@ -248,6 +248,7 @@ def settings_payload(row, *, can_edit=True):
         'is_active': row.is_active,
         'bot_username': row.bot_username or '',
         'bot_token_set': bool(bot_token(row)),
+        'zalo_ready': _zalo_ready(),
         'bot_token_masked': mask_token(bot_token(row)),
         'app_base_url': row.app_base_url or '',
         'send_time': row.send_time.strftime('%H:%M') if row.send_time else '06:30',
@@ -790,6 +791,14 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
         except Exception:
             logger.warning('telegram cleanup register failed', exc_info=True)
     return True
+
+
+def _zalo_ready():
+    try:
+        from app.services.messaging import zalo_ready
+        return bool(zalo_ready())
+    except Exception:
+        return False
 
 
 def _any_channel(row):
