@@ -648,3 +648,12 @@
   min-width: 0;
   flex: 1 1 320px;
 }
+
+/* Nút tạo mới trên toolbar mobile có chữ (trước chỉ có dấu «+», người mới không biết tạo gì) */
+.mnt-m-btn-add-text.ant-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-weight: 500;
+  box-shadow: none;
+}

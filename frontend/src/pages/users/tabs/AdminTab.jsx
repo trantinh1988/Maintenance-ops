@@ -7,7 +7,7 @@ import {
   StopOutlined, CheckCircleOutlined, LinkOutlined,
 } from '@ant-design/icons'
 import useIsMobile from '../../../hooks/useIsMobile'
-import { PageToolbar, RowActions, StatCards, StatusTag } from '../../../components/ui'
+import { HintIcon, PageToolbar, RowActions, StatCards, StatusTag } from '../../../components/ui'
 import AdminUsersMobileList from '../components/mobile/AdminUsersMobileList'
 import {
   EMPTY_ADMIN_FILTERS,
@@ -257,10 +257,8 @@ const AdminTab = ({
                 Thêm tài khoản
               </Button>
             )}
-            <span className="users-muted">
-              Tài khoản đăng nhập Web UI, mỗi tài khoản gắn một hồ sơ nhân viên ở trang Nhân sự.
-              {hasFilters && ` Đang hiện ${filtered.length}/${users.length}.`}
-            </span>
+            <HintIcon text="Tài khoản đăng nhập Web UI, mỗi tài khoản gắn một hồ sơ nhân viên ở trang Nhân sự." />
+            {hasFilters ? <span className="users-muted">Đang hiện {filtered.length}/{users.length}</span> : null}
           </>
         )}
       />

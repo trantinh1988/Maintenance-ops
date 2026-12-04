@@ -1033,15 +1033,14 @@ const RepairsPage = () => {
     <div className="mnt-m-toolbar">
       <div className="mnt-m-toolbar-row">
         {canCreate && (
-          <Tooltip title="Thêm">
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={openCreate}
-              className="mnt-m-btn-icon mnt-m-btn-add"
-              aria-label="Thêm"
-            />
-          </Tooltip>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={openCreate}
+            className="mnt-m-btn-add mnt-m-btn-add-text"
+          >
+            Thêm sửa chữa
+          </Button>
         )}
         <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
           <Tooltip title="Làm mới">

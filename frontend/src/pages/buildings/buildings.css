@@ -1366,3 +1366,14 @@
 
 /* Dải nhắc công trình chưa xếp khu vực */
 .buildings-unplaced-bar { margin-bottom: 12px; }
+
+/* Mobile: khung nội dung đã có lề — bỏ lề âm (từng tràn 3px) và lề trong lặp */
+@media (max-width: 767px) {
+  .buildings-page.buildings-page--mobile {
+    margin: 0;
+  }
+
+  .buildings-page--mobile .buildings-page__inner {
+    padding: 0;
+  }
+}

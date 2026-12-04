@@ -5,7 +5,7 @@ import {
   DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, SendOutlined, StopOutlined, UndoOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { PageToolbar, ReloadButton, RowActions, StatusTag } from '../../../components/ui'
+import { HintIcon, PageToolbar, ReloadButton, RowActions, StatusTag } from '../../../components/ui'
 import useModulePermission from '../../../hooks/useModulePermission'
 import useIsMobile from '../../../hooks/useIsMobile'
 import { getApiErrorMessage } from '../../../utils/api'
@@ -205,7 +205,7 @@ function CreatedList({ perm, onEdit, reloadKey, kind, onKind }) {
   return (
     <>
       {items?.length ? <KindFilter items={items} value={kind} onChange={onKind} /> : null}
-      <div className="gr-bar"><span className="gr-muted">Thiệp tạo bằng nút «Tạo thiệp», chưa gửi — gồm cả thiệp năm sau của thiệp lặp hằng năm.</span><ReloadButton onClick={load} /></div>
+      <div className="gr-bar"><ReloadButton onClick={load} /><HintIcon text="Thiệp tạo bằng nút «Tạo thiệp», chưa gửi — gồm cả thiệp năm sau của thiệp lặp hằng năm." /></div>
       {items === null ? <Skeleton active paragraph={{ rows: 5 }} /> : !shown.length ? (
         <Empty description="Chưa có thiệp nào — bấm «Tạo thiệp» để tạo" />
       ) : isMobile ? (

@@ -250,14 +250,13 @@ const BuildingMasterList = ({
             <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
               {canCreate && (
                 <Dropdown menu={{ items: createMenuItems }} trigger={['click']}>
-                  <Tooltip title="Thêm">
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      className="mnt-m-btn-icon mnt-m-btn-add"
-                      aria-label="Thêm"
-                    />
-                  </Tooltip>
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    className="mnt-m-btn-add mnt-m-btn-add-text"
+                  >
+                    Thêm mới
+                  </Button>
                 </Dropdown>
               )}
             </div>

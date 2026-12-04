@@ -1,5 +1,7 @@
 import { Skeleton } from 'antd'
 import { TONE } from '../../theme'
+import useIsMobile from '../../hooks/useIsMobile'
+import HintIcon from './HintIcon'
 
 /**
  * Một thẻ số liệu (KPI). Dùng riêng khi trang tự xếp lưới; thường dùng <StatCards>.
@@ -12,6 +14,9 @@ export const StatCard = ({ label, value, tone, color, icon, hint, suffix, loadin
   const toneColor = color || t.color
   const toneBg = color ? `color-mix(in srgb, ${color} 10%, var(--app-surface))` : t.bg
   const clickable = typeof onClick === 'function'
+  // Điện thoại: dòng mô tả ẩn sau dấu «?» cạnh tên thẻ cho gọn (máy tính vẫn hiện như cũ)
+  const isMobile = useIsMobile()
+  const hintAsIcon = isMobile && hint
   const classes = ['ui-stat-card', clickable && 'is-clickable', active && 'is-active'].filter(Boolean).join(' ')
   return (
     <div
@@ -34,7 +39,14 @@ export const StatCard = ({ label, value, tone, color, icon, hint, suffix, loadin
     >
       {icon && <span className="ui-stat-card-icon">{icon}</span>}
       <div className="ui-stat-card-body">
-        <div className="ui-stat-card-label">{label}</div>
+        {hintAsIcon ? (
+          <div className="ui-stat-card-label has-hint">
+            <span>{label}</span>
+            <HintIcon text={hint} title={typeof label === 'string' ? label : undefined} />
+          </div>
+        ) : (
+          <div className="ui-stat-card-label">{label}</div>
+        )}
         {loading ? (
           <Skeleton.Button active size="small" style={{ width: 48, height: 22 }} />
         ) : (
@@ -43,7 +55,7 @@ export const StatCard = ({ label, value, tone, color, icon, hint, suffix, loadin
             {suffix && <span className="ui-stat-card-suffix">{suffix}</span>}
           </div>
         )}
-        {hint && <div className="ui-stat-card-hint">{hint}</div>}
+        {hint && !hintAsIcon && <div className="ui-stat-card-hint">{hint}</div>}
       </div>
     </div>
   )
