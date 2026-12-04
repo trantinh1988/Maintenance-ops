@@ -1,4 +1,4 @@
-// Khối «Gửi & chia sẻ» của trình soạn (GĐ3): link công khai cho khách, lời nhắn, gửi nhân viên qua Telegram.
+// Khối «Gửi & chia sẻ» của trình soạn (GĐ3): link công khai cho khách, lời nhắn, gửi nhân viên qua bot (Telegram / Zalo).
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, Drawer, Empty, Input, Modal, Radio, Select, Space, Switch, Table, message } from 'antd'
 import { CopyOutlined, ExportOutlined, SendOutlined, UnorderedListOutlined } from '@ant-design/icons'
@@ -6,6 +6,7 @@ import { FormSection, StatusTag } from '../../../components/ui'
 import useIsMobile from '../../../hooks/useIsMobile'
 import { getApiErrorMessage } from '../../../utils/api'
 import { SEND_STATUS, announceApi } from '../announceModel'
+import { channelLabel, channelSplitText } from '../../../utils/botChannel'
 
 /** Copy chữ; trình duyệt chặn clipboard (http, app cũ) → hộp có sẵn chữ để tự chọn. */
 export async function copyLong(text, label) {
@@ -38,10 +39,11 @@ function SendsDrawer({ id, open, onClose }) {
   const columns = [
     { title: 'Nhân viên', dataIndex: ['person', 'name'], render: (v, r) => <><b>{v}</b>{r.person.department ? <div className="ann-law">{r.person.department}</div> : null}</> },
     { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (v) => <StatusTag tone={SEND_STATUS[v]?.tone}>{SEND_STATUS[v]?.label || v}</StatusTag> },
+    { title: 'Kênh', dataIndex: 'channel', width: 90, render: (v, r) => channelLabel(v) || (r.status === 'sent' ? 'Telegram' : '') },
     { title: 'Gửi lúc / lỗi', key: 'at', render: (_, r) => r.error || fmtTime(r.sent_at) },
   ]
   return (
-    <Drawer open={open} onClose={onClose} title="Trạng thái gửi Telegram" width={isMobile ? '100%' : 640} destroyOnHidden>
+    <Drawer open={open} onClose={onClose} title="Trạng thái gửi nhân viên" width={isMobile ? '100%' : 640} destroyOnHidden>
       {data && !data.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa gửi cho ai" /> : (
         <Table size="small" rowKey="id" loading={!data} columns={columns} dataSource={data?.items || []} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 480 }} />
       )}
@@ -90,7 +92,7 @@ function SendTelegramModal({ id, open, onClose, beforeSend, onSent }) {
     try {
       await beforeSend()
       const res = await announceApi.sendTelegram(id, payload)
-      message.success(`Đang gửi cho ${res.queued} người${res.missing ? ` · ${res.missing} chưa liên kết Telegram` : ''}`)
+      message.success(`Đang gửi cho ${res.queued} người${res.missing ? ` · ${res.missing} chưa liên kết Telegram / Zalo` : ''}`)
       onSent()
     } catch (err) {
       message.error(getApiErrorMessage(err, err?.message || 'Chưa gửi được'))
@@ -102,12 +104,12 @@ function SendTelegramModal({ id, open, onClose, beforeSend, onSent }) {
   const count = plan?.send?.length || 0
   return (
     <Modal
-      open={open} onCancel={onClose} title="Gửi nhân viên qua Telegram" destroyOnHidden
+      open={open} onCancel={onClose} title="Gửi nhân viên qua bot (Telegram / Zalo)" destroyOnHidden
       okText={count ? `Gửi ${count} người` : 'Gửi'} cancelText="Hủy" onOk={submit} confirmLoading={sending}
       okButtonProps={{ disabled: !count || plan?.bot_ready === false, icon: <SendOutlined /> }}
     >
       <p className="ann-modal-hint">Mỗi người nhận ảnh poster bản nhân viên kèm ngày nghỉ, ngày đi làm lại và người trực. Ảnh được dựng lại từ nội dung đang hiện trước khi gửi.</p>
-      {plan?.bot_ready === false ? <Alert type="warning" showIcon className="ann-hint" message="Bot Telegram đang tắt hoặc chưa cấu hình (Hệ thống → Bot nhắn tin → Telegram)." /> : null}
+      {plan?.bot_ready === false ? <Alert type="warning" showIcon className="ann-hint" message="Bot nhắn tin đang tắt hoặc chưa cấu hình (Hệ thống → Bot nhắn tin)." /> : null}
       <Radio.Group value={mode} onChange={(e) => setMode(e.target.value)} className="ann-send-mode">
         <Radio value="all">Tất cả nhân viên đang làm</Radio>
         <Radio value="dept">Theo phòng ban</Radio>
@@ -118,11 +120,12 @@ function SendTelegramModal({ id, open, onClose, beforeSend, onSent }) {
       <Checkbox checked={resend} onChange={(e) => setResend(e.target.checked)} className="ann-gap">Gửi lại cho người đã nhận</Checkbox>
       {plan ? (
         <div className="ann-plan">
-          <div><b>{plan.send.length}</b> người sẽ nhận</div>
+          <div><b>{plan.send.length}</b> người sẽ nhận{channelSplitText(plan.by_channel) ? ` (${channelSplitText(plan.by_channel)})` : ''}</div>
+          {plan.by_channel?.zalo && plan.zalo_photo === false ? <div className="ann-law">Zalo chỉ nhận được chữ (ngày nghỉ, đi làm lại, người trực): tên miền sự kiện chưa dùng https nên không gửi được ảnh.</div> : null}
           {plan.already.length ? <div>{plan.already.length} người đã nhận (bỏ qua)</div> : null}
           {plan.missing.length ? (
             <details>
-              <summary>{plan.missing.length} người chưa liên kết Telegram</summary>
+              <summary>{plan.missing.length} người chưa liên kết Telegram / Zalo</summary>
               <div className="ann-law">{plan.missing.map((p) => p.name).join(', ')}</div>
             </details>
           ) : null}
@@ -168,7 +171,7 @@ export default function SharePanel({ id, canEdit, share, onShareChange, ensureIm
   if (!id) {
     return (
       <FormSection title="Gửi & chia sẻ">
-        <div className="ann-law">Tạo thông báo trước, rồi gửi nhân viên qua Telegram hoặc bật link cho khách hàng.</div>
+        <div className="ann-law">Tạo thông báo trước, rồi gửi nhân viên qua bot (Telegram / Zalo) hoặc bật link cho khách hàng.</div>
       </FormSection>
     )
   }
@@ -195,7 +198,7 @@ export default function SharePanel({ id, canEdit, share, onShareChange, ensureIm
 
       <div className="ann-share-row ann-share-sep">
         <div className="ann-share-text">
-          <b>Gửi nhân viên qua Telegram</b>
+          <b>Gửi nhân viên qua bot (Telegram / Zalo)</b>
           <span>
             {stats.sent || stats.failed || stats.queued
               ? [stats.sent ? `Đã gửi ${stats.sent}` : '', stats.queued ? `đang chờ ${stats.queued}` : '', stats.failed ? `lỗi ${stats.failed}` : ''].filter(Boolean).join(' · ')
@@ -204,7 +207,7 @@ export default function SharePanel({ id, canEdit, share, onShareChange, ensureIm
         </div>
         <Space wrap>
           {stats.sent || stats.failed || stats.queued ? <Button icon={<UnorderedListOutlined />} onClick={() => setSendsOpen(true)}>Trạng thái</Button> : null}
-          {canEdit ? <Button type="primary" ghost icon={<SendOutlined />} onClick={() => setSendOpen(true)}>Gửi Telegram…</Button> : null}
+          {canEdit ? <Button type="primary" ghost icon={<SendOutlined />} onClick={() => setSendOpen(true)}>Gửi qua bot…</Button> : null}
         </Space>
       </div>
       <SendTelegramModal

@@ -1,6 +1,8 @@
-"""Thông báo GĐ3: gửi nhân viên qua Telegram, link công khai cho khách, nhắc HR trước dịp lễ (2026-11-27).
+"""Thông báo GĐ3: gửi nhân viên qua bot (Telegram / Zalo), link công khai cho khách, nhắc HR trước dịp lễ (2026-11-27).
 
-Người dùng chốt: khách nhận ảnh / link do người dùng tự đăng (không Zalo OA); nhân viên nhận qua bot Telegram.
+Người dùng chốt: khách nhận ảnh / link do người dùng tự đăng (không Zalo OA); nhân viên nhận qua bot theo kênh của
+từng người (`messaging.channel_of`). Zalo (2026-12-04): ảnh bản nhân viên qua link có chữ ký, có hạn
+(services/signed_media.py) + chú thích chữ thường; `AnnouncementSend.channel` ghi kênh đã gửi.
 
 - **Ảnh poster** do trình duyệt dựng (SVG → JPEG 1080 × 1350, cùng bộ mẫu với trang) rồi tải lên
   `announcements/<id>/publish/` → `image_staff` (gửi Telegram) + `image_cust` (link công khai), lưu trong CSDL.
@@ -234,7 +236,7 @@ def chat_user(person):
 
 
 def plan_send(row, *, departments=None, person_ids=None, resend=False):
-    """Phân loại cho hộp «Gửi Telegram»: gửi được / đã gửi / chưa liên kết Telegram."""
+    """Phân loại cho hộp «Gửi qua bot»: gửi được / đã gửi / chưa liên kết Telegram lẫn Zalo."""
     from app.models import AnnouncementSend
 
     done = set(AnnouncementSend.objects.filter(announcement=row, status='sent').values_list('person_id', flat=True))
@@ -352,20 +354,43 @@ def send_photo(token, chat_id, image, text):
     return body
 
 
+def zalo_caption(text):
+    """Chú thích HTML (kiểu Telegram) → chữ thường cho caption ảnh Zalo (caption Zalo không đọc thẻ HTML)."""
+    import re
+    from html import unescape
+
+    return unescape(re.sub(r'<[^>]+>', '', text or '')).strip()
+
+
 def _deliver(row, settings_row, user):
-    """Telegram: ảnh poster bản nhân viên + chú thích. Zalo (sendPhoto chỉ nhận link công khai, link công khai là
-    bản khách): chỉ chú thích — đã đủ ngày nghỉ, đi làm lại, người trực, lời chúc."""
-    from app.services import messaging
+    """Gửi theo kênh của người nhận. Trả kênh đã gửi ('telegram' | 'zalo').
+
+    - Telegram: ảnh poster bản nhân viên (sendPhoto multipart) + chú thích HTML.
+    - Zalo: sendPhoto chỉ nhận link https công khai → link ảnh có chữ ký, có hạn theo thông báo
+      (services/signed_media.py) + chú thích chữ thường. Tên miền sự kiện không phải https / gửi ảnh lỗi
+      → gửi chú thích dạng tin chữ (đủ ngày nghỉ, đi làm lại, người trực, lời chúc)."""
+    from app.services import messaging, signed_media
     from app.services.telegram_service import bot_token
 
     text = caption(row)
     if messaging.channel_of(user) == messaging.CHANNEL_ZALO:
+        url = signed_media.photo_url(row) if row.image_staff else ''
+        chat = messaging.zalo_chat_of(user) if url else None
+        if url and chat is not None:
+            from app.services import zalo_service
+
+            zrow = zalo_service.get_settings()
+            result = zalo_service.send_photo(zrow, chat.chat_id, url, zalo_caption(text)[:1000]) if zrow else {'ok': False}
+            if result.get('ok'):
+                return messaging.CHANNEL_ZALO
+            logger.info('announcement zalo photo failed, sending text: %s', result.get('error'))
         messaging.send_to(user, text, kind='event')
-        return
+        return messaging.CHANNEL_ZALO
     if row.image_staff:
         send_photo(bot_token(settings_row), user.telegram_chat_id, row.image_staff, text)
     else:
         messaging.send_to(user, text, kind='event')
+    return messaging.CHANNEL_TELEGRAM
 
 
 def process_queue(ids=None):
@@ -386,21 +411,21 @@ def process_queue(ids=None):
         row = cache[item.announcement_id]
         target = chat_user(item.person)
         if settings_row is None or target is None:
-            reason = 'Bot Telegram đang tắt' if settings_row is None else 'Chưa liên kết Telegram'
+            reason = 'Bot nhắn tin đang tắt' if settings_row is None else 'Chưa liên kết Telegram / Zalo'
             AnnouncementSend.objects.filter(pk=send_id).update(status='failed', error=reason)
             _log(target or item.person, 'skipped', f'Thông báo {row.title}: {reason}', row)
             continue
         try:
-            _deliver(row, settings_row, target)
+            channel = _deliver(row, settings_row, target)
         except Exception as exc:
             msg = str(exc)[:200] or 'Lỗi gửi'
             AnnouncementSend.objects.filter(pk=send_id).update(status='failed', error=msg)
             _log(target, 'failed', f'Thông báo {row.title}: {msg}', row)
             continue
         AnnouncementSend.objects.filter(pk=send_id).update(
-            status='sent', error='', sent_at=timezone.now(), send_count=item.send_count + 1,
+            status='sent', error='', sent_at=timezone.now(), send_count=item.send_count + 1, channel=channel,
         )
-        _log(target, 'sent', f'Thông báo {row.title}', row)
+        _log(target, 'sent', f'Thông báo {row.title}' + (' (Zalo)' if channel == 'zalo' else ''), row)
         sent += 1
         if SEND_GAP_SECONDS and not RUN_INLINE:
             time.sleep(SEND_GAP_SECONDS)

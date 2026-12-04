@@ -3,7 +3,7 @@ import { exportStyledListExcel } from '../../utils/listReportKit'
 import { GROUP_LABEL, RSVP_META, fmtDateTime, guestName } from './eventModel'
 
 const FOOD = { normal: 'Bình thường', veg: 'Ăn chay' }
-const SENT = { telegram: 'Telegram', manual: 'Gửi tay' }
+const SENT = { telegram: 'Telegram', zalo: 'Zalo', manual: 'Gửi tay' }
 
 export async function exportGuestsExcel(event, guests) {
   const rows = guests.map((g, i) => {

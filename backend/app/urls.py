@@ -22,6 +22,7 @@ from .announcement_views import (
     AnnouncementCurrentPosterView,
     AnnouncementCurrentView,
     PublicAnnouncementPosterView,
+    PublicSignedMediaView,
     PublicAnnouncementView,
 )
 from .invite_event_views import (
@@ -469,6 +470,8 @@ urlpatterns = [
     path('announcements-current/<int:pk>/poster/', AnnouncementCurrentPosterView.as_view(),
          name='announcements-current-poster'),
     # Thông báo công khai (cùng tiền tố public/invite/ để tên miền thiệp chuyển vào; đặt trước đường dẫn thiệp)
+    # Ảnh có chữ ký, có hạn (bot Zalo tải ảnh poster bản nhân viên) — services/signed_media.py
+    path('public/invite/sm/<str:token>.jpg', PublicSignedMediaView.as_view(), name='public-signed-media'),
     path('public/invite/tb/<str:code>/', PublicAnnouncementView.as_view(), name='public-announcement'),
     path('public/invite/tb/<str:code>/poster.jpg', PublicAnnouncementPosterView.as_view(),
          name='public-announcement-poster'),

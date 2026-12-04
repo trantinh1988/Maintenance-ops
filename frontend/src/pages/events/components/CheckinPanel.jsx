@@ -13,7 +13,7 @@ const RESULT = {
   not_found: { icon: <CloseCircleFilled />, cls: 'bad', title: 'Mã không thuộc sự kiện này' },
 }
 
-/** Check-in tại cửa: quét QR trên thiệp (camera điện thoại) hoặc tìm tên. Khách VIP vào → báo Telegram. */
+/** Check-in tại cửa: quét QR trên thiệp (camera điện thoại) hoặc tìm tên. Khách VIP vào → báo qua bot (Telegram / Zalo). */
 export default function CheckinPanel({ event, onChanged }) {
   const perm = useModulePermission('events')
   const [guests, setGuests] = useState([])

@@ -24,7 +24,7 @@ async function downloadTemplate() {
     ['• Danh xưng: Anh, Chị, Ông, Bà, Bạn, Em, Anh/Chị, Quý khách (để trống = không ghi).'],
     ['• Nhóm: Nội bộ, Khách hàng, Đối tác, VIP (để trống = Khách hàng).'],
     ['• Trùng họ tên + số điện thoại (hoặc họ tên + công ty) với khách đã có → bỏ qua.'],
-    ['• Nhân sự nội bộ nên thêm bằng nút «Thêm nhân sự» để gửi được Telegram.'],
+    ['• Nhân sự nội bộ nên thêm bằng nút «Thêm nhân sự» để gửi được qua bot (Telegram / Zalo).'],
   ])
   guide['!cols'] = [{ wch: 90 }]
   const wb = XLSX.utils.book_new()
