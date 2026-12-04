@@ -37,6 +37,10 @@ TEXT_LIMIT = 2000
 LOG_KEEP = 2000
 POLLER_KEY = 'zl:poller:alive'
 POLLER_TTL = 90
+POLLER_STATUS_KEY = 'zl:poller:status'
+# Zalo trả 408 ngay khi chưa có tin (không giữ kết nối chờ) → nghỉ ngắn rồi hỏi lại.
+QUICK_EMPTY_SECONDS = 3
+QUICK_EMPTY_PAUSE = 3
 BURST_MAX = 50
 PHOTO_PROBE_BYTES = 20 * 1024 * 1024
 
@@ -181,6 +185,7 @@ def settings_payload(row, can_edit=False):
         'webhook_url': url,
         'webhook_possible': url.startswith('https://'),
         'poller_alive': poller_alive(),
+        'poller_status': poller_status(),
         'last_update_at': _iso(row.last_update_at),
     }
 
@@ -395,28 +400,73 @@ def poll_once(timeout=25):
     return {'mode': 'poll', 'handled': handled}
 
 
+def poller_status():
+    """Lượt hỏi gần nhất của luồng nhận tin: {mode, error, at, seconds} — hiện ở tab Zalo để biết kẹt ở đâu."""
+    try:
+        return cache.get(POLLER_STATUS_KEY) or None
+    except Exception:
+        return None
+
+
+def _set_poller_status(result, seconds):
+    try:
+        cache.set(POLLER_STATUS_KEY, {
+            'mode': result.get('mode'),
+            'error': str(result.get('error') or '')[:300],
+            'handled': result.get('handled', 0),
+            'seconds': round(seconds, 1),
+            'at': timezone.now().isoformat(),
+        }, 3600)
+    except Exception:
+        pass
+
+
+def _say(text):
+    """In ra log container (docker logs) — logger của app không phải lúc nào cũng hiện mức INFO."""
+    print(f'[zalo-poller] {text}', flush=True)
+
+
 def run_poller_loop(stop_event=None):
-    """Vòng nhận tin trong luồng nền của telegram_poll. Không bao giờ raise."""
+    """Vòng nhận tin trong luồng nền của telegram_poll. Không bao giờ raise.
+
+    Heartbeat ghi ở MỖI vòng (luồng còn sống), không đợi getUpdates trả kết quả. Zalo trả lỗi 408 ngay lập tức
+    khi không có tin (không giữ kết nối như Telegram) → nghỉ QUICK_EMPTY_PAUSE giây để không hỏi dồn dập."""
     from django.db import close_old_connections
 
+    _say('bắt đầu')
     fails = 0
+    last_mode = None
     while stop_event is None or not stop_event.is_set():
-        close_old_connections()
         pause = 0
         try:
+            # Như middleware/db_connection.py: trong atomic (test) đóng kết nối = hỏng transaction.
+            if not connection.in_atomic_block:
+                close_old_connections()
+            mark_poller_alive()
+            started = time.monotonic()
             result = poll_once()
+            seconds = time.monotonic() - started
+            _set_poller_status(result, seconds)
             mode = result.get('mode')
+            if mode != last_mode:
+                _say(f'chế độ {mode}' + (f": {result.get('error')}" if result.get('error') else ''))
+                last_mode = mode
             if mode == 'poll':
                 mark_poller_alive()
                 fails = 0
+                if result.get('handled'):
+                    _say(f"nhận {result['handled']} tin")
+                elif seconds < QUICK_EMPTY_SECONDS:
+                    pause = QUICK_EMPTY_PAUSE
             elif mode in ('network', 'error'):
                 fails += 1
                 pause = min(2 * 2 ** (fails - 1), 30)
                 logger.warning('zalo poller: %s — thử lại sau %ss', result.get('error'), pause)
             else:
                 pause = 30
-        except Exception:
+        except Exception as exc:
             logger.exception('zalo poller failed')
+            _say(f'lỗi {exc!r}')
             pause = 5
         if pause:
             if stop_event is not None:

@@ -137,3 +137,33 @@ class ZaloBotTests(TestCase):
         res = client.put('/api/system/zalo/', {'bot_token': TOKEN}, format='json')
         self.assertIn(res.status_code, (403,))
         self.assertFalse(ZaloSettings.objects.filter(bot_token__gt='').exists())
+
+    def test_poller_loop_marks_alive_and_status_even_when_zalo_returns_408_at_once(self):
+        """Zalo trả 408 ngay khi chưa có tin: luồng vẫn báo sống, ghi trạng thái, nghỉ ngắn thay vì hỏi dồn dập."""
+        import threading
+
+        self._save_token()
+        stop = threading.Event()
+        calls = []
+
+        def fake_api(*args, **kwargs):
+            calls.append(1)
+            if len(calls) >= 2:
+                stop.set()
+            raise zs.ZaloError('Request timeout (mã 408)', code=408)
+
+        waits = []
+        real_wait = stop.wait
+
+        def fake_wait(seconds):
+            waits.append(seconds)
+            if len(waits) > 5:  # an toàn: vòng lặp lỗi không bao giờ treo test
+                stop.set()
+            return real_wait(0)
+
+        stop.wait = fake_wait
+        with patch(API, side_effect=fake_api):
+            zs.run_poller_loop(stop)
+        self.assertTrue(zs.poller_alive())
+        self.assertEqual(zs.poller_status()['mode'], 'poll')
+        self.assertIn(zs.QUICK_EMPTY_PAUSE, waits)

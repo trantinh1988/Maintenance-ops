@@ -34,6 +34,17 @@ const KIND_LABEL = {
 
 const REFRESH_MS = 10000
 
+/** Kết quả lượt hỏi gần nhất của luồng nhận tin (zalo_service.poller_status). */
+const POLL_MODE_LABEL = {
+  poll: 'hỏi được',
+  network: 'không kết nối được Zalo',
+  error: 'Zalo báo lỗi',
+  inactive: 'đang tắt nhận tin',
+  no_token: 'chưa có token',
+  webhook: 'đang dùng webhook',
+  not_ready: 'chưa có bảng dữ liệu',
+}
+
 /**
  * Tab Zalo (thử nghiệm): token, kiểm tra bot, cách nhận tin, người đã nhắn bot + gửi thử, nhật ký đến / đi.
  * Chưa gửi việc thật — mục đích là biết Zalo làm được gì (nhắn trước sau 24 giờ, định dạng, hạn mức, ảnh).
@@ -276,6 +287,13 @@ const ZaloTab = ({ canEdit }) => {
           {cfg.is_active && !cfg.webhook_on && !cfg.poller_alive ? (
             <Text type="secondary" style={{ fontSize: 12 }}>
               Máy chủ chưa tự nhận tin: khởi động lại container telegram-poller (docker compose restart telegram-poller), hoặc bấm «Lấy tin mới».
+            </Text>
+          ) : null}
+          {cfg.poller_status ? (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              Lượt hỏi Zalo gần nhất: {fromNow(cfg.poller_status.at)} · {POLL_MODE_LABEL[cfg.poller_status.mode] || cfg.poller_status.mode}
+              {cfg.poller_status.seconds != null ? ` · ${cfg.poller_status.seconds} giây` : ''}
+              {cfg.poller_status.error ? <Text type="danger" style={{ fontSize: 12 }}> · {cfg.poller_status.error}</Text> : null}
             </Text>
           ) : null}
           <div>
