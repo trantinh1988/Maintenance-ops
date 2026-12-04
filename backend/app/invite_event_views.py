@@ -159,7 +159,8 @@ class InviteEventViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='send-telegram')
     def send_telegram(self, request, pk=None):
-        """Gửi thiệp qua Telegram. {guest_ids} | {departments} | {} = mọi khách nội bộ; resend; dry_run = chỉ xem trước."""
+        """Gửi thiệp qua bot (Telegram hoặc Zalo, theo kênh của từng người). {guest_ids} | {departments} | {} = mọi khách
+        nội bộ; resend; dry_run = chỉ xem trước (`by_channel` = số sẽ nhận qua từng kênh)."""
         event = self.get_object()
         data = request.data if isinstance(request.data, dict) else {}
         guest_ids = data.get('guest_ids')
@@ -167,9 +168,15 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         if guest_ids is not None and not isinstance(guest_ids, list):
             return Response({'detail': 'Danh sách khách không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
         send, already, missing = it.plan_send(event, guest_ids=guest_ids, departments=departments, resend=bool(data.get('resend')))
+        by_channel = {'telegram': 0, 'zalo': 0}
+        for g in send:
+            channel = it.guest_channel(g)
+            if channel in by_channel:
+                by_channel[channel] += 1
         body = {
             'bot_ready': it.can_deliver(),
             'send': len(send),
+            'by_channel': by_channel,
             'already': len(already),
             'missing': [
                 {'id': g.id, 'name': ' '.join(x for x in (g.salutation, g.name) if x), 'internal': bool(g.staff_id), 'url': ie.guest_url(g)}
@@ -179,20 +186,20 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         if data.get('dry_run'):
             return Response(body)
         if not body['bot_ready']:
-            return Response({**body, 'detail': 'Bot Telegram đang tắt hoặc chưa có token (Hệ thống → Telegram).'},
+            return Response({**body, 'detail': 'Bot nhắn tin đang tắt hoặc chưa có token (Hệ thống → Bot nhắn tin).'},
                             status=status.HTTP_400_BAD_REQUEST)
         body['queued'] = it.queue_send(send)
         return Response(body)
 
     @action(detail=True, methods=['post'])
     def remind(self, request, pk=None):
-        """Nhắc ngay khách nội bộ chưa xác nhận (có Telegram). dry_run = chỉ đếm."""
+        """Nhắc ngay khách nội bộ chưa xác nhận (đã liên kết Telegram / Zalo). dry_run = chỉ đếm."""
         event = self.get_object()
         pairs = it.pending_reminders(event)
         if (request.data or {}).get('dry_run') if isinstance(request.data, dict) else False:
             return Response({'count': len(pairs), 'bot_ready': it.can_deliver()})
         if not it.can_deliver():
-            return Response({'detail': 'Bot Telegram đang tắt hoặc chưa có token (Hệ thống → Telegram).'},
+            return Response({'detail': 'Bot nhắn tin đang tắt hoặc chưa có token (Hệ thống → Bot nhắn tin).'},
                             status=status.HTTP_400_BAD_REQUEST)
         return Response({'sent': it.send_rsvp_reminders(event, pairs), 'count': len(pairs)})
 
@@ -217,7 +224,8 @@ class InviteEventViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='notify-options')
     def notify_options(self, request):
-        """Tài khoản có quyền Xem Sự kiện (người nhận báo cáo phản hồi), kèm trạng thái Telegram."""
+        """Tài khoản có quyền Xem Sự kiện (người nhận báo cáo phản hồi), kèm kênh bot (Telegram / Zalo)."""
+        from .services.messaging import channel_of
         from .models import User
         from .services.people import profile_q
 
@@ -225,8 +233,10 @@ class InviteEventViewSet(viewsets.ModelViewSet):
         for u in User.objects.filter(status='active', is_terminated=False).exclude(profile_q()).order_by('full_name'):
             if not user_has_module_action(u, 'events', 'view'):
                 continue
+            target = it.chat_user(u)
             rows.append({'id': u.id, 'name': u.full_name or u.username, 'role': u.role,
-                         'telegram_linked': it.chat_user(u) is not None})
+                         'telegram_linked': target is not None,
+                         'channel': channel_of(target) if target is not None else None})
         return Response(rows)
 
     @action(detail=True, methods=['get'], url_path='stats-options')
@@ -349,24 +359,27 @@ class InviteEventViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='staff-options')
     def staff_options(self, request):
+        from app.services.messaging import channel_of
         from app.services.people import staff_profiles
 
         user = request.user
         if not (user_has_module_action(user, 'events', 'create') or user_has_module_action(user, 'events', 'edit')):
             return Response({'detail': 'Bạn không có quyền thực hiện thao tác này.'}, status=status.HTTP_403_FORBIDDEN)
-        rows = [
-            {
+        rows = []
+        for u in staff_profiles(active=True):
+            target = it.chat_user(u)
+            rows.append({
                 'id': u.id, 'name': u.full_name or u.username, 'department': u.department or '',
-                'telegram_linked': bool(u.telegram_chat_id),
-            }
-            for u in staff_profiles(active=True)
-        ]
+                'telegram_linked': target is not None,
+                'channel': channel_of(target) if target is not None else None,
+            })
         return Response(rows)
 
 
 class InviteGuestSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
     staff_telegram = serializers.SerializerMethodField()
+    bot_channel = serializers.SerializerMethodField()
     department = serializers.SerializerMethodField()
     checkin_by_name = serializers.SerializerMethodField()
 
@@ -375,7 +388,7 @@ class InviteGuestSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'event', 'code', 'salutation', 'name', 'title', 'company', 'phone', 'group', 'table_no', 'staff',
             'internal_note', 'first_viewed_at', 'last_viewed_at', 'view_count', 'rsvp', 'rsvp_at', 'rsvp_answers',
-            'rsvp_note', 'checkin_at', 'checkin_by_name', 'created_at', 'url', 'staff_telegram', 'department',
+            'rsvp_note', 'checkin_at', 'checkin_by_name', 'created_at', 'url', 'staff_telegram', 'bot_channel', 'department',
             'sent_at', 'sent_channel', 'send_status', 'send_error', 'send_count', 'reminded_rsvp_at', 'reminded_event_at',
         ]
         read_only_fields = [
@@ -388,7 +401,16 @@ class InviteGuestSerializer(serializers.ModelSerializer):
         return ie.guest_url(obj)
 
     def get_staff_telegram(self, obj):
+        """Khách nội bộ đã liên kết bot (Telegram hoặc Zalo) — tên trường giữ cho tương thích."""
         return bool(obj.staff_id and it.guest_chat_user(obj) is not None)
+
+    def get_bot_channel(self, obj):
+        if not obj.staff_id:
+            return None
+        cache = self.context.setdefault('_bot_channel', {})
+        if obj.pk not in cache:
+            cache[obj.pk] = it.guest_channel(obj)
+        return cache[obj.pk]
 
     def get_department(self, obj):
         return (obj.staff.department or '') if obj.staff_id and obj.staff else ''

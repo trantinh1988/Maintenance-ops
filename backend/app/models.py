@@ -5515,8 +5515,9 @@ class AnnouncementTemplate(models.Model):
 
 
 class AnnouncementSend(models.Model):
-    """Gửi thông báo cho một nhân viên qua Telegram (GĐ3). `person` = hồ sơ nhân viên (chat theo
-    announce_share.chat_user: chính hồ sơ hoặc tài khoản đăng nhập trỏ tới nó)."""
+    """Gửi thông báo cho một nhân viên qua bot (GĐ3). `person` = hồ sơ nhân viên (chat theo
+    announce_share.chat_user: chính hồ sơ hoặc tài khoản đăng nhập trỏ tới nó). `channel` = kênh đã gửi
+    (telegram | zalo; '' = bản gửi trước 2026-12-04, khi chỉ có Telegram)."""
 
     STATUS_CHOICES = [('queued', 'Chờ gửi'), ('sending', 'Đang gửi'), ('sent', 'Đã gửi'), ('failed', 'Lỗi')]
 
@@ -5526,6 +5527,7 @@ class AnnouncementSend(models.Model):
     error = models.CharField(max_length=200, blank=True, default='')
     sent_at = models.DateTimeField(null=True, blank=True)
     send_count = models.PositiveSmallIntegerField(default=0)
+    channel = models.CharField(max_length=10, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

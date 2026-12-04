@@ -4,10 +4,11 @@ import { CopyOutlined, SendOutlined } from '@ant-design/icons'
 import { getApiErrorMessage } from '../../../utils/api'
 import { eventApi } from '../eventApi'
 import { copyGuestInvite } from './copyInvite'
+import { channelSplitText } from '../../../utils/botChannel'
 
 /**
- * Gửi thiệp qua bot Telegram cho nhân sự nội bộ: tất cả / theo phòng ban / các dòng đang chọn.
- * Xem trước (dry_run) mỗi khi đổi lựa chọn; người chưa liên kết Telegram + khách ngoài → nút Copy lời mời.
+ * Gửi thiệp qua bot (Telegram hoặc Zalo — kênh của từng người) cho nhân sự nội bộ: tất cả / theo phòng ban /
+ * các dòng đang chọn. Xem trước (dry_run) mỗi khi đổi lựa chọn; người chưa liên kết bot + khách ngoài → nút Copy lời mời.
  */
 export default function SendTelegramModal({ open, event, guests, selectedIds, onClose, onDone }) {
   const departments = useMemo(
@@ -50,7 +51,7 @@ export default function SendTelegramModal({ open, event, guests, selectedIds, on
     setSending(true)
     try {
       const res = await eventApi.sendTelegram(event.id, payload)
-      message.success(`Đang gửi ${res.queued} thiệp qua Telegram. Cột «Đã gửi» cập nhật sau ít giây.`)
+      message.success(`Đang gửi ${res.queued} thiệp qua bot. Cột «Đã gửi» cập nhật sau ít giây.`)
       onDone()
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Chưa gửi được'))
@@ -62,7 +63,7 @@ export default function SendTelegramModal({ open, event, guests, selectedIds, on
   const byId = useMemo(() => Object.fromEntries(guests.map((g) => [g.id, g])), [guests])
 
   return (
-    <Modal open={open} onCancel={onClose} title="Gửi thiệp qua Telegram" width={620} destroyOnHidden
+    <Modal open={open} onCancel={onClose} title="Gửi thiệp qua bot (Telegram / Zalo)" width={620} destroyOnHidden
       footer={[
         <Button key="c" onClick={onClose}>Đóng</Button>,
         <Button key="s" type="primary" icon={<SendOutlined />} loading={sending} disabled={!plan || !plan.send || plan.bot_ready === false} onClick={send}>
@@ -82,11 +83,11 @@ export default function SendTelegramModal({ open, event, guests, selectedIds, on
         <Checkbox checked={resend} onChange={(e) => setResend(e.target.checked)}>Gửi lại cho người đã nhận</Checkbox>
         {!plan ? <Skeleton active paragraph={{ rows: 2 }} /> : (
           <>
-            {plan.bot_ready === false ? <Alert type="warning" showIcon message="Bot Telegram đang tắt hoặc chưa có token" description="Bật ở Hệ thống → Bot nhắn tin. Vẫn copy lời mời gửi tay được." /> : null}
+            {plan.bot_ready === false ? <Alert type="warning" showIcon message="Bot nhắn tin đang tắt hoặc chưa có token" description="Bật ở Hệ thống → Bot nhắn tin. Vẫn copy lời mời gửi tay được." /> : null}
             <div className="ev-send-sum">
-              <div><b>{plan.send}</b><span>sẽ nhận qua Telegram</span></div>
+              <div><b>{plan.send}</b><span>sẽ nhận qua bot{plan.send && channelSplitText(plan.by_channel) ? ` (${channelSplitText(plan.by_channel)})` : ''}</span></div>
               <div><b>{plan.already}</b><span>đã nhận trước đó (bỏ qua)</span></div>
-              <div><b>{plan.missing.length}</b><span>không gửi được qua Telegram</span></div>
+              <div><b>{plan.missing.length}</b><span>chưa nhận được qua bot</span></div>
             </div>
             <p className="ev-hint">Tin gồm lời mời theo tên, thời gian, địa điểm và link thiệp riêng. Khách mở thiệp để xác nhận tham dự.</p>
             {plan.missing.length ? (
@@ -96,7 +97,7 @@ export default function SendTelegramModal({ open, event, guests, selectedIds, on
                   renderItem={(m) => (
                     <List.Item actions={[<Button key="c" size="small" icon={<CopyOutlined />} onClick={() => copyGuestInvite(byId[m.id] || m, () => onDone(true))}>Copy lời mời</Button>]}>
                       <span>{m.name}</span>
-                      <Tag bordered={false} style={{ marginLeft: 8 }}>{m.internal ? 'Chưa liên kết Telegram' : 'Khách ngoài'}</Tag>
+                      <Tag bordered={false} style={{ marginLeft: 8 }}>{m.internal ? 'Chưa liên kết Telegram / Zalo' : 'Khách ngoài'}</Tag>
                     </List.Item>
                   )} />
               </>

@@ -346,10 +346,22 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         departments, person_ids = _people_params(data)
         send, already, missing = sh.plan_send(row, departments=departments, person_ids=person_ids,
                                               resend=bool(data.get('resend')))
+        from .services import signed_media
+        from .services.messaging import channel_of
+
+        send_rows = []
+        by_channel = {'telegram': 0, 'zalo': 0}
+        for p in send:
+            channel = channel_of(sh.chat_user(p))
+            if channel in by_channel:
+                by_channel[channel] += 1
+            send_rows.append({**_person_brief(p), 'channel': channel})
         return Response({
-            'send': [_person_brief(p) for p in send], 'already': [_person_brief(p) for p in already],
+            'send': send_rows, 'already': [_person_brief(p) for p in already],
             'missing': [_person_brief(p) for p in missing], 'bot_ready': sh._settings() is not None,
-            'has_image': bool(row.image_version),
+            'has_image': bool(row.image_version), 'by_channel': by_channel,
+            # Zalo chỉ gửi được ảnh khi tên miền sự kiện là https (link ảnh có chữ ký) — không thì gửi chữ.
+            'zalo_photo': bool(signed_media.public_https_base()),
         })
 
     @action(detail=True, methods=['post'], url_path='send-telegram')
@@ -357,7 +369,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         row = self.get_object()
         data = request.data if isinstance(request.data, dict) else {}
         if sh._settings() is None:
-            return Response({'detail': 'Bot Telegram đang tắt hoặc chưa cấu hình (Hệ thống → Telegram).'}, status=400)
+            return Response({'detail': 'Bot nhắn tin đang tắt hoặc chưa cấu hình (Hệ thống → Bot nhắn tin).'}, status=400)
         departments, person_ids = _people_params(data)
         send, already, missing = sh.plan_send(row, departments=departments, person_ids=person_ids,
                                               resend=bool(data.get('resend')))
@@ -372,7 +384,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
             'stats': sh.send_stats(row),
             'items': [{
                 'id': it.id, 'person': _person_brief(it.person), 'status': it.status, 'error': it.error,
-                'sent_at': it.sent_at, 'send_count': it.send_count,
+                'sent_at': it.sent_at, 'send_count': it.send_count, 'channel': it.channel,
             } for it in items],
         })
 
@@ -467,6 +479,25 @@ class PublicAnnouncementView(_PublicBase):
         response['Referrer-Policy'] = 'no-referrer'
         response['Content-Security-Policy'] = ("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
                                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        return response
+
+
+class PublicSignedMediaView(_PublicBase):
+    """Ảnh có chữ ký + hạn (services/signed_media.py) — link ảnh bot Zalo gửi kèm chú thích. Sai / hết hạn = 404."""
+
+    def get(self, request, token):
+        from .services import signed_media
+
+        found = signed_media.image_for(token)
+        if found is None:
+            return HttpResponse(status=404)
+        data, version, content_type = found
+        response = HttpResponse(data, content_type=content_type)
+        response['ETag'] = f'"{version}"'
+        response['Cache-Control'] = 'private, max-age=3600'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['X-Robots-Tag'] = 'noindex, nofollow'
+        response['Referrer-Policy'] = 'no-referrer'
         return response
 
 

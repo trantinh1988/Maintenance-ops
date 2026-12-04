@@ -17,6 +17,7 @@ import {
 import { copyText } from './copyText'
 import { copyGuestInvite } from './copyInvite'
 import SendTelegramModal from './SendTelegramModal'
+import { channelLabel, isBotChannel } from '../../../utils/botChannel'
 import ImportGuestsModal from './ImportGuestsModal'
 import NotifySettingsModal from './NotifySettingsModal'
 import PrintModal from './PrintModal'
@@ -111,7 +112,7 @@ function StaffModal({ open, eventId, existing, onClose, onAdded }) {
       ]}>
       {options === null ? <Skeleton active /> : (
         <>
-          <p className="ev-hint">Chỉ nhân viên đang làm. Người đã có trong danh sách khách được bỏ qua. Cột Telegram cho biết ai nhận được thiệp qua bot (giai đoạn sau).</p>
+          <p className="ev-hint">Chỉ nhân viên đang làm. Người đã có trong danh sách khách được bỏ qua. Nhãn Telegram / Zalo cho biết ai nhận được thiệp qua bot (giai đoạn sau).</p>
           <div className="ev-staff-filters">
             <Input.Search allowClear placeholder="Tìm tên" value={q} onChange={(e) => setQ(e.target.value)} />
             <Select mode="multiple" allowClear placeholder="Phòng ban" value={dept} onChange={setDept} options={departments.map((d) => ({ value: d, label: d }))} style={{ minWidth: 200 }} />
@@ -128,7 +129,7 @@ function StaffModal({ open, eventId, existing, onClose, onAdded }) {
               <label key={o.id} className="ev-staff-item">
                 <Checkbox checked={selected.includes(o.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, o.id] : selected.filter((id) => id !== o.id))} />
                 <span className="ev-staff-name">{o.name}<small>{o.department || 'Chưa có phòng ban'}</small></span>
-                {o.telegram_linked ? <Tag color="blue" bordered={false}>Telegram</Tag> : null}
+                {o.telegram_linked ? <Tag color="blue" bordered={false}>{channelLabel(o.channel) || 'Telegram'}</Tag> : null}
               </label>
             ))}
             {!shown.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={remaining.length ? 'Không có ai khớp bộ lọc' : 'Mọi nhân sự đã có trong danh sách'} /> : null}
@@ -190,7 +191,7 @@ export default function GuestsPanel({ event, onChanged }) {
   const remindNow = () => {
     Modal.confirm({
       title: `Nhắc ${pendingRemind} người chưa xác nhận?`,
-      content: 'Gửi tin Telegram nhắc xác nhận tham dự cho nhân sự nội bộ chưa trả lời (có liên kết Telegram).',
+      content: 'Gửi tin nhắc xác nhận tham dự qua bot (Telegram / Zalo) cho nhân sự nội bộ chưa trả lời.',
       okText: 'Gửi nhắc', cancelText: 'Hủy',
       onOk: async () => {
         try {
@@ -273,10 +274,10 @@ export default function GuestsPanel({ event, onChanged }) {
     if (g.send_status === 'failed') {
       return <Tooltip title={g.send_error}><StatusTag tone="danger">Gửi lỗi</StatusTag><div className="ev-sub">{g.send_error?.slice(0, 40)}</div></Tooltip>
     }
-    if (!g.sent_at) return <span className="ev-sub">{g.staff && !g.staff_telegram ? 'Chưa liên kết Telegram' : 'Chưa gửi'}</span>
+    if (!g.sent_at) return <span className="ev-sub">{g.staff && !g.staff_telegram ? 'Chưa liên kết Telegram / Zalo' : 'Chưa gửi'}</span>
     return (
       <div>
-        <StatusTag tone={g.sent_channel === 'telegram' ? 'success' : 'neutral'}>{g.sent_channel === 'telegram' ? 'Telegram' : 'Gửi tay'}</StatusTag>
+        <StatusTag tone={isBotChannel(g.sent_channel) ? 'success' : 'neutral'}>{channelLabel(g.sent_channel) || 'Gửi tay'}</StatusTag>
         <div className="ev-sub">{fmtDateTime(g.sent_at)}{g.reminded_rsvp_at ? ' · đã nhắc' : ''}</div>
       </div>
     )
@@ -316,7 +317,7 @@ export default function GuestsPanel({ event, onChanged }) {
           <>
             <ReloadButton onClick={load} />
             {perm.canEdit && pendingRemind ? <Button icon={<BellOutlined />} onClick={remindNow}>Nhắc {pendingRemind} người</Button> : null}
-            {perm.canEdit ? <Button icon={<SendOutlined />} onClick={() => setDialog('send')}>Gửi Telegram{selected.length ? ` (${selected.length})` : ''}</Button> : null}
+            {perm.canEdit ? <Button icon={<SendOutlined />} onClick={() => setDialog('send')}>Gửi qua bot{selected.length ? ` (${selected.length})` : ''}</Button> : null}
             <Dropdown menu={{ items: [
               { key: 'print', icon: <PrinterOutlined />, label: `In thiệp / PDF${selected.length ? ` (${selected.length} đang chọn)` : ''}`, onClick: () => setDialog('print') },
               { key: 'image', icon: <FileImageOutlined />, label: `Xuất ảnh thiệp JPG${selected.length ? ` (${selected.length} đang chọn)` : ''}`, onClick: () => setDialog('image') },

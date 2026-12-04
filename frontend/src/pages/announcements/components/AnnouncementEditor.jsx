@@ -178,7 +178,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
   const posterOf = (aud, t = tpl) => posterSvg(t, posterData(record, cal, initial.occasion, aud, companyInfo, photo))
   const svg = posterOf(audience)
 
-  /** Dựng ảnh poster JPEG bản nhân viên + bản khách hàng (khổ dọc) và tải lên — dùng cho Telegram / link công khai. */
+  /** Dựng ảnh poster JPEG bản nhân viên + bản khách hàng (khổ dọc) và tải lên — dùng cho bot (Telegram / Zalo) / link công khai. */
   const uploadImages = async () => {
     await loadPosterFonts()
     const spec = SIZES[0]

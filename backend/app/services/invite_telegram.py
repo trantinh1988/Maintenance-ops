@@ -1,7 +1,8 @@
-"""Thiệp mời — gửi qua bot Telegram, nhắc, báo ban tổ chức (GĐ2, người dùng chốt 2026-11-25).
+"""Thiệp mời — gửi qua bot (Telegram hoặc Zalo), nhắc, báo ban tổ chức (GĐ2, người dùng chốt 2026-11-25).
 
-- Gửi thiệp: chỉ khách nội bộ (hồ sơ nhân viên) có Telegram — chính hồ sơ hoặc tài khoản đăng nhập trỏ tới
-  hồ sơ (`staff_profile`). Tin = lời mời + link riêng, KHÔNG có nút trả lời (khách xác nhận trên thiệp).
+- Gửi thiệp: chỉ khách nội bộ (hồ sơ nhân viên) đã liên kết bot — chính hồ sơ hoặc tài khoản đăng nhập trỏ tới
+  hồ sơ (`staff_profile`). Mỗi người nhận ở kênh của mình (`messaging.channel_of`); `sent_channel` ghi đúng kênh
+  đã gửi (telegram | zalo | manual — 2026-12-04, trước đó luôn ghi telegram). Tin = lời mời + link riêng, KHÔNG có nút trả lời (khách xác nhận trên thiệp).
   Khách ngoài: nhân sự «Copy lời mời» gửi Zalo / email (`manual_message`), đánh dấu «Gửi tay».
 - Gửi chạy nền: đánh dấu guest.send_status='queued' rồi một luồng gửi lần lượt (giãn 0,06 giây);
   `run_due` (telegram_tick mỗi phút) gửi nốt khách còn 'queued' (tiến trình chết giữa chừng).
@@ -212,15 +213,28 @@ def _log(user, status, detail, guest=None, event=None):
         logger.warning('invite telegram log failed', exc_info=True)
 
 
-def _send(row, user, text):
-    """Gửi theo kênh của người nhận (Telegram / Zalo). Lỗi → RuntimeError."""
-    from app.services.messaging import send_to
+BOT_CHANNELS = ('telegram', 'zalo')
 
-    send_to(user, text, parse_mode='HTML', kind='event')
+
+def _send(row, user, text):
+    """Gửi theo kênh của người nhận (Telegram / Zalo). Trả kênh đã gửi. Lỗi → RuntimeError."""
+    from app.services.messaging import CHANNEL_ZALO, send_to
+
+    result = send_to(user, text, parse_mode='HTML', kind='event')
+    return CHANNEL_ZALO if (isinstance(result, dict) and result.get('channel') == CHANNEL_ZALO) else 'telegram'
+
+
+def guest_channel(guest):
+    """Kênh bot sẽ dùng cho khách nội bộ này: 'telegram' | 'zalo' | None."""
+    from app.services.messaging import channel_of
+
+    target = guest_chat_user(guest)
+    return channel_of(target) if target is not None else None
 
 
 def plan_send(event, *, guest_ids=None, departments=None, resend=False):
-    """Phân loại khách cho hộp «Gửi Telegram»: gửi được / đã gửi / không có Telegram (khách ngoài, chưa liên kết)."""
+    """Phân loại khách cho hộp «Gửi qua bot»: gửi được / đã gửi / chưa liên kết bot (khách ngoài, chưa liên kết
+    Telegram lẫn Zalo). Đã gửi = gửi qua bot (Telegram hoặc Zalo); «Gửi tay» vẫn được gửi bot."""
     qs = event.guests.select_related('staff')
     if guest_ids is not None:
         qs = qs.filter(pk__in=list(guest_ids))
@@ -234,7 +248,7 @@ def plan_send(event, *, guest_ids=None, departments=None, resend=False):
         target = guest_chat_user(g)
         if target is None:
             missing.append(g)
-        elif g.sent_channel == 'telegram' and g.send_status == 'sent' and not resend:
+        elif g.sent_channel in BOT_CHANNELS and g.send_status == 'sent' and not resend:
             already.append(g)
         else:
             send.append(g)
@@ -283,21 +297,21 @@ def process_queue(ids=None):
         target = guest_chat_user(guest)
         now = timezone.now()
         if row is None or target is None:
-            reason = 'Bot Telegram đang tắt' if row is None else 'Chưa liên kết Telegram'
+            reason = 'Bot nhắn tin đang tắt' if row is None else 'Chưa liên kết Telegram / Zalo'
             InviteGuest.objects.filter(pk=guest_id).update(send_status='failed', send_error=reason)
             _log(target or guest.staff, 'skipped', f'Thiệp {guest.event.title}: {reason}', guest)
             continue
         try:
-            _send(row, target, invite_message(guest.event, guest))
+            channel = _send(row, target, invite_message(guest.event, guest))
         except Exception as exc:
             msg = str(exc)[:200] or 'Lỗi gửi'
             InviteGuest.objects.filter(pk=guest_id).update(send_status='failed', send_error=msg)
             _log(target, 'failed', f'Thiệp {guest.event.title}: {msg}', guest)
             continue
         InviteGuest.objects.filter(pk=guest_id).update(
-            send_status='sent', send_error='', sent_at=now, sent_channel='telegram', send_count=guest.send_count + 1,
+            send_status='sent', send_error='', sent_at=now, sent_channel=channel or 'telegram', send_count=guest.send_count + 1,
         )
-        _log(target, 'sent', f'Thiệp {guest.event.title}', guest)
+        _log(target, 'sent', f'Thiệp {guest.event.title}' + (' (Zalo)' if channel == 'zalo' else ''), guest)
         sent += 1
         if SEND_GAP_SECONDS and not RUN_INLINE:
             time.sleep(SEND_GAP_SECONDS)
@@ -319,7 +333,7 @@ def mark_manual(guest, undo=False):
 
 
 def pending_reminders(event):
-    """Khách nội bộ chưa xác nhận, có Telegram (nút «Nhắc N người»)."""
+    """Khách nội bộ chưa xác nhận, đã liên kết bot (nút «Nhắc N người»)."""
     out = []
     for g in event.guests.select_related('staff').filter(rsvp='pending', staff__isnull=False):
         target = guest_chat_user(g)
