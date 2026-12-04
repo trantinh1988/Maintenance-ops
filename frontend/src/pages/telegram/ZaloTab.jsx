@@ -249,7 +249,7 @@ const ZaloTab = ({ canEdit, workActive }) => {
         message="Bot Zalo gửi việc cho nhân viên đã liên kết Zalo"
         description={(
           <ol style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Trên app Zalo, tìm <b>Zalo Bot Manager</b> → <b>Tạo bot</b> (tên phải bắt đầu bằng «Bot»). Dán token bên dưới, bật «Nhận tin», bấm Lưu.</li>
+            <li>Trên app Zalo, tìm <b>Zalo Bot Manager</b> → <b>Tạo bot</b> (tên phải bắt đầu bằng «Bot»). Dán token bên dưới, bật «Bật bot Zalo», bấm Lưu.</li>
             <li>Liên kết nhân viên: Nhân sự → sửa hồ sơ → khối Zalo → «Lấy mã liên kết» → nhân viên nhắn mã 6 số cho bot.</li>
             <li>Người có cả Telegram và Zalo chỉ nhận ở kênh chính (chọn trên hồ sơ). Lịch gửi và loại việc theo tab Gửi việc.</li>
             <li>Zalo không có nút bấm: tin việc kèm dòng «Trả lời mã: A1 = …», nhân viên nhắn mã để Bắt đầu / Hoàn thành / gửi ảnh / ghi chú.</li>
@@ -266,8 +266,8 @@ const ZaloTab = ({ canEdit, workActive }) => {
           >
             <Input.Password placeholder={cfg.has_token ? '•••••• (đã lưu)' : 'Dán token Zalo gửi cho bạn'} autoComplete="off" />
           </Form.Item>
-          <Form.Item name="is_active" label="Nhận tin từ bot" valuePropName="checked"
-            tooltip="Bật thì máy chủ nhận tin người dùng nhắn bot (để biết chat id và thử trả lời).">
+          <Form.Item name="is_active" label="Bật bot Zalo" valuePropName="checked"
+            tooltip="Bật = máy chủ nhận tin người dùng nhắn bot và gửi tin công việc qua Zalo (cùng công tắc Zalo ở tab Gửi việc → Kênh gửi).">
             <Switch />
           </Form.Item>
           {canEdit ? (

@@ -12,6 +12,8 @@ const toForm = (settings) => {
   const parsed = dayjs(settings.send_time || '06:30', 'HH:mm')
   const values = {
     is_active: settings.is_active,
+    channel_telegram: settings.channel_telegram !== false,
+    channel_zalo: Boolean(settings.channel_zalo),
     send_time: parsed.isValid() ? parsed : dayjs('06:30', 'HH:mm'),
     send_target: settings.send_target || 'today',
   }
@@ -32,7 +34,11 @@ export default function DeliveryTab({ settings, canEdit, onSave, onDirtyChange }
     try {
       const values = await form.validateFields()
       setSaving(true)
-      const next = await onSave({ ...values, send_time: values.send_time ? values.send_time.format('HH:mm') : '06:30' })
+      const payload = { ...values, send_time: values.send_time ? values.send_time.format('HH:mm') : '06:30' }
+      // Công tắc Zalo cũng sửa được ở tab Zalo: chỉ gửi khi đổi ở đây, tránh ghi đè bằng giá trị cũ.
+      if (Boolean(payload.channel_zalo) === Boolean(settings.channel_zalo)) delete payload.channel_zalo
+      if (Boolean(payload.channel_telegram) === (settings.channel_telegram !== false)) delete payload.channel_telegram
+      const next = await onSave(payload)
       reset(next)
       message.success('Đã lưu cài đặt gửi việc')
     } catch (error) {
@@ -63,6 +69,32 @@ export default function DeliveryTab({ settings, canEdit, onSave, onDirtyChange }
           </Space>
         ) : null}
       >
+        <Section title="Kênh gửi">
+          <Text type="secondary" className="tg-intro">
+            Mỗi người nhận ở kênh chính chọn trên hồ sơ nhân viên. Kênh chính đang tắt thì gửi ở kênh còn lại
+            (nếu người đó đã liên kết); tắt cả hai = không gửi tin công việc.
+            Tăng ca / di chuyển, Quên mật khẩu, thiệp mời, thông báo nghỉ lễ hiện vẫn chỉ gửi qua Telegram.
+          </Text>
+          <Row gutter={[16, 0]}>
+            <Col xs={12} sm={8}>
+              <Form.Item name="channel_telegram" label="Telegram" valuePropName="checked"
+                extra={settings.bot_token_set ? null : 'Chưa có token bot Telegram'}>
+                <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={8}>
+              <Form.Item name="channel_zalo" label="Zalo" valuePropName="checked"
+                tooltip="Cùng công tắc «Bật bot Zalo» ở tab Zalo: tắt thì bot Zalo không gửi và không nhận tin."
+                extra={!settings.channel_zalo_available
+                  ? 'Chưa có bảng dữ liệu Zalo (chạy migrate)'
+                  : (settings.zalo_token_set ? null : 'Chưa có token bot Zalo — nhập ở tab Zalo')}>
+                <Switch checkedChildren="Bật" unCheckedChildren="Tắt"
+                  disabled={!canEdit || !settings.channel_zalo_available || (!settings.zalo_token_set && !settings.channel_zalo)} />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Section>
+
         <Section title="Lịch gửi theo giờ">
           <Row gutter={[16, 0]}>
             <Col xs={24} sm={8}>

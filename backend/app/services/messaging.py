@@ -2,6 +2,10 @@
 
 - Kênh của người: chỉ liên kết một kênh → kênh đó; liên kết cả hai → Telegram, trừ khi đã chọn Zalo làm kênh
   chính (`ZaloChat.prefer`). `channel_of(user)`.
+- Bật / tắt từng kênh (tab Gửi việc, 2026-12-04): Telegram = `MessagingSettings.telegram_enabled`, Zalo =
+  `ZaloSettings.is_active`. Kênh chính đang tắt → gửi ở kênh còn lại nếu người đó đã liên kết; cả hai tắt =
+  không gửi (`_deliver` ghi «Kênh nhận tin đang tắt»). Chỉ áp cho tin đi qua `_deliver` — OT / di chuyển, Quên
+  mật khẩu, thiệp mời, thông báo nghỉ lễ vẫn gửi Telegram (chưa có trên Zalo).
 - Tin công việc / giám sát / cảnh báo / vật tư đều đi qua `telegram_service._deliver` → gọi `deliver_zalo` khi
   kênh là Zalo. Nội dung giữ nguyên chữ của tin Telegram, chỉ đổi định dạng (`to_zalo_html`):
   · `<a href>` Zalo bỏ link → ghi link trần (Zalo tự biến thành link bấm được);
@@ -33,12 +37,77 @@ CHANNEL_ZALO = 'zalo'
 
 # ---------------------------------------------------------------- kênh của người
 
-def zalo_ready():
-    """Bot Zalo gửi được (có bảng + token)."""
+_channel_table = {'ok': False, 'at': 0.0}
+
+
+def _channel_table_ready():
+    import time
+
+    from django.db import connection
+
+    now = time.monotonic()
+    if _channel_table['ok'] or now - _channel_table['at'] < 60:
+        return _channel_table['ok']
+    _channel_table['at'] = now
+    try:
+        _channel_table['ok'] = 'messaging_settings' in set(connection.introspection.table_names())
+    except Exception:
+        return False
+    return _channel_table['ok']
+
+
+def telegram_enabled():
+    """Kênh Telegram đang bật cho tin công việc (chưa có bảng = bật như trước)."""
+    if not _channel_table_ready():
+        return True
+    from app.models import MessagingSettings
+
+    value = MessagingSettings.objects.filter(pk=1).values_list('telegram_enabled', flat=True).first()
+    return True if value is None else bool(value)
+
+
+def set_telegram_enabled(value):
+    if not _channel_table_ready():
+        raise ValueError('CSDL chưa cập nhật (migration 0233) — chưa tắt được kênh Telegram')
+    from app.models import MessagingSettings
+
+    MessagingSettings.objects.update_or_create(pk=1, defaults={'telegram_enabled': bool(value)})
+
+
+def zalo_enabled():
+    """Công tắc kênh Zalo (ZaloSettings.is_active); None khi chưa có bảng Zalo."""
     from app.services import zalo_service
 
     row = zalo_service.get_settings()
-    return bool(row is not None and zalo_service.bot_token(row))
+    return None if row is None else bool(row.is_active)
+
+
+def set_zalo_enabled(value):
+    from app.services import zalo_service
+
+    row = zalo_service.get_settings()
+    if row is None:
+        raise ValueError('CSDL chưa cập nhật (migration 0231) — chưa có bot Zalo')
+    if bool(value) and not zalo_service.bot_token(row):
+        raise ValueError('Chưa có token bot Zalo — nhập ở tab Zalo trước')
+    if row.is_active != bool(value):
+        row.is_active = bool(value)
+        row.save(update_fields=['is_active', 'updated_at'])
+
+
+def zalo_ready():
+    """Bot Zalo gửi được (có bảng + token + đang bật)."""
+    from app.services import zalo_service
+
+    row = zalo_service.get_settings()
+    return bool(row is not None and row.is_active and zalo_service.bot_token(row))
+
+
+def is_linked(user):
+    """Đã liên kết ít nhất một kênh (không xét kênh đang bật / tắt)."""
+    if user is None:
+        return False
+    return bool(getattr(user, 'telegram_chat_id', None)) or zalo_chat_of(user) is not None
 
 
 def zalo_chat_of(user):
@@ -56,8 +125,10 @@ def channel_of(user, zalo_chat=None):
     """'telegram' | 'zalo' | None."""
     if user is None:
         return None
-    has_tg = bool(getattr(user, 'telegram_chat_id', None))
+    has_tg = bool(getattr(user, 'telegram_chat_id', None)) and telegram_enabled()
     chat = zalo_chat if zalo_chat is not None else zalo_chat_of(user)
+    if chat is not None and not zalo_ready():
+        chat = None
     if chat is not None and (chat.prefer or not has_tg):
         return CHANNEL_ZALO
     if has_tg:
@@ -83,7 +154,7 @@ def any_channel(tg_row):
     """Có ít nhất một bot gửi được: Telegram có token hoặc Zalo có token."""
     from app.services.telegram_service import bot_token
 
-    return bool(bot_token(tg_row)) or zalo_ready()
+    return (bool(bot_token(tg_row)) and telegram_enabled()) or zalo_ready()
 
 
 # ---------------------------------------------------------------- định dạng

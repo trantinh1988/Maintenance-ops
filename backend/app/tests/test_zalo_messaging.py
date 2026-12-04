@@ -189,3 +189,62 @@ class ZaloMessagingTests(TestCase):
         zs.handle_update(self.row, _update('c8', 'alo'))
         hints = [text for text in _sent_texts(api) if 'chưa liên kết' in text]
         self.assertEqual(len(hints), 1)
+
+
+@override_settings(CACHES=LOCMEM)
+class ChannelSwitchTests(TestCase):
+    """Bật / tắt kênh Telegram / Zalo ở tab Gửi việc: kênh chính tắt → kênh còn lại; tắt cả hai → không gửi."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        zs._tables.update(ok=False, at=0.0)
+        messaging._channel_table.update(ok=False, at=0.0)
+        self.zrow = ZaloSettings.objects.create(pk=1, is_active=True, bot_token=encrypt_secret('1:zalo'))
+        self.tg = TelegramSettings.objects.create(pk=1, is_active=True, bot_token=encrypt_secret('123:abc'))
+        suffix = uuid4().hex[:8]
+        self.staff = User.objects.create_user(
+            username=f'zc_{suffix}', email=f'zc_{suffix}@t.com', password='x', full_name='Trần B',
+            role=UserRole.TECHNICIAN, employee_code=f'C{suffix}', telegram_chat_id=555,
+        )
+        chat = ZaloChat.objects.create(chat_id='cz', display_name='B', prefer=True)
+        ZaloChat.objects.filter(pk=chat.pk).update(user=self.staff)
+
+    def test_fallback_and_both_off(self):
+        self.assertEqual(messaging.channel_of(self.staff), 'zalo')
+        messaging.set_zalo_enabled(False)
+        self.assertEqual(messaging.channel_of(self.staff), 'telegram', 'Zalo tắt → về Telegram')
+        messaging.set_telegram_enabled(False)
+        self.assertIsNone(messaging.channel_of(self.staff))
+        self.assertTrue(messaging.is_linked(self.staff))
+        from app.services.telegram_service import _any_channel, _deliver
+
+        self.assertFalse(_any_channel(self.tg))
+        with patch('app.services.telegram_service.send_text') as tg_send, patch(API) as zalo_send:
+            self.assertFalse(_deliver(self.tg, self.staff, 'Việc', kind=TelegramMessageLog.KIND_IMMEDIATE))
+        tg_send.assert_not_called()
+        zalo_send.assert_not_called()
+        self.assertIn('đang tắt', TelegramMessageLog.objects.latest('id').detail)
+        messaging.set_zalo_enabled(True)
+        self.assertEqual(messaging.channel_of(self.staff), 'zalo', 'Telegram tắt → vẫn Zalo')
+
+    def test_settings_api_toggles_channels(self):
+        from rest_framework.test import APIClient
+
+        admin = User.objects.create_user(
+            username=f'za_{uuid4().hex[:8]}', email=f'za_{uuid4().hex[:8]}@t.com', password='x', role=UserRole.ADMIN,
+        )
+        client = APIClient()
+        client.force_authenticate(admin)
+        res = client.get('/api/system/telegram/')
+        self.assertTrue(res.data['channel_telegram'])
+        self.assertTrue(res.data['channel_zalo'])
+        res = client.put('/api/system/telegram/', {'channel_telegram': False, 'channel_zalo': False}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertFalse(res.data['channel_telegram'])
+        self.assertFalse(res.data['channel_zalo'])
+        self.assertFalse(ZaloSettings.objects.get(pk=1).is_active)
+        ZaloSettings.objects.filter(pk=1).update(bot_token='')
+        res = client.put('/api/system/telegram/', {'channel_zalo': True}, format='json')
+        self.assertEqual(res.status_code, 400)

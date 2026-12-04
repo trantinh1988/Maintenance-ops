@@ -5738,7 +5738,7 @@ class ZaloSettings(models.Model):
 
     Giai đoạn thử nghiệm: token, trạng thái bot, cách nhận tin. Gửi việc / liên kết nhân viên làm ở GĐ1+."""
 
-    is_active = models.BooleanField(default=False, help_text='Nhận tin từ bot (poller / webhook)')
+    is_active = models.BooleanField(default=False, help_text='Bật bot Zalo: nhận tin (poller / webhook) + gửi tin công việc')
     bot_token = models.TextField(blank=True, default='', help_text='Token bot, mã hóa bằng secret_box')
     bot_ok = models.BooleanField(default=False)
     bot_id = models.CharField(max_length=64, blank=True, default='')
@@ -5753,6 +5753,21 @@ class ZaloSettings(models.Model):
 
     def __str__(self):
         return 'Cài đặt bot Zalo'
+
+
+class MessagingSettings(models.Model):
+    """Bật / tắt kênh gửi tin công việc (singleton pk=1, services/messaging.py).
+
+    Kênh Zalo = ZaloSettings.is_active. Bảng riêng: không thêm cột vào telegram_settings (worker đọc bảng đó)."""
+
+    telegram_enabled = models.BooleanField(default=True, help_text='Gửi tin công việc qua Telegram')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'messaging_settings'
+
+    def __str__(self):
+        return 'Kênh gửi tin'
 
 
 class ZaloChat(models.Model):

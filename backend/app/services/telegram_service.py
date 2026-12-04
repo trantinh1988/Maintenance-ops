@@ -249,6 +249,7 @@ def settings_payload(row, *, can_edit=True):
         'bot_username': row.bot_username or '',
         'bot_token_set': bool(bot_token(row)),
         'zalo_ready': _zalo_ready(),
+        **_channel_payload(),
         'bot_token_masked': mask_token(bot_token(row)),
         'app_base_url': row.app_base_url or '',
         'send_time': row.send_time.strftime('%H:%M') if row.send_time else '06:30',
@@ -359,6 +360,13 @@ def apply_settings(row, data):
         raw = str(data['send_time']).strip()
         parsed = datetime.strptime(raw[:5], '%H:%M').time()
         row.send_time = parsed
+    if 'channel_telegram' in data or 'channel_zalo' in data:
+        from app.services import messaging
+
+        if 'channel_telegram' in data and bool(data['channel_telegram']) != messaging.telegram_enabled():
+            messaging.set_telegram_enabled(data['channel_telegram'])
+        if 'channel_zalo' in data and messaging.zalo_enabled() is not None:
+            messaging.set_zalo_enabled(data['channel_zalo'])
     token = data.get('bot_token', None)
     row.token_changed = False
     if token is not None and str(token).strip():
@@ -766,8 +774,10 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
              detail=f'[Zalo] {_log_headline(text) if ok else error}',
              source_type=source_type, source_id=source_id, work_date=work_date)
         return ok
-    if not user.telegram_chat_id:
-        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail='Chưa liên kết Telegram / Zalo',
+    if channel is None:
+        detail = ('Kênh nhận tin của người này đang tắt (tab Gửi việc → Kênh gửi)'
+                  if messaging.is_linked(user) else 'Chưa liên kết Telegram / Zalo')
+        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail=detail,
              source_type=source_type, source_id=source_id, work_date=work_date)
         return False
     if not bot_token(row):
@@ -791,6 +801,26 @@ def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date
         except Exception:
             logger.warning('telegram cleanup register failed', exc_info=True)
     return True
+
+
+def _channel_payload():
+    from app.services import messaging
+
+    try:
+        zalo_on = messaging.zalo_enabled()
+    except Exception:
+        zalo_on = None
+    try:
+        from app.services import zalo_service
+        zalo_token = bool(zalo_service.bot_token(zalo_service.get_settings()))
+    except Exception:
+        zalo_token = False
+    return {
+        'channel_telegram': messaging.telegram_enabled(),
+        'channel_zalo': bool(zalo_on),
+        'channel_zalo_available': zalo_on is not None,
+        'zalo_token_set': zalo_token,
+    }
 
 
 def _zalo_ready():

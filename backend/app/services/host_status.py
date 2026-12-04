@@ -286,7 +286,7 @@ MODULE_SPECS = [
         'tables': [
             'telegram_settings', 'telegram_digest_stamps', 'telegram_message_logs',
             'telegram_watchers', 'telegram_watch_events', 'telegram_sent_messages', 'telegram_cleanup_settings',
-            'zalo_settings', 'zalo_chats', 'zalo_message_logs',
+            'zalo_settings', 'zalo_chats', 'zalo_message_logs', 'messaging_settings',
         ],
     },
     {
