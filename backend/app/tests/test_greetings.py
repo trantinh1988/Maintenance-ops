@@ -127,8 +127,9 @@ class SendTests(TestCase):
             'send_at': _at(16).isoformat(),
         }, format='json')
         self.assertEqual(res.status_code, 201, res.data)
-        gs.run_due(_at(15))
-        self.assertEqual(self.photos, [])
+        gs.run_due(_at(15))  # thiệp sinh nhật của An (08:00) gửi ở vòng này, thiệp tuyên dương chưa tới giờ
+        self.assertEqual(GreetingCard.objects.get(kind='commend').status, 'scheduled')
+        self.photos.clear()
         gs.run_due(_at(16, 2))
         card = GreetingCard.objects.get(kind='commend')
         self.assertEqual(card.status, 'sent')
