@@ -991,7 +991,7 @@ const Equipment = () => {
           items={[
             {
               key: 'category',
-              label: <TabLabel icon={<AppstoreOutlined />} label="Danh sách thiết bị" count={totalCount} />,
+              label: <TabLabel icon={<AppstoreOutlined />} label={isMobile ? 'Danh sách' : 'Danh sách thiết bị'} count={totalCount} />,
               children: isMobile ? (
                 <div className="equipment-list-layout">
                   <div className="mnt-m-toolbar">
@@ -1150,7 +1150,7 @@ const Equipment = () => {
               label: (
                 <TabLabel
                   icon={<ApartmentOutlined />}
-                  label="Theo công trình"
+                  label={isMobile ? 'Công trình' : 'Theo công trình'}
                   count={coverage.data?.summary?.missing_buildings || null}
                   tone="danger"
                 />

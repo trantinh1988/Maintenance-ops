@@ -2217,7 +2217,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.BUILDINGS,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-buildings btn-ripple">
-                  <TabLabel icon={<HomeOutlined />} label="Thời hạn hợp đồng" count={uniqueBuildingsCount} />
+                  <TabLabel icon={<HomeOutlined />} label={isMobile ? 'Hợp đồng' : 'Thời hạn hợp đồng'} count={uniqueBuildingsCount} />
                 </div>
               ),
               children: <BuildingsTab />,
@@ -2226,7 +2226,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.PLAN,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-plan btn-ripple">
-                  <TabLabel icon={<CalendarOutlined />} label="Đợt bảo trì" count={planStatsForCurrentDotFiltered.total} />
+                  <TabLabel icon={<CalendarOutlined />} label={isMobile ? 'Đợt' : 'Đợt bảo trì'} count={planStatsForCurrentDotFiltered.total} />
                 </div>
               ),
               children: <PlanBatchesTab />,
@@ -2235,7 +2235,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.DUE,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-due btn-ripple">
-                  <TabLabel icon={<WarningOutlined />} label="Bảo trì tới hạn" count={roundStates?.summary?.due_buildings ?? null} tone="warning" />
+                  <TabLabel icon={<WarningOutlined />} label={isMobile ? 'Tới hạn' : 'Bảo trì tới hạn'} count={roundStates?.summary?.due_buildings ?? null} tone="warning" />
                 </div>
               ),
               children: <RoundStatusTab mode="due" />,
@@ -2244,7 +2244,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.OVERDUE,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-overdue btn-ripple">
-                  <TabLabel icon={<ExclamationCircleOutlined />} label="Bảo trì quá hạn" count={roundStates?.summary?.overdue_buildings ?? null} tone="danger" />
+                  <TabLabel icon={<ExclamationCircleOutlined />} label={isMobile ? 'Quá hạn' : 'Bảo trì quá hạn'} count={roundStates?.summary?.overdue_buildings ?? null} tone="danger" />
                 </div>
               ),
               children: <RoundStatusTab mode="overdue" />,

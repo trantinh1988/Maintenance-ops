@@ -13,6 +13,7 @@ import {
 import dayjs from 'dayjs'
 import api, { getApiErrorMessage, getResponseData } from '../../../utils/api'
 import useModulePermission from '../../../hooks/useModulePermission'
+import useIsMobile from '../../../hooks/useIsMobile'
 import { StatCards, TabLabel } from '../../../components/ui'
 import useMaterialsData from './hooks/useMaterialsData'
 import MaterialsHero from './components/MaterialsHero'
@@ -53,6 +54,7 @@ const MaterialsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('materials')
   const [searchParams, setSearchParams] = useSearchParams()
   const rawTab = searchParams.get('tab')
+  const isMobile = useIsMobile()
   const [activeTab, setActiveTab] = useState(
     rawTab === 'overdue' ? 'loans' : MATERIALS_TABS.has(rawTab) ? rawTab : 'loans',
   )
@@ -765,7 +767,7 @@ const MaterialsPage = () => {
         <TabLabel
           icon={attentionCount ? <AlertOutlined /> : <UserSwitchOutlined />}
           label="Đang mượn"
-          count={attentionCount ? `${loans.length} · ${attentionCount} cần thu hồi` : loans.length}
+          count={attentionCount && !isMobile ? `${loans.length} · ${attentionCount} cần thu hồi` : loans.length}
           tone={attentionCount ? 'danger' : 'neutral'}
         />
       ),

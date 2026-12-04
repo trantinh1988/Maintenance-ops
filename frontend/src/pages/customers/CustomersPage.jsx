@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Button, Empty, List, Modal, Popover, Select, Space, Table, Tooltip, message } from 'antd'
+import { Button, Dropdown, Empty, List, Modal, Popover, Select, Space, Table, Tooltip, message } from 'antd'
 import {
-  DeleteOutlined, EditOutlined, EyeOutlined, LinkOutlined, MergeCellsOutlined, PhoneOutlined, PlusOutlined, TagsOutlined,
+  DeleteOutlined, EditOutlined, EllipsisOutlined, EyeOutlined, FileExcelOutlined, LinkOutlined, MergeCellsOutlined, PhoneOutlined, PlusOutlined, TagsOutlined,
   UploadOutlined,
 } from '@ant-design/icons'
 import FilterBar from '../../components/filters/FilterBar'
@@ -242,6 +242,32 @@ export default function CustomersPage() {
     <div className="cus-page">
       <StatCards items={statItems} activeKey={activeCard} onItemClick={onCard} loading={loading} />
 
+      {isMobile ? (
+        // Điện thoại: một hàng — nút chính, Làm mới, «Khác» gom thao tác phụ
+        <PageToolbar
+          left={
+            <Space>
+              {canCreate && (
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => setDrawer({ open: true, customer: null })}>Thêm khách hàng</Button>
+              )}
+              <ReloadButton onClick={load} loading={loading} />
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    { key: 'links', icon: <LinkOutlined />, label: 'Gắn phiếu cũ', onClick: () => setLinksOpen(true) },
+                    { key: 'groups', icon: <TagsOutlined />, label: 'Nhóm khách hàng', onClick: () => setGroupsOpen(true) },
+                    canCreate && { key: 'import', icon: <UploadOutlined />, label: 'Nhập Excel', onClick: () => setImportOpen(true) },
+                    { key: 'export', icon: <FileExcelOutlined />, label: 'Xuất Excel', disabled: exporting, onClick: exportExcel },
+                  ].filter(Boolean),
+                }}
+              >
+                <Button icon={<EllipsisOutlined />}>Khác</Button>
+              </Dropdown>
+            </Space>
+          }
+        />
+      ) : (
       <PageToolbar
         left={canCreate ? (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setDrawer({ open: true, customer: null })}>Thêm khách hàng</Button>
@@ -256,6 +282,7 @@ export default function CustomersPage() {
           </Space>
         }
       />
+      )}
 
       <FilterBar
         isMobile={isMobile}
