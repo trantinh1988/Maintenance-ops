@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Alert, Button, Empty, Modal, Segmented, Select, Skeleton, Table, Tooltip, message } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
+import {
+  DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, SendOutlined, StopOutlined, UndoOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { PageToolbar, ReloadButton, RowActions, StatusTag } from '../../../components/ui'
 import useModulePermission from '../../../hooks/useModulePermission'
@@ -105,15 +107,15 @@ function UpcomingList({ settings, perm, onEdit, reloadKey, kind, onKind }) {
   const actions = (item) => {
     const open = isOpen(item)
     return [
-      { key: 'edit', label: 'Sửa / xem trước', onClick: () => onEdit(item), hidden: !perm.canEdit || !open },
-      { key: 'skip', label: 'Bỏ qua', onClick: () => skip(item, true), hidden: !perm.canEdit || !open || item.status === 'skipped' || item.status === 'off' },
-      { key: 'unskip', label: 'Gửi lại như lịch', onClick: () => skip(item, false), hidden: !perm.canEdit || item.status !== 'skipped' },
+      { key: 'edit', label: 'Sửa / xem trước', icon: <EditOutlined />, onClick: () => onEdit(item), hidden: !perm.canEdit || !open },
+      { key: 'skip', label: 'Bỏ qua', icon: <StopOutlined />, onClick: () => skip(item, true), hidden: !perm.canEdit || !open || item.status === 'skipped' || item.status === 'off' },
+      { key: 'unskip', label: 'Gửi lại như lịch', icon: <UndoOutlined />, onClick: () => skip(item, false), hidden: !perm.canEdit || item.status !== 'skipped' },
       {
-        key: 'now', label: 'Gửi ngay', onClick: () => sendNow(item), hidden: !perm.canEdit || !open,
+        key: 'now', label: 'Gửi ngay', icon: <SendOutlined />, onClick: () => sendNow(item), hidden: !perm.canEdit || !open,
         confirm: `Gửi thiệp cho ${item.person_name} ngay bây giờ?`, okText: 'Gửi ngay',
       },
       {
-        key: 'del', label: item.auto ? 'Bỏ chỉnh sửa' : 'Xóa thiệp', danger: !item.auto, onClick: () => remove(item),
+        key: 'del', label: item.auto ? 'Bỏ chỉnh sửa' : 'Xóa thiệp', icon: item.auto ? <UndoOutlined /> : <DeleteOutlined />, danger: !item.auto, onClick: () => remove(item),
         hidden: !item.id || !open || (item.auto ? !perm.canEdit : !perm.canDelete),
         confirm: item.auto ? 'Trả thiệp về nội dung và giờ gửi mặc định?' : undefined,
       },
@@ -126,7 +128,7 @@ function UpcomingList({ settings, perm, onEdit, reloadKey, kind, onKind }) {
     { title: 'Nhân viên', key: 'person', render: (_, r) => <><b>{r.person_name}</b>{r.department ? <div className="gr-muted">{r.department}</div> : null}</> },
     { title: 'Nhận qua', key: 'channel', width: 130, render: (_, r) => <ChannelCell item={r} /> },
     { title: 'Trạng thái', key: 'status', width: 150, render: (_, r) => <StatusCell item={r} /> },
-    { title: '', key: 'act', width: 110, render: (_, r) => <RowActions actions={actions(r)} max={2} /> },
+    { title: '', key: 'act', width: 120, render: (_, r) => <RowActions actions={actions(r)} max={3} /> },
   ]
 
   const enabledOff = settings && ['birthday', 'anniversary', 'welcome'].every((k) => !settings.types?.[k]?.enabled)
@@ -156,7 +158,8 @@ function UpcomingList({ settings, perm, onEdit, reloadKey, kind, onKind }) {
         </div>
       ) : (
         <Table size="middle" rowKey={(r) => `${r.kind}-${r.person_id}-${r.occasion_date}-${r.id || ''}`}
-          columns={columns} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true }} />
+          columns={columns} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true }}
+          onRow={(r) => (perm.canEdit && isOpen(r) ? { onClick: () => onEdit(r), className: 'gr-click' } : {})} />
       )}
     </>
   )
@@ -183,9 +186,9 @@ function CreatedList({ perm, onEdit, reloadKey, kind, onKind }) {
     }
   }
   const actions = (item) => [
-    { key: 'edit', label: 'Sửa', onClick: () => onEdit(item), hidden: !perm.canEdit },
+    { key: 'edit', label: 'Sửa', icon: <EditOutlined />, onClick: () => onEdit(item), hidden: !perm.canEdit },
     {
-      key: 'del', label: 'Xóa', danger: true, onClick: () => remove(item), hidden: !perm.canDelete,
+      key: 'del', label: 'Xóa', icon: <DeleteOutlined />, danger: true, onClick: () => remove(item), hidden: !perm.canDelete,
       confirm: item.repeat_yearly ? 'Xóa thiệp này? Thiệp lặp hằng năm sẽ dừng (các năm sau không gửi nữa).' : 'Xóa thiệp này?',
     },
   ]
@@ -217,7 +220,8 @@ function CreatedList({ perm, onEdit, reloadKey, kind, onKind }) {
           ))}
         </div>
       ) : (
-        <Table size="middle" rowKey="id" columns={columns} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true }} />
+        <Table size="middle" rowKey="id" columns={columns} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true }}
+          onRow={(r) => (perm.canEdit ? { onClick: () => onEdit(r), className: 'gr-click' } : {})} />
       )}
     </>
   )
@@ -255,8 +259,8 @@ function HistoryList({ perm, kind, onKind }) {
     {
       title: '', key: 'act', width: 110, render: (_, r) => (
         <RowActions max={2} actions={[
-          { key: 'img', label: 'Xem thiệp', onClick: () => setImageId(r.id), hidden: !r.has_image },
-          { key: 'del', label: 'Xóa', danger: true, onClick: () => remove(r), hidden: !perm.canDelete, confirm: 'Xóa thiệp này khỏi lịch sử?' },
+          { key: 'img', label: 'Xem thiệp', icon: <EyeOutlined />, onClick: () => setImageId(r.id), hidden: !r.has_image },
+          { key: 'del', label: 'Xóa', icon: <DeleteOutlined />, danger: true, onClick: () => remove(r), hidden: !perm.canDelete, confirm: 'Xóa thiệp này khỏi lịch sử?' },
         ]} />
       ),
     },
