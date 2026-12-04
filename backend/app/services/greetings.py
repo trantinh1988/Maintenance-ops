@@ -9,7 +9,12 @@
 - Thiệp tự động là «ảo» (`upcoming`) tới khi: tới giờ gửi (`run_due` tạo dòng rồi gửi) hoặc người quản lý sửa /
   bỏ qua trước (`save_override` tạo dòng). `auto_key` = loại:hồ sơ:ngày → một dịp một thiệp. Chỉ gửi trong
   đúng ngày dịp (máy chủ tắt cả ngày thì bỏ qua, không gửi bù hôm sau). 29/2 → 28/2 năm không nhuận.
-- Thiệp tuyên dương: `send_at` cụ thể (bỏ trống = gửi ngay ở vòng kế tiếp).
+- **Thiệp lập tay** (đợt 2, người dùng chốt 2026-12-04 — nút «Tạo thiệp» chung cho 4 loại, `create_card`): chọn loại,
+  nhân viên, ngày dịp, giờ gửi (trống = giờ gửi của loại) hoặc gửi ngay. `repeat_yearly` = gửi xong tự lập thiệp cùng
+  ngày năm sau (`_schedule_next`, số năm +1; mặc định bật cho sinh nhật / kỷ niệm, chào mừng không lặp) → chỉ lập một
+  lần. Thiệp lập tay cùng loại + người + ngày thay thiệp tự động của dịp đó (không gửi trùng) và luôn gửi, kể cả khi
+  loại thiệp đang tắt. Danh sách thiệp đã lập: `manual_cards` (mọi ngày, lọc theo loại).
+- **Ngân hàng lời chúc**: `WISHES` (gợi ý có sẵn) + lời chúc riêng của công ty ở Cài đặt (`types[kind]['wishes']`).
 - Ảnh dựng lúc gửi (`greeting_render`), lưu trong CSDL. Telegram = sendPhoto multipart; Zalo = link ảnh có chữ ký
   (`signed_media.greeting_url`) + chú thích chữ thường, không gửi được ảnh thì gửi chữ.
 - **Riêng tư ngày sinh**: thiệp sinh nhật (lịch sắp gửi, lịch sử) chỉ hiện cho người xem được trường hồ sơ riêng
@@ -61,6 +66,45 @@ DEFAULT_TYPES = {
         'message': 'Ghi nhận tinh thần trách nhiệm và những đóng góp của {ten_goi}. Xin cảm ơn và chúc mừng!',
     },
 }
+for _cfg in DEFAULT_TYPES.values():
+    _cfg['wishes'] = []
+WISHES = {
+    'birthday': [
+        'Chúc {ten_goi} tuổi mới thật nhiều sức khỏe, niềm vui và thành công. Cảm ơn bạn đã luôn đồng hành cùng {cong_ty}!',
+        'Sinh nhật vui vẻ {ten_goi}! Chúc bạn một năm mới rực rỡ, gia đình hạnh phúc và công việc thuận buồm xuôi gió.',
+        'Chúc mừng sinh nhật {ten_goi}! Mong tuổi mới mang đến cho bạn thật nhiều niềm vui, sức khỏe dồi dào và những trải nghiệm đáng nhớ.',
+        'Tuổi mới, thành công mới! Chúc {ten_goi} luôn giữ nhiệt huyết, nụ cười và đạt được mọi mục tiêu đã đặt ra.',
+        'Cả đội {cong_ty} chúc {ten_goi} một sinh nhật thật ấm áp bên những người thân yêu. Cảm ơn bạn vì những đóng góp mỗi ngày!',
+        'Chúc {ten_goi} sinh nhật an lành — vạn sự như ý, sức khỏe dồi dào, an toàn trên mọi công trình.',
+        'Một tuổi mới thật nhiều may mắn, bình an và hạnh phúc. Happy birthday, {ten_goi}!',
+        'Chúc {ten_goi} luôn khỏe mạnh, vui tươi và tiếp tục là người đồng đội tuyệt vời của {cong_ty}.',
+    ],
+    'anniversary': [
+        'Cảm ơn {ten_goi} vì {so_nam} năm tận tâm và bền bỉ. Chúc bạn luôn vững vàng trên chặng đường tiếp theo!',
+        '{so_nam} năm đồng hành — cảm ơn {ten_goi} đã cùng {cong_ty} vượt qua bao công trình, thử thách và thành công.',
+        'Chúc mừng {ten_goi} tròn {so_nam} năm gắn bó! Sự tận tụy của bạn là một phần quan trọng làm nên {cong_ty} hôm nay.',
+        'Hành trình {so_nam} năm của {ten_goi} là niềm tự hào của cả đội. Chúc bạn sức khỏe và thêm nhiều cột mốc mới!',
+        'Cảm ơn {ten_goi} vì {so_nam} năm làm việc trách nhiệm, an toàn và tận tâm. Chúc bạn luôn hạnh phúc và thành công.',
+        'Tròn {so_nam} năm cùng {cong_ty} — chúc {ten_goi} giữ mãi nhiệt huyết và tiếp tục phát triển trên chặng đường mới.',
+    ],
+    'welcome': [
+        'Rất vui được chào đón {ten_goi}! Chúc bạn những ngày đầu thật thuận lợi và nhiều trải nghiệm thú vị.',
+        'Chào mừng {ten_goi} gia nhập đại gia đình {cong_ty}! Chúc bạn nhanh chóng hòa nhập và phát huy tốt thế mạnh của mình.',
+        'Chào mừng {ten_goi}! Cả đội luôn sẵn sàng hỗ trợ — đừng ngại hỏi bất cứ điều gì nhé.',
+        'Hôm nay {cong_ty} có thêm một thành viên mới. Chào mừng {ten_goi} — chúc bạn một khởi đầu thật suôn sẻ!',
+        'Chúc {ten_goi} có một hành trình mới đầy hứng khởi, an toàn và thành công cùng {cong_ty}.',
+        'Chào mừng {ten_goi}! Mong bạn sẽ tìm thấy niềm vui trong công việc và những người đồng nghiệp tuyệt vời tại đây.',
+    ],
+    'commend': [
+        'Ghi nhận tinh thần trách nhiệm và những đóng góp của {ten_goi}. Xin cảm ơn và chúc mừng!',
+        'Cảm ơn {ten_goi} đã hoàn thành xuất sắc nhiệm vụ. Sự tận tâm của bạn là tấm gương cho cả đội!',
+        'Chúc mừng {ten_goi}! Kết quả hôm nay là thành quả của sự nỗ lực và chuyên nghiệp — {cong_ty} rất tự hào về bạn.',
+        'Ghi nhận {ten_goi} đã xử lý công việc nhanh chóng, an toàn và chu đáo, được khách hàng đánh giá cao. Xin cảm ơn!',
+        'Cảm ơn {ten_goi} vì tinh thần sẵn sàng hỗ trợ đồng đội và luôn đặt chất lượng lên hàng đầu.',
+        'Xin chúc mừng {ten_goi} với thành tích đáng tự hào. Mong bạn tiếp tục giữ vững phong độ!',
+    ],
+}
+WISH_MAX = 20
 LIMITS = {'eyebrow': 60, 'headline': 120, 'message': 400}
 TIME_RE = re.compile(r'^([01]\d|2[0-3]):([0-5]\d)$')
 UPCOMING_MAX_DAYS = 92
@@ -139,6 +183,14 @@ def save_settings(row, data, user):
         for field in ('eyebrow', 'headline', 'message'):
             if field in cfg:
                 merged[field] = _clean_text(cfg[field], field)
+        if 'wishes' in cfg:
+            wishes, seen = [], set()
+            for text in cfg.get('wishes') or []:
+                text = _clean_text(text, 'message')
+                if text and text not in seen:
+                    seen.add(text)
+                    wishes.append(text)
+            merged['wishes'] = wishes[:WISH_MAX]
         types[kind] = merged
     row.types = types
     row.updated_by = user if getattr(user, 'pk', None) else None
@@ -155,6 +207,7 @@ def settings_payload(row):
         'types': {kind: type_config(row, kind) for kind in KINDS},
         'kinds': [{'key': k, 'label': KIND_LABELS[k], 'auto': k in AUTO_KINDS} for k in KINDS],
         'templates': [{'key': k, 'name': v['name'], 'kind': v['kind']} for k, v in gr.TEMPLATES.items()],
+        'wish_bank': WISHES,
     }
 
 
@@ -293,6 +346,9 @@ def upcoming(start, days, *, viewer=None):
     show_bday = viewer is None or can_see_birthdays(viewer)
     rows = {c.auto_key: c for c in GreetingCard.objects.select_related('person').defer('image').filter(
         occasion_date__gte=start, occasion_date__lt=end, auto_key__isnull=False)}
+    manual = list(GreetingCard.objects.select_related('person').defer('image').filter(
+        auto_key__isnull=True, occasion_date__gte=start, occasion_date__lt=end))
+    manual_keys = {auto_key(c.kind, c.person_id, c.occasion_date) for c in manual}
     items, hidden = [], 0
     channel_cache = {}
 
@@ -309,6 +365,8 @@ def upcoming(start, days, *, viewer=None):
         day = start + timedelta(days=offset)
         for person in people:
             for kind, years in occasions_for(person, day):
+                if auto_key(kind, person.pk, day) in manual_keys:
+                    continue  # đã có thiệp lập tay cho dịp này
                 if kind == 'birthday' and not show_bday:
                     hidden += 1
                     continue
@@ -317,8 +375,12 @@ def upcoming(start, days, *, viewer=None):
                 item = _item(row, card, kind=kind, person=person, day=day, years=years, enabled=cfg['enabled'])
                 item['channel'] = channel(person)
                 items.append(item)
-    for card in GreetingCard.objects.select_related('person').defer('image').filter(
-            auto_key__isnull=True, occasion_date__gte=start, occasion_date__lt=end).exclude(status='sent'):
+    for card in manual:
+        if card.status == 'sent':
+            continue
+        if card.kind == 'birthday' and not show_bday:
+            hidden += 1
+            continue
         item = _item(row, card, kind=card.kind, person=card.person, day=card.occasion_date, years=card.years,
                      enabled=True)
         item['channel'] = channel(card.person)
@@ -350,6 +412,7 @@ def _item(row, card, *, kind, person, day, years, enabled):
         'sent_at': card.sent_at.isoformat() if card is not None and card.sent_at else None,
         'has_image': bool(card is not None and card.image_version),
         'auto': card is None or bool(card.auto_key),
+        'repeat_yearly': bool(card is not None and card.repeat_yearly),
     }
 
 
@@ -373,7 +436,53 @@ def history(*, year=None, viewer=None, limit=500):
     return out
 
 
-# ---------------------------------------------------------------- sửa / bỏ qua / tuyên dương
+def manual_cards(*, kind=None, viewer=None, limit=500):
+    """Thiệp lập tay chưa gửi (mọi ngày, gần nhất trước) — tab «Thiệp đã tạo»."""
+    from app.models import GreetingCard
+
+    qs = GreetingCard.objects.select_related('person', 'created_by').defer('image').filter(
+        auto_key__isnull=True).exclude(status__in=('sent', 'sending'))
+    if kind in KINDS:
+        qs = qs.filter(kind=kind)
+    if viewer is not None and not can_see_birthdays(viewer):
+        qs = qs.exclude(kind='birthday')
+    row = get_settings()
+    out = []
+    for card in qs.order_by('occasion_date', 'id')[:limit]:
+        item = _item(row, card, kind=card.kind, person=card.person, day=card.occasion_date, years=card.years,
+                     enabled=True)
+        item['created_by'] = card.created_by.full_name if card.created_by else ''
+        out.append(item)
+    return out
+
+
+def person_dates(person_id, *, viewer=None, today=None):
+    """Gợi ý ngày dịp cho form «Tạo thiệp»: sinh nhật / kỷ niệm / ngày vào làm kế tiếp (chỉ khi được xem hồ sơ riêng tư)."""
+    person = _person(person_id)
+    today = today or timezone.localdate()
+    if viewer is not None and not can_see_birthdays(viewer):
+        return {'allowed': False}
+
+    def next_of(d):
+        if not d:
+            return None
+        nxt = _in_year(d, today.year)
+        return nxt if nxt >= today else _in_year(d, today.year + 1)
+
+    out = {'allowed': True, 'birthday': None, 'anniversary': None, 'years': None, 'welcome': None}
+    if person.date_of_birth:
+        out['birthday'] = next_of(person.date_of_birth).isoformat()
+    start = person.contract_start_date
+    if start:
+        out['welcome'] = start.isoformat()
+        nxt = next_of(start)
+        if nxt.year > start.year:
+            out['anniversary'] = nxt.isoformat()
+            out['years'] = nxt.year - start.year
+    return out
+
+
+# ---------------------------------------------------------------- sửa / bỏ qua / thiệp lập tay
 
 def _person(person_id):
     from app.services.people import staff_profiles
@@ -433,31 +542,110 @@ def save_override(data, user):
     return card
 
 
-def create_commend(data, user):
+def _parse_day(value):
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError) as exc:
+        raise GreetingError('Chọn ngày dịp.') from exc
+
+
+def _clean_years(value):
+    if value in (None, ''):
+        return None
+    try:
+        years = int(value)
+    except (TypeError, ValueError) as exc:
+        raise GreetingError('Số năm không hợp lệ.') from exc
+    if not 1 <= years <= 80:
+        raise GreetingError('Số năm phải từ 1 tới 80.')
+    return years
+
+
+def _apply_manual(card, data):
+    """Ngày dịp, số năm, lặp hằng năm của thiệp lập tay + kiểm tra chung (dùng khi tạo và khi sửa)."""
+    if 'occasion_date' in data:
+        card.occasion_date = _parse_day(data['occasion_date'])
+    if 'years' in data:
+        card.years = _clean_years(data['years'])
+    if 'repeat_yearly' in data:
+        card.repeat_yearly = bool(data['repeat_yearly'])
+    if card.kind == 'welcome':
+        card.repeat_yearly = False
+    if card.kind == 'anniversary' and not card.years:
+        start = getattr(card.person, 'contract_start_date', None)
+        if start and start < card.occasion_date:
+            card.years = card.occasion_date.year - start.year
+        else:
+            raise GreetingError('Nhập số năm làm việc.')
+    if card.kind == 'commend' and not card.headline:
+        raise GreetingError('Nhập nội dung tuyên dương (tiêu đề thiệp).')
+
+
+def _check_duplicate(card):
     from app.models import GreetingCard
 
+    clash = GreetingCard.objects.filter(
+        auto_key__isnull=True, kind=card.kind, person_id=card.person_id, occasion_date=card.occasion_date,
+    ).exclude(status__in=('sent', 'sending', 'skipped'))
+    if card.pk:
+        clash = clash.exclude(pk=card.pk)
+    if card.kind != 'commend' and clash.exists():
+        raise GreetingError(f'Đã có thiệp {KIND_LABELS[card.kind].lower()} cho nhân viên này vào ngày '
+                            f'{card.occasion_date:%d/%m/%Y}.')
+
+
+def create_card(data, user, *, send_now=False):
+    """«Tạo thiệp» — một thiệp lập tay cho 4 loại. Tuyên dương mặc định gửi hôm nay."""
+    from app.models import GreetingCard
+
+    kind = data.get('kind') or 'commend'
+    if kind not in KINDS:
+        raise GreetingError('Loại thiệp không hợp lệ.')
     person = _person(data.get('person_id'))
-    headline = _clean_text(data.get('headline'), 'headline')
-    if not headline:
-        raise GreetingError('Nhập nội dung tuyên dương (tiêu đề thiệp).')
-    send_at = _parse_dt(data.get('send_at')) or timezone.now()
-    card = GreetingCard(kind='commend', person=person, occasion_date=timezone.localtime(send_at).date(),
-                        send_at=send_at, created_by=user)
-    _apply_fields(card, {**data, 'headline': headline})
-    card.send_at = send_at
-    card.occasion_date = timezone.localtime(send_at).date()
+    now = timezone.now()
+    if data.get('occasion_date'):
+        day = _parse_day(data['occasion_date'])
+    elif kind == 'commend':
+        day = timezone.localtime(_parse_dt(data.get('send_at')) or now).date()
+    else:
+        raise GreetingError('Chọn ngày dịp.')
+    card = GreetingCard(kind=kind, person=person, occasion_date=day, created_by=user,
+                        repeat_yearly=bool(data.get('repeat_yearly', kind in ('birthday', 'anniversary'))))
+    _apply_fields(card, {k: v for k, v in data.items() if k != 'send_at'})
+    card.send_at = None if send_now else _parse_dt(data.get('send_at'))
+    if card.send_at and timezone.localtime(card.send_at).date() != day and kind != 'commend':
+        raise GreetingError('Giờ gửi phải nằm trong ngày dịp.')
+    if kind == 'commend' and card.send_at:
+        card.occasion_date = timezone.localtime(card.send_at).date()
+    _apply_manual(card, {k: v for k, v in data.items() if k in ('years',)})
+    if not send_now and card.occasion_date < timezone.localdate(now):
+        raise GreetingError('Ngày dịp đã qua — bật «Gửi ngay» hoặc chọn ngày khác.')
+    _check_duplicate(card)
     card.save()
     return card
+
+
+def create_commend(data, user):
+    """Giữ cho API cũ: thiệp tuyên dương, `send_at` trống = gửi ở vòng kế tiếp."""
+    data = {**data, 'kind': 'commend'}
+    if not data.get('send_at'):
+        data['send_at'] = timezone.now().isoformat()
+    return create_card(data, user)
 
 
 def update_card(card, data):
     if card.status in ('sent', 'sending'):
         raise GreetingError('Thiệp đã gửi, không sửa được.')
     _apply_fields(card, data)
-    if card.kind == 'commend' and 'headline' in data and not card.headline:
-        raise GreetingError('Nhập nội dung tuyên dương (tiêu đề thiệp).')
-    if card.kind == 'commend' and card.send_at:
-        card.occasion_date = timezone.localtime(card.send_at).date()
+    if not card.auto_key:
+        _apply_manual(card, data)
+        if card.send_at and card.kind != 'commend' and timezone.localtime(card.send_at).date() != card.occasion_date:
+            raise GreetingError('Giờ gửi phải nằm trong ngày dịp.')
+        if card.kind == 'commend' and card.send_at:
+            card.occasion_date = timezone.localtime(card.send_at).date()
+        if 'occasion_date' in data and card.occasion_date < timezone.localdate():
+            raise GreetingError('Ngày dịp đã qua — chọn ngày khác.')
+        _check_duplicate(card)
     if 'skip' in data:
         card.status = 'skipped' if data['skip'] else 'scheduled'
     elif card.status == 'failed':
@@ -533,7 +721,36 @@ def send_card(card_id):
         return False
     GreetingCard.objects.filter(pk=card_id).update(status='sent', sent_at=timezone.now(), channel=channel, error='')
     _log(target, 'sent', f'Thiệp {KIND_LABELS[card.kind]}' + (' (Zalo)' if channel == 'zalo' else ''), card)
+    if card.repeat_yearly and not card.auto_key:
+        try:
+            _schedule_next(card)
+        except Exception:
+            logger.warning('greeting next-year copy failed', exc_info=True)
     return True
+
+
+def _schedule_next(card, today=None):
+    """Thiệp lặp hằng năm: lập bản cùng ngày năm sau (năm đầu tiên chưa qua), số năm + tương ứng."""
+    from app.models import GreetingCard
+
+    today = today or timezone.localdate()
+    year = card.occasion_date.year + 1
+    while _in_year(card.occasion_date, year) < today:
+        year += 1
+    day = _in_year(card.occasion_date, year)
+    if GreetingCard.objects.filter(auto_key__isnull=True, kind=card.kind, person_id=card.person_id,
+                                   occasion_date=day).exists():
+        return None
+    send_at = None
+    if card.send_at:
+        local = timezone.localtime(card.send_at)
+        send_at = timezone.make_aware(datetime.combine(day, local.time().replace(tzinfo=None)))
+    return GreetingCard.objects.create(
+        kind=card.kind, person_id=card.person_id, occasion_date=day, send_at=send_at, repeat_yearly=True,
+        years=(card.years + (year - card.occasion_date.year)) if card.years else None,
+        template=card.template,  # lựa chọn gốc (send_card chỉ ghi mẫu đã bốc vào DB, không vào biến card)
+        eyebrow=card.eyebrow, headline=card.headline, message=card.message, created_by=card.created_by,
+    )
 
 
 def send_test(viewer, data):
@@ -608,9 +825,11 @@ def run_due(now=None):
     due_kinds = [k for k in AUTO_KINDS if type_config(row, k)['enabled']
                  and now >= send_moment(row, k, today)]
     if due_kinds:
+        manual_keys = {auto_key(k, pid, today) for k, pid in GreetingCard.objects.filter(
+            auto_key__isnull=True, occasion_date=today).values_list('kind', 'person_id')}
         for person in staff_profiles(active=True).only('id', 'date_of_birth', 'contract_start_date'):
             for kind, years in occasions_for(person, today):
-                if kind not in due_kinds:
+                if kind not in due_kinds or auto_key(kind, person.pk, today) in manual_keys:
                     continue
                 _, made = GreetingCard.objects.get_or_create(
                     auto_key=auto_key(kind, person.pk, today),
@@ -619,14 +838,16 @@ def run_due(now=None):
                 created += int(made)
     sent = 0
     candidates = GreetingCard.objects.filter(status='scheduled', occasion_date=today).values_list(
-        'pk', 'kind', 'send_at')
-    for pk, kind, send_at in list(candidates):
-        if kind in AUTO_KINDS and not type_config(row, kind)['enabled'] and not send_at:
+        'pk', 'kind', 'send_at', 'auto_key')
+    for pk, kind, send_at, key in list(candidates):
+        # Thiệp tự động của loại đang tắt thì thôi; thiệp lập tay luôn gửi.
+        if key and kind in AUTO_KINDS and not type_config(row, kind)['enabled'] and not send_at:
             continue
         if now >= send_moment(row, kind, today, send_at):
             sent += int(send_card(pk))
-    # Thiệp tuyên dương hẹn ngày cũ mà chưa gửi được (máy chủ tắt) — vẫn gửi; thiệp tự động ngày cũ thì thôi.
-    for pk in list(GreetingCard.objects.filter(status='scheduled', kind='commend', send_at__lte=now,
-                                               occasion_date__lt=today).values_list('pk', flat=True)):
+    # Thiệp lập tay hẹn ngày cũ mà chưa gửi được (máy chủ tắt) — vẫn gửi bù (≤ 7 ngày); thiệp tự động ngày cũ thì thôi.
+    for pk in list(GreetingCard.objects.filter(status='scheduled', auto_key__isnull=True, occasion_date__lt=today,
+                                               occasion_date__gte=today - timedelta(days=7))
+                   .values_list('pk', flat=True)):
         sent += int(send_card(pk))
     return {'created': created, 'sent': sent}

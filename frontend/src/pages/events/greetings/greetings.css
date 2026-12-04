@@ -23,3 +23,30 @@
   .gr-preview { position: static; }
   .gr-save { bottom: var(--app-bottom-nav-h, 0); }
 }
+.gr-kind-filter { overflow-x: auto; max-width: 100%; }
+.gr-kind-filter .ant-segmented { flex-wrap: nowrap; }
+.gr-repeat { font-size: 12px; color: var(--app-primary); white-space: nowrap; margin-left: 4px; }
+.gr-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gr-gap-b { margin-bottom: 12px; }
+.gr-kind-seg { max-width: 100%; overflow-x: auto; }
+.gr-tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.gr-tpl {
+  position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px; cursor: pointer; text-align: center;
+  border: 1px solid var(--app-border-split); border-radius: 10px; background: var(--app-surface); font-size: 12px;
+  color: var(--app-text-65); font: inherit; font-size: 12px;
+}
+.gr-tpl.is-on { border-color: var(--app-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-primary) 25%, transparent); color: var(--app-text-88); }
+.gr-tpl:disabled { cursor: default; }
+.gr-tpl-img { aspect-ratio: 4 / 5; border-radius: 6px; overflow: hidden; background: var(--app-fill); display: flex; align-items: center; justify-content: center; }
+.gr-tpl-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gr-tpl-skel, .gr-tpl-skel .ant-skeleton-image { width: 100% !important; height: 100% !important; }
+.gr-tpl-random { font-size: 28px; color: var(--app-text-45); }
+.gr-tpl-fail { font-size: 11px; color: var(--app-text-45); }
+.gr-tpl-check { position: absolute; top: 10px; right: 10px; color: var(--app-primary); font-size: 18px; background: var(--app-surface); border-radius: 50%; }
+.gr-wish-pick { width: 100%; margin-bottom: 8px; }
+.gr-wish-opt { white-space: normal; line-height: 1.4; padding: 2px 0; }
+.gr-wishes { display: flex; flex-direction: column; gap: 8px; }
+.gr-wish-row { display: flex; gap: 6px; align-items: flex-start; }
+.gr-wish-add { align-self: flex-start; }
+.gr-wish-bank ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.gr-wish-bank li span { color: var(--app-text-65); }

@@ -4,9 +4,11 @@
 - `greetings/upcoming/?days=30&start=` (Xem): lịch thiệp sắp gửi (thiệp sinh nhật chỉ hiện cho người xem được ngày sinh).
 - `greetings/history/?year=` (Xem): thiệp đã gửi / lỗi / bỏ qua.
 - `greetings/override/` POST (Sửa): sửa / bỏ qua thiệp tự động trước giờ gửi.
-- `greetings/cards/` POST (Tạo): lập thiệp tuyên dương; `greetings/cards/<id>/` PATCH (Sửa) / DELETE (Xóa, chỉ thiệp chưa gửi).
+- `greetings/cards/?kind=` GET (Xem): thiệp lập tay chưa gửi · POST (Tạo): «Tạo thiệp» 4 loại (`send_now`,
+  `repeat_yearly`); `greetings/cards/<id>/` PATCH (Sửa) / DELETE (Xóa; thiệp đã gửi = xóa khỏi lịch sử).
+- `greetings/person-dates/?person_id=` GET (Xem): ngày sinh nhật / kỷ niệm / vào làm kế tiếp để điền sẵn.
 - `greetings/cards/<id>/send-now/` POST (Sửa) · `greetings/cards/<id>/image/` GET (Xem, ảnh đã gửi).
-- `greetings/preview/` POST (Xem) → image/jpeg · `greetings/test/` POST (Sửa) → gửi thử cho chính mình.
+- `greetings/preview/?size=thumb` POST (Xem) → image/jpeg (thumb = ảnh nhỏ cho thư viện mẫu) · `greetings/test/` POST (Sửa) → gửi thử cho chính mình.
 """
 from django.http import HttpResponse
 from rest_framework import status
@@ -98,14 +100,21 @@ class GreetingOverrideView(_Base):
 
 
 class GreetingCardsView(_Base):
-    module_method_actions = {'POST': 'create'}
+    module_method_actions = {'GET': 'view', 'POST': 'create'}
+
+    def get(self, request):
+        if self.ready():
+            return self.ready()
+        return Response({'items': gs.manual_cards(kind=request.query_params.get('kind') or None, viewer=request.user)})
 
     def post(self, request):
         if self.ready():
             return self.ready()
         data = request.data if isinstance(request.data, dict) else {}
+        if data.get('kind') == 'birthday' and not gs.can_see_birthdays(request.user):
+            return self.error('Bạn không có quyền xem / lập thiệp sinh nhật.', status.HTTP_403_FORBIDDEN)
         try:
-            card = gs.create_commend(data, request.user)
+            card = gs.create_card(data, request.user, send_now=bool(data.get('send_now')))
         except gs.GreetingError as exc:
             return self.error(exc)
         if gs.RUN_INLINE or data.get('send_now'):
@@ -141,8 +150,8 @@ class GreetingCardDetailView(_Base):
         card = _card(request, pk)
         if card is None:
             return self.error('Không tìm thấy thiệp.', status.HTTP_404_NOT_FOUND)
-        if card.status in ('sent', 'sending'):
-            return self.error('Thiệp đã gửi, không xóa được.')
+        if card.status == 'sending':
+            return self.error('Thiệp đang gửi, thử lại sau ít giây.')
         card.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -199,9 +208,23 @@ class GreetingPreviewView(_Base):
             *_, preview = gs.preview_data(data)
         except gs.GreetingError as exc:
             return self.error(exc)
-        response = HttpResponse(greeting_render.render(preview), content_type='image/jpeg')
-        response['Cache-Control'] = 'no-store'
+        thumb = request.query_params.get('size') == 'thumb'
+        image = greeting_render.render_thumb(preview) if thumb else greeting_render.render(preview)
+        response = HttpResponse(image, content_type='image/jpeg')
+        response['Cache-Control'] = 'private, max-age=600' if thumb else 'no-store'
         return response
+
+
+class GreetingPersonDatesView(_Base):
+    module_method_actions = {'GET': 'view'}
+
+    def get(self, request):
+        if self.ready():
+            return self.ready()
+        try:
+            return Response(gs.person_dates(request.query_params.get('person_id'), viewer=request.user))
+        except gs.GreetingError as exc:
+            return self.error(exc)
 
 
 class GreetingTestView(_Base):

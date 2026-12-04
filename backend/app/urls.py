@@ -50,6 +50,7 @@ from .greeting_views import (
     GreetingPreviewView,
     GreetingSendNowView,
     GreetingSettingsView,
+    GreetingPersonDatesView,
     GreetingTestView,
     GreetingUpcomingView,
 )
@@ -493,6 +494,7 @@ urlpatterns = [
     path('greetings/cards/<int:pk>/image/', GreetingCardImageView.as_view(), name='greeting-card-image'),
     path('greetings/preview/', GreetingPreviewView.as_view(), name='greeting-preview'),
     path('greetings/test/', GreetingTestView.as_view(), name='greeting-test'),
+    path('greetings/person-dates/', GreetingPersonDatesView.as_view(), name='greeting-person-dates'),
     # Ảnh có chữ ký, có hạn (bot Zalo tải ảnh poster bản nhân viên) — services/signed_media.py
     path('public/invite/sm/<str:token>.jpg', PublicSignedMediaView.as_view(), name='public-signed-media'),
     path('public/invite/tb/<str:code>/', PublicAnnouncementView.as_view(), name='public-announcement'),
