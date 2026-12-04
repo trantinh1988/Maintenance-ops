@@ -1,6 +1,7 @@
 """Trang Hệ thống → Telegram, tab Zalo (thử nghiệm). Quyền module system_telegram: GET = Xem, còn lại = Sửa."""
 import logging
 
+from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -156,7 +157,14 @@ class ZaloLogView(APIView):
             offset = max(0, int(params.get('offset') or 0))
         except (TypeError, ValueError):
             limit, offset = 50, 0
-        return Response(zs.logs_payload(limit, offset, (params.get('chat_id') or '').strip()[:128]))
+        return Response(zs.logs_payload(
+            limit, offset, (params.get('chat_id') or '').strip()[:128],
+            direction=(params.get('direction') or '').strip(),
+            status=(params.get('status') or '').strip(),
+            q=(params.get('q') or '').strip()[:100],
+            day_from=parse_date(params.get('from') or ''),
+            day_to=parse_date(params.get('to') or ''),
+        ))
 
 
 class ZaloWebhookView(APIView):

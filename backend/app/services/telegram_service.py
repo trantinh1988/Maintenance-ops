@@ -204,6 +204,12 @@ class TelegramNetworkError(RuntimeError):
 
 
 def telegram_api(token, method, payload=None, timeout=20):
+    # Chat ảo của người nhận Zalo (`zl:<id>`, services/zalo_bridge.py): chuyển sang bot Zalo.
+    from app.services import zalo_bridge
+    if zalo_bridge.handles(payload):
+        return zalo_bridge.call(method, payload)
+    if token == zalo_bridge.TOKEN or not token:
+        raise RuntimeError('Bot Telegram chưa có token')
     url = f'https://api.telegram.org/bot{token}/{method}'
     data = json.dumps(payload or {}).encode('utf-8')
     request = urllib.request.Request(
@@ -369,7 +375,19 @@ def apply_settings(row, data):
             messaging.set_zalo_enabled(data['channel_zalo'])
     token = data.get('bot_token', None)
     row.token_changed = False
-    if token is not None and str(token).strip():
+    row.token_cleared = False
+    if data.get('clear_token') is True and bot_token(row):
+        # Xóa token (nút «Xóa token» ở mục Telegram): tắt webhook bot cũ, quên tên / offset / trạng thái kiểm tra.
+        # Không đụng is_active — công tắc chung cho cả Zalo; không có token thì kênh Telegram tự không gửi.
+        _retire_bot(bot_token(row))
+        row.bot_token = ''
+        row.bot_ok = False
+        row.bot_username = ''
+        row.bot_checked_at = None
+        row.update_offset = 0
+        row.token_changed = True
+        row.token_cleared = True
+    elif token is not None and str(token).strip():
         new_token = str(token).strip()[:128]
         if not PLAIN_TOKEN.match(new_token):
             raise ValueError('Token bot không đúng định dạng (dạng 123456:ABC…, lấy từ BotFather)')

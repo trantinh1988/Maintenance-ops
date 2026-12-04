@@ -44,18 +44,23 @@ def tables_ready():
 
 # ---------------------------------------------------------------- người nhận
 def chat_user(person):
-    """User có telegram_chat_id đại diện cho `person` (chính nó, hồ sơ của tài khoản, hoặc tài khoản của hồ sơ)."""
+    """User đã liên kết bot (Telegram hoặc Zalo — gửi theo kênh của họ, services/messaging.send_to) đại diện cho `person`
+    (chính nó, hồ sơ của tài khoản, hoặc tài khoản của hồ sơ)."""
     from app.models import User
+    from app.services.messaging import is_linked
 
     if person is None:
         return None
-    if getattr(person, 'telegram_chat_id', None):
+    if is_linked(person):
         return person
     if getattr(person, 'staff_profile_id', None):
         linked = User.objects.filter(pk=person.staff_profile_id)
     else:
         linked = User.objects.filter(staff_profile_id=person.id)
-    return linked.exclude(telegram_chat_id=None).filter(status='active', is_terminated=False).first()
+    for candidate in linked.filter(status='active', is_terminated=False):
+        if is_linked(candidate):
+            return candidate
+    return None
 
 
 def guest_chat_user(guest):
@@ -181,10 +186,12 @@ def event_reminder_message(event, guest):
 
 # ---------------------------------------------------------------- gửi
 def _settings():
-    from app.services.telegram_service import bot_token, get_settings
+    from app.services.telegram_service import get_settings
+
+    from app.services.messaging import any_channel
 
     row = get_settings()
-    return row if (row.is_active and bot_token(row)) else None
+    return row if (row.is_active and any_channel(row)) else None
 
 
 def can_deliver():
@@ -206,9 +213,10 @@ def _log(user, status, detail, guest=None, event=None):
 
 
 def _send(row, user, text):
-    from app.services.telegram_service import send_text
+    """Gửi theo kênh của người nhận (Telegram / Zalo). Lỗi → RuntimeError."""
+    from app.services.messaging import send_to
 
-    send_text(row, user.telegram_chat_id, text, parse_mode='HTML')
+    send_to(user, text, parse_mode='HTML', kind='event')
 
 
 def plan_send(event, *, guest_ids=None, departments=None, resend=False):

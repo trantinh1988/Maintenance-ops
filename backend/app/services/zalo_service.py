@@ -304,13 +304,15 @@ def _events(result):
 
 
 def probe_photo(url):
-    """Tải thử ảnh khách gửi (không lưu): xem link có tải được từ máy chủ không, nặng bao nhiêu."""
+    """Tải thử ảnh (không lưu) — chỉ máy chủ ảnh của Zalo, không theo chuyển hướng (chống SSRF)."""
+    from app.services.zalo_actions import open_photo_url, photo_allowed
+
     parts = urllib.parse.urlsplit(url or '')
-    if parts.scheme != 'https':
-        return 'link ảnh không phải https'
+    if not photo_allowed(url):
+        return f'bỏ qua: link ảnh không thuộc máy chủ ảnh Zalo ({parts.hostname or "?"})'
     started = time.monotonic()
     try:
-        with urllib.request.urlopen(url, timeout=20) as resp:
+        with open_photo_url(url, timeout=20) as resp:
             size = len(resp.read(PHOTO_PROBE_BYTES))
             kind = resp.headers.get('Content-Type') or '?'
     except urllib.error.HTTPError as exc:
@@ -329,6 +331,27 @@ def _linked_user(record):
     return user
 
 
+UPDATE_SEEN_TTL = 2 * 24 * 3600
+
+
+def claim_update(update):
+    """True nếu update này chưa xử lý. Zalo gửi lại webhook khi trả lỗi / chậm; poller và webhook có thể chồng
+    nhau lúc đổi chế độ — không xử lý hai lần (ảnh lưu đôi, OT bắt đầu hai lần)."""
+    message = update.get('message') or {}
+    chat_id = str((message.get('chat') or {}).get('id') or '')
+    message_id = message.get('message_id') or update.get('message_id')
+    if message_id:
+        key = f'zl:update:{chat_id}:{message_id}'
+    else:
+        raw = json.dumps(update, sort_keys=True, ensure_ascii=False, default=str)
+        key = 'zl:update:h:' + hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]
+    try:
+        return bool(cache.add(key[:240], 1, UPDATE_SEEN_TTL))
+    except Exception:
+        logger.warning('zalo update dedupe cache unavailable', exc_info=True)
+        return True
+
+
 def handle_update(row, update):
     """Một update (webhook hoặc getUpdates): ghi người nhắn + nhật ký, rồi
     mã liên kết 6 số → zalo_link; người đã liên kết → zalo_actions (mã trả lời, ảnh, ghi chú);
@@ -339,12 +362,16 @@ def handle_update(row, update):
     if not isinstance(update, dict):
         return False
     message = update.get('message') or {}
+    if not isinstance(message, dict):
+        return False
     chat = message.get('chat') or {}
     sender = message.get('from') or {}
     chat_id = str(chat.get('id') or '').strip()
     if not chat_id:
         return False
     if sender.get('is_bot'):
+        return False
+    if not claim_update(update):
         return False
     now = timezone.now()
     name = str(sender.get('display_name') or '')[:255]
@@ -357,20 +384,25 @@ def handle_update(row, update):
     row.save(update_fields=['last_update_at', 'updated_at'])
 
     event = str(update.get('event_name') or message.get('message_type') or '')
-    text = str(message.get('text') or message.get('caption') or '')
-    photo = str(message.get('photo_url') or message.get('photo') or '')
+    text = str(message.get('text') or message.get('caption') or '')[:4000]
+    photo = message.get('photo_url') or message.get('photo') or ''
+    photo = photo if isinstance(photo, str) else ''
     user = _linked_user(record)
     detail = ''
-    if photo and user is None:
-        detail = probe_photo(photo)
-    elif not photo and event and event not in ('message.text.received',):
+    if photo:
+        try:
+            host = urllib.parse.urlsplit(photo).hostname or '?'
+        except ValueError:
+            host = '?'
+        detail = f'ảnh từ {host}'
+    elif event and event not in ('message.text.received',):
         detail = json.dumps({k: v for k, v in message.items() if k not in ('from', 'chat')},
                             ensure_ascii=False)[:1500]
     log_message('in', chat_id, name, event, True, text, detail, photo)
 
     if record.chat_type and record.chat_type.upper() != 'PRIVATE':
         return True  # chỉ làm việc trong chat riêng với bot
-    if not photo and zalo_link.is_link_text(text):
+    if not photo and zalo_link.is_link_text(text) and not _in_text_session(chat_id, user):
         messaging.send_plain(chat_id, zalo_link.handle_link_text(record, text), kind='link')
         return True
     if user is not None:
@@ -391,6 +423,14 @@ def handle_update(row, update):
                                           '(trang Nhân viên) → «Liên kết Zalo» để lấy mã 6 số, rồi nhắn mã đó vào đây.',
                                  kind='link')
     return True
+
+
+def _in_text_session(chat_id, user):
+    """Người đã liên kết đang gõ ghi chú / giờ OT: chuỗi 6 số là nội dung, không phải mã liên kết."""
+    if user is None:
+        return False
+    from app.services import zalo_actions
+    return zalo_actions.awaiting_text(chat_id, user)
 
 
 def poll_once(timeout=25):
@@ -512,19 +552,21 @@ def _chat_name(chat_id):
     return ZaloChat.objects.filter(chat_id=chat_id).values_list('display_name', flat=True).first() or ''
 
 
-def send_text(row, chat_id, text, kind='text', parse_mode=None):
-    """Gửi một tin chữ. Không raise: trả {'ok', 'error', 'ms'} và ghi nhật ký."""
+def send_text(row, chat_id, text, kind='text', parse_mode=None, log_text=None):
+    """Gửi một tin chữ. Không raise: trả {'ok', 'error', 'ms'} và ghi nhật ký.
+    log_text = chữ ghi vào nhật ký thay cho nội dung thật (tin chứa mật khẩu tạm không bao giờ ghi log)."""
     payload = {'chat_id': chat_id, 'text': text}
     if parse_mode:
         payload['parse_mode'] = parse_mode
     name = _chat_name(chat_id)
+    logged = text if log_text is None else log_text
     try:
         _, ms = zalo_api(bot_token(row), 'sendMessage', payload)
     except ZaloError as exc:
-        log_message('out', chat_id, name, kind, False, text, str(exc))
+        log_message('out', chat_id, name, kind, False, logged, str(exc))
         _touch_chat(chat_id, False)
         return {'ok': False, 'error': str(exc)}
-    log_message('out', chat_id, name, kind, True, text, '', ms=ms)
+    log_message('out', chat_id, name, kind, True, logged, '', ms=ms)
     _touch_chat(chat_id, True)
     return {'ok': True, 'ms': ms}
 
@@ -650,12 +692,26 @@ def chats_payload():
     return rows
 
 
-def logs_payload(limit=50, offset=0, chat_id=''):
+def logs_payload(limit=50, offset=0, chat_id='', direction='', status='', q='', day_from=None, day_to=None):
+    """Nhật ký Zalo (mục Nhật ký gửi → Zalo): lọc chiều in/out, kết quả ok/failed, tên / nội dung, khoảng ngày."""
+    from django.db.models import Q
     from app.models import ZaloMessageLog
 
     qs = ZaloMessageLog.objects.all()
     if chat_id:
         qs = qs.filter(chat_id=chat_id)
+    if direction in (ZaloMessageLog.DIR_IN, ZaloMessageLog.DIR_OUT):
+        qs = qs.filter(direction=direction)
+    if status == 'ok':
+        qs = qs.filter(ok=True)
+    elif status == 'failed':
+        qs = qs.filter(ok=False)
+    if q:
+        qs = qs.filter(Q(display_name__icontains=q) | Q(text__icontains=q) | Q(detail__icontains=q))
+    if day_from:
+        qs = qs.filter(created_at__date__gte=day_from)
+    if day_to:
+        qs = qs.filter(created_at__date__lte=day_to)
     total = qs.count()
     rows = [{
         'id': item.id,

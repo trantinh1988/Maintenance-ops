@@ -7,10 +7,13 @@ trên Zalo và nhắn đúng mã đó → `handle_link_text` gắn chat vào h�
 - Một chat chỉ gắn một người; một người chỉ một chat (gắn chat mới thì gỡ chat cũ, báo chat cũ).
 - Quyền quản lý liên kết = cùng luật Telegram (`telegram_service.can_manage_link`): kênh đã liên kết là nơi nhận
   tin của người đó (sau này cả mật khẩu tạm), nên HR không được gắn Zalo của mình vào tài khoản quản lý.
-- Nhắn sai mã: tối đa `MAX_TRIES` lần / giờ / chat rồi bỏ qua.
+- Nhắn sai mã: tối đa `MAX_TRIES` lần / giờ / chat; cả hệ thống quá `GLOBAL_MAX_FAILS` lần sai / giờ (dò mã bằng
+  nhiều tài khoản Zalo) → tạm khóa nhận mã liên kết tới hết giờ đó, ghi cảnh báo.
+- Chat đang gắn người khác mà nhắn mã của người mới → chuyển sang người mới, ghi nhật ký cho cả hai hồ sơ.
 - Nghỉ việc / ngừng hoạt động → tự gỡ (signals.py, cùng chỗ gỡ Telegram).
 - Kênh chính khi có cả hai: `set_prefer` (ZaloChat.prefer), xem services/messaging.py.
 """
+import html
 import logging
 import re
 import secrets
@@ -22,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 LINK_TTL = 24 * 3600
 MAX_TRIES = 5
+GLOBAL_MAX_FAILS = 100
+GLOBAL_FAIL_KEY = 'zl:linkfail:global'
 CODE_RE = re.compile(r'^\s*(\d{3})\s*-?\s*(\d{3})\s*$')
 
 
@@ -114,6 +119,22 @@ def _too_many(chat_id):
         return False
 
 
+def _global_blocked():
+    try:
+        return int(cache.get(GLOBAL_FAIL_KEY) or 0) >= GLOBAL_MAX_FAILS
+    except Exception:
+        return False
+
+
+def _count_global_fail():
+    try:
+        if not cache.add(GLOBAL_FAIL_KEY, 1, 3600):
+            if cache.incr(GLOBAL_FAIL_KEY) == GLOBAL_MAX_FAILS:
+                logger.warning('zalo link: quá %s mã sai / giờ — tạm khóa liên kết bằng mã', GLOBAL_MAX_FAILS)
+    except Exception:
+        pass
+
+
 def handle_link_text(chat, text):
     """Tin chữ là mã 6 số. Trả câu trả lời cho chat (đã gắn hoặc lý do không gắn)."""
     from app.models import User, ZaloChat
@@ -123,21 +144,29 @@ def handle_link_text(chat, text):
     code = f'{match.group(1)}{match.group(2)}'
     if _too_many(chat.chat_id):
         return 'Bạn đã nhập sai mã quá nhiều lần. Thử lại sau 1 giờ.'
+    if _global_blocked():
+        return 'Tạm thời chưa nhận mã liên kết. Thử lại sau ít phút hoặc báo quản lý.'
     user_id = cache.get(_code_key(code))
     user = User.objects.filter(pk=user_id).first() if user_id else None
     if not _active(user):
+        _count_global_fail()
         return 'Mã liên kết không đúng hoặc đã hết hạn. Nhờ quản lý cấp mã mới ở hồ sơ nhân viên.'
-    cache.delete(_code_key(code))
+    # Mã dùng một lần: xóa trước khi gắn; hai tin cùng mã đến cùng lúc thì chỉ tin xóa được mới gắn.
+    if not cache.delete(_code_key(code)):
+        return 'Mã liên kết không đúng hoặc đã hết hạn. Nhờ quản lý cấp mã mới ở hồ sơ nhân viên.'
     cache.delete(_user_key(user.pk))
     previous = list(ZaloChat.objects.filter(user=user).exclude(pk=chat.pk))
     for old in previous:
         ZaloChat.objects.filter(pk=old.pk).update(user=None, prefer=False, linked_at=None)
-        messaging.send_plain(old.chat_id, f'Zalo này đã được gỡ khỏi {user.full_name or user.username}: '
+        messaging.send_plain(old.chat_id, f'Zalo này đã được gỡ khỏi {html.escape(user.full_name or user.username, quote=False)}: '
                                           'nhân viên đã liên kết một tài khoản Zalo khác.', kind='link')
     prefer = bool(previous and previous[0].prefer)
+    former = User.objects.filter(pk=chat.user_id).first() if chat.user_id and chat.user_id != user.pk else None
     ZaloChat.objects.filter(pk=chat.pk).update(user=user, linked_at=timezone.now(), prefer=prefer)
+    if former is not None:
+        _audit(former, f'Gỡ liên kết Zalo: chat đã chuyển sang {user.full_name or user.username}')
     _audit(user, f'Liên kết Zalo «{chat.display_name or chat.chat_id}»')
-    name = user.full_name or user.username
+    name = html.escape(user.full_name or user.username, quote=False)
     channel = messaging.channel_of(user)
     tail = ('Bạn sẽ nhận tin công việc tại đây.' if channel == messaging.CHANNEL_ZALO else
             'Bạn đang nhận tin công việc qua Telegram (kênh chính). Đổi kênh ở hồ sơ nhân viên.')
@@ -158,7 +187,9 @@ def unlink(user, *, reason='Gỡ liên kết trên trang Nhân viên.', notify=T
         cache.delete(_user_key(user.pk))
     for chat in chats:
         if notify:
-            messaging.send_plain(chat.chat_id, f'Zalo này đã được gỡ khỏi {user.full_name or user.username}: {reason}',
+            messaging.send_plain(chat.chat_id, f'Zalo này đã được gỡ khỏi '
+                                               f'{html.escape(user.full_name or user.username, quote=False)}: '
+                                               f'{html.escape(reason, quote=False)}',
                                  kind='link')
     if chats:
         _audit(user, 'Gỡ liên kết Zalo')
@@ -183,7 +214,7 @@ def send_test(user):
     if chat is None:
         raise RuntimeError('Nhân viên chưa liên kết Zalo')
     ok, error = messaging.deliver_zalo(
-        user, f'Tin thử từ hệ thống bảo trì.\nXin chào <b>{user.full_name or user.username}</b>. Liên kết Zalo đã hoạt động.',
+        user, f'Tin thử từ hệ thống bảo trì.\nXin chào <b>{html.escape(user.full_name or user.username, quote=False)}</b>. Liên kết Zalo đã hoạt động.',
         kind='test', chat=chat,
     )
     if not ok:

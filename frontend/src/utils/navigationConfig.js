@@ -511,7 +511,7 @@ export const NAVIGATION_TREE = [
       },
       {
         key: 'system_telegram',
-        label: 'Telegram',
+        label: 'Bot nhắn tin',
         path: '/system/telegram',
         iconName: 'SendOutlined',
         module: 'system_telegram',

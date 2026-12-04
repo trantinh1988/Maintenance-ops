@@ -139,6 +139,35 @@ class TelegramSettingsValidationTests(TestCase):
         api.assert_called_once()
         self.assertEqual(api.call_args.args[:2], ('123:old', 'deleteWebhook'))
 
+    @patch('app.services.telegram_service.telegram_api')
+    def test_clear_token_removes_bot_and_keeps_master_switch(self, api):
+        row = apply_settings(self.row, {'clear_token': True})
+        self.assertTrue(row.token_cleared)
+        row.refresh_from_db()
+        self.assertEqual((row.bot_token, row.bot_username, row.update_offset, row.bot_ok), ('', '', 0, False))
+        self.assertTrue(row.is_active)  # công tắc chung cho cả Zalo, không tắt theo
+        self.assertEqual(api.call_args.args[:2], ('123:old', 'deleteWebhook'))
+        self.assertFalse(settings_payload(row)['bot_token_set'])
+        # Không có token mà bấm lại: không làm gì.
+        api.reset_mock()
+        self.assertFalse(apply_settings(row, {'clear_token': True}).token_cleared)
+        api.assert_not_called()
+
+    def test_logs_filter_by_channel(self):
+        from app.models import TelegramMessageLog
+        TelegramMessageLog.objects.create(kind='scheduled', status='sent', recipient_name='A', detail='Tin việc')
+        TelegramMessageLog.objects.create(kind='scheduled', status='sent', recipient_name='B', detail='[Zalo] Tin việc')
+        admin = User.objects.create_user(
+            username=f'tgc_{uuid4().hex[:6]}', email=f'c{uuid4().hex[:6]}@t.com', password='x',
+            full_name='Admin', role=UserRole.ADMIN,
+        )
+        client = APIClient()
+        client.force_authenticate(admin)
+        names = lambda channel: [r['recipient_name'] for r in client.get(
+            '/api/system/telegram/logs/', {'channel': channel}).data['results']]
+        self.assertEqual(names('telegram'), ['A'])
+        self.assertEqual(names('zalo'), ['B'])
+
     def test_alert_recipients_must_be_active_linked_staff(self):
         linked = User.objects.create_user(
             username=f'tgl_{uuid4().hex[:6]}', email=f'l{uuid4().hex[:6]}@t.com', password='x',

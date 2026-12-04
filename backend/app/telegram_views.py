@@ -90,6 +90,7 @@ class TelegramSettingsView(APIView):
         token_changed = bool(getattr(row, 'token_changed', False))
         _audit_settings(before, payload, token_changed)
         payload['token_changed'] = token_changed
+        payload['token_cleared'] = bool(getattr(row, 'token_cleared', False))
         return Response(payload)
 
 
@@ -148,6 +149,12 @@ class TelegramLogView(APIView):
         source_type = (params.get('source_type') or '').strip()
         if source_type:
             qs = qs.filter(source_type=source_type)
+        # Kênh: tin gửi qua Zalo ghi «[Zalo] …» trong detail (telegram_service._deliver, zalo_actions).
+        channel = (params.get('channel') or '').strip()
+        if channel == 'telegram':
+            qs = qs.exclude(detail__startswith='[Zalo]')
+        elif channel == 'zalo':
+            qs = qs.filter(detail__startswith='[Zalo]')
         search = (params.get('q') or '').strip()[:100]
         if search:
             from django.db.models import Q

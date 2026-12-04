@@ -16,7 +16,7 @@ API = 'app.services.zalo_service.zalo_api'
 
 def _update(chat_id, text='', photo_url='', name='Anh A'):
     message = {
-        'message_id': 'm', 'date': 1, 'text': text,
+        'message_id': uuid4().hex, 'date': 1, 'text': text,
         'from': {'id': 'u', 'display_name': name, 'is_bot': False},
         'chat': {'id': chat_id, 'chat_type': 'PRIVATE'},
     }
@@ -61,14 +61,30 @@ class ZaloMessagingTests(TestCase):
         self.assertEqual(len(parts), 1)
         lines = parts[0].split('\n')
         self.assertEqual(lines[0], '<b>🛠️ Sửa chữa · CT</b>')
-        self.assertIn('A1 = ▶️ Bắt đầu làm', lines[1])
-        self.assertNotIn('Ở lại', parts[0], 'Nút OT chưa hỗ trợ trên Zalo')
+        self.assertIn('>A1</b> ▶️ Bắt đầu làm', lines[1])
+        self.assertIn('color:', lines[1])
+        self.assertIn('>A2</b> ⏱ Ở lại', parts[0], 'Nút OT thành mã trả lời (zalo_bridge)')
         self.assertIn('Mở: https://app/y', parts[0])
         self.assertIn('Mở việc: https://app/x?a=1&b=2', parts[0])
         self.assertNotIn('blockquote', parts[0])
         self.assertIn('\nMô tả dài', parts[0])
         self.assertEqual(messaging.lookup_code('c9', ' a1 '), ('A1', 'st:s:5:1'))
         self.assertEqual(messaging.lookup_code('khác', 'A1'), ('A1', None))
+
+    def test_short_links(self):
+        base = 'https://baotri.giabaosecurity.vn'
+        self.assertEqual(
+            messaging.short_url(f'{base}/tasks?source_type=maintenance&source_id=1658&day=2026-12-04'),
+            f'{base}/t/m1658-261204')
+        self.assertEqual(messaging.short_url(f'{base}/repairs?id=291'), f'{base}/t/r291')
+        self.assertEqual(messaging.short_url(f'{base}/assignments/construction?id=7'), f'{base}/t/c7')
+        kept = f'{base}/tasks?source_type=repair&source_id=3&complete=1'
+        self.assertEqual(messaging.short_url(kept), kept, 'Tham số lạ → giữ link đầy đủ')
+        self.assertEqual(messaging.short_url(f'{base}/projects/5?tab=staffing&task=9'),
+                         f'{base}/projects/5?tab=staffing&task=9')
+        body = messaging.to_zalo_html(
+            f'<a href="{base}/tasks?source_type=incident&amp;source_id=257&amp;day=2026-12-04">Mở việc</a>')
+        self.assertEqual(body, f'Mở việc: {base}/t/i257-261204')
 
     def test_long_text_split_under_limit(self):
         text = '\n'.join(['Đường dây điện ổn định ' * 5] * 40)
@@ -131,7 +147,7 @@ class ZaloMessagingTests(TestCase):
                       reply_markup={'inline_keyboard': [[{'text': '▶️ Bắt đầu', 'callback_data': 'st:s:9:0'}]]})
         self.assertTrue(ok)
         sent = _sent_texts(api)[-1]
-        self.assertIn('Trả lời mã', sent)
+        self.assertIn('Nhắn mã', sent)
         self.assertEqual(api.call_args.args[2]['chat_id'], 'c5')
         log = TelegramMessageLog.objects.latest('id')
         self.assertEqual(log.status, TelegramMessageLog.STATUS_SENT)
@@ -156,7 +172,7 @@ class ZaloMessagingTests(TestCase):
         self.assertEqual(calls, [(self.staff.pk, 42, 's')])
         reply = _sent_texts(api)[-1]
         self.assertIn('Đã chuyển sang Đang làm', reply)
-        self.assertIn('= ✅ Hoàn thành', reply)
+        self.assertIn('</b> ✅ Hoàn thành', reply)
         self.assertEqual(chat.chat_id, 'c6')
 
     @patch(API, return_value=({}, 5))
@@ -248,3 +264,9 @@ class ChannelSwitchTests(TestCase):
         ZaloSettings.objects.filter(pk=1).update(bot_token='')
         res = client.put('/api/system/telegram/', {'channel_zalo': True}, format='json')
         self.assertEqual(res.status_code, 400)
+
+    def test_primary_telegram_without_token_falls_back_to_zalo(self):
+        ZaloChat.objects.filter(user=self.staff).update(prefer=False)
+        self.assertEqual(messaging.channel_of(self.staff), 'telegram')
+        TelegramSettings.objects.filter(pk=1).update(bot_token='')
+        self.assertEqual(messaging.channel_of(self.staff), 'zalo', 'Telegram không có token → gửi Zalo')

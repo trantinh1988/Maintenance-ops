@@ -1463,10 +1463,12 @@ def _as_time(value):
 
 
 def _telegram_reachable(person):
-    """Người này (hồ sơ hoặc tài khoản đăng nhập liên kết với hồ sơ) đã liên kết Telegram."""
-    if person.telegram_chat_id:
+    """Người này (hồ sơ hoặc tài khoản đăng nhập liên kết với hồ sơ) nhận được tin bot (Telegram hoặc Zalo —
+    xác nhận giờ OT bằng mã trả lời trên Zalo, services/zalo_bridge.py)."""
+    from app.services.messaging import is_linked, reachable_q
+    if is_linked(person):
         return True
-    return User.objects.filter(staff_profile_id=person.id, telegram_chat_id__isnull=False).exists()
+    return User.objects.filter(reachable_q(), staff_profile_id=person.id).exists()
 
 
 def _auto_confirm(now):

@@ -82,7 +82,7 @@ export default function SendTelegramModal({ open, event, guests, selectedIds, on
         <Checkbox checked={resend} onChange={(e) => setResend(e.target.checked)}>Gửi lại cho người đã nhận</Checkbox>
         {!plan ? <Skeleton active paragraph={{ rows: 2 }} /> : (
           <>
-            {plan.bot_ready === false ? <Alert type="warning" showIcon message="Bot Telegram đang tắt hoặc chưa có token" description="Bật ở Hệ thống → Telegram. Vẫn copy lời mời gửi tay được." /> : null}
+            {plan.bot_ready === false ? <Alert type="warning" showIcon message="Bot Telegram đang tắt hoặc chưa có token" description="Bật ở Hệ thống → Bot nhắn tin. Vẫn copy lời mời gửi tay được." /> : null}
             <div className="ev-send-sum">
               <div><b>{plan.send}</b><span>sẽ nhận qua Telegram</span></div>
               <div><b>{plan.already}</b><span>đã nhận trước đó (bỏ qua)</span></div>

@@ -95,16 +95,15 @@ def _job_button(n, task):
 def handle_command(row, message):
     """/dichuyen: việc đang phụ trách (+ việc đã xong hôm nay — chỉ chặng về). True = đã xử lý."""
     from app.services.telegram_actions import _active_user
-    from app.services.telegram_service import bot_token
 
     chat = message.get('chat') or {}
     chat_id = chat.get('id')
-    token = bot_token(row)
+    token = tgo._token_for(row, chat_id)
     if not token or chat.get('type') != 'private' or chat_id != (message.get('from') or {}).get('id'):
         return False
     user = _active_user(chat_id)
     if user is None:
-        tgo._send(token, chat_id, 'Telegram này chưa liên kết với nhân viên đang làm việc.')
+        tgo._send(token, chat_id, 'Tài khoản nhắn tin này chưa liên kết với nhân viên đang làm việc.')
         return True
     if not tgo.enabled():
         tgo._send(token, chat_id, tgo.DISABLED)

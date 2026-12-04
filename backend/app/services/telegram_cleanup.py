@@ -143,9 +143,13 @@ def project_of_task(task_id):
         return None
 
 
+def _is_zalo(chat_id):
+    return isinstance(chat_id, str) and chat_id.startswith('zl:')
+
+
 def register(chat_id, message_id, *, purpose, source_type='', source_id=None, user=None, due_in=None):
-    """Ghi một tin để dọn sau. Không raise."""
-    if not chat_id or not isinstance(message_id, int) or not tables_ready():
+    """Ghi một tin để dọn sau. Không raise. Chat ảo Zalo (`zl:…`): Zalo không xóa / sửa được tin → bỏ qua."""
+    if not chat_id or not isinstance(message_id, int) or _is_zalo(chat_id) or not tables_ready():
         return None
     from app.models import TelegramSentMessage
     now = timezone.now()
@@ -210,7 +214,7 @@ def schedule_junk(chat_id, message_id, *, user=None, seconds=JUNK_DELAY, source_
 
 def forget(chat_id, message_id):
     """Tin đã đổi vai (vd. «Tiếp theo?» thành bảng chọn người đi): bỏ lệnh dọn."""
-    if not chat_id or not message_id or not tables_ready():
+    if not chat_id or not message_id or _is_zalo(chat_id) or not tables_ready():
         return
     from app.models import TelegramSentMessage
     try:

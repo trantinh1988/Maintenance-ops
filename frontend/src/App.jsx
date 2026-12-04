@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { expandShortLink } from './utils/shortLink'
 import { useEffect, lazy } from 'react'
 import AppLayout from './components/Layout/AppLayout'
 import Login from './pages/Login'
@@ -65,6 +66,12 @@ const IncidentsRepairsOverview = lazy(() => import('./pages/incidentsRepairsOver
 const MaintenanceOverview = lazy(() => import('./pages/maintenanceOverview'))
 const HrOverview = lazy(() => import('./pages/hrOverview'))
 
+/** Link ngắn của tin Zalo /t/<mã> → đường dẫn đầy đủ (utils/shortLink.js); mã sai → trang chủ. */
+function ShortLinkRedirect() {
+  const { code } = useParams()
+  return <Navigate to={expandShortLink(code) || '/'} replace />
+}
+
 /** Legacy /repairs/revenue → /repairs?tab=revenue (giữ query). */
 function RepairRevenueRedirect() {
   const [searchParams] = useSearchParams()
@@ -106,6 +113,7 @@ function App() {
           path="/login"
           element={<LoginRoute />}
         />
+        <Route path="/t/:code" element={<ShortLinkRedirect />} />
         <Route
           path="/"
           element={

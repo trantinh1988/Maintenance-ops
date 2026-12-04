@@ -123,21 +123,31 @@ def _log(user, detail, *, status=TelegramMessageLog.STATUS_SENT, session=None):
 
 
 def _chat_of(user):
-    """Chat Telegram của người (hồ sơ nhân viên hoặc tài khoản đăng nhập đã liên kết)."""
+    """Nơi nhận tin của người (hồ sơ nhân viên hoặc tài khoản đăng nhập đã liên kết): chat Telegram, hoặc chat ảo
+    Zalo `zl:<id>` khi kênh của người đó là Zalo (services/zalo_bridge.py)."""
+    from app.services.messaging import chat_ref
     from app.services.telegram_service import _resolve_lead_recipient
     recipient = _resolve_lead_recipient(user)
     if not recipient:
         return None, None
     target = User.objects.filter(pk=recipient).first()
-    return (target, target.telegram_chat_id) if target else (None, None)
+    return (target, chat_ref(target)) if target else (None, None)
 
 
 def _bot():
-    from app.services.telegram_service import bot_token, get_settings
+    """Token cho tin OT gửi nhiều người: Telegram thật, hoặc token giả của cầu nối Zalo khi chỉ có bot Zalo."""
+    from app.services.messaging import bridge_token
+    from app.services.telegram_service import get_settings
     row = get_settings()
     if not row.is_active:
         return ''
-    return bot_token(row)
+    return bridge_token()
+
+
+def _token_for(row, chat_id):
+    """Token cho tin trả lời vào đúng chat này (chat ảo Zalo → token giả của cầu nối)."""
+    from app.services.messaging import bot_token_for
+    return bot_token_for(chat_id, row)
 
 
 # ---------------------------------------------------------------- nút trên tin việc
@@ -639,7 +649,7 @@ def _send_review_request(token, ticket, text):
                 creator = ot.plan_creator_id(ticket)
                 asked_by = User.objects.filter(pk=creator).first() if creator else None
                 extra = [f'Người yêu cầu: {_name(asked_by)}'] if asked_by and asked_by.id != ticket.lead_id else []
-                _send(token, reviewer.telegram_chat_id, '\n'.join([head, *lines[1:], *extra]), _reviewer_markup(ticket))
+                _send(token, _reviewer_chat(reviewer), '\n'.join([head, *lines[1:], *extra]), _reviewer_markup(ticket))
                 sent += 1
             except Exception:
                 logger.warning('telegram ot review request failed', exc_info=True)
@@ -858,7 +868,6 @@ def _parse_clock(text):
 def handle_text_message(row, message):
     """Chữ khi đang ở bước gõ giờ / lý do của «Cần ở lại». None = không phải (để luồng ghi chú xử lý)."""
     from app.services.telegram_actions import _active_user
-    from app.services.telegram_service import bot_token
 
     chat = message.get('chat') or {}
     chat_id = chat.get('id')
@@ -868,7 +877,7 @@ def handle_text_message(row, message):
     if not state or state.get('mode') not in ('stay_time_text', 'stay_reason_text'):
         return None
     user = _active_user(chat_id)
-    token = bot_token(row)
+    token = _token_for(row, chat_id)
     if not token or user is None or user.id != state.get('user_id'):
         return None
     text = (message.get('text') or '').strip()
@@ -1273,7 +1282,7 @@ def _morning_summary(token, now):
         if not cache.add(f'tg:ot:morning:{reviewer.id}:{day.isoformat()}', 1, PANEL_TTL):
             continue
         try:
-            _send(token, reviewer.telegram_chat_id, '\n'.join(lines), {'inline_keyboard': [row]} if row else None)
+            _send(token, _reviewer_chat(reviewer), '\n'.join(lines), {'inline_keyboard': [row]} if row else None)
             sent += 1
             _log(reviewer, f'tóm tắt OT ngày {day:%d/%m}')
         except Exception:
@@ -1370,7 +1379,6 @@ def handle_photo_message(row, message):
     from app.services.staff_task_service import StaffTaskError
     from app.services.telegram_actions import _active_user
     from app.services.telegram_photos import MAX_BYTES, _file_ref, download_file
-    from app.services.telegram_service import bot_token
 
     chat = message.get('chat') or {}
     chat_id = chat.get('id')
@@ -1379,22 +1387,29 @@ def handle_photo_message(row, message):
     state = _state(chat_id)
     if not state or state.get('mode') not in ('start_photo', 'end_photo', 'travel_photo'):
         return None
-    token = bot_token(row)
+    token = _token_for(row, chat_id)
     user = _active_user(chat_id)
     if not token or user is None or user.id != state.get('user_id'):
         return None
     received = timezone.now()
-    file_id, size, error = _file_ref(message)
+    fetch = message.get('_fetch')  # ảnh Zalo (zalo_actions._ot_photo): tải từ máy chủ ảnh Zalo
     try:
         refused = _photo_refusal(message)
         if refused:
             raise StaffTaskError(refused)
-        if error or not file_id:
-            raise StaffTaskError(error or 'Tin không có ảnh.')
-        if size > MAX_BYTES:
-            raise StaffTaskError('Ảnh vượt 8 MB.')
-        info = _api(token, 'getFile', {'file_id': file_id}).get('result') or {}
-        photo = ContentFile(download_file(token, info.get('file_path') or ''), name='telegram.jpg')
+        if callable(fetch):
+            try:
+                photo = ContentFile(fetch(), name='zalo.jpg')
+            except (ValueError, OSError) as exc:
+                raise StaffTaskError(f'Không tải được ảnh từ Zalo: {str(exc)[:80]}') from None
+        else:
+            file_id, size, error = _file_ref(message)
+            if error or not file_id:
+                raise StaffTaskError(error or 'Tin không có ảnh.')
+            if size > MAX_BYTES:
+                raise StaffTaskError('Ảnh vượt 8 MB.')
+            info = _api(token, 'getFile', {'file_id': file_id}).get('result') or {}
+            photo = ContentFile(download_file(token, info.get('file_path') or ''), name='telegram.jpg')
         if state['mode'] == 'travel_photo':
             from app.services.telegram_travel import start_from_photo
             session = start_from_photo(user, state, photo, received)
@@ -1469,8 +1484,9 @@ def _reviewer_chats(user_ids=None):
     """Người duyệt OT (quyền Duyệt OT + danh sách Người duyệt của Cài đặt OT) đã liên kết Telegram,
     hoặc đúng danh sách user_ids (chuyển cấp trên)."""
     from app.models import User
+    from app.services.messaging import reachable_q
 
-    people = User.objects.filter(status='active', is_terminated=False, telegram_chat_id__isnull=False)
+    people = User.objects.filter(reachable_q(), status='active', is_terminated=False).distinct()
     if user_ids is not None:
         # Tài khoản đăng nhập không liên kết Telegram → gửi qua hồ sơ nhân viên của nó
         ids = set(user_ids) | set(User.objects.filter(pk__in=user_ids, staff_profile__isnull=False)
@@ -1479,11 +1495,17 @@ def _reviewer_chats(user_ids=None):
     return [person for person in people if user_ids is not None or ot.can_review(person)]
 
 
+def _reviewer_chat(person):
+    """Chat của người nhận theo kênh (Telegram / Zalo). None = kênh đang tắt."""
+    from app.services.messaging import chat_ref
+    return chat_ref(person)
+
+
 def _notify_people(token, people, text, session, detail):
     sent = 0
     for person in people:
         try:
-            _send(token, person.telegram_chat_id, text)
+            _send(token, _reviewer_chat(person), text)
             sent += 1
             _log(person, detail, session=session)
         except Exception:

@@ -50,6 +50,19 @@ class ZaloBotTests(TestCase):
         self.assertNotEqual(row.bot_token, TOKEN)
         self.assertEqual(decrypt_secret(row.bot_token), TOKEN)
 
+    def test_logs_filters(self):
+        self._save_token()
+        ZaloMessageLog.objects.create(direction='in', chat_id='c1', display_name='Anh A', text='A1')
+        ZaloMessageLog.objects.create(direction='out', chat_id='c1', display_name='Anh A', text='Việc', ok=False,
+                                      detail='Lỗi gửi')
+        ZaloMessageLog.objects.create(direction='out', chat_id='c2', display_name='Chị B', text='Việc khác')
+        get = lambda **params: self.client.get('/api/system/zalo/logs/', params).data
+        self.assertEqual(get(direction='in')['count'], 1)
+        self.assertEqual(get(status='failed')['count'], 1)
+        self.assertEqual(get(direction='out', status='ok')['count'], 1)
+        self.assertEqual(get(q='Chị B')['count'], 1)
+        self.assertEqual(get(q='Lỗi gửi')['count'], 1)
+
     def test_api_error_hides_token(self):
         with self.assertRaises(zs.ZaloError) as ctx:
             with patch('app.services.zalo_service.urllib.request.urlopen',

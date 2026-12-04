@@ -74,7 +74,7 @@ const ZaloLinkField = ({ userId, onChange }) => {
           </Typography.Text>
         ) : null}
         {!status.bot_ready ? (
-          <Typography.Text type="secondary">Bot Zalo chưa bật hoặc chưa có token (Hệ thống → Telegram → tab Zalo / Gửi việc → Kênh gửi).</Typography.Text>
+          <Typography.Text type="secondary">Bot Zalo chưa bật hoặc chưa có token (Hệ thống → Bot nhắn tin → mục Zalo / Gửi việc).</Typography.Text>
         ) : null}
         {both ? (
           <Radio.Group
