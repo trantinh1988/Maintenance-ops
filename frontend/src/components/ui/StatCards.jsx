@@ -1,6 +1,5 @@
 import { Skeleton } from 'antd'
 import { TONE } from '../../theme'
-import useIsMobile from '../../hooks/useIsMobile'
 import HintIcon from './HintIcon'
 
 /**
@@ -14,9 +13,8 @@ export const StatCard = ({ label, value, tone, color, icon, hint, suffix, loadin
   const toneColor = color || t.color
   const toneBg = color ? `color-mix(in srgb, ${color} 10%, var(--app-surface))` : t.bg
   const clickable = typeof onClick === 'function'
-  // Điện thoại: dòng mô tả ẩn sau dấu «?» cạnh tên thẻ cho gọn (máy tính vẫn hiện như cũ)
-  const isMobile = useIsMobile()
-  const hintAsIcon = isMobile && hint
+  // Dòng mô tả ẩn sau dấu «?» cạnh tên thẻ (bấm / rê để xem) — cả máy tính lẫn điện thoại
+  const hintAsIcon = Boolean(hint)
   const classes = ['ui-stat-card', clickable && 'is-clickable', active && 'is-active'].filter(Boolean).join(' ')
   return (
     <div
@@ -66,6 +64,7 @@ export const StatCard = ({ label, value, tone, color, icon, hint, suffix, loadin
  * bấm để lọc danh sách, bấm lại thẻ đang chọn để bỏ lọc (trang tự xử lý).
  *
  * items: [{ key, label, value, tone?, color?, icon?, hint?, suffix? }]
+ * Điện thoại + hơn 4 thẻ: một dải cuộn ngang (`is-many`) thay vì nhiều hàng.
  */
 const StatCards = ({ items = [], activeKey = null, onItemClick, loading = false, className = '' }) => {
   const list = (Array.isArray(items) ? items : []).filter((item) => item && item.key)
@@ -73,7 +72,7 @@ const StatCards = ({ items = [], activeKey = null, onItemClick, loading = false,
   const clickable = typeof onItemClick === 'function'
 
   return (
-    <div className={`ui-stat-cards ${className}`.trim()}>
+    <div className={`ui-stat-cards${list.length > 4 ? ' is-many' : ''} ${className}`.trim()}>
       {list.map(({ key, ...item }) => (
         <StatCard
           key={key}

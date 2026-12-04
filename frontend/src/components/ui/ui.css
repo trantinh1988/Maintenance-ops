@@ -141,6 +141,22 @@
   .ui-stat-card-value {
     font-size: 18px;
   }
+  /* Hơn 4 thẻ: một dải cuộn ngang, thẻ sau ló ra một phần để biết còn thẻ */
+  .ui-stat-cards.is-many {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .ui-stat-cards.is-many::-webkit-scrollbar {
+    display: none;
+  }
+  .ui-stat-cards.is-many > .ui-stat-card {
+    flex: 0 0 42%;
+    scroll-snap-align: start;
+  }
 }
 
 /* ---------- Thao tác dòng ---------- */
@@ -484,4 +500,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+/* Điện thoại: tab sát nhau hơn để nhãn ít bị cắt (antd mặc định cách 32px) */
+@media (max-width: 768px) {
+  .ant-tabs-top:not(.ant-tabs-card) > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
+    margin-left: 18px;
+  }
 }

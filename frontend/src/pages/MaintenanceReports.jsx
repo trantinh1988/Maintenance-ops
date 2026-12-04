@@ -1319,8 +1319,8 @@ const MaintenanceReports = () => {
             value={view}
             onChange={setView}
             options={[
-              { value: 'reports', label: 'Biên bản đã tải' },
-              { value: 'missing', label: `Đợt xong thiếu biên bản${cs ? ` (${cs.missing})` : ''}` },
+              { value: 'reports', label: isMobile ? 'Đã tải' : 'Biên bản đã tải' },
+              { value: 'missing', label: `${isMobile ? 'Thiếu biên bản' : 'Đợt xong thiếu biên bản'}${cs ? ` (${cs.missing})` : ''}` },
             ]}
           />
           {view === 'missing' && (
