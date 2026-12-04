@@ -50,3 +50,4 @@
 .gr-wish-add { align-self: flex-start; }
 .gr-wish-bank ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
 .gr-wish-bank li span { color: var(--app-text-65); }
+.gr-click { cursor: pointer; }
