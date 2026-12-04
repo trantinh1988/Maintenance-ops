@@ -309,3 +309,34 @@ export const exportColumns = (team) => [
   ...(TEAMS[team]?.hasOt ? [{ key: 'ot', label: 'OT (giờ)', width: 9, align: 'right' }] : []),
 ]
 
+/**
+ * Dòng chữ của một việc (giống thẻ Việc hôm nay): tiêu đề nổi bật = công trình (Dự án = tên dự án),
+ * dòng phụ = Bảo trì: đợt · hệ thống · Dự án: công việc (không ghi phạm vi / hệ thống) · còn lại: mã phiếu · hệ thống.
+ */
+export function jobHeadline(job) {
+  const site = (job.site_name || '').trim()
+  if (job.source === 'project') {
+    const name = (job.project_name || '').trim() || site || job.title || '—'
+    const extra = [
+      job.project_code,
+      site && site.toLocaleLowerCase('vi') !== name.toLocaleLowerCase('vi') ? site : null,
+    ].filter(Boolean).join(' · ')
+    const tasks = (job.task_titles || []).filter(Boolean)
+    return {
+      title: name,
+      lines: [[extra || null, tasks.length ? `Công việc: ${tasks.join('; ')}` : null].filter(Boolean).join(' · ')].filter(Boolean),
+    }
+  }
+  if (job.source === 'maintenance') {
+    const dots = (job.dots || []).slice().sort((a, b) => a - b)
+    return {
+      title: site || job.title || '—',
+      lines: [[dots.length ? `Đợt ${dots.join(', ')}` : null, job.system_type_name].filter(Boolean).join(' · ')].filter(Boolean),
+    }
+  }
+  const code = (job.title || '').trim()
+  return {
+    title: site || code || '—',
+    lines: [[site && code !== site ? code : null, job.system_type_name].filter(Boolean).join(' · ')].filter(Boolean),
+  }
+}
