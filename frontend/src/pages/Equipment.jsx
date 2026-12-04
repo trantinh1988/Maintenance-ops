@@ -1150,7 +1150,7 @@ const Equipment = () => {
               label: (
                 <TabLabel
                   icon={<ApartmentOutlined />}
-                  label={isMobile ? 'Công trình' : 'Theo công trình'}
+                  label={isMobile ? 'Theo CT' : 'Theo công trình'}
                   count={coverage.data?.summary?.missing_buildings || null}
                   tone="danger"
                 />

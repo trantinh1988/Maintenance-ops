@@ -501,10 +501,3 @@
   white-space: nowrap;
   min-width: 0;
 }
-
-/* Điện thoại: tab sát nhau hơn để nhãn ít bị cắt (antd mặc định cách 32px) */
-@media (max-width: 768px) {
-  .ant-tabs-top:not(.ant-tabs-card) > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
-    margin-left: 18px;
-  }
-}

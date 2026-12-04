@@ -787,7 +787,7 @@ const MaterialsPage = () => {
     },
     {
       key: 'assets',
-      label: <TabLabel icon={<FolderOutlined />} label="Kho thiết bị" count={stats?.total_active} />,
+      label: <TabLabel icon={<FolderOutlined />} label={isMobile ? 'Kho' : 'Kho thiết bị'} count={stats?.total_active} />,
       children: (
         <InventoryTab
           filters={filters}
@@ -823,7 +823,7 @@ const MaterialsPage = () => {
     },
     {
       key: 'history',
-      label: <TabLabel icon={<HistoryOutlined />} label="Phiếu mượn / trả" />,
+      label: <TabLabel icon={<HistoryOutlined />} label={isMobile ? 'Lịch sử' : 'Phiếu mượn / trả'} />,
       children: (
         <HistoryTab
           historyFilters={historyFilters}
