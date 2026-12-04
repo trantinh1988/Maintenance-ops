@@ -314,7 +314,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
           {hint ? <Alert type={initial.source === 'law' ? 'warning' : 'info'} showIcon message={hint} className="ann-hint" /> : null}
           {initial.law ? <div className="ann-law">{initial.law}</div> : null}
           {!initial.id && sourceOptions.length ? (
-            <Form.Item label="Bắt đầu từ" extra="Chép mẫu poster, lời gửi, lời chúc, ghi chú, hotline, người trực và ảnh nền; ngày nghỉ và tiêu đề vẫn theo năm này.">
+            <Form.Item label="Bắt đầu từ" tooltip="Chép mẫu poster, lời gửi, lời chúc, ghi chú, hotline, người trực và ảnh nền; ngày nghỉ và tiêu đề vẫn theo năm này.">
               <Select allowClear placeholder="Nội dung mặc định" value={source?.value} onChange={applySource} options={sourceOptions} />
             </Form.Item>
           ) : null}
@@ -335,7 +335,7 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
           <Form.Item name="title" label="Tên thông báo" rules={[{ required: true, whitespace: true, message: 'Nhập tên thông báo' }]}>
             <Input maxLength={200} />
           </Form.Item>
-          <Form.Item name="status" label="Trạng thái" extra="«Đã chốt» = thông báo chính thức; trước dịp lễ bot nhắc HR khi dịp chưa có thông báo đã chốt.">
+          <Form.Item name="status" label="Trạng thái" tooltip="«Đã chốt» = thông báo chính thức; trước dịp lễ bot nhắc HR khi dịp chưa có thông báo đã chốt.">
             <Segmented options={[{ value: 'draft', label: 'Nháp' }, { value: 'ready', label: 'Đã chốt' }]} />
           </Form.Item>
 

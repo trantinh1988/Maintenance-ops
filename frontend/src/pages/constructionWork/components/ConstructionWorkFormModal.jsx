@@ -415,7 +415,7 @@ const ConstructionWorkFormModal = ({
               <Form.Item
                 name="address"
                 label="Địa chỉ"
-                extra="Công trình có sẵn: tự lấy địa chỉ. Công trình mới: nhập tay."
+                tooltip="Công trình có sẵn: tự lấy địa chỉ. Công trình mới: nhập tay."
               >
                 <Input placeholder="Địa chỉ công trình" />
               </Form.Item>

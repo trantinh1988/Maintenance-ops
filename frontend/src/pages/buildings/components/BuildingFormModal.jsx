@@ -178,7 +178,7 @@ const BuildingFormModal = ({
               <Form.Item
                 name="customer_id"
                 label="Khách hàng"
-                extra="Sự cố và việc bảo trì của công trình này tính cho khách hàng đã chọn."
+                tooltip="Sự cố và việc bảo trì của công trình này tính cho khách hàng đã chọn."
               >
                 <CustomerSelect onCustomer={customerSite.onCustomer} />
               </Form.Item>
@@ -192,7 +192,7 @@ const BuildingFormModal = ({
                 <Col xs={24} sm={12}>{categoryField}</Col>
                 <Col xs={24} sm={12}>{parentField}</Col>
               </Row>
-              <Form.Item name="region" label="Vùng (ghi chú)" extra="Không bắt buộc — vd. HCM, Miền Tây.">
+              <Form.Item name="region" label="Vùng (ghi chú)" tooltip="Không bắt buộc — vd. HCM, Miền Tây.">
                 <Input placeholder="VD: HCM, Miền Tây..." />
               </Form.Item>
             </FormSection>

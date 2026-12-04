@@ -182,7 +182,7 @@ const TransferModal = ({
           <Form.Item
             name="building_id"
             label="Công trình"
-            extra="Để trống = lấy theo việc đang làm của người giữ trên Điều phối."
+            tooltip="Để trống = lấy theo việc đang làm của người giữ trên Điều phối."
           >
             <Select
               allowClear

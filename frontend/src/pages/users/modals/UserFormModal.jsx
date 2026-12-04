@@ -204,7 +204,7 @@ const UserFormModal = ({
           <Form.Item
             name="staff_profile"
             label="Hồ sơ nhân viên"
-            extra="Người phụ trách, tin Telegram và phạm vi công việc của tài khoản tính theo hồ sơ này. Bỏ trống chỉ dùng cho tài khoản hệ thống."
+            tooltip="Người phụ trách, tin Telegram và phạm vi công việc của tài khoản tính theo hồ sơ này. Bỏ trống chỉ dùng cho tài khoản hệ thống."
           >
             <Select
               allowClear
@@ -260,7 +260,7 @@ const UserFormModal = ({
         </Form.Item>
 
         {mode === 'employee' && editingUser?.id && (
-          <Form.Item label="Telegram" extra="Nhân viên mở liên kết và bấm Start trong Telegram.">
+          <Form.Item label="Telegram" tooltip="Nhân viên mở liên kết và bấm Start trong Telegram.">
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Typography.Text>
                 {telegram?.linked

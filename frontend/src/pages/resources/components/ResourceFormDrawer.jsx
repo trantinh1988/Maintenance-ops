@@ -195,7 +195,7 @@ export default function ResourceFormDrawer({
             valuePropName="fileList"
             getValueFromEvent={(event) => event?.fileList || []}
             rules={[{ required: true, message: 'Vui lòng chọn ít nhất một file' }]}
-            extra="PDF, Word, Excel, JPG, PNG. Tối đa 25 MB mỗi file. Có thể chọn nhiều file."
+            tooltip="PDF, Word, Excel, JPG, PNG. Tối đa 25 MB mỗi file. Có thể chọn nhiều file."
           >
             <Dragger
               multiple

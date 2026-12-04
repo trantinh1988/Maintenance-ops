@@ -56,7 +56,7 @@ function GuestFormModal({ open, guest, eventId, onClose, onSaved }) {
           <Col span={12}><Form.Item name="phone" label="Số điện thoại"><Input maxLength={30} /></Form.Item></Col>
           {guest ? (
             <Col span={12}>
-              <Form.Item name="rsvp" label="Phản hồi" extra="Sửa thay khi khách báo qua điện thoại">
+              <Form.Item name="rsvp" label="Phản hồi" tooltip="Sửa thay khi khách báo qua điện thoại">
                 <Select options={Object.entries(RSVP_META).map(([value, m]) => ({ value, label: m.label }))} />
               </Form.Item>
             </Col>

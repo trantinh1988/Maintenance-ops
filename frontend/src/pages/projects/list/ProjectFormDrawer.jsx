@@ -188,7 +188,7 @@ const ProjectFormDrawer = ({
             </Col>
           </Row>
           {editingProject ? (
-            <Form.Item label="Trạng thái" extra="Đổi trạng thái bằng thẻ trạng thái trên danh sách hoặc nút Bắt đầu / Gửi nghiệm thu / Nghiệm thu trên trang dự án.">
+            <Form.Item label="Trạng thái" tooltip="Đổi trạng thái bằng thẻ trạng thái trên danh sách hoặc nút Bắt đầu / Gửi nghiệm thu / Nghiệm thu trên trang dự án.">
               <StatusTag tone={statusTone(editingProject.status)}>{statusLabel(editingProject.status)}</StatusTag>
             </Form.Item>
           ) : (
@@ -209,7 +209,7 @@ const ProjectFormDrawer = ({
           >
             <TextArea rows={2} />
           </Form.Item>
-          <Form.Item label="Tài liệu đính kèm" extra="File lưu riêng theo dự án, hiển thị trong tab Tài liệu">
+          <Form.Item label="Tài liệu đính kèm" tooltip="File lưu riêng theo dự án, hiển thị trong tab Tài liệu">
             {editingProject && existingFiles.length > 0 && (
               <div className="pl-form-files">
                 {existingFiles

@@ -99,7 +99,7 @@ function CreateDrawer({ open, onClose, onCreated }) {
         </Form.Item>
         <Form.Item
           name="slug" label="Đường dẫn link chung"
-          extra="Chữ thường không dấu, số, dấu gạch ngang. Link chung dùng cho poster / QR chung."
+          tooltip="Chữ thường không dấu, số, dấu gạch ngang. Link chung dùng cho poster / QR chung."
           rules={[{ required: true, pattern: /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/, message: '3–60 ký tự: a-z, 0-9, dấu gạch ngang' }]}
         >
           <Input prefix={<span className="ev-prefix">sukien…/</span>} maxLength={60} onChange={() => setSlugTouched(true)} />

@@ -146,7 +146,7 @@ export default function CompanySettingsCard({ canEdit, onDirtyChange }) {
             <Form.Item name="name" label="Tên công ty" extra={`Để trống = ${defaults.name || 'tên mặc định'}`}>
               <Input maxLength={200} placeholder={defaults.name} allowClear />
             </Form.Item>
-            <Form.Item name="address" label="Địa chỉ" extra="Để trống = không in địa chỉ trên báo cáo">
+            <Form.Item name="address" label="Địa chỉ" tooltip="Để trống = không in địa chỉ trên báo cáo">
               <Input.TextArea maxLength={300} autoSize={{ minRows: 1, maxRows: 3 }} placeholder="Số nhà, đường, phường / xã, tỉnh / thành phố" />
             </Form.Item>
             <Form.Item name="hotline" label="Hotline" extra={`Để trống = ${defaults.hotline || 'hotline mặc định'}`}>
@@ -161,7 +161,7 @@ export default function CompanySettingsCard({ canEdit, onDirtyChange }) {
                 </Form.Item>
               </Col>
               <Col xs={24} md={8}>
-                <Form.Item name="app_short" label="Tên viết tắt" extra="Hiện khi thu gọn menu">
+                <Form.Item name="app_short" label="Tên viết tắt" tooltip="Hiện khi thu gọn menu">
                   <Input maxLength={12} placeholder={defaults.app_short} allowClear />
                 </Form.Item>
               </Col>
@@ -169,7 +169,7 @@ export default function CompanySettingsCard({ canEdit, onDirtyChange }) {
             <Form.Item
               name="website"
               label="Website công ty"
-              extra="Hiện dưới tên menu, bấm để mở. Để trống = không hiện."
+              tooltip="Hiện dưới tên menu, bấm để mở. Để trống = không hiện."
             >
               <Input maxLength={200} placeholder="giabaosecurity.vn" allowClear />
             </Form.Item>

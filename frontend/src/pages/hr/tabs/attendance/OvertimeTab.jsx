@@ -710,7 +710,7 @@ const OvertimeTab = ({ year, month, canEdit = true, onChanged, periodControl = n
             label="Thời gian nghỉ (phút)"
             name="breakMinutes"
             rules={[{ required: true, message: 'Nhập phút nghỉ (0 nếu không trừ)' }]}
-            extra="Không tính vào số giờ OT."
+            tooltip="Không tính vào số giờ OT."
           >
             <InputNumber min={0} max={24 * 60} step={15} style={{ width: '100%' }} addonAfter="phút" />
           </Form.Item>

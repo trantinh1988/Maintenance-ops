@@ -202,7 +202,7 @@ export default function CustomerFormDrawer({ open, customer, groups, isMobile, r
           <Form.Item
             name="aliases"
             label="Tên khác trên phiếu cũ"
-            extra="Các cách viết tên đã gõ trên Sửa chữa, Hạng mục nhỏ… — dùng để tự gắn phiếu cũ vào khách hàng này."
+            tooltip="Các cách viết tên đã gõ trên Sửa chữa, Hạng mục nhỏ… — dùng để tự gắn phiếu cũ vào khách hàng này."
           >
             <Select mode="tags" tokenSeparators={[';']} placeholder="Gõ tên rồi Enter" open={false} />
           </Form.Item>

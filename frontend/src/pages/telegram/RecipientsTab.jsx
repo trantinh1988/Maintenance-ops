@@ -115,7 +115,7 @@ export default function RecipientsTab({ settings, canEdit, onSave, onDirtyChange
                 </Form.Item>
                 {canEdit ? (
                   <Form.Item name="alert_user_ids" label="Người nhận cảnh báo"
-                    extra="Chỉ hiện nhân viên đang làm việc và đã liên kết Telegram." style={{ marginBottom: 0 }}>
+                    tooltip="Chỉ hiện nhân viên đang làm việc và đã liên kết Telegram." style={{ marginBottom: 0 }}>
                     <Select mode="multiple" allowClear showSearch optionFilterProp="label"
                       placeholder="Chọn người nhận cảnh báo" options={alertOptions}
                       notFoundContent="Chưa có ai liên kết Telegram" />
