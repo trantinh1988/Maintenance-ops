@@ -122,6 +122,7 @@ class ZaloMessagingTests(TestCase):
         self.assertFalse(ZaloChat.objects.filter(user=self.staff).exists())
 
     def test_channel_choice(self):
+        TelegramSettings.objects.create(pk=1, is_active=True, bot_token=encrypt_secret('123:abc'))
         self.assertIsNone(messaging.channel_of(self.staff))
         self.staff.telegram_chat_id = 777
         self.assertEqual(messaging.channel_of(self.staff), 'telegram')
