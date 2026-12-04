@@ -222,8 +222,9 @@ MODULE_SPECS = [
     },
     {
         'key': 'events', 'label': 'Sự kiện', 'section': _MANAGE,
-        'tables': ['invite_events', 'invite_guests', 'invite_templates', 'invite_album_photos'],
-        'note': 'Thiệp mời, khách mời, phản hồi, check-in, mẫu của công ty, album ảnh (ảnh lưu trong CSDL)',
+        'tables': ['invite_events', 'invite_guests', 'invite_templates', 'invite_album_photos',
+                   'greeting_settings', 'greeting_cards'],
+        'note': 'Thiệp mời, khách mời, phản hồi, check-in, mẫu của công ty, album ảnh, thiệp chúc mừng (ảnh lưu trong CSDL)',
     },
     {
         'key': 'announcements', 'label': 'Thông báo', 'section': _MANAGE,

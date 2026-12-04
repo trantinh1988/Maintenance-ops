@@ -18,6 +18,7 @@ import CheckinPanel from './components/CheckinPanel'
 import AfterEventPanel from './components/AfterEventPanel'
 import { SaveTemplateModal, TemplatesDrawer } from './components/TemplatesDrawer'
 import { copyText } from './components/copyText'
+import GreetingsTab from './greetings/GreetingsTab'
 import './events.css'
 
 function EventCard({ event, onOpen }) {
@@ -273,8 +274,25 @@ export default function EventsPage() {
     return <Workspace eventId={openId} onBack={() => open(null)} onDeleted={() => { open(null); load() }} onChanged={load} />
   }
 
+  const view = params.get('view') === 'greetings' ? 'greetings' : 'events'
+  const tabs = (
+    <Tabs
+      activeKey={view}
+      onChange={(key) => setParams(key === 'greetings' ? { view: 'greetings' } : {})}
+      items={[
+        { key: 'events', label: 'Sự kiện & thiệp mời' },
+        { key: 'greetings', label: 'Thiệp chúc mừng' },
+      ]}
+      className="ev-top-tabs"
+    />
+  )
+  if (view === 'greetings') {
+    return <div className="ev-page">{tabs}<GreetingsTab /></div>
+  }
+
   return (
     <div className="ev-page">
+      {tabs}
       <PageToolbar
         left={<Input.Search allowClear placeholder="Tìm sự kiện" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 280 }} />}
         right={(

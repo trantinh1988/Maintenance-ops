@@ -1964,7 +1964,16 @@ def tick():
     except Exception as exc:
         logger.exception('announcement telegram run failed')
         errors.append(f'Thông báo: {exc}')
+    greetings = {}
+    try:
+        # Thiệp chúc mừng: tạo + gửi thiệp tự động tới giờ, thiệp tuyên dương đã hẹn (kiểm bảng bên trong)
+        from app.services.greetings import run_due as greetings_run_due
+        greetings = greetings_run_due()
+    except Exception as exc:
+        logger.exception('greeting run failed')
+        errors.append(f'Thiệp chúc mừng: {exc}')
     return {
         'poll': polled, 'digest': digest, 'watch': watch, 'reminders': reminders,
-        'overtime': overtime, 'invites': invites, 'announcements': announcements, 'cleanup': cleanup, 'errors': errors,
+        'overtime': overtime, 'invites': invites, 'announcements': announcements, 'greetings': greetings,
+        'cleanup': cleanup, 'errors': errors,
     }

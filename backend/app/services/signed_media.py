@@ -10,7 +10,8 @@ của thông báo không có link công khai (link /tb/<mã> là bản khách h�
   base64url. Đổi ảnh (phiên bản mới) hoặc quá hạn = link cũ hết hiệu lực. Sai / hết hạn / không có ảnh = 404 như nhau.
 - Hạn theo thông báo: hết ngày cuối của dịp (ngày đi làm lại / ngày nghỉ cuối / ngày của dịp) + `GRACE_DAYS`,
   ít nhất `MIN_DAYS` kể từ lúc gửi, nhiều nhất `MAX_DAYS`.
-- Loại: `a` = ảnh poster bản nhân viên của thông báo (Announcement.image_staff).
+- Loại: `a` = ảnh poster bản nhân viên của thông báo (Announcement.image_staff); `g` = ảnh thiệp chúc mừng
+  đã gửi (GreetingCard.image, hạn = lúc gửi + `GRACE_DAYS`).
 - Tên miền sự kiện phải là https (Zalo không tải link http) — không thì `photo_url` trả '' và bot gửi chữ.
 """
 import base64
@@ -23,7 +24,8 @@ from django.conf import settings
 from django.utils import timezone
 
 KIND_ANNOUNCEMENT = 'a'
-KINDS = (KIND_ANNOUNCEMENT,)
+KIND_GREETING = 'g'
+KINDS = (KIND_ANNOUNCEMENT, KIND_GREETING)
 GRACE_DAYS = 30
 MIN_DAYS = 3
 MAX_DAYS = 180
@@ -110,13 +112,25 @@ def photo_url(row, now=None):
     return f'{base}/api/public/invite/sm/{token}.jpg'
 
 
+def greeting_url(card, now=None):
+    """Link ảnh thiệp chúc mừng cho Zalo ('' = chưa có ảnh / tên miền sự kiện không phải https)."""
+    base = public_https_base()
+    if not base or not card.image_version:
+        return ''
+    now = now or timezone.now()
+    token = make_token(KIND_GREETING, card.pk, card.image_version, now + timedelta(days=GRACE_DAYS))
+    return f'{base}/api/public/invite/sm/{token}.jpg'
+
+
 def image_for(token):
     """(bytes, version, content_type) của ảnh theo token, hoặc None."""
-    from app.models import Announcement
+    from app.models import Announcement, GreetingCard
 
     def version_of(kind, obj_id):
         if kind == KIND_ANNOUNCEMENT:
             return Announcement.objects.filter(pk=obj_id).values_list('image_version', flat=True).first()
+        if kind == KIND_GREETING:
+            return GreetingCard.objects.filter(pk=obj_id).values_list('image_version', flat=True).first()
         return None
 
     parsed = parse_token(token, version_of)
@@ -128,4 +142,9 @@ def image_for(token):
         if row is None or not row.image_staff:
             return None
         return bytes(row.image_staff), row.image_version, 'image/jpeg'
+    if kind == KIND_GREETING:
+        card = GreetingCard.objects.only('image', 'image_version').filter(pk=obj_id).first()
+        if card is None or not card.image:
+            return None
+        return bytes(card.image), card.image_version, 'image/jpeg'
     return None
