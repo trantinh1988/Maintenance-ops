@@ -227,6 +227,28 @@
   opacity: 0.85;
 }
 
+.assignment-staffing-legend__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: help;
+  color: var(--app-text-secondary);
+}
+
+.assignment-staffing-legend--popover {
+  max-width: 340px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.assignment-staffing-legend--popover .ot-legend {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 @media (max-width: 767px) {
   .assignment-daily-staffing {
     padding: 10px;
@@ -238,7 +260,7 @@
   }
 
   .assignment-staffing-legend__hint {
-    display: none;
+    display: inline;
   }
 }
 

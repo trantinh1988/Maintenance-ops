@@ -422,7 +422,7 @@ export default function SystemSettingsPage() {
           <Form.Item
             name="assistant_daily_budget"
             label="Lượt Gemini / ngày cho trợ lý"
-            extra="Chừa phần còn lại của hạn mức Flash-Lite (500 / ngày) cho dịch tài liệu."
+            tooltip="Chừa phần còn lại của hạn mức Flash-Lite (500 / ngày) cho dịch tài liệu."
           >
             <InputNumber min={10} max={10000} style={{ width: '100%' }} />
           </Form.Item>

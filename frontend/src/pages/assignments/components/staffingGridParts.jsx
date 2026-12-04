@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import dayjs from 'dayjs'
-import { TeamOutlined } from '@ant-design/icons'
+import { Popover } from 'antd'
+import { InfoCircleOutlined, TeamOutlined } from '@ant-design/icons'
 import { SHIFT_AM, SHIFT_FULL, SHIFT_PM, weightFromShift } from '../staffingUtils'
 import { holidayName } from '../../../utils/workCalendar'
 
@@ -51,22 +52,37 @@ const LEGEND = [
   { shift: SHIFT_PM, label: 'C', text: 'Chiều' },
 ]
 
-export const ShiftLegend = ({ canEdit, extra = null }) => (
-  <div className="assignment-staffing-legend">
-    {LEGEND.map((item) => (
-      <span key={item.shift} className="assignment-staffing-legend__item">
-        <span className={`assignment-shift-chip assignment-shift-cell--${item.shift}`}>{item.label}</span>
-        {item.text}
+/**
+ * Chú thích ô lưới: gọn một dòng «ⓘ Chú thích ô», rê chuột / chạm để xem đủ (ca, hôm nay, ô Tăng ca, cách bấm).
+ * Người dùng chốt 2026-12-04: diễn giải chung không chiếm chỗ trong form.
+ */
+export const ShiftLegend = ({ canEdit, extra = null }) => {
+  const content = (
+    <div className="assignment-staffing-legend assignment-staffing-legend--popover">
+      {LEGEND.map((item) => (
+        <span key={item.shift} className="assignment-staffing-legend__item">
+          <span className={`assignment-shift-chip assignment-shift-cell--${item.shift}`}>{item.label}</span>
+          {item.text}
+        </span>
+      ))}
+      <span className="assignment-staffing-legend__item">
+        <span className="assignment-staffing-legend__today" />
+        Hôm nay
       </span>
-    ))}
-    <span className="assignment-staffing-legend__item">
-      <span className="assignment-staffing-legend__today" />
-      Hôm nay
-    </span>
-    {extra}
-    {canEdit ? <span className="assignment-staffing-legend__hint">Bấm ô để đổi ca: trống → N → S → C</span> : null}
-  </div>
-)
+      {extra}
+      {canEdit ? <span className="assignment-staffing-legend__hint">Bấm ô để đổi ca: trống → N → S → C</span> : null}
+    </div>
+  )
+  return (
+    <div className="assignment-staffing-legend">
+      <Popover content={content} trigger={['hover', 'click']} placement="topLeft">
+        <span className="assignment-staffing-legend__toggle" role="button" tabIndex={0}>
+          <InfoCircleOutlined /> Chú thích ô
+        </span>
+      </Popover>
+    </div>
+  )
+}
 
 /**
  * Cuộn ngang bảng antd tới cột hôm nay (đặt giữa vùng nhìn).

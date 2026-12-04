@@ -89,11 +89,11 @@ export default function SystemConfigDrawer({
           label="IP / Tên miền"
           rules={[{ required: true, message: 'Vui lòng nhập IP hoặc tên miền' }]}
           normalize={(value) => String(value || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')}
-          extra="Không cần gõ http://. Port nhập ở ô bên dưới."
+          tooltip="Không cần gõ http://. Port nhập ở ô bên dưới."
         >
           <Input placeholder="192.168.1.10 hoặc nvr.example.com" maxLength={255} />
         </Form.Item>
-        <Form.Item name="port" label="Port" extra="Port đăng nhập web / ứng dụng. Để trống nếu dùng port mặc định.">
+        <Form.Item name="port" label="Port" tooltip="Port đăng nhập web / ứng dụng. Để trống nếu dùng port mặc định.">
           <InputNumber
             min={1}
             max={65535}

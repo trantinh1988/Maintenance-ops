@@ -67,7 +67,7 @@ export default function DeliveryTab({ settings, canEdit, onSave, onDirtyChange }
           <Row gutter={[16, 0]}>
             <Col xs={24} sm={8}>
               <Form.Item name="is_active" label="Bật bot gửi tin" valuePropName="checked"
-                extra="Tắt = không gửi tin nào (kể cả gửi ngay, giám sát).">
+                tooltip="Tắt = không gửi tin nào (kể cả gửi ngay, giám sát).">
                 <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
               </Form.Item>
             </Col>

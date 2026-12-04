@@ -851,7 +851,7 @@ export default function RepairDrawer({
             <FormSection
               className="repair-drawer-section"
               title={isDone ? 'Kết quả' : 'Thực hiện'}
-              description={isDone ? null : 'Báo cáo và ảnh lưu cùng Bảng công việc — kỹ thuật gửi ảnh qua Telegram cũng hiện ở đây.'}
+              tooltip={isDone ? null : 'Báo cáo và ảnh lưu cùng Bảng công việc — kỹ thuật gửi ảnh qua Telegram cũng hiện ở đây.'}
             >
               {isDone && (
                 <Row gutter={12}>

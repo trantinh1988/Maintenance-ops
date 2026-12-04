@@ -180,11 +180,11 @@ function ContentPart({ layout, disabled, eventId }) {
               <Input maxLength={40} disabled={disabled} />
             </Form.Item>
           </Col>
-          {has('marquee') ? <Col xs={24}><Form.Item name={['content', 'marquee']} label="Dòng chữ chạy" extra="Tên khách tự thêm vào cuối dòng chữ chạy."><Input maxLength={200} disabled={disabled} /></Form.Item></Col> : null}
+          {has('marquee') ? <Col xs={24}><Form.Item name={['content', 'marquee']} label="Dòng chữ chạy" tooltip="Tên khách tự thêm vào cuối dòng chữ chạy."><Input maxLength={200} disabled={disabled} /></Form.Item></Col> : null}
           {has('tagline') ? <Col xs={24}><Form.Item name={['content', 'tagline']} label="Câu phụ"><Input maxLength={200} disabled={disabled} /></Form.Item></Col> : null}
           {has('years') ? <Col xs={12} md={8}><Form.Item name={['content', 'years']} label="Số năm thành lập"><InputNumber min={1} max={200} style={{ width: '100%' }} disabled={disabled} /></Form.Item></Col> : null}
           {has('team') ? <Col xs={12} md={8}><Form.Item name={['content', 'team_label']} label="Tên đội (trên thẻ)"><Input maxLength={60} disabled={disabled} /></Form.Item></Col> : null}
-          <Col xs={12} md={8}><Form.Item name={['content', 'seat_label']} label="Nhãn số bàn" extra="VD: Bàn số · Xe · phòng"><Input maxLength={40} disabled={disabled} /></Form.Item></Col>
+          <Col xs={12} md={8}><Form.Item name={['content', 'seat_label']} label="Nhãn số bàn" tooltip="VD: Bàn số · Xe · phòng"><Input maxLength={40} disabled={disabled} /></Form.Item></Col>
         </Row>
         <Form.Item name={['content', 'intro']} label="Lời mời">
           <Input.TextArea rows={4} maxLength={1500} showCount disabled={disabled} />
@@ -198,7 +198,7 @@ function ContentPart({ layout, disabled, eventId }) {
           <Col xs={24} md={12}><Form.Item name="venue" label="Địa điểm"><Input maxLength={200} disabled={disabled} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="address" label="Địa chỉ"><Input maxLength={300} disabled={disabled} /></Form.Item></Col>
           <Col xs={24} md={12}>
-            <Form.Item name="map_url" label="Link Google Maps (không bắt buộc)" extra="Trống = tìm theo địa điểm + địa chỉ."
+            <Form.Item name="map_url" label="Link Google Maps (không bắt buộc)" tooltip="Trống = tìm theo địa điểm + địa chỉ."
               rules={[{ pattern: /^$|^https?:\/\//i, message: 'Link phải bắt đầu bằng http:// hoặc https://' }]}>
               <Input maxLength={500} disabled={disabled} />
             </Form.Item>
@@ -267,12 +267,12 @@ function ContentPart({ layout, disabled, eventId }) {
         <Row gutter={12}>
           <Col xs={24} md={8}><Form.Item name={['content', 'rsvp', 'enabled']} label="Cho khách xác nhận" valuePropName="checked"><Switch disabled={disabled} /></Form.Item></Col>
           <Col xs={24} md={8}><Form.Item name="rsvp_deadline" label="Hạn xác nhận"><DateTimeField {...DT} disabled={disabled} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name={['content', 'rsvp', 'plus']} label="Số người đi cùng tối đa" extra="0 = không hỏi"><InputNumber min={0} max={5} style={{ width: '100%' }} disabled={disabled} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name={['content', 'rsvp', 'plus']} label="Số người đi cùng tối đa" tooltip="0 = không hỏi"><InputNumber min={0} max={5} style={{ width: '100%' }} disabled={disabled} /></Form.Item></Col>
           <Col xs={8}><Form.Item name={['content', 'rsvp', 'food']} label="Hỏi ăn chay" valuePropName="checked"><Switch disabled={disabled} /></Form.Item></Col>
           <Col xs={8}><Form.Item name={['content', 'rsvp', 'size']} label="Hỏi size áo" valuePropName="checked"><Switch disabled={disabled} /></Form.Item></Col>
           <Col xs={8}><Form.Item name={['content', 'rsvp', 'pickup']} label="Hỏi điểm đón" valuePropName="checked"><Switch disabled={disabled} /></Form.Item></Col>
           <Col xs={24}>
-            <Form.Item name={['content', 'rsvp', 'pickup_options']} label="Các điểm đón" extra="Gõ từng điểm rồi Enter (tối đa 8).">
+            <Form.Item name={['content', 'rsvp', 'pickup_options']} label="Các điểm đón" tooltip="Gõ từng điểm rồi Enter (tối đa 8).">
               <Select mode="tags" open={false} style={{ width: '100%' }} disabled={disabled} />
             </Form.Item>
           </Col>
@@ -284,7 +284,7 @@ function ContentPart({ layout, disabled, eventId }) {
         <Form.Item name={['content', 'thanks_title']} label="Tiêu đề trang cảm ơn"><Input maxLength={120} disabled={disabled} /></Form.Item>
         <Form.Item name={['content', 'album_url']} label="Link album ảnh (Google Photos / Drive, không bắt buộc)"
           rules={[{ pattern: /^$|^https?:\/\//i, message: 'Link phải bắt đầu bằng http:// hoặc https://' }]}
-          extra="Hiện nút «Xem toàn bộ album» trên trang cảm ơn. Ảnh tải trực tiếp: tab «Sau sự kiện».">
+          tooltip="Hiện nút «Xem toàn bộ album» trên trang cảm ơn. Ảnh tải trực tiếp: tab «Sau sự kiện».">
           <Input maxLength={500} disabled={disabled} />
         </Form.Item>
         <Form.Item name={['content', 'thanks_message']} label="Lời cảm ơn"><Input.TextArea rows={3} maxLength={1500} showCount disabled={disabled} /></Form.Item>
@@ -301,8 +301,8 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
         description="Tắt = link ngừng hoạt động ngay. Trước «Mở từ» khách thấy «Thiệp sẽ mở vào…»; sau «Hết hiệu lực» link thành trang cảm ơn.">
         <Row gutter={12}>
           <Col xs={24} md={8}><Form.Item name="is_active" label="Thiệp đang bật" valuePropName="checked"><Switch disabled={disabled} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="valid_from" label="Mở từ" extra="Trống = mở ngay khi bật"><DateTimeField {...DT} disabled={disabled} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="valid_to" label="Hết hiệu lực" extra="Trống = không tự đóng"><DateTimeField {...DT} disabled={disabled} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="valid_from" label="Mở từ" tooltip="Trống = mở ngay khi bật"><DateTimeField {...DT} disabled={disabled} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="valid_to" label="Hết hiệu lực" tooltip="Trống = không tự đóng"><DateTimeField {...DT} disabled={disabled} /></Form.Item></Col>
         </Row>
       </FormSection>
       <FormSection title="Đường dẫn">
@@ -323,7 +323,7 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
       </FormSection>
       <BackgroundSection event={event} disabled={disabled} dirty={dirty} previewBase={previewBase} onSaved={onSaved} />
       <FormSection title="Hiệu ứng">
-        <Form.Item name="effects" label="Hiệu ứng" extra="Nhẹ: chỉ hiệu ứng lúc mở thiệp. Tắt: hợp máy yếu, khách lớn tuổi. Máy khách bật «giảm chuyển động» thì luôn tắt.">
+        <Form.Item name="effects" label="Hiệu ứng" tooltip="Nhẹ: chỉ hiệu ứng lúc mở thiệp. Tắt: hợp máy yếu, khách lớn tuổi. Máy khách bật «giảm chuyển động» thì luôn tắt.">
           <Select options={EFFECT_OPTIONS} style={{ maxWidth: 200 }} disabled={disabled} />
         </Form.Item>
       </FormSection>

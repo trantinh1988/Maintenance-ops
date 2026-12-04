@@ -1719,7 +1719,7 @@ const ProjectDetail = () => {
             name="role"
             label="Vai trò trong nhóm"
             rules={[{ required: true }]}
-            extra="Người phụ trách chính của dự án chọn ở form Sửa dự án (ô Phụ trách dự án)."
+            tooltip="Người phụ trách chính của dự án chọn ở form Sửa dự án (ô Phụ trách dự án)."
           >
             <Select
               options={PROJECT_ROLE_OPTIONS.filter(

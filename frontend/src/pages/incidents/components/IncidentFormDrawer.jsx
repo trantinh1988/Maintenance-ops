@@ -613,7 +613,7 @@ export default function IncidentFormDrawer({
                 name="title"
                 label="Mã Sự Cố"
                 rules={[{ required: true, message: 'Vui lòng chọn công trình để tạo mã sự cố' }]}
-                extra={
+                tooltip={
                   !isCreate
                     ? 'Mã sự cố đã được tạo khi ghi nhận.'
                     : 'Mã tự động theo công trình: [Viết tắt]-[Năm]-[STT].'
@@ -763,7 +763,7 @@ export default function IncidentFormDrawer({
               </Form.Item>
               <Form.Item
                 label="Ảnh hiện trường"
-                extra={isCreate
+                tooltip={isCreate
                   ? 'Ảnh tải lên khi bấm Ghi nhận; hiện ở Bảng công việc, mục Ảnh hiện trường — giai đoạn Trước.'
                   : 'Ảnh lưu ngay khi chọn; hiện ở Bảng công việc, mục Ảnh hiện trường — giai đoạn Trước.'}
               >
@@ -833,7 +833,7 @@ export default function IncidentFormDrawer({
                         name="execution_mode"
                         label="Chế độ thực hiện"
                         initialValue="urgent"
-                        extra="Xử lý ngay: nếu thời gian thực hiện có phần ngoài giờ hành chính, tự tạo phiếu OT (duyệt sau) theo đúng giờ đó và báo người phụ trách qua Telegram. Nằm gọn trong giờ hành chính = không có OT."
+                        tooltip="Xử lý ngay: nếu thời gian thực hiện có phần ngoài giờ hành chính, tự tạo phiếu OT (duyệt sau) theo đúng giờ đó và báo người phụ trách qua Telegram. Nằm gọn trong giờ hành chính = không có OT."
                       >
                         <Radio.Group optionType="button" options={EXECUTION_MODE_OPTIONS} />
                       </Form.Item>

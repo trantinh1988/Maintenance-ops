@@ -267,6 +267,12 @@
   color: var(--app-text);
 }
 
+.ui-form-section-tip {
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  cursor: help;
+}
+
 .ui-form-section-step {
   display: inline-flex;
   align-items: center;

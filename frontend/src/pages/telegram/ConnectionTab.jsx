@@ -160,7 +160,7 @@ export default function ConnectionTab({ settings, canEdit, onSave, onReload, onD
             <Form.Item
               name="bot_token"
               label={settings?.bot_token_set ? 'Đổi token bot' : 'Token bot'}
-              extra="Lấy từ BotFather. Để trống nếu không đổi. Token được mã hóa và không bao giờ hiện lại."
+              tooltip="Lấy từ BotFather. Để trống nếu không đổi. Token được mã hóa và không bao giờ hiện lại."
               rules={[{ pattern: /^$|^\d+:[A-Za-z0-9_-]+$/, message: 'Token dạng 123456:ABC…' }]}
             >
               <Input.Password placeholder="123456:ABC..." autoComplete="new-password" visibilityToggle={false} />
@@ -169,7 +169,7 @@ export default function ConnectionTab({ settings, canEdit, onSave, onReload, onD
           <Form.Item
             name="app_base_url"
             label="Địa chỉ ứng dụng trong tin"
-            extra="Địa chỉ gốc, ví dụ https://baotri.congty.vn. Nhân viên mở link trong tin bằng địa chỉ này; webhook cũng dùng địa chỉ này."
+            tooltip="Địa chỉ gốc, ví dụ https://baotri.congty.vn. Nhân viên mở link trong tin bằng địa chỉ này; webhook cũng dùng địa chỉ này."
             rules={[{ pattern: /^$|^https?:\/\/[^\s/?#@]+\/?$/, message: 'Chỉ nhập http(s)://tên-miền, không kèm đường dẫn' }]}
             style={{ marginBottom: 0 }}
           >
