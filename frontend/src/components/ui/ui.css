@@ -424,3 +424,64 @@
   font-size: 16px;
   cursor: pointer;
 }
+
+/* ---------- Mobile: không để nút / chọn kiểu xem tràn ra ngoài màn hình ---------- */
+@media (max-width: 767px) {
+  .ui-page-toolbar-right {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  .ui-page-toolbar-right > .ant-space {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  /* Segmented nhiều lựa chọn (Hàng đợi · Lịch · Theo công trình · Danh sách…) = cuộn ngang */
+  .ant-segmented {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .ant-segmented::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ---------- Dấu «?» xem mô tả (HintIcon) ---------- */
+.ui-hint-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  padding: 2px;
+  font-size: 13px;
+  color: var(--app-text-45);
+  cursor: pointer;
+}
+
+.ui-hint-icon:hover,
+.ui-hint-icon:focus-visible {
+  color: var(--app-primary);
+}
+
+.ui-hint-pop {
+  max-width: 260px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.ui-stat-card-label.has-hint {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ui-stat-card-label.has-hint > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

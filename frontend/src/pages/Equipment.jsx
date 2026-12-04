@@ -802,6 +802,21 @@ const Equipment = () => {
   ]
 
   const exportScope = selectedRowKeys.length > 0 ? `${selectedRowKeys.length} thiết bị đã chọn` : 'theo bộ lọc'
+  const toolbarRight = (
+    <Space size="small">
+      <ReloadButton onClick={() => { fetchEquipment(true); fetchStats(); coverage.reload() }} />
+      {activeTab === 'category' && (
+        <ExportMenu
+          loading={exportLoading}
+          items={[
+            { key: 'excel', label: `Xuất Excel (${exportScope})`, onClick: handleExportExcel },
+            { key: 'pdf', label: `Xuất PDF (${exportScope})`, onClick: handleExportPDF },
+            { key: 'print', label: `In (${exportScope})`, onClick: handlePrint },
+          ]}
+        />
+      )}
+    </Space>
+  )
   const tabBarExtraContent = {
     // Nút chính bên trái (trước các tab), tiện ích bên phải — cùng quy ước toàn app
     left:
@@ -814,22 +829,11 @@ const Equipment = () => {
           Thêm hệ thống
         </Button>
       ) : null,
-    right: (
-      <Space size="small">
-        <ReloadButton onClick={() => { fetchEquipment(true); fetchStats(); coverage.reload() }} />
-        {activeTab === 'category' && (
-          <ExportMenu
-            loading={exportLoading}
-            items={[
-              { key: 'excel', label: `Xuất Excel (${exportScope})`, onClick: handleExportExcel },
-              { key: 'pdf', label: `Xuất PDF (${exportScope})`, onClick: handleExportPDF },
-              { key: 'print', label: `In (${exportScope})`, onClick: handlePrint },
-            ]}
-          />
-        )}
-      </Space>
-    ),
+    right: toolbarRight,
   }
+  // Mobile: Làm mới / Xuất nằm trong thanh công cụ của tab — đặt ở thanh tab thì nhãn tab đầu bị cắt.
+  const tabBarExtra = isMobile ? undefined : tabBarExtraContent
+
 
   const filterBuildings = getBuildingsForFilter()
   const statsStripItems = buildStatsStripItems(statsByCategory)
@@ -983,7 +987,7 @@ const Equipment = () => {
           className="equipment-tabs equipment-page-tabs"
           activeKey={activeTab}
           onChange={setActiveTab}
-          tabBarExtraContent={tabBarExtraContent}
+          tabBarExtraContent={tabBarExtra}
           items={[
             {
               key: 'category',
@@ -993,16 +997,16 @@ const Equipment = () => {
                   <div className="mnt-m-toolbar">
                     <div className="mnt-m-toolbar-row">
                       {canCreate && (
-                        <Tooltip title="Thêm">
-                          <Button
-                            type="primary"
-                            icon={<PlusOutlined />}
-                            onClick={handleCreate}
-                            className="mnt-m-btn-icon mnt-m-btn-add"
-                            aria-label="Thêm"
-                          />
-                        </Tooltip>
+                        <Button
+                          type="primary"
+                          icon={<PlusOutlined />}
+                          onClick={handleCreate}
+                          className="mnt-m-btn-add mnt-m-btn-add-text"
+                        >
+                          Thêm thiết bị
+                        </Button>
                       )}
+                      <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>{toolbarRight}</div>
                     </div>
                   </div>
 
@@ -1171,15 +1175,14 @@ const Equipment = () => {
                   <div className="mnt-m-toolbar">
                     <div className="mnt-m-toolbar-row">
                       {canManageSystemTypes && (
-                        <Tooltip title="Thêm">
-                          <Button
-                            type="primary"
-                            icon={<PlusOutlined />}
-                            onClick={handleCreateSystemType}
-                            className="mnt-m-btn-icon mnt-m-btn-add"
-                            aria-label="Thêm"
-                          />
-                        </Tooltip>
+                        <Button
+                          type="primary"
+                          icon={<PlusOutlined />}
+                          onClick={handleCreateSystemType}
+                          className="mnt-m-btn-add mnt-m-btn-add-text"
+                        >
+                          Thêm hệ thống
+                        </Button>
                       )}
                     </div>
                   </div>

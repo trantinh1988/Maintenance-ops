@@ -751,9 +751,9 @@ const Projects = () => {
     <PageToolbar
       left={
         <>
-          {canCreateProject && (
+          {canCreateProject && !isMobile && (
             <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
-              {isMobile ? null : 'Thêm dự án'}
+              Thêm dự án
             </Button>
           )}
           <Input

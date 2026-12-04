@@ -279,7 +279,7 @@ const ConstructionWorkPage = () => {
       {isMobile && canCreate && (
         <button type="button" className="mpm-fab" onClick={handleAdd}>
           <PlusOutlined />
-          <span>Thêm công việc</span>
+          <span>Thêm hạng mục</span>
         </button>
       )}
 

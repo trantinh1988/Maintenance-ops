@@ -1,5 +1,7 @@
 import { Skeleton } from 'antd'
 import { TONE } from '../../theme'
+import useIsMobile from '../../hooks/useIsMobile'
+import HintIcon from '../ui/HintIcon'
 import './workQueuePage.css'
 
 /**
@@ -9,7 +11,10 @@ import './workQueuePage.css'
  */
 const toneColor = (tone) => (tone && tone !== 'neutral' && TONE[tone] ? TONE[tone].color : 'var(--app-text)')
 
-const KpiFilterCards = ({ items = [], activeKey = null, onSelect, loading = false, label = 'Cần xử lý' }) => (
+const KpiFilterCards = ({ items = [], activeKey = null, onSelect, loading = false, label = 'Cần xử lý' }) => {
+  // Điện thoại: dòng mô tả ẩn sau dấu «?» cạnh tên thẻ (máy tính vẫn hiện như cũ)
+  const isMobile = useIsMobile()
+  return (
   <section className="wqp-kpis" aria-label={label}>
     {items.map((item) => {
       const active = activeKey != null && activeKey === item.key
@@ -21,7 +26,10 @@ const KpiFilterCards = ({ items = [], activeKey = null, onSelect, loading = fals
           aria-pressed={active}
           onClick={() => onSelect?.(item.key)}
         >
-          <span className="wqp-kpi-label">{item.label}</span>
+          <span className="wqp-kpi-label">
+            {item.label}
+            {isMobile && item.hint ? <HintIcon text={item.hint} title={typeof item.label === 'string' ? item.label : undefined} /> : null}
+          </span>
           {loading ? (
             <Skeleton.Button active size="small" style={{ width: 48, height: 30 }} />
           ) : (
@@ -30,11 +38,12 @@ const KpiFilterCards = ({ items = [], activeKey = null, onSelect, loading = fals
               {item.suffix && <span className="wqp-kpi-suffix">{item.suffix}</span>}
             </span>
           )}
-          {item.hint && <span className="wqp-kpi-hint">{item.hint}</span>}
+          {item.hint && !isMobile && <span className="wqp-kpi-hint">{item.hint}</span>}
         </button>
       )
     })}
   </section>
-)
+  )
+}
 
 export default KpiFilterCards

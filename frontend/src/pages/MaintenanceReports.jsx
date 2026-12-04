@@ -1349,15 +1349,14 @@ const MaintenanceReports = () => {
             <div className="mnt-m-toolbar">
               <div className="mnt-m-toolbar-row">
                 {canCreate && (
-                  <Tooltip title="Thêm biên bản">
-                    <Button
-                      type="primary"
-                      icon={<UploadOutlined />}
-                      onClick={() => setUploadModalVisible(true)}
-                      className="mnt-m-btn-icon mnt-m-btn-add"
-                      aria-label="Thêm biên bản"
-                    />
-                  </Tooltip>
+                  <Button
+                    type="primary"
+                    icon={<UploadOutlined />}
+                    onClick={() => setUploadModalVisible(true)}
+                    className="mnt-m-btn-add mnt-m-btn-add-text"
+                  >
+                    Thêm biên bản
+                  </Button>
                 )}
                 <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
                   <Tooltip title="Làm mới">

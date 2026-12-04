@@ -65,15 +65,7 @@ const ConstructionWorkToolbar = ({
     return (
       <div className="cw-toolbar-mobile cw-compact-bar">
         <div className="cw-compact-bar__left">
-          {canCreate && (
-            <Button
-              type="primary"
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={onAdd}
-              aria-label="Thêm công việc thi công"
-            />
-          )}
+          {/* Mobile: nút tạo = nút nổi «+ Thêm hạng mục» ở góc dưới (index.jsx) — không lặp ở đây */}
         </div>
         <div className="cw-compact-bar__actions">
           <Dropdown menu={{ items: overflowItems }} trigger={['click']} placement="bottomRight">
