@@ -2930,3 +2930,33 @@ body {
   color: var(--app-primary);
 }
 
+
+/* Điện thoại: tab gọn hơn để nhãn ít bị cắt (đặt cuối file để thắng khối CHUẨN HÓA TAB) */
+@media (max-width: 768px) {
+  :is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+      .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) :is(.equipment-tab-btn, [class*='-tab-btn-']) {
+    padding: 6px 9px !important;
+  }
+  .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+    padding-left: 9px !important;
+    padding-right: 9px !important;
+  }
+  .ant-tabs .ant-tabs-tab {
+    padding: 9px 7px !important;
+    margin: 0 1px !important;
+  }
+  .ant-tabs > .ant-tabs-nav .ant-tabs-tab {
+    font-size: 13px;
+  }
+  .ant-tabs > .ant-tabs-nav .ui-tab-label {
+    gap: 4px;
+  }
+  /* Biểu tượng trong nhãn tab chỉ hiện trên máy tính */
+  .ant-tabs-nav .ui-tab-label > .anticon {
+    display: none;
+  }
+  .ant-tabs-nav .ui-tab-label-count {
+    min-width: 18px;
+    padding: 0 5px;
+  }
+}
