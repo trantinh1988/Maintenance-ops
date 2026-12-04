@@ -19,7 +19,7 @@ def _text_update(chat_id='chat-1', text='xin chào', name='Anh A'):
     return {
         'event_name': 'message.text.received',
         'message': {
-            'message_id': 'm1', 'date': 1, 'message_type': 'CHAT_MESSAGE', 'text': text,
+            'message_id': uuid4().hex, 'date': 1, 'message_type': 'CHAT_MESSAGE', 'text': text,
             'from': {'id': 'u1', 'display_name': name, 'is_bot': False},
             'chat': {'id': chat_id, 'chat_type': 'PRIVATE'},
         },

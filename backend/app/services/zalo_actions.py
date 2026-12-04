@@ -309,7 +309,8 @@ def _ot_photo(chat, url):
     from app.services.telegram_overtime import handle_photo_message
 
     message = zalo_bridge.fake_text_message(chat.chat_id, '')
-    message['_fetch'] = lambda: download_photo(url)
+    fetch = download_photo  # lấy hàm lúc nhận ảnh (không tra lại tên lúc tải)
+    message['_fetch'] = lambda: fetch(url)
     with zalo_bridge.callback_scope():
         handle_photo_message(None, message)
     return True
