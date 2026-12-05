@@ -1,8 +1,72 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Button, Checkbox, Empty, Input, InputNumber, message, Select, Spin, Tag, Tooltip } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Checkbox, Empty, Input, InputNumber, message, Popconfirm, Select, Spin, Tag, Tooltip } from 'antd'
+import { CameraOutlined, PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
-import { fetchProjectDayLog, saveProjectDayLog } from '../api'
+import dayjs from 'dayjs'
+import { fetchProjectDayLog, fetchWorkPhotoBlob, saveProjectDayLog } from '../api'
+
+const AUTOSAVE_MS = 1500
+const THUMBS_SHOWN = 4
+const QUICK_STEPS = [25, 50, 75, 100]
+
+// Nút % nhanh: +10 và các mốc lớn hơn số hiện tại (giảm % thì gõ vào ô)
+const quickValues = (current) => {
+  const now = Number(current) || 0
+  const values = now + 10 <= 100 ? [now + 10] : []
+  QUICK_STEPS.forEach((v) => { if (v > now && !values.includes(v)) values.push(v) })
+  return values.sort((a, b) => a - b)
+}
+
+// Chậm hơn kế hoạch tới ngày đang xem > 5 điểm (cùng ngưỡng ±5 của kết luận tiến độ dự án)
+const behindPlan = (now, planned) => planned !== null && planned !== undefined && (Number(now) || 0) < planned - 5
+
+function Thumb({ photo, onOpen }) {
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    let url = ''
+    let alive = true
+    fetchWorkPhotoBlob(photo.id, 'thumb')
+      .then((next) => {
+        url = next
+        if (alive) setSrc(next)
+        else URL.revokeObjectURL(next)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [photo.id])
+  return (
+    <button type="button" className="task-pdl__thumb" onClick={onOpen} aria-label="Xem ảnh">
+      {src ? <img src={src} alt={photo.caption || 'Ảnh Công việc'} /> : null}
+    </button>
+  )
+}
+
+// Nút 📷: mở chọn ảnh (điện thoại cho chọn Chụp ảnh / Thư viện), ảnh gắn thẳng Công việc của thẻ
+function PhotoButton({ busy, onFiles }) {
+  const inputRef = useRef(null)
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = Array.from(e.target.files || [])
+          e.target.value = ''
+          if (files.length) onFiles(files)
+        }}
+      />
+      <Button size="small" icon={<CameraOutlined />} loading={busy} onClick={() => inputRef.current?.click()}>
+        Ảnh
+      </Button>
+    </>
+  )
+}
 
 // Người của Công việc trùng «Người làm» của ngày (đã hiện ở đầu khối) → không lặp lại tên trên thẻ
 const sameAsCrew = (people, crew) => {
@@ -44,18 +108,28 @@ function ProgressInput({ value, busy, onCommit }) {
 }
 
 /**
- * Nhật ký công trình trên Bảng công việc (GĐ2): Công việc của dự án có người trên lưới ngày đang chọn.
- * Người phụ trách: ghi chú (một ô / Công việc), «Đã làm», ảnh gắn thẳng vào Công việc, và % Công việc lá của
- * hôm nay (số tự do, nhật ký ghi % trước → sau — chủ app chốt 2026-12-05). Người thực hiện: chỉ xem Công việc
- * có tên mình.
+ * Nhật ký công trình trên Bảng công việc: Công việc của dự án có người trên lưới ngày đang chọn, mỗi Công việc
+ * một thẻ chứa mọi thao tác của người phụ trách (2026-12-05): % (ô tự do + nút nhanh, gợi ý «KH hôm nay» theo
+ * calc_planned_progress), ghi chú tự lưu khi ngừng gõ, «Đã làm», nút 📷 tải ảnh gắn thẳng Công việc + ảnh nhỏ.
+ * Đầu khối: «Đã cập nhật N/M Công việc» — thẻ chưa có ghi chú / ảnh / Đã làm / % có chấm cam.
+ * Người thực hiện: chỉ xem Công việc có tên mình.
  */
-export default function ProjectDayLog({ projectId, day, today, crew = [], reloadKey = 0, onEntries, onDayDone }) {
+export default function ProjectDayLog({
+  projectId, day, today, crew = [], reloadKey = 0, canUpload = false, onUploadPhotos, onOpenPhoto, onEntries, onDayDone,
+}) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [drafts, setDrafts] = useState({})
   const [saving, setSaving] = useState('')
+  const [noteState, setNoteState] = useState({})
+  const [uploadingTask, setUploadingTask] = useState(null)
   const [extra, setExtra] = useState([])
   const [picking, setPicking] = useState(false)
+  const timers = useRef({})
+  const draftsRef = useRef({})
+  draftsRef.current = drafts
+
+  useEffect(() => () => { Object.values(timers.current).forEach(clearTimeout) }, [])
 
   const load = async () => {
     if (!projectId || !day) return
@@ -77,7 +151,10 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
   }, [data])
 
   useEffect(() => {
+    Object.values(timers.current).forEach(clearTimeout)
+    timers.current = {}
     setDrafts({})
+    setNoteState({})
     setExtra([])
     setPicking(false)
     load()
@@ -95,7 +172,8 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
         const t = (data?.tasks || []).find((x) => x.id === id)
         return t ? {
           task_id: t.id, task_name: t.name, path: t.path, people: [], body: '', lines: [], photos: [], done: false,
-          progress_now: t.progress ?? 0, progress_editable: Boolean(data?.can_progress),
+          progress_now: t.progress ?? 0, progress_editable: Boolean(data?.can_progress), planned_today: null,
+          has_log: false, added: true,
         } : null
       })
       .filter(Boolean)
@@ -108,33 +186,88 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
   }, [data, entries])
 
   const save = async (entry, patch) => {
-    setSaving(`${entry.task_id}`)
+    const key = entry.task_id
+    if (patch.body !== undefined) setNoteState((cur) => ({ ...cur, [key]: 'saving' }))
+    else setSaving(`${key}`)
     try {
-      const next = await saveProjectDayLog({ projectId, taskId: entry.task_id, workDate: day, ...patch })
+      const next = await saveProjectDayLog({ projectId, taskId: key, workDate: day, ...patch })
       setData(next)
-      if (patch.body !== undefined) setDrafts((cur) => {
-        const copy = { ...cur }
-        delete copy[entry.task_id]
-        return copy
-      })
+      if (patch.body !== undefined) {
+        // Còn gõ tiếp trong lúc lưu → giữ bản nháp mới, lượt tự lưu sau sẽ ghi
+        setDrafts((cur) => {
+          if (cur[key] !== patch.body) return cur
+          const copy = { ...cur }
+          delete copy[key]
+          return copy
+        })
+        setNoteState((cur) => ({ ...cur, [key]: `saved ${dayjs().format('HH:mm')}` }))
+      }
       if (patch.done !== undefined) {
         const anyDone = (next.entries || []).some((e) => e.done)
         onDayDone?.(day, anyDone)
       }
       return true
     } catch (err) {
+      if (patch.body !== undefined) setNoteState((cur) => ({ ...cur, [key]: 'error' }))
       message.error(errorText(err, 'Không lưu được nhật ký'))
       return false
     } finally {
-      setSaving('')
+      if (patch.body === undefined) setSaving('')
     }
   }
+
+  // Ghi chú tự lưu sau khi ngừng gõ AUTOSAVE_MS; rời ô = lưu ngay
+  const flushNote = (entry) => {
+    const key = entry.task_id
+    clearTimeout(timers.current[key])
+    delete timers.current[key]
+    const cur = draftsRef.current
+    if (!Object.prototype.hasOwnProperty.call(cur, key)) return
+    if (cur[key] === (entry.body || '')) return
+    save(entry, { body: cur[key] })
+  }
+  const typeNote = (entry, value) => {
+    const key = entry.task_id
+    setDrafts((cur) => ({ ...cur, [key]: value }))
+    setNoteState((cur) => ({ ...cur, [key]: 'typing' }))
+    clearTimeout(timers.current[key])
+    timers.current[key] = setTimeout(() => flushNote(entry), AUTOSAVE_MS)
+  }
+
+  const uploadPhotos = async (entry, files) => {
+    if (!onUploadPhotos) return
+    setUploadingTask(entry.task_id)
+    try {
+      const ok = await onUploadPhotos(files, entry.task_id)
+      if (ok) await load()
+    } finally {
+      setUploadingTask(null)
+    }
+  }
+
+  const noteHint = (key, dirty) => {
+    const state = noteState[key]
+    if (state === 'saving') return 'Đang lưu…'
+    if (state === 'error') return 'Chưa lưu được — bấm ra ngoài để thử lại'
+    if (dirty) return 'Đang gõ…'
+    if (state?.startsWith('saved')) return `Đã lưu ${state.slice(6)}`
+    return ''
+  }
+
+  const showStatus = canWrite && day <= today && entries.length > 0
+  const updatedCount = entries.filter((e) => e.has_log).length
 
   if (!projectId) return null
 
   return (
     <div className="task-pdl">
       <Spin spinning={loading}>
+        {showStatus ? (
+          <div className={`task-pdl__status${updatedCount < entries.length ? ' is-todo' : ' is-done'}`}>
+            Đã cập nhật <b>{updatedCount}/{entries.length}</b> Công việc {day === today ? 'hôm nay' : `ngày ${dayjs(day).format('DD/MM')}`}
+            {updatedCount < entries.length ? <span className="task-muted"> · chấm cam = chưa có ảnh / ghi chú / %</span> : null}
+          </div>
+        ) : null}
         {!entries.length && !loading ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -147,22 +280,29 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
           const value = hasDraft ? drafts[key] : (entry.body || '')
           const dirty = hasDraft && drafts[key] !== (entry.body || '')
           const busy = saving === `${key}`
+          const todo = showStatus && !entry.has_log && !dirty
+          const now = entry.progress_now ?? 0
+          const planned = entry.planned_today
+          const late = behindPlan(now, planned)
+          const photos = entry.photos || []
+          const editable = canWrite && !future
           return (
-            <div key={key} className={`task-pdl__item${entry.missing ? ' is-missing' : ''}`}>
+            <div key={key} className={`task-pdl__item${entry.missing ? ' is-missing' : ''}${todo ? ' is-todo' : ''}`}>
               <div className="task-pdl__title">
                 <div>
-                  <div className="task-pdl__name">{entry.task_name}</div>
+                  <div className="task-pdl__name">
+                    {todo ? (
+                      <Tooltip title="Chưa có ảnh / ghi chú / % / Đã làm cho ngày này">
+                        <span className="task-pdl__dot" aria-label="Chưa cập nhật" />
+                      </Tooltip>
+                    ) : null}
+                    {entry.task_name}
+                  </div>
                   {entry.path ? <div className="task-muted">{entry.path}</div> : null}
                 </div>
-                {entry.progress_editable ? (
-                  <ProgressInput
-                    value={entry.progress_now ?? 0}
-                    busy={busy}
-                    onCommit={(progress) => save(entry, { progress })}
-                  />
-                ) : (
+                {entry.progress_editable ? null : (
                   <Tooltip title={canWrite && day !== today ? 'Chỉ cập nhật % cho hôm nay' : 'Tiến độ hiện tại'}>
-                    <Tag>{entry.progress_now ?? 0}%</Tag>
+                    <Tag>{now}%</Tag>
                   </Tooltip>
                 )}
               </div>
@@ -173,6 +313,32 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
                   : <span className="task-muted">Không có trên lưới ngày này</span>}
               </div>
               )}
+              {entry.progress_editable ? (
+                <div className="task-pdl__progress">
+                  <ProgressInput value={now} busy={busy} onCommit={(progress) => save(entry, { progress })} />
+                  {quickValues(now).map((v) => (v === 100 ? (
+                    <Popconfirm
+                      key={v}
+                      title="Công việc đã xong?"
+                      description="100% = Công việc hoàn thành"
+                      okText="Hoàn thành"
+                      cancelText="Chưa"
+                      onConfirm={() => save(entry, { progress: 100 })}
+                    >
+                      <Button size="small" disabled={busy}>100%</Button>
+                    </Popconfirm>
+                  ) : (
+                    <Button key={v} size="small" disabled={busy} onClick={() => save(entry, { progress: v })}>
+                      {v === now + 10 ? '+10' : `${v}%`}
+                    </Button>
+                  )))}
+                  {planned !== null && planned !== undefined ? (
+                    <Tooltip title="Theo ngày bắt đầu – hạn của Công việc, tính tới hết hôm qua">
+                      <span className={`task-pdl__plan${late ? ' is-late' : ''}`}>KH hôm nay {planned}%</span>
+                    </Tooltip>
+                  ) : null}
+                </div>
+              ) : null}
               {entry.progress ? (
                 <div className="task-muted">
                   Tiến độ {entry.progress.before ?? 0}% → {entry.progress.after}%
@@ -184,15 +350,15 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
                   {line.at ? <span className="task-muted">{line.at} </span> : null}{line.text}
                 </div>
               ))}
-              {canWrite && !future ? (
+              {editable ? (
                 <>
                   <Input.TextArea
                     value={value}
                     autoSize={{ minRows: 2, maxRows: 6 }}
                     maxLength={2000}
-                    placeholder="Làm được gì, còn vướng gì…"
-                    onChange={(e) => setDrafts((cur) => ({ ...cur, [key]: e.target.value }))}
-                    onBlur={() => { if (dirty) save(entry, { body: value }) }}
+                    placeholder="Làm được gì, còn vướng gì… (tự lưu)"
+                    onChange={(e) => typeNote(entry, e.target.value)}
+                    onBlur={() => flushNote(entry)}
                   />
                   <div className="task-pdl__actions">
                     <Checkbox
@@ -202,12 +368,12 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
                     >
                       Đã làm
                     </Checkbox>
-                    {entry.photos?.length ? <span className="task-muted">📷 {entry.photos.length}</span> : null}
-                    {dirty ? (
-                      <Button size="small" type="primary" loading={busy} onClick={() => save(entry, { body: value })}>
-                        Lưu
-                      </Button>
+                    {canUpload && onUploadPhotos ? (
+                      <PhotoButton busy={uploadingTask === key} onFiles={(files) => uploadPhotos(entry, files)} />
                     ) : null}
+                    <span className={`task-muted task-pdl__saved${noteState[key] === 'error' ? ' is-error' : ''}`}>
+                      {noteHint(key, dirty)}
+                    </span>
                     {entry.done && entry.done_by ? <span className="task-muted">✓ {entry.done_by} {entry.done_at}</span> : null}
                   </div>
                 </>
@@ -216,12 +382,27 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
                   <div className="task-pdl__body">
                     {entry.body || (!entry.lines?.length ? <span className="task-muted">Chưa có nhật ký</span> : null)}
                   </div>
-                  <div className="task-muted">
-                    {entry.done ? `✓ Đã làm${entry.done_by ? ` · ${entry.done_by}` : ''}` : ''}
-                    {entry.photos?.length ? `${entry.done ? ' · ' : ''}📷 ${entry.photos.length}` : ''}
-                  </div>
+                  {entry.done ? (
+                    <div className="task-muted">✓ Đã làm{entry.done_by ? ` · ${entry.done_by}` : ''}</div>
+                  ) : null}
                 </>
               )}
+              {photos.length ? (
+                <div className="task-pdl__thumbs">
+                  {photos.slice(0, THUMBS_SHOWN).map((photo) => (
+                    <Thumb key={photo.id} photo={photo} onOpen={() => onOpenPhoto?.(photos, photo)} />
+                  ))}
+                  {photos.length > THUMBS_SHOWN ? (
+                    <button
+                      type="button"
+                      className="task-pdl__thumb task-pdl__thumb--more"
+                      onClick={() => onOpenPhoto?.(photos, photos[THUMBS_SHOWN])}
+                    >
+                      +{photos.length - THUMBS_SHOWN}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           )
         })}

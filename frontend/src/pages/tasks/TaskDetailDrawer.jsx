@@ -559,25 +559,27 @@ export default function TaskDetailDrawer({
     }
   }
 
-  const beforeUpload = (file) => {
+  // Tải ảnh nối tiếp (một hàng đợi cho cả ô tải ảnh lẫn nút 📷 trên thẻ Công việc dự án)
+  const queueUpload = (file, { projectTaskId, photoPhase, photoCaption, quiet = false }) => {
     const day = selectedDay
-    const taskForPhoto = photoTask
     pendingUploads.current += 1
     setUploading(pendingUploads.current)
-    uploadChain.current = uploadChain.current.then(async () => {
+    const job = uploadChain.current.then(async () => {
       try {
         await uploadWorkPhoto({
           sourceType: task.source_type,
           sourceId: task.source_id,
           workDate: day,
-          phase,
-          caption,
+          phase: photoPhase,
+          caption: photoCaption,
           file,
-          projectTaskId: task.source_type === 'project' ? taskForPhoto : undefined,
+          projectTaskId: task.source_type === 'project' ? projectTaskId : undefined,
         })
-        message.success(`Đã tải ảnh ${file.name}`)
+        if (!quiet) message.success(`Đã tải ảnh ${file.name}`)
+        return true
       } catch (err) {
         message.error(errorText(err, `Không tải được ảnh ${file.name}`))
+        return false
       } finally {
         pendingUploads.current -= 1
         setUploading(pendingUploads.current)
@@ -589,7 +591,23 @@ export default function TaskDetailDrawer({
         }
       }
     })
+    uploadChain.current = job
+    return job
+  }
+
+  const beforeUpload = (file) => {
+    queueUpload(file, { projectTaskId: photoTask, photoPhase: phase, photoCaption: caption })
     return false
+  }
+
+  // Nút 📷 trên thẻ Công việc: ảnh gắn thẳng Công việc đó, giai đoạn «Đang làm»
+  const uploadForProjectTask = async (files, projectTaskId) => {
+    const results = await Promise.all(
+      files.map((file) => queueUpload(file, { projectTaskId, photoPhase: 'during', photoCaption: '', quiet: true })),
+    )
+    const ok = results.filter(Boolean).length
+    if (ok) message.success(ok > 1 ? `Đã tải ${ok} ảnh` : 'Đã tải ảnh')
+    return ok
   }
 
   const removePhoto = async (photo) => {
@@ -796,6 +814,13 @@ export default function TaskDetailDrawer({
                   today={today}
                   crew={crew}
                   reloadKey={dayLogReload}
+                  canUpload={canUpload}
+                  onUploadPhotos={uploadForProjectTask}
+                  onOpenPhoto={(list, photo) => {
+                    // Dùng bản ghi ảnh đầy đủ của khối Ảnh hiện trường (giờ chụp, giai đoạn) khi có
+                    const full = list.map((item) => photos.find((p) => p.id === item.id) || item)
+                    openFull(full.find((item) => item.id === photo.id) || photo, full)
+                  }}
                   onEntries={(list) => {
                     setDayTasks(list)
                     setPhotoTask((cur) => (list.some((t) => t.id === cur) ? cur : (list.length === 1 ? list[0].id : null)))
