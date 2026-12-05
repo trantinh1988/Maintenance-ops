@@ -12,10 +12,12 @@ def rollup_progress(
     *,
     exclude_virtual: bool = True,
     rollup_strategy: str = 'default',
+    value_key: str = 'progress',
 ) -> int:
     order = resolve_strategy_order(rollup_strategy)
     return rollup_with_strategies(
         children,
         exclude_virtual=exclude_virtual,
         strategy_order=order,
+        value_key=value_key,
     )
