@@ -133,7 +133,12 @@ class DailyLogWriteTests(TestCase):
         self.assertEqual(data['tasks'], [])
         lead_data = day_entries(self.project, self.d1, user=self.lead)
         self.assertTrue(lead_data['can_write'])
-        self.assertTrue(lead_data['tasks'])
+        # «Ghi cho Công việc khác» chỉ gợi ý Công việc có kế hoạch phủ ngày đó
+        self.assertEqual(lead_data['tasks'], [])
+        ProjectTask.objects.filter(pk=self.wire.pk).update(start_date=self.d1, due_date=self.today)
+        ProjectTask.objects.filter(pk=self.cam.pk).update(start_date=self.today, due_date=self.today)
+        lead_data = day_entries(self.project, self.d1, user=self.lead)
+        self.assertEqual([t['id'] for t in lead_data['tasks']], [self.wire.id])
 
     def test_api_put_entry(self):
         client = APIClient()

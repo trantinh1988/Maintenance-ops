@@ -22,7 +22,6 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   ExportOutlined,
-  PlusOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../hooks/useIsMobile'
@@ -246,7 +245,9 @@ export default function TaskDetailDrawer({
   // (ảnh thu nhỏ của chế độ Tất cả chỉ tải khi chọn), mỗi nhóm hiện dần
   const [photoView, setPhotoView] = useState('day')
   const [phaseMore, setPhaseMore] = useState({})
-  const [showGeneral, setShowGeneral] = useState(false)
+  const [dayTasks, setDayTasks] = useState([])
+  const [photoTask, setPhotoTask] = useState(null)
+  const [dayLogReload, setDayLogReload] = useState(0)
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
   const uploadChain = useRef(Promise.resolve())
@@ -324,7 +325,6 @@ export default function TaskDetailDrawer({
   // Chọn ngày khác (dải ngày / lịch / nhật ký) = xem ảnh ngày đó
   useEffect(() => {
     setPhotoView('day')
-    setShowGeneral(false)
   }, [selectedDay])
 
   const orderedPhotos = useMemo(
@@ -561,6 +561,7 @@ export default function TaskDetailDrawer({
 
   const beforeUpload = (file) => {
     const day = selectedDay
+    const taskForPhoto = photoTask
     pendingUploads.current += 1
     setUploading(pendingUploads.current)
     uploadChain.current = uploadChain.current.then(async () => {
@@ -572,6 +573,7 @@ export default function TaskDetailDrawer({
           phase,
           caption,
           file,
+          projectTaskId: task.source_type === 'project' ? taskForPhoto : undefined,
         })
         message.success(`Đã tải ảnh ${file.name}`)
       } catch (err) {
@@ -581,6 +583,7 @@ export default function TaskDetailDrawer({
         setUploading(pendingUploads.current)
         if (pendingUploads.current === 0) {
           setCaption('')
+          if (task.source_type === 'project') setDayLogReload((n) => n + 1)
           reloadPhotos().catch(() => {})
           onChanged()
         }
@@ -792,11 +795,10 @@ export default function TaskDetailDrawer({
                   day={selectedDay}
                   today={today}
                   crew={crew}
-                  canUpload={canUpload}
-                  phase={phase}
-                  onPhotosChanged={() => {
-                    reloadPhotos().catch(() => {})
-                    onChanged()
+                  reloadKey={dayLogReload}
+                  onEntries={(list) => {
+                    setDayTasks(list)
+                    setPhotoTask((cur) => (list.some((t) => t.id === cur) ? cur : (list.length === 1 ? list[0].id : null)))
                   }}
                   onDayDone={(day, done) => {
                     setDoneDays((current) => {
@@ -810,10 +812,15 @@ export default function TaskDetailDrawer({
                 />
               ) : null}
 
-              {canWriteNote && projectTask && !showGeneral && !note && !noteDirty ? (
-                <Button type="link" size="small" className="task-day__general-toggle" icon={<PlusOutlined />} onClick={() => setShowGeneral(true)}>
-                  Ghi chú chung công trình
-                </Button>
+              {/* Dự án: ghi chú nằm ở từng Công việc (người dùng chốt 2026-12-05 — hai ô ghi chú trùng nhau);
+                  ghi chú chung cũ (vd. 📝 Telegram không gắn việc) chỉ còn hiện để đọc */}
+              {projectTask ? (
+                note ? (
+                  <div className="task-day__note-text">
+                    <div className="task-muted">Ghi chú chung công trình</div>
+                    {note}
+                  </div>
+                ) : null
               ) : canWriteNote ? (
                 <div className="task-day__note">
                   {projectTask ? <div className="task-muted">Ghi chú chung công trình (thời tiết, an toàn, ý kiến chủ đầu tư…)</div> : null}
@@ -839,7 +846,7 @@ export default function TaskDetailDrawer({
                     </Button>
                   </div>
                 </div>
-              ) : projectTask && !note ? null : (
+              ) : (
                 <div className="task-day__note-text">
                   {projectTask ? <div className="task-muted">Ghi chú chung công trình</div> : null}
                   {note || <span className="task-muted">Chưa có ghi chú ngày này</span>}
@@ -882,6 +889,17 @@ export default function TaskDetailDrawer({
                 {canUpload ? (
                   <div className="task-day__upload">
                     <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} className="task-day__phase" />
+                    {projectTask && dayTasks.length > 1 ? (
+                      <Select
+                        value={photoTask ?? undefined}
+                        onChange={(value) => setPhotoTask(value ?? null)}
+                        allowClear
+                        placeholder="Chung công trình"
+                        className="task-day__phase"
+                        popupMatchSelectWidth={false}
+                        options={dayTasks.map((t) => ({ value: t.id, label: t.name }))}
+                      />
+                    ) : null}
                     <Input
                       value={caption}
                       onChange={(event) => setCaption(event.target.value)}

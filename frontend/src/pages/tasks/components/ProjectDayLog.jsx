@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Checkbox, Empty, Input, message, Select, Spin, Tag, Tooltip, Upload } from 'antd'
-import { CameraOutlined, PlusOutlined } from '@ant-design/icons'
+import { useEffect, useMemo, useState } from 'react'
+import { Button, Checkbox, Empty, Input, message, Select, Spin, Tag, Tooltip } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
-import { fetchProjectDayLog, saveProjectDayLog, uploadWorkPhoto } from '../api'
+import { fetchProjectDayLog, saveProjectDayLog } from '../api'
 
 // Người của Công việc trùng «Người làm» của ngày (đã hiện ở đầu khối) → không lặp lại tên trên thẻ
 const sameAsCrew = (people, crew) => {
@@ -20,15 +20,13 @@ const errorText = (err, fallback) => err?.response?.data?.detail || fallback
  * Người phụ trách: ghi chú (một ô / Công việc), «Đã làm», ảnh gắn thẳng vào Công việc. Không đổi % ở đây
  * (chỉ trên Bảng tiến độ). Người thực hiện: chỉ xem Công việc có tên mình.
  */
-export default function ProjectDayLog({ projectId, day, today, crew = [], canUpload, phase = 'during', onPhotosChanged, onDayDone }) {
+export default function ProjectDayLog({ projectId, day, today, crew = [], reloadKey = 0, onEntries, onDayDone }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [drafts, setDrafts] = useState({})
   const [saving, setSaving] = useState('')
   const [extra, setExtra] = useState([])
   const [picking, setPicking] = useState(false)
-  const uploads = useRef(0)
-  const [uploading, setUploading] = useState(0)
 
   const load = async () => {
     if (!projectId || !day) return
@@ -43,13 +41,19 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], canUpl
     }
   }
 
+  // Khối Ảnh hiện trường bên dưới cần danh sách Công việc của ngày để gắn ảnh đúng Công việc
+  useEffect(() => {
+    onEntries?.((data?.entries || []).map((e) => ({ id: e.task_id, name: e.task_name })), Boolean(data?.can_write))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data])
+
   useEffect(() => {
     setDrafts({})
     setExtra([])
     setPicking(false)
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, day])
+  }, [projectId, day, reloadKey])
 
   const canWrite = Boolean(data?.can_write)
   const future = day > today
@@ -94,31 +98,11 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], canUpl
     }
   }
 
-  const beforeUpload = (entry) => (file) => {
-    uploads.current += 1
-    setUploading(uploads.current)
-    uploadWorkPhoto({
-      sourceType: 'project', sourceId: projectId, workDate: day, phase, file,
-      projectTaskId: entry.task_id,
-    })
-      .then(() => message.success(`Đã gắn ảnh vào «${entry.task_name}»`))
-      .catch((err) => message.error(errorText(err, `Không tải được ảnh ${file.name}`)))
-      .finally(() => {
-        uploads.current -= 1
-        setUploading(uploads.current)
-        if (uploads.current === 0) {
-          load()
-          onPhotosChanged?.()
-        }
-      })
-    return false
-  }
-
   if (!projectId) return null
 
   return (
     <div className="task-pdl">
-      <Spin spinning={loading || uploading > 0}>
+      <Spin spinning={loading}>
         {!entries.length && !loading ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -178,13 +162,7 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], canUpl
                     >
                       Đã làm
                     </Checkbox>
-                    {canUpload ? (
-                      <Upload accept="image/*" multiple showUploadList={false} beforeUpload={beforeUpload(entry)}>
-                        <Button size="small" icon={<CameraOutlined />}>
-                          Ảnh{entry.photos?.length ? ` · ${entry.photos.length}` : ''}
-                        </Button>
-                      </Upload>
-                    ) : null}
+                    {entry.photos?.length ? <span className="task-muted">📷 {entry.photos.length}</span> : null}
                     {dirty ? (
                       <Button size="small" type="primary" loading={busy} onClick={() => save(entry, { body: value })}>
                         Lưu
