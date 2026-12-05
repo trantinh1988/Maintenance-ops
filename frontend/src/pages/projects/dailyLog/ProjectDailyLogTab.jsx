@@ -3,7 +3,7 @@
  * Một dòng = một Công việc × một ngày: người + ca từ lưới Phân công, ghi chú, ảnh hiện trường.
  * Ghi chú / ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo; người phụ trách / người có
  * quyền Sửa dự án sửa, bổ sung ngay tại đây (GĐ2, `can_write` của API). % chỉ đổi trên Bảng tiến độ.
- * Xuất (GĐ4): Excel / PDF mỗi ngày một trang theo đúng khoảng ngày + bộ lọc đang hiện (`dailyLogExport.js`).
+ * Xuất (GĐ4): Excel / PDF (các ngày liền nhau) theo đúng khoảng ngày + bộ lọc đang hiện (`dailyLogExport.js`).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, DatePicker, Empty, Image, Input, message, Select, Spin, Tag, Tooltip } from 'antd'
@@ -311,7 +311,7 @@ export default function ProjectDailyLogTab({ projectId, project, refreshToken })
             disabled={!days.length}
             items={[
               { key: 'excel', label: 'Excel (mỗi dòng một Công việc × ngày)', onClick: () => runExport('excel') },
-              { key: 'pdf', label: 'PDF / In (mỗi ngày một trang)', onClick: () => runExport('pdf') },
+              { key: 'pdf', label: 'PDF / In', onClick: () => runExport('pdf') },
             ]}
           />
           <ReloadButton onClick={load} loading={loading} />
