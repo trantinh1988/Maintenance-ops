@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { App as AntApp, Button, Checkbox, Empty, Input, Select, Spin, Tag, Tooltip, Upload } from 'antd'
+import { Button, Checkbox, Empty, Input, message, Select, Spin, Tag, Tooltip, Upload } from 'antd'
 import { CameraOutlined, PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
-import dayjs from 'dayjs'
 import { fetchProjectDayLog, saveProjectDayLog, uploadWorkPhoto } from '../api'
+
+// Người của Công việc trùng «Người làm» của ngày (đã hiện ở đầu khối) → không lặp lại tên trên thẻ
+const sameAsCrew = (people, crew) => {
+  if (!people?.length || !crew?.length) return false
+  const a = new Set(people.filter((p) => !p.shift || p.shift === 'N').map((p) => p.name))
+  if (a.size !== people.length) return false
+  const b = new Set(crew)
+  return a.size === b.size && [...a].every((n) => b.has(n))
+}
 
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
@@ -12,8 +20,7 @@ const errorText = (err, fallback) => err?.response?.data?.detail || fallback
  * Người phụ trách: ghi chú (một ô / Công việc), «Đã làm», ảnh gắn thẳng vào Công việc. Không đổi % ở đây
  * (chỉ trên Bảng tiến độ). Người thực hiện: chỉ xem Công việc có tên mình.
  */
-export default function ProjectDayLog({ projectId, day, today, canUpload, phase = 'during', onPhotosChanged, onDayDone }) {
-  const { message } = AntApp.useApp()
+export default function ProjectDayLog({ projectId, day, today, crew = [], canUpload, phase = 'during', onPhotosChanged, onDayDone }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [drafts, setDrafts] = useState({})
@@ -111,10 +118,6 @@ export default function ProjectDayLog({ projectId, day, today, canUpload, phase 
 
   return (
     <div className="task-pdl">
-      <div className="task-pdl__head">
-        <strong>Công việc ngày {dayjs(day).format('DD/MM')}</strong>
-        <Link to={`/projects/${projectId}?tab=log`} className="task-pdl__link">Xem nhật ký trên Bảng tiến độ</Link>
-      </div>
       <Spin spinning={loading || uploading > 0}>
         {!entries.length && !loading ? (
           <Empty
@@ -139,11 +142,13 @@ export default function ProjectDayLog({ projectId, day, today, canUpload, phase 
                   <Tag>{entry.progress_now ?? 0}%</Tag>
                 </Tooltip>
               </div>
+              {sameAsCrew(entry.people, crew) ? null : (
               <div className="task-pdl__people">
                 {entry.people?.length
                   ? entry.people.map((p) => `${p.name}${p.shift && p.shift !== 'N' ? ` (${p.shift})` : ''}`).join(', ')
                   : <span className="task-muted">Không có trên lưới ngày này</span>}
               </div>
+              )}
               {entry.progress ? (
                 <div className="task-muted">
                   Tiến độ {entry.progress.before ?? 0}% → {entry.progress.after}%
@@ -223,6 +228,7 @@ export default function ProjectDayLog({ projectId, day, today, canUpload, phase 
         ) : null}
         {canWrite && future ? <div className="task-muted">Chỉ ghi nhật ký cho hôm nay hoặc ngày đã qua.</div> : null}
       </Spin>
+      <Link to={`/projects/${projectId}?tab=log`} className="task-pdl__link">Xem nhật ký trên Bảng tiến độ</Link>
     </div>
   )
 }
