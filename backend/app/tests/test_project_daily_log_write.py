@@ -18,7 +18,7 @@ from app.models import (
     User,
     WorkDailyNote,
 )
-from app.services.project_daily_log import DailyLogError, day_entries, save_entry
+from app.services.project_daily_log import DailyLogError, day_entries, save_entry, set_progress
 from app.services.project_overview import task_updates
 
 
@@ -102,6 +102,38 @@ class DailyLogWriteTests(TestCase):
         self.assertEqual((log.progress_before, log.progress_after), (0, 60))
         self.assertEqual(log.progress_by, self.admin)
 
+    def test_set_progress_from_task_board(self):
+        set_current_user(self.lead)
+        set_progress(self.lead, self.project, self.cam.id, 40)
+        self.cam.refresh_from_db()
+        self.assertEqual((self.cam.progress_percent, self.cam.status), (40, 'in_progress'))
+        set_progress(self.lead, self.project, self.cam.id, 100)
+        self.cam.refresh_from_db()
+        self.assertEqual(self.cam.status, 'completed')
+        self.assertEqual(self.cam.completed_date, self.today)
+        log = ProjectTaskLog.objects.get(task=self.cam, work_date=self.today)
+        self.assertEqual((log.progress_before, log.progress_after), (0, 100))
+        # Giảm lại (nhập nhầm) → mở lại Công việc
+        set_progress(self.lead, self.project, self.cam.id, 80)
+        self.cam.refresh_from_db()
+        self.assertEqual((self.cam.progress_percent, self.cam.status), (80, 'in_progress'))
+        self.assertIsNone(self.cam.completed_date)
+
+    def test_set_progress_rules(self):
+        with self.assertRaises(PermissionError):
+            set_progress(self.worker, self.project, self.cam.id, 50)
+        with self.assertRaises(DailyLogError):
+            set_progress(self.lead, self.project, self.cam.id, 50, work_date=self.d1)
+        with self.assertRaises(DailyLogError):
+            set_progress(self.lead, self.project, self.cam.id, 120)
+        ProjectTask.objects.create(project=self.project, parent_task=self.wire, name='Đi dây con')
+        with self.assertRaises(DailyLogError):
+            set_progress(self.lead, self.project, self.wire.id, 50)
+        self.project.status = 'closed'
+        self.project.save(update_fields=['status'])
+        with self.assertRaises(DailyLogError):
+            set_progress(self.lead, self.project, self.cam.id, 50)
+
     def test_parent_progress_not_recorded(self):
         child = ProjectTask.objects.create(project=self.project, parent_task=self.cam, name='Lắp camera con')
         self.cam.progress_percent = 50
@@ -182,6 +214,25 @@ class StaffTaskProjectLogApiTests(TestCase):
         })
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['entries'][0]['people'][0]['name'], 'Thợ')
+
+    def test_post_progress(self):
+        res = self.client.post('/api/staff-tasks/project-log/', {
+            'project_id': self.project.id, 'task_id': self.task.id,
+            'work_date': self.today.isoformat(), 'progress': 55,
+        }, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.progress_percent, 55)
+        entry = res.data['entries'][0]
+        self.assertEqual(entry['progress_now'], 55)
+        self.assertTrue(res.data['can_progress'])
+        self.assertTrue(entry['progress_editable'])
+        self.assertEqual(entry['progress']['after'], 55)
+        res = self.client.post('/api/staff-tasks/project-log/', {
+            'project_id': self.project.id, 'task_id': self.task.id,
+            'work_date': (self.today - timedelta(days=1)).isoformat(), 'progress': 60,
+        }, format='json')
+        self.assertEqual(res.status_code, 400)
 
     def test_photo_with_project_task_is_linked(self):
         import io

@@ -188,10 +188,11 @@ export const fetchProjectDayLog = async (projectId, workDate) => {
 }
 
 /** Ghi ghi chú / «Đã làm» của một Công việc ngày `workDate` (chỉ người phụ trách / quyền Sửa dự án). */
-export const saveProjectDayLog = async ({ projectId, taskId, workDate, body, done }) => {
+export const saveProjectDayLog = async ({ projectId, taskId, workDate, body, done, progress }) => {
   const payload = { project_id: projectId, task_id: taskId, work_date: workDate }
   if (body !== undefined) payload.body = body
   if (done !== undefined) payload.done = done
+  if (progress !== undefined) payload.progress = progress
   const { data } = await api.post('/staff-tasks/project-log/', payload)
   return data
 }

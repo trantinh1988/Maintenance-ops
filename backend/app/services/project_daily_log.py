@@ -19,7 +19,11 @@ Ghi (giai đoạn 2, `save_entry`):
 - **Đã làm** tick theo Công việc; «Đã làm hôm nay» của dự án (`WorkDailyNote.done_at`, Bảng công việc /
   Telegram / KPI / Dashboard đọc) = có ít nhất một Công việc được tick ngày đó (`_sync_project_done`).
 - **% trước → sau**: `record_progress` (signal ProjectTask, chỉ Công việc lá) ghi vào dòng của hôm nay;
-  % trước giữ giá trị đầu ngày. Bảng công việc không đổi %.
+  % trước giữ giá trị đầu ngày.
+- **Nhập % trên Bảng công việc** (chủ app chốt 2026-12-05 chiều, thay «Bảng công việc không đổi %»):
+  `set_progress` — cùng người ghi được nhật ký (`can_write`), chỉ Công việc lá, chỉ hôm nay, dự án chưa
+  nghiệm thu / đóng / hủy; số tự do 0–100 (tăng hoặc giảm như Bảng tiến độ). Lưu bằng save() đầy đủ nên
+  rollup + signal % trước → sau chạy như Bảng tiến độ.
 - Ảnh gửi từ một Công việc → `ProjectTaskLogLink` (`link_photo`).
 Dòng không còn gì (không ghi chú, không Đã làm, không %) thì xóa.
 """
@@ -412,6 +416,53 @@ def save_entry(user, project: Project, task_id: int, work_date: date, *, body=No
     return log
 
 
+PROGRESS_OPEN_STATUSES = ('planning', 'in_progress', 'pending_acceptance')
+
+
+def set_progress(user, project: Project, task_id: int, value, *, work_date: Optional[date] = None,
+                 today: Optional[date] = None) -> ProjectTask:
+    """Người phụ trách cập nhật % một Công việc lá ngay trên Bảng công việc (khối «Công việc ngày dd/mm»)."""
+    from app.services.project_task_assignment_sync import sync_task_assignment_timestamps
+
+    today = today or timezone.localdate()
+    if not can_write(user, project):
+        raise PermissionError('Chỉ người phụ trách dự án hoặc người có quyền Sửa dự án được cập nhật %.')
+    if work_date is not None and work_date != today:
+        raise DailyLogError('Chỉ cập nhật % cho hôm nay.')
+    if project.status not in PROGRESS_OPEN_STATUSES:
+        raise DailyLogError('Dự án đã nghiệm thu, đóng hoặc hủy — không đổi % được.')
+    try:
+        value = int(round(float(value)))
+    except (TypeError, ValueError):
+        raise DailyLogError('% không hợp lệ.')
+    if value < 0 or value > 100:
+        raise DailyLogError('% phải từ 0 đến 100.')
+    with transaction.atomic():
+        task = ProjectTask.objects.select_for_update().filter(id=task_id, project_id=project.id).first()
+        if task is None:
+            raise DailyLogError('Công việc không thuộc dự án này.')
+        if ProjectTask.objects.filter(parent_task_id=task.id).exists():
+            raise DailyLogError('Công việc tổng hợp từ việc con — cập nhật % từng việc con.')
+        if int(task.progress_percent or 0) == value:
+            return task
+        old_status = task.status
+        task.progress_percent = value
+        if value >= 100:
+            task.status = 'completed'
+            if not task.completed_date:
+                task.completed_date = today
+        else:
+            if task.status == 'completed':
+                task.status = 'in_progress'
+                task.completed_date = None
+            elif value > 0 and task.status == 'pending':
+                task.status = 'in_progress'
+        # save() đầy đủ: rollup dự án (on_commit) + signal ghi % trước → sau vào nhật ký hôm nay.
+        task.save()
+        sync_task_assignment_timestamps(task, old_status=old_status)
+    return task
+
+
 def link_photo(photo, task: ProjectTask) -> None:
     """Ảnh gửi từ nút / khối của một Công việc → gắn thẳng vào Công việc đó."""
     if not tables_ready() or photo is None or task is None:
@@ -453,10 +504,20 @@ def day_entries(project: Project, work_date: date, *, user=None, today: Optional
     if user is not None and not writable:
         mine = set(same_person_ids(user))
         entries = [e for e in entries if mine & {p['id'] for p in e['people']}]
+    today = today or timezone.localdate()
+    can_progress = writable and work_date == today and project.status in PROGRESS_OPEN_STATUSES
+    if can_progress and entries:
+        parents = set(
+            ProjectTask.objects.filter(parent_task_id__in=[e['task_id'] for e in entries])
+            .values_list('parent_task_id', flat=True)
+        )
+        for e in entries:
+            e['progress_editable'] = e['task_id'] not in parents
     return {
         'project_id': project.id,
         'date': work_date.isoformat(),
         'can_write': writable,
+        'can_progress': can_progress,
         'entries': entries,
         'general': day.get('general') if writable else None,
         'tasks': _tasks_on_day(project.id, work_date, data['tasks']) if writable else [],
