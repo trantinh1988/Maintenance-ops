@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Checkbox, Empty, Input, InputNumber, message, Popconfirm, Select, Spin, Tag, Tooltip } from 'antd'
+import { Button, Checkbox, Empty, Input, InputNumber, message, Popconfirm, Select, Spin, Tooltip } from 'antd'
 import { CameraOutlined, PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import dayjs from 'dayjs'
+import HintIcon from '../../../components/ui/HintIcon'
 import { fetchProjectDayLog, fetchWorkPhotoBlob, saveProjectDayLog } from '../api'
 
 const AUTOSAVE_MS = 1500
 const THUMBS_SHOWN = 4
 const QUICK_STEPS = [25, 50, 75, 100]
 
-// Nút % nhanh: +10 và các mốc lớn hơn số hiện tại (giảm % thì gõ vào ô)
+// Nút % nhanh: +10 đứng đầu, rồi các mốc lớn hơn số hiện tại (giảm % thì gõ vào ô)
 const quickValues = (current) => {
   const now = Number(current) || 0
-  const values = now + 10 <= 100 ? [now + 10] : []
-  QUICK_STEPS.forEach((v) => { if (v > now && !values.includes(v)) values.push(v) })
-  return values.sort((a, b) => a - b)
+  const steps = QUICK_STEPS.filter((v) => v > now && v !== now + 10)
+  return now + 10 <= 100 ? [now + 10, ...steps] : steps
 }
 
 // Chậm hơn kế hoạch tới ngày đang xem > 5 điểm (cùng ngưỡng ±5 của kết luận tiến độ dự án)
@@ -78,6 +78,34 @@ const sameAsCrew = (people, crew) => {
 }
 
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
+
+// Lần cập nhật gần nhất của thẻ (%, Đã làm, ảnh, ghi chú) → một dòng «Cập nhật HH:MM · Tên» thay vì lặp tên ở từng dòng
+const lastUpdate = (entry) => {
+  const marks = []
+  if (entry.progress?.at) marks.push({ at: entry.progress.at, by: entry.progress.by })
+  if (entry.done && entry.done_at) marks.push({ at: entry.done_at, by: entry.done_by })
+  ;(entry.photos || []).forEach((p) => { if (p.at) marks.push({ at: p.at, by: p.by }) })
+  ;(entry.lines || []).forEach((l) => { if (l.at) marks.push({ at: l.at, by: l.by }) })
+  if (entry.body && entry.updated_at) {
+    const at = dayjs(entry.updated_at)
+    if (at.isValid()) marks.push({ at: at.format('HH:mm'), by: entry.updated_by })
+  }
+  if (!marks.length) return null
+  return marks.reduce((a, b) => (b.at > a.at ? b : a))
+}
+
+// Đường dẫn Giai đoạn › Hạng mục › việc cha, bỏ phần trùng tên Công việc / trùng nhau liền kề
+const fold = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+const pathCrumbs = (path, name) => {
+  const parts = String(path || '').split(' › ').map((x) => x.trim()).filter(Boolean)
+  const out = []
+  parts.forEach((part) => {
+    if (fold(part) === fold(name)) return
+    if (out.length && fold(out[out.length - 1]) === fold(part)) return
+    out.push(part)
+  })
+  return out.join(' › ')
+}
 
 // Ô % tự do (0–100) của một Công việc lá — lưu khi rời ô / Enter, chỉ khi số đổi
 function ProgressInput({ value, busy, onCommit }) {
@@ -144,9 +172,9 @@ export default function ProjectDayLog({
     }
   }
 
-  // Khối Ảnh hiện trường bên dưới cần danh sách Công việc của ngày để gắn ảnh đúng Công việc
+  // Khối ảnh bên dưới cần biết ảnh nào đã nằm trong thẻ Công việc (chỉ hiện ảnh chung công trình)
   useEffect(() => {
-    onEntries?.((data?.entries || []).map((e) => ({ id: e.task_id, name: e.task_name })), Boolean(data?.can_write))
+    onEntries?.((data?.entries || []).map((e) => ({ id: e.task_id, name: e.task_name, photos: (e.photos || []).map((ph) => ph.id) })), Boolean(data?.can_write))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
@@ -265,7 +293,7 @@ export default function ProjectDayLog({
         {showStatus ? (
           <div className={`task-pdl__status${updatedCount < entries.length ? ' is-todo' : ' is-done'}`}>
             Đã cập nhật <b>{updatedCount}/{entries.length}</b> Công việc {day === today ? 'hôm nay' : `ngày ${dayjs(day).format('DD/MM')}`}
-            {updatedCount < entries.length ? <span className="task-muted"> · chấm cam = chưa có ảnh / ghi chú / %</span> : null}
+            {' '}<HintIcon text="Công việc có chấm cam = ngày này chưa có ảnh, ghi chú hay cập nhật %. Không bắt buộc, chỉ để nhắc." />
           </div>
         ) : null}
         {!entries.length && !loading ? (
@@ -286,10 +314,13 @@ export default function ProjectDayLog({
           const late = behindPlan(now, planned)
           const photos = entry.photos || []
           const editable = canWrite && !future
+          const meta = lastUpdate(entry)
+          const changed = entry.progress && (entry.progress.before ?? 0) !== entry.progress.after
+          const crumbs = pathCrumbs(entry.path, entry.task_name)
           return (
             <div key={key} className={`task-pdl__item${entry.missing ? ' is-missing' : ''}${todo ? ' is-todo' : ''}`}>
               <div className="task-pdl__title">
-                <div>
+                <div className="task-pdl__titletext">
                   <div className="task-pdl__name">
                     {todo ? (
                       <Tooltip title="Chưa có ảnh / ghi chú / % / Đã làm cho ngày này">
@@ -298,22 +329,31 @@ export default function ProjectDayLog({
                     ) : null}
                     {entry.task_name}
                   </div>
-                  {entry.path ? <div className="task-muted">{entry.path}</div> : null}
+                  {crumbs ? <div className="task-muted task-pdl__crumbs">{crumbs}</div> : null}
                 </div>
-                {entry.progress_editable ? null : (
-                  <Tooltip title={canWrite && day !== today ? 'Chỉ cập nhật % cho hôm nay' : 'Tiến độ hiện tại'}>
-                    <Tag>{now}%</Tag>
-                  </Tooltip>
-                )}
+                <strong className="task-pdl__now">{now}%</strong>
               </div>
+              <Tooltip title={planned !== null && planned !== undefined ? `Kế hoạch tới hôm nay ${planned}% (theo ngày bắt đầu – hạn, tính tới hết hôm qua)` : 'Tiến độ hiện tại'}>
+                <div className="task-pdl__bar" aria-label={`Tiến độ ${now}%`}>
+                  <i className={late ? 'is-late' : ''} style={{ width: `${Math.min(100, Math.max(0, now))}%` }} />
+                  {planned !== null && planned !== undefined ? (
+                    <b style={{ left: `${Math.min(100, Math.max(0, planned))}%` }} />
+                  ) : null}
+                </div>
+              </Tooltip>
+              {planned !== null && planned !== undefined ? (
+                <div className={`task-pdl__plan${late ? ' is-late' : ''}`}>
+                  KH hôm nay {planned}%{late ? ` · chậm ${planned - now} điểm` : ''}
+                </div>
+              ) : null}
               {sameAsCrew(entry.people, crew) ? null : (
-              <div className="task-pdl__people">
-                {entry.people?.length
-                  ? entry.people.map((p) => `${p.name}${p.shift && p.shift !== 'N' ? ` (${p.shift})` : ''}`).join(', ')
-                  : <span className="task-muted">Không có trên lưới ngày này</span>}
-              </div>
+                <div className="task-pdl__people">
+                  {entry.people?.length
+                    ? entry.people.map((p) => `${p.name}${p.shift && p.shift !== 'N' ? ` (${p.shift})` : ''}`).join(', ')
+                    : <span className="task-muted">Không có trên lưới ngày này</span>}
+                </div>
               )}
-              {entry.progress_editable ? (
+              {entry.progress_editable && !future ? (
                 <div className="task-pdl__progress">
                   <ProgressInput value={now} busy={busy} onCommit={(progress) => save(entry, { progress })} />
                   {quickValues(now).map((v) => (v === 100 ? (
@@ -332,17 +372,6 @@ export default function ProjectDayLog({
                       {v === now + 10 ? '+10' : `${v}%`}
                     </Button>
                   )))}
-                  {planned !== null && planned !== undefined ? (
-                    <Tooltip title="Theo ngày bắt đầu – hạn của Công việc, tính tới hết hôm qua">
-                      <span className={`task-pdl__plan${late ? ' is-late' : ''}`}>KH hôm nay {planned}%</span>
-                    </Tooltip>
-                  ) : null}
-                </div>
-              ) : null}
-              {entry.progress ? (
-                <div className="task-muted">
-                  Tiến độ {entry.progress.before ?? 0}% → {entry.progress.after}%
-                  {entry.progress.by ? ` · ${entry.progress.by}` : ''}{entry.progress.at ? ` ${entry.progress.at}` : ''}
                 </div>
               ) : null}
               {(entry.lines || []).map((line, idx) => (
@@ -351,42 +380,19 @@ export default function ProjectDayLog({
                 </div>
               ))}
               {editable ? (
-                <>
-                  <Input.TextArea
-                    value={value}
-                    autoSize={{ minRows: 2, maxRows: 6 }}
-                    maxLength={2000}
-                    placeholder="Làm được gì, còn vướng gì… (tự lưu)"
-                    onChange={(e) => typeNote(entry, e.target.value)}
-                    onBlur={() => flushNote(entry)}
-                  />
-                  <div className="task-pdl__actions">
-                    <Checkbox
-                      checked={Boolean(entry.done)}
-                      disabled={busy}
-                      onChange={(e) => save(entry, { done: e.target.checked })}
-                    >
-                      Đã làm
-                    </Checkbox>
-                    {canUpload && onUploadPhotos ? (
-                      <PhotoButton busy={uploadingTask === key} onFiles={(files) => uploadPhotos(entry, files)} />
-                    ) : null}
-                    <span className={`task-muted task-pdl__saved${noteState[key] === 'error' ? ' is-error' : ''}`}>
-                      {noteHint(key, dirty)}
-                    </span>
-                    {entry.done && entry.done_by ? <span className="task-muted">✓ {entry.done_by} {entry.done_at}</span> : null}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="task-pdl__body">
-                    {entry.body || (!entry.lines?.length ? <span className="task-muted">Chưa có nhật ký</span> : null)}
-                  </div>
-                  {entry.done ? (
-                    <div className="task-muted">✓ Đã làm{entry.done_by ? ` · ${entry.done_by}` : ''}</div>
-                  ) : null}
-                </>
-              )}
+                <Input.TextArea
+                  value={value}
+                  autoSize={{ minRows: 1, maxRows: 6 }}
+                  maxLength={2000}
+                  placeholder="Ghi chú: làm được gì, còn vướng gì… (tự lưu)"
+                  onChange={(e) => typeNote(entry, e.target.value)}
+                  onBlur={() => flushNote(entry)}
+                />
+              ) : entry.body || !entry.lines?.length ? (
+                <div className="task-pdl__body">
+                  {entry.body || <span className="task-muted">Chưa có nhật ký</span>}
+                </div>
+              ) : null}
               {photos.length ? (
                 <div className="task-pdl__thumbs">
                   {photos.slice(0, THUMBS_SHOWN).map((photo) => (
@@ -403,6 +409,26 @@ export default function ProjectDayLog({
                   ) : null}
                 </div>
               ) : null}
+              <div className="task-pdl__actions">
+                {editable ? (
+                  <Checkbox
+                    checked={Boolean(entry.done)}
+                    disabled={busy}
+                    onChange={(e) => save(entry, { done: e.target.checked })}
+                  >
+                    Đã làm
+                  </Checkbox>
+                ) : entry.done ? <span className="task-pdl__done">✓ Đã làm</span> : null}
+                {editable && canUpload && onUploadPhotos ? (
+                  <PhotoButton busy={uploadingTask === key} onFiles={(files) => uploadPhotos(entry, files)} />
+                ) : null}
+                <span className={`task-muted task-pdl__saved${noteState[key] === 'error' ? ' is-error' : ''}`}>
+                  {noteHint(key, dirty) || [
+                    changed ? `${entry.progress.before ?? 0}% → ${entry.progress.after}%` : '',
+                    meta ? `Cập nhật ${meta.at}${meta.by ? ` · ${meta.by}` : ''}` : '',
+                  ].filter(Boolean).join(' · ')}
+                </span>
+              </div>
             </div>
           )
         })}

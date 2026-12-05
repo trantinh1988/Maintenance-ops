@@ -1,7 +1,9 @@
 /* ==================== Bảng công việc ==================== */
 /* Màu lấy từ biến --app-* (index.css). Màu loại việc truyền qua --task-accent. */
 
-.task-page {
+/* .task-drawer: Drawer render ngoài .task-page (portal) — thiếu biến thì chấm ghi chú / màu cảnh báo trong chi tiết việc không hiện */
+.task-page,
+.task-drawer {
   --task-danger: var(--app-danger);
   --task-danger-bg: var(--app-tone-danger-bg);
   --task-warning: var(--app-warning);
@@ -2761,4 +2763,85 @@
     width: 64px;
     height: 64px;
   }
+}
+
+/* Thẻ Công việc gọn (2026-12-05 tối): số % lớn bên phải, thanh tiến độ có vạch Kế hoạch, một dòng «Cập nhật HH:MM · Tên» */
+.task-pdl__titletext {
+  min-width: 0;
+}
+
+.task-pdl__crumbs {
+  font-size: 12px;
+}
+
+.task-pdl__now {
+  font-size: 18px;
+  line-height: 1.2;
+  flex: none;
+}
+
+.task-pdl__bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--app-fill);
+}
+
+.task-pdl__bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--app-primary);
+}
+
+.task-pdl__bar i.is-late {
+  background: var(--app-tone-warning);
+}
+
+.task-pdl__bar b {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  background: var(--app-text-65, var(--app-text));
+}
+
+.task-pdl__done {
+  font-size: 13px;
+  color: var(--app-success);
+}
+
+/* Chú thích dấu trên dải ngày */
+.task-daystrip__legend {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 260px;
+  font-size: 12px;
+  color: var(--app-text-55, var(--app-text));
+}
+
+.task-daystrip__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.task-daystrip__legend i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.task-daystrip__legend .is-done { color: var(--app-success); }
+.task-daystrip__legend .is-note { background: var(--app-tone-warning); }
+.task-daystrip__legend .is-photo { background: var(--app-primary); }
+
+/* Phần thông tin việc / OT dồn xuống cuối với việc Dự án */
+.task-drawer__more {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }

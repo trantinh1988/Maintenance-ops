@@ -12,6 +12,7 @@ import {
   Segmented,
   Select,
   Tag,
+  Tooltip,
   Upload,
   message,
 } from 'antd'
@@ -41,6 +42,7 @@ import OvertimePanel, { SessionCard } from './components/OvertimePanel'
 import DayCalendar from './components/DayCalendar'
 import TaskStatusSection from './components/TaskStatusSection'
 import ProjectDayLog from './components/ProjectDayLog'
+import HintIcon from '../../components/ui/HintIcon'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
@@ -163,6 +165,16 @@ function PhotoTile({ photo, onOpen, onDelete, showDate = false }) {
   )
 }
 
+// Nhãn trạng thái dự án trên đầu chi tiết việc Dự án (thay dải 3 bước chỉ xem)
+const PROJECT_STATUS_LABELS = {
+  planning: 'Lập kế hoạch',
+  in_progress: 'Đang thực hiện',
+  pending_acceptance: 'Chờ nghiệm thu',
+  accepted: 'Đã nghiệm thu',
+  closed: 'Đã đóng',
+  cancelled: 'Đã hủy',
+}
+
 function DayStrip({ days, selected, scheduled, doneDays, noteDays, photoDays, onSelect }) {
   const ref = useRef(null)
   useEffect(() => {
@@ -171,6 +183,7 @@ function DayStrip({ days, selected, scheduled, doneDays, noteDays, photoDays, on
   }, [selected])
   const today = todayKey()
   return (
+    <>
     <div className="task-daystrip" ref={ref} role="listbox" aria-label="Chọn ngày">
       {days.map((day) => {
         const date = dayjs(day)
@@ -200,6 +213,7 @@ function DayStrip({ days, selected, scheduled, doneDays, noteDays, photoDays, on
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -246,7 +260,6 @@ export default function TaskDetailDrawer({
   const [photoView, setPhotoView] = useState('day')
   const [phaseMore, setPhaseMore] = useState({})
   const [dayTasks, setDayTasks] = useState([])
-  const [photoTask, setPhotoTask] = useState(null)
   const [dayLogReload, setDayLogReload] = useState(0)
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
@@ -383,9 +396,13 @@ export default function TaskDetailDrawer({
   const note = hasDraft ? drafts[selectedDay] : (savedNotes[selectedDay] || '')
   const noteDirty = hasDraft && drafts[selectedDay] !== (savedNotes[selectedDay] || '')
   const dirtyDays = Object.keys(drafts).filter((day) => drafts[day] !== (savedNotes[day] || ''))
-  const dayPhotos = photosByDay[selectedDay] || []
+  const dayPhotosAll = photosByDay[selectedDay] || []
+  // Dự án có thẻ Công việc: ảnh của từng Công việc đã hiện trong thẻ → khối dưới chỉ còn ảnh chung công trình
+  const projectCards = projectTask && dayTasks.length > 0
+  const cardPhotoIds = new Set(dayTasks.flatMap((t) => t.photos || []))
+  const dayPhotos = projectCards ? dayPhotosAll.filter((p) => !cardPhotoIds.has(p.id)) : dayPhotosAll
   // Còn ảnh ở ngày khác thì mới có công tắc Ngày / Tất cả (không thì hai chế độ trùng nhau)
-  const hasOtherDayPhotos = photos.length > dayPhotos.length
+  const hasOtherDayPhotos = photos.length > dayPhotosAll.length
   const showAllPhotos = hasOtherDayPhotos && photoView === 'all'
   const crew = executorsOn(task, selectedDay)
   const photoCounts = Object.fromEntries(Object.entries(photosByDay).map(([day, list]) => [day, list.length]))
@@ -596,7 +613,7 @@ export default function TaskDetailDrawer({
   }
 
   const beforeUpload = (file) => {
-    queueUpload(file, { projectTaskId: photoTask, photoPhase: phase, photoCaption: caption })
+    queueUpload(file, { projectTaskId: null, photoPhase: phase, photoCaption: caption })
     return false
   }
 
@@ -671,6 +688,39 @@ export default function TaskDetailDrawer({
 
   const selectedLabel = dayjs(selectedDay).format('DD/MM/YYYY')
 
+  // Việc Dự án: phần nhập theo ngày (Công việc, ảnh) lên đầu; thông tin việc / OT dồn xuống cuối (2026-12-05 tối)
+  const detailInfo = (
+    <>
+            <TaskInfoPanel task={task} timeText={rangeText(task)} />
+            {executorView ? (
+              <Alert type="info" showIcon message="Bạn là người thực hiện ngày này. Người phụ trách cập nhật trạng thái, ghi chú và ảnh." />
+            ) : null}
+            {task.status === 'done' && task.source_type !== 'incident' && task.source_open_count === 0 ? (
+              <Alert type="success" showIcon message="Mọi phần việc trên phiếu đã xong." />
+            ) : null}
+            {!projectTask ? <PlanBaselineInfo kind={task.source_type} id={task.source_id} /> : null}
+            {task.status === 'done' && !projectTask ? (
+              <CompletionInfo kind={task.source_type} id={task.source_id} />
+            ) : null}
+    </>
+  )
+  const detailMore = (
+    <>
+
+          <OvertimePanel
+            task={task}
+            open={open}
+            canAct={canAct && !executorView}
+            autoTravel={autoTravel}
+            onPhotosChanged={() => reloadPhotos().catch(() => {})}
+            onRecentChange={setOtRecent}
+          />
+
+          <EquipmentSection task={task} />
+          <PreviousJobsSection task={task} />
+    </>
+  )
+
   return (
     <>
       <Drawer
@@ -694,56 +744,23 @@ export default function TaskDetailDrawer({
         <div className="task-drawer__body">
           <section className="task-drawer__summary">
             <div className="task-drawer__tags">
-              <Tag color={status.color}>{status.label}</Tag>
+              {projectTask ? (
+                <Tooltip title="Trạng thái dự án — đổi, nghiệm thu, đóng trên trang dự án">
+                  <Link to={`/projects/${task.source_id}`}>
+                    <Tag color={status.color}>Dự án: {PROJECT_STATUS_LABELS[task.source_status] || status.label}</Tag>
+                  </Link>
+                </Tooltip>
+              ) : <Tag color={status.color}>{status.label}</Tag>}
               {executorView ? <Tag color="orange">Bạn thực hiện</Tag> : <Tag>{ROLE_LABELS[task.role] || 'Phụ trách'}</Tag>}
               {task.priority === 'urgent' || task.priority === 'high' ? (
                 <Tag color={colorIncidentPriority(task.priority)}>{labelIncidentPriority(task.priority)}</Tag>
               ) : null}
               <span className={`task-card__when is-${info.tone}`}>{info.label}</span>
             </div>
-            <TaskInfoPanel task={task} timeText={rangeText(task)} />
-            {executorView ? (
-              <Alert type="info" showIcon message="Bạn là người thực hiện ngày này. Người phụ trách cập nhật trạng thái, ghi chú và ảnh." />
-            ) : null}
-            {task.status === 'done' && task.source_type !== 'incident' && task.source_open_count === 0 ? (
-              <Alert type="success" showIcon message="Mọi phần việc trên phiếu đã xong." />
-            ) : null}
-            {!projectTask ? <PlanBaselineInfo kind={task.source_type} id={task.source_id} /> : null}
-            {task.status === 'done' && !projectTask ? (
-              <CompletionInfo kind={task.source_type} id={task.source_id} />
-            ) : null}
+            {!projectTask ? detailInfo : null}
           </section>
 
-          <OvertimePanel
-            task={task}
-            open={open}
-            canAct={canAct && !executorView}
-            autoTravel={autoTravel}
-            onPhotosChanged={() => reloadPhotos().catch(() => {})}
-            onRecentChange={setOtRecent}
-          />
-
-          <EquipmentSection task={task} />
-          <PreviousJobsSection task={task} />
-
-          {projectTask ? (
-            <section className="task-drawer__section">
-              <div className="task-drawer__label">Trạng thái dự án</div>
-              <div className="task-drawer__project-steps">
-                {PROJECT_STATUS_ACTIONS.map((item, index) => {
-                  const at = PROJECT_STATUS_ACTIONS.findIndex((x) => x.value === task.source_status)
-                  const state = at < 0 ? (['accepted', 'closed'].includes(task.source_status) ? 'is-done' : '') : index < at ? 'is-done' : index === at ? 'is-current' : ''
-                  return <span key={item.value} className={`task-drawer__project-step ${state}`}>{item.label}</span>
-                })}
-              </div>
-              <div className="task-drawer__project-hint">
-                Chỉ xem. Đổi trạng thái, nghiệm thu, đóng dự án trên trang dự án.
-                {task.source_id ? (
-                  <Link to={`/projects/${task.source_id}`}> Mở dự án</Link>
-                ) : null}
-              </div>
-            </section>
-          ) : null}
+          {!projectTask ? detailMore : null}
 
           {canChangeStatus ? (
             <TaskStatusSection
@@ -757,7 +774,20 @@ export default function TaskDetailDrawer({
           ) : null}
 
           <section className="task-drawer__section">
-            <div className="task-drawer__label">Theo ngày</div>
+            <div className="task-drawer__label">
+              Theo ngày{' '}
+              <HintIcon
+                title="Dấu trên từng ngày"
+                text={(
+                  <div className="task-daystrip__legend">
+                    <span><CheckCircleFilled className="is-done" /> Đã làm</span>
+                    <span><i className="is-note" /> Có ghi chú</span>
+                    <span><i className="is-photo" /> Có ảnh</span>
+                    {canAct && openTask ? <span>Chỉ đánh dấu «Đã làm» được hôm nay và các ngày đã qua.</span> : null}
+                  </div>
+                )}
+              />
+            </div>
             {longJob ? (
               <DayCalendar
                 days={stripDays}
@@ -821,10 +851,7 @@ export default function TaskDetailDrawer({
                     const full = list.map((item) => photos.find((p) => p.id === item.id) || item)
                     openFull(full.find((item) => item.id === photo.id) || photo, full)
                   }}
-                  onEntries={(list) => {
-                    setDayTasks(list)
-                    setPhotoTask((cur) => (list.some((t) => t.id === cur) ? cur : (list.length === 1 ? list[0].id : null)))
-                  }}
+                  onEntries={(list) => { setDayTasks(list) }}
                   onDayDone={(day, done) => {
                     setDoneDays((current) => {
                       const next = { ...current }
@@ -890,13 +917,18 @@ export default function TaskDetailDrawer({
                   Đã làm ngày này
                 </Checkbox>
               ) : null}
-              {canAct && openTask && selectedDay > today && (!dates.length || scheduled.has(selectedDay)) ? (
-                <div className="task-muted task-day__hint">Chỉ đánh dấu được hôm nay và các ngày đã qua.</div>
-              ) : null}
 
               <div className="task-day__photos">
                 <div className="task-day__photos-head">
-                  <span>Ảnh hiện trường</span>
+                  <span>
+                    {projectCards ? 'Ảnh chung công trình' : 'Ảnh hiện trường'}{' '}
+                    <HintIcon
+                      text={[
+                        projectCards ? 'Ảnh không gắn Công việc nào. Ảnh của từng Công việc nằm trong thẻ Công việc ở trên.' : null,
+                        canUpload ? `Ảnh thêm mới được ghi vào ngày ${dayjs(selectedDay).format('DD/MM/YYYY')}.` : null,
+                      ].filter(Boolean).join(' ') || 'Ảnh hiện trường của việc theo từng ngày.'}
+                    />
+                  </span>
                   {hasOtherDayPhotos ? (
                     <Segmented
                       size="small"
@@ -913,24 +945,17 @@ export default function TaskDetailDrawer({
                 </div>
                 {canUpload ? (
                   <div className="task-day__upload">
-                    <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} className="task-day__phase" />
-                    {projectTask && dayTasks.length > 1 ? (
-                      <Select
-                        value={photoTask ?? undefined}
-                        onChange={(value) => setPhotoTask(value ?? null)}
-                        allowClear
-                        placeholder="Chung công trình"
-                        className="task-day__phase"
-                        popupMatchSelectWidth={false}
-                        options={dayTasks.map((t) => ({ value: t.id, label: t.name }))}
-                      />
-                    ) : null}
-                    <Input
-                      value={caption}
-                      onChange={(event) => setCaption(event.target.value)}
-                      placeholder="Chú thích (không bắt buộc)"
-                      maxLength={300}
-                    />
+                    {projectCards ? null : (
+                      <>
+                        <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} className="task-day__phase" />
+                        <Input
+                          value={caption}
+                          onChange={(event) => setCaption(event.target.value)}
+                          placeholder="Chú thích (không bắt buộc)"
+                          maxLength={300}
+                        />
+                      </>
+                    )}
                     <Upload
                       accept="image/jpeg,image/png,image/webp"
                       multiple
@@ -938,16 +963,13 @@ export default function TaskDetailDrawer({
                       beforeUpload={beforeUpload}
                     >
                       <Button type="primary" ghost icon={<CameraOutlined />} loading={uploading > 0}>
-                        {uploading > 0 ? `Đang tải ${uploading} ảnh` : 'Thêm ảnh'}
+                        {uploading > 0 ? `Đang tải ${uploading} ảnh` : projectCards ? 'Thêm ảnh chung' : 'Thêm ảnh'}
                       </Button>
                     </Upload>
                   </div>
                 ) : null}
                 {showAllPhotos ? (
                   <>
-                    {canUpload ? (
-                      <div className="task-muted">Ảnh thêm mới được ghi vào ngày {dayjs(selectedDay).format('DD/MM/YYYY')}.</div>
-                    ) : null}
                     <div className="task-phase__chips">
                       {photoPhases.map((group) => (
                         <span key={group.value || 'other'} className="task-phase__chip">
@@ -993,11 +1015,20 @@ export default function TaskDetailDrawer({
                     ))}
                   </div>
                 ) : (
-                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ảnh ngày này" />
+                  projectCards ? (
+                    <div className="task-muted">Chưa có ảnh chung.</div>
+                  ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ảnh ngày này" />
                 )}
               </div>
             </div>
           </section>
+
+          {projectTask ? (
+            <div className="task-drawer__more">
+              {detailInfo}
+              {detailMore}
+            </div>
+          ) : null}
 
           {history.length ? (
             <section className="task-drawer__section">
