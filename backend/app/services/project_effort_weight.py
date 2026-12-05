@@ -57,6 +57,7 @@ def recalculate_sibling_weights(
     *,
     proportion_attr: Optional[str] = None,
     preserve_legacy_manual: bool = False,
+    proportion_fn=None,
 ) -> list:
     """
     Recalculate weight among siblings.
@@ -83,7 +84,7 @@ def recalculate_sibling_weights(
 
     locked_sum = sum(max(0, int(getattr(e, 'weight', 0) or 0)) for e in locked)
     remaining = max(0, 100 - locked_sum)
-    proportions = _proportion_values(auto, proportion_attr)
+    proportions = proportion_fn(auto) if proportion_fn else _proportion_values(auto, proportion_attr)
     weights = distribute_integer_weights(proportions, total=remaining)
 
     changed = []
@@ -93,14 +94,45 @@ def recalculate_sibling_weights(
     return changed
 
 
+def _task_duration(task) -> float:
+    start, due = getattr(task, 'start_date', None), getattr(task, 'due_date', None)
+    if start and due and due >= start:
+        return float((due - start).days + 1)
+    try:
+        return float(getattr(task, 'duration_days', 0) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _task_proportions(tasks: Sequence) -> List[float]:
+    """Giờ công KH khi MỌI việc đều có → số ngày (bắt đầu → hạn) khi mọi việc đều có ngày → chia đều.
+
+    Chủ app chốt 2026-12-05: việc chưa nhập giờ công KH tính trọng số theo số ngày (trước đó chia đều —
+    xong một việc 2 ngày đã bằng 1/3 dự án 30 ngày).
+    """
+    efforts = []
+    for t in tasks:
+        try:
+            efforts.append(float(getattr(t, 'planned_effort', 0) or 0))
+        except (TypeError, ValueError):
+            efforts.append(0.0)
+    if efforts and all(e > 0 for e in efforts):
+        return efforts
+    durations = [_task_duration(t) for t in tasks]
+    if durations and all(d > 0 for d in durations):
+        return durations
+    return [1.0] * len(tasks)
+
+
 def recalculate_sibling_task_weights(tasks: Iterable['ProjectTask']) -> List['ProjectTask']:
     """
     Recalculate weight for tasks sharing the same parent (item or parent_task).
     Tasks with weight_override=True are left unchanged; remaining % is split
-    among auto tasks (by planned_effort when all have effort, else equal).
+    among auto tasks: by planned_effort when all have effort, else by duration
+    (days start → due) when all have dates, else equal.
     """
     return recalculate_sibling_weights(
         list(tasks),
-        proportion_attr='planned_effort',
         preserve_legacy_manual=False,
+        proportion_fn=_task_proportions,
     )
