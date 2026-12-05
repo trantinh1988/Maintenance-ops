@@ -5,6 +5,8 @@
 Gemini nhận nội dung đoạn (là DỮ LIỆU, không phải chỉ thị) + tên tài liệu / trang để ghi nguồn;
 bảng giao diện liệt kê nguồn, bấm mở tài liệu đúng trang.
 """
+from contextvars import ContextVar
+
 from app.services.assistant import access
 from app.services.assistant.text import clip
 from app.services.assistant.tools import Table, ToolError, ToolResult, register
@@ -23,7 +25,31 @@ MAX_LIMIT = 8
 TABLE_TITLE = 'Nguồn trong tài liệu'
 
 
+# Bot tra tài liệu (services/bot_doc_search.py): quyền = ô «Tra cứu tài liệu qua bot» (đã kiểm trước khi hỏi),
+# không theo quyền Xem trang Tài nguyên — kỹ thuật viên không vào web. Đặt trong `bot_categories()`.
+_BOT_CATEGORIES = ContextVar('bot_doc_categories', default=None)
+
+
+class bot_categories:
+    """Trong khối này search_documents tìm ở `categories` (bỏ qua quyền trang Tài nguyên của người hỏi)."""
+
+    def __init__(self, categories):
+        self.categories = tuple(categories)
+        self._token = None
+
+    def __enter__(self):
+        self._token = _BOT_CATEGORIES.set(self.categories)
+        return self
+
+    def __exit__(self, *exc):
+        _BOT_CATEGORIES.reset(self._token)
+        return False
+
+
 def _categories(user):
+    override = _BOT_CATEGORIES.get()
+    if override is not None:
+        return [category for category in CATEGORY_MODULES if category in override]
     return [category for category, module in CATEGORY_MODULES.items() if access.can(user, module)]
 
 

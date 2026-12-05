@@ -30,7 +30,10 @@ from app.services import telegram_overtime as tgo
 logger = logging.getLogger(__name__)
 
 COMMANDS = ('/dichuyen', '/di_chuyen', '/dc')
-BOT_COMMANDS = [{'command': 'dichuyen', 'description': 'Ghi giờ di chuyển đi / về công trình'}]
+BOT_COMMANDS = [
+    {'command': 'dichuyen', 'description': 'Ghi giờ di chuyển đi / về công trình'},
+    {'command': 'tailieu', 'description': 'Hỏi tài liệu kỹ thuật (cách vận hành, mã lỗi, đấu nối…)'},
+]
 STALE = 'Danh sách đã hết hạn. Gõ /dichuyen để làm lại.'
 
 
@@ -355,13 +358,13 @@ def notify_trip(ticket):
 
 def ensure_commands(token):
     """Đăng menu lệnh của bot (một lần / ngày) để người dùng thấy /dichuyen khi gõ «/»."""
-    if not cache.add('tg:travel:commands:v1', 1, 24 * 3600):
+    if not cache.add('tg:travel:commands:v2', 1, 24 * 3600):
         return False
     try:
         tgo._api(token, 'setMyCommands', {'commands': BOT_COMMANDS})
         return True
     except Exception:
-        cache.delete('tg:travel:commands:v1')
+        cache.delete('tg:travel:commands:v2')
         logger.warning('telegram setMyCommands failed', exc_info=True)
         return False
 

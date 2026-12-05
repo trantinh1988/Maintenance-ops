@@ -50,7 +50,7 @@ ACT_DAY = 'w'
 # (telegram_photos); w trên st = Đã làm hôm nay. ot = phiên làm ngoài giờ (telegram_overtime).
 # Chữ hoa chỉ dùng cho ot: (hết chữ thường) — ot:E, ot:C, ot:A.
 # tv = phiếu di chuyển (telegram_travel, lệnh /dichuyen) — xử lý trước luồng ảnh nên không vướng chữ p / g.
-CALLBACK_RE = re.compile(r'^(st|pt|pw|pj|ph|ot|tv):([a-zA-Z]):(\d{1,10}):(\d{1,3})$')
+CALLBACK_RE = re.compile(r'^(st|pt|pw|pj|ph|ot|tv|bd):([a-zA-Z]):(\d{1,10}):(\d{1,3})$')
 # Thao tác có thể ghi dữ liệu (ghi nhật ký kind=action).
 WRITE_ACTIONS = {'s', 'c', 'h', 't', 'w'}
 
@@ -140,6 +140,8 @@ def set_webhook(row):
     url = webhook_url(row)
     if not url.startswith('https://'):
         raise RuntimeError('Telegram chỉ gọi webhook qua HTTPS. Nhập «Địa chỉ ứng dụng trong tin» dạng https://… rồi Lưu.')
+    from app import webhook_guard
+    webhook_guard.reset('telegram')  # bỏ lệnh chặn gửi sai secret cũ (gồm cả lượt thử của chính máy chủ)
     probe_webhook(url)
     telegram_api(token, 'setWebhook', {
         'url': url,
@@ -205,6 +207,10 @@ def handle_update(row, update):
             from app.services.telegram_travel import handle_command as handle_travel_command, is_command
             if is_command(update['message'].get('text')):
                 return handle_travel_command(row, update['message'])
+            from app.services import bot_doc_search
+            if (bot_doc_search.is_telegram_command(update['message'].get('text'))
+                    or bot_doc_search.takes_telegram_text(update['message'])):
+                return bot_doc_search.handle_telegram(row, update['message'])
             if is_note_message(update['message']):
                 return handle_note_message(row, update['message'])
             return handle_start_message(row, update['message'])
@@ -649,6 +655,11 @@ def handle_callback(row, callback):
 
     from app.services.telegram_project_actions import HANDLERS
 
+    if prefix == 'bd':
+        # Ảnh trang tài liệu dưới câu trả lời tra cứu (services/bot_doc_search.py): obj_id = tài liệu, nhóm 4 = trang.
+        from app.services.bot_doc_search import handle_page_callback
+        handle_page_callback(token, callback_id, user, chat, obj_id, int(match.group(4)))
+        return
     if prefix == 'tv':
         from app.services.telegram_travel import handle_callback as handle_travel
         handle_travel(token, callback_id, user, chat, message, action, obj_id)

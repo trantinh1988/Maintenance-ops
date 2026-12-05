@@ -201,13 +201,16 @@ class Turn:
         self.started = time.monotonic()
 
 
-def run_turn(user, question, conversation_id, *, on_status=None, is_cancelled=None):
-    """Trả lời một câu hỏi. Trả về Turn; lỗi người dùng cần biết nằm ở turn.status / turn.error."""
+def run_turn(user, question, conversation_id, *, on_status=None, is_cancelled=None, only_tools=None, system=None):
+    """Trả lời một câu hỏi. Trả về Turn; lỗi người dùng cần biết nằm ở turn.status / turn.error.
+
+    `only_tools` = chỉ khai báo / chỉ chạy các hàm này (bot tra tài liệu: ('search_documents',) — Gemini yêu cầu
+    hàm khác bị từ chối như hàm không tồn tại). `system` = system instruction thay cho bản mặc định."""
     turn = Turn(question)
     status = on_status or (lambda text: None)
     cancelled = is_cancelled or (lambda: False)
     try:
-        _run(user, turn, conversation_id, status, cancelled)
+        _run(user, turn, conversation_id, status, cancelled, only_tools=only_tools, system_text=system)
     except AssistantError as exc:
         turn.status, turn.error = exc.status, str(exc)
     except gt.GeminiError as exc:
@@ -221,7 +224,7 @@ def run_turn(user, question, conversation_id, *, on_status=None, is_cancelled=No
     return turn
 
 
-def _run(user, turn, cid, status, cancelled):
+def _run(user, turn, cid, status, cancelled, *, only_tools=None, system_text=None):
     question = ' '.join(str(turn.question or '').split())
     if not question:
         raise AssistantError('Câu hỏi trống.')
@@ -237,7 +240,9 @@ def _run(user, turn, cid, status, cancelled):
         raise AssistantError('Chưa nhập Gemini API key (Hệ thống → Cài đặt).')
     caller = ChatCaller(key, model=config.resolved_model(row), budget=config.daily_budget(row), on_status=status)
     declarations = tools.declarations(user)
-    system = _system(user)
+    if only_tools is not None:
+        declarations = [d for d in declarations if d['name'] in only_tools]
+    system = system_text or _system(user)
     conversation = store.load_conversation(user.id, cid)
     history = list(conversation.get('contents') or [])
     if history and conversation.get('model') != caller.model:
@@ -278,7 +283,13 @@ def _run(user, turn, cid, status, cancelled):
                 outcome = {'payload': {'error': 'too_many_calls', 'message': 'Quá nhiều hàm trong một bước — gọi lại sau.'}}
             else:
                 status(_status_text(name))
-                outcome = tools.run(user, name, call.get('args'))
+                if only_tools is not None and name not in only_tools:
+                    outcome = {
+                        'name': name, 'args': {}, 'table': None, 'rows': 0, 'error': 'unknown_tool', 'blocked': 0, 'ms': 0,
+                        'payload': {'error': 'unknown_tool', 'message': 'Không có hàm này. Chỉ tra cứu được tài liệu kỹ thuật.'},
+                    }
+                else:
+                    outcome = tools.run(user, name, call.get('args'))
                 turn.calls.append(outcome)
                 turn.blocked += outcome.get('blocked', 0)
                 if outcome.get('table') is not None and outcome['table'].rows:

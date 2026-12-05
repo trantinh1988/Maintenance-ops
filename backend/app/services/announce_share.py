@@ -320,7 +320,7 @@ def caption(row):
     return text if len(text) <= 1000 else text[:990].rsplit('\n', 1)[0]
 
 
-def send_photo(token, chat_id, image, text):
+def send_photo(token, chat_id, image, text, *, filename='thong-bao.jpg'):
     """sendPhoto multipart (Bot API) — urllib như telegram_service.telegram_api."""
     from app.services.telegram_service import TelegramNetworkError
 
@@ -329,7 +329,7 @@ def send_photo(token, chat_id, image, text):
     for name, value in (('chat_id', str(chat_id)), ('caption', text), ('parse_mode', 'HTML')):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode('utf-8'))
     parts.append(
-        f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="thong-bao.jpg"\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="{filename}"\r\n'
         f'Content-Type: image/jpeg\r\n\r\n'.encode('utf-8') + bytes(image) + b'\r\n'
     )
     parts.append(f'--{boundary}--\r\n'.encode('utf-8'))

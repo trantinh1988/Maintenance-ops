@@ -175,9 +175,15 @@ class ZaloWebhookView(APIView):
     throttle_classes = []
 
     def post(self, request):
+        from . import webhook_guard
+
+        ip = webhook_guard.client_ip(request)
+        if webhook_guard.is_blocked('zalo', ip):
+            return Response({'detail': 'Too many requests'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
         row = zs.get_settings()
         if row is None or not zs.verify_webhook_secret(row, request.headers.get('X-Bot-Api-Secret-Token')):
-            logger.warning('zalo webhook rejected from %s', request.META.get('REMOTE_ADDR'))
+            if webhook_guard.record_failure('zalo', ip):
+                logger.warning('zalo webhook rejected from %s', ip)
             return Response({'detail': 'Forbidden'}, status=status.HTTP_403_FORBIDDEN)
         update = request.data if isinstance(request.data, dict) else {}
         try:
