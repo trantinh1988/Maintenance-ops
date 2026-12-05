@@ -2646,3 +2646,18 @@
   gap: 8px;
   padding-bottom: 8px;
 }
+
+/* Khối Ngoài giờ (OT) · Di chuyển thu gọn được (mặc định thu gọn) */
+.task-ot__toggle {
+  padding: 2px 0;
+}
+
+.task-ot__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-ot__body[hidden] {
+  display: none;
+}

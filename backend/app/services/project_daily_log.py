@@ -459,5 +459,16 @@ def day_entries(project: Project, work_date: date, *, user=None, today: Optional
         'can_write': writable,
         'entries': entries,
         'general': day.get('general') if writable else None,
-        'tasks': data['tasks'] if writable else [],
+        'tasks': _tasks_on_day(project.id, work_date, data['tasks']) if writable else [],
     }
+
+
+def _tasks_on_day(project_id: int, work_date: date, tasks: list) -> list:
+    """«Ghi cho Công việc khác» chỉ gợi ý Công việc lá có kế hoạch phủ ngày đó (bắt đầu ≤ ngày ≤ hạn) — người dùng
+    chốt 2026-12-05: Bảng công việc cập nhật theo ngày, không liệt kê cả dự án."""
+    ids = set(
+        ProjectTask.objects.filter(
+            project_id=project_id, start_date__lte=work_date, due_date__gte=work_date, subtasks__isnull=True,
+        ).values_list('id', flat=True)
+    )
+    return [t for t in tasks if t['id'] in ids]
