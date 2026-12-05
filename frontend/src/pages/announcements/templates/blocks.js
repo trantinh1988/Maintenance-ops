@@ -85,7 +85,7 @@ export const PHOTO_TEMPLATES = [
     },
   },
   {
-    key: 'ph-toan', name: 'Ảnh nền · toàn ảnh', note: 'Ảnh phủ kín, lớp tối, chữ trắng canh giữa', photo: true, brand: { top: '#ffffff', bottom: '#ffffff', topY: 110, bottomY: 1270 },
+    key: 'ph-toan', name: 'Ảnh nền · toàn ảnh', note: 'Ảnh phủ kín, lớp tối, chữ trắng canh giữa', photo: true, brand: { top: '#ffffff', bottom: '#ffffff', topY: 110, bottomY: 1270, logoTop: 70 },
     bg: () => '#111',
     render(P) {
       const st = styleOf(P)

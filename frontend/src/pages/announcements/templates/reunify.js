@@ -12,7 +12,7 @@ export function splitSub(sub) {
 
 export const REUNIFY_TEMPLATES = [
   {
-    key: 'le-co', name: 'Cờ tung bay', note: 'Nền trắng, cờ đỏ sao vàng uốn lượn ở chân', bg: '#fbf8f2', brand: { top: '#b3121b', bottom: '#ffffff', topY: 88, bottomY: 1295 },
+    key: 'le-co', name: 'Cờ tung bay', note: 'Nền trắng, cờ đỏ sao vàng uốn lượn ở chân', bg: '#fbf8f2', brand: { top: '#b3121b', bottom: '#ffffff', topY: 88, bottomY: 1295, logoTop: 48 },
     render(P) {
       const red = '#b3121b'
       const navy = '#1f2a44'
