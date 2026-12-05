@@ -13,8 +13,8 @@ export const NATIONAL_DAY_TEMPLATES = [
       const tc = { bg: '#fff8e0', band: YELLOW, ring: '#7a1010', bandText: '#b3121b', date: RED, dow: '#3b1a12' }
       const single = P.hasSpan && P.from.iso === P.to.iso
       return `<rect width="1080" height="1350" fill="${RED}"/>
- ${sunburst(540, 260, 900, YELLOW, 28, 0.1)}
- ${star(540, 260, 150, YELLOW)}
+ ${sunburst(540, P.brandShift ? 300 : 260, 900, YELLOW, 28, 0.1)}
+ ${P.brandShift ? star(540, 300, 112, YELLOW) : star(540, 260, 150, YELLOW)}
  ${T(540, 530, 'QUỐC KHÁNH', { f: 'serif', w: 900, size: 116, fill: YELLOW })}
  ${T(540, 595, P.sub, { size: 30, w: 600, fill: '#fff', ls: 4, fit: 900 })}
  ${T(540, 650, P.greet, { f: 'lora', it: true, size: 26, fill: '#fff', op: 0.9, fit: 880 })}
@@ -35,7 +35,7 @@ export const NATIONAL_DAY_TEMPLATES = [
  <path d="M0 0 L1080 0 L1080 230 C860 300 620 180 400 250 C230 300 100 260 0 290 Z" fill="${RED}"/>
  <path d="M0 290 C100 260 230 300 400 250 C620 180 860 300 1080 230 L1080 250 C860 320 620 200 400 270 C230 320 100 280 0 310 Z" fill="${YELLOW}" opacity=".85"/>
  ${star(170, 130, 70, YELLOW)}
- ${T(560, 175, 'THÔNG BÁO NGHỈ LỄ', { size: 34, w: 800, fill: YELLOW, ls: 8, fit: 560 })}
+ ${P.brandShift ? T(540, 207, 'THÔNG BÁO NGHỈ LỄ', { size: 30, w: 800, fill: YELLOW, ls: 8, fit: 560 }) : T(560, 175, 'THÔNG BÁO NGHỈ LỄ', { size: 34, w: 800, fill: YELLOW, ls: 8, fit: 560 })}
  ${laurel(540, 420, 90, '#c9962b')}${star(540, 420, 46, RED)}
  ${T(540, 590, P.head, { f: 'serif', w: 900, size: 72, fill: RED, fit: 960 })}
  ${T(540, 645, P.sub, { size: 30, w: 600, fill: ink, ls: 4, fit: 900 })}
@@ -72,8 +72,8 @@ export const NATIONAL_DAY_TEMPLATES = [
  <rect x="0" y="0" width="1080" height="330" fill="${RED}"/>
  ${sunburst(940, 110, 400, YELLOW, 20, 0.12)}
  ${star(940, 110, 64, YELLOW)}
- ${T(90, 215, 'Lịch nghỉ lễ', { f: 'script', w: 700, size: 96, fill: YELLOW, anchor: 'start' })}
- ${T(90, 285, P.head, { size: 34, w: 800, fill: '#fff', ls: 4, anchor: 'start', fit: 760 })}
+ ${T(90, P.brandShift ? 244 : 215, 'Lịch nghỉ lễ', { f: 'script', w: 700, size: P.brandShift ? 78 : 96, fill: YELLOW, anchor: 'start' })}
+ ${T(90, P.brandShift ? 302 : 285, P.head, { size: P.brandShift ? 30 : 34, w: 800, fill: '#fff', ls: 4, anchor: 'start', fit: 760 })}
  ${T(540, 400, P.greet, { f: 'lora', it: true, size: 26, fill: ink, op: 0.8, fit: 880 })}
  ${T(540, 470, P.calTitle, { size: 26, w: 700, fill: RED, ls: 6 })}
  <rect x="110" y="500" width="860" height="330" rx="20" fill="#fff" stroke="#f0d6c8" stroke-width="2"/>

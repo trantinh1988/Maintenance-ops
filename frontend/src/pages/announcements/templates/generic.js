@@ -1,6 +1,6 @@
 // 3 mẫu dùng chung cho mọi dịp — màu và huy hiệu theo dịp (THEME_STYLE). Dịp không có ngày nghỉ (27/7, 24/11 chưa
 // khai báo) thì thay hai thẻ ngày bằng ngày kỷ niệm.
-import { T, brand, calendar, firework, linesAt, star, wish2 } from './kit'
+import { T, calendar, firework, linesAt, star, wish2 } from './kit'
 import { THEME_STYLE } from './themeStyle'
 import { dateCards } from './blocks'
 
@@ -20,8 +20,8 @@ function rays(cx, cy, R, n, fill) {
 export function emblem(P, cx, cy, s = 1) {
   const st = styleOf(P)
   const r = 78 * s
-  if (st.emblem === 'logo') return brand(P, cx, cy, 110 * s, st.primary)
-  if (st.emblem === 'firework') {
+  // Logo công ty nằm ở lớp thương hiệu chung (brandLayer) → huy hiệu «logo» của dịp vẽ pháo hoa thay vì lặp logo
+  if (st.emblem === 'firework' || st.emblem === 'logo') {
     return firework(cx, cy, r * 1.1, st.accent, 20) + firework(cx, cy, r * 0.6, st.primary, 14)
   }
   if (st.emblem === 'drum') {
@@ -44,7 +44,7 @@ function dateBlock(P, y, st) {
 
 export const GENERIC_TEMPLATES = [
   {
-    key: 'g-trang-trong', name: 'Trang trọng', note: 'Khung kép, huy hiệu theo dịp, bảng ngày', generic: true, brand: { top: '#2b2320', bottom: '#2b2320', topY: 98, bottomY: 1272 },
+    key: 'g-trang-trong', name: 'Trang trọng', note: 'Khung kép, huy hiệu theo dịp, bảng ngày', generic: true, brand: { top: '#2b2320', bottom: '#2b2320', topY: 98, bottomY: 1272, logoTop: 84 },
     bg: (P) => styleOf(P).bg,
     render(P) {
       const st = styleOf(P)
@@ -58,7 +58,7 @@ export const GENERIC_TEMPLATES = [
       }).join('')
       return `<rect width="1080" height="1350" fill="${st.bg}"/>
  <rect x="40" y="40" width="1000" height="1270" fill="none" stroke="${st.primary}" stroke-width="6"/><rect x="62" y="62" width="956" height="1226" fill="none" stroke="${st.accent}" stroke-width="2"/>
- ${emblem(P, 540, 190)}
+ ${P.brandShift ? emblem(P, 540, 300, 0.7) : emblem(P, 540, 190)}
  ${T(540, 440, 'Thông báo', { f: 'gara', w: 700, size: 104, fill: st.primary })}
  ${T(540, 505, P.head, { size: 32, w: 700, fill: ink, ls: 3, fit: 880 })}
  ${T(540, 555, P.sub, { f: 'gara', it: true, w: 600, size: 36, fill: st.accent, fit: 880 })}
@@ -75,11 +75,12 @@ export const GENERIC_TEMPLATES = [
     render(P) {
       const st = styleOf(P)
       const ink = '#22252b'
+      const d = P.brandShift || 0 // có logo: dải màu dài thêm, logo thay huy hiệu
       return `<rect width="1080" height="1350" fill="${st.bg}"/>
- <rect x="0" y="0" width="1080" height="250" fill="${st.primary}"/>
- <path d="M0 250 C300 300 780 200 1080 260 L1080 230 C780 170 300 270 0 220 Z" fill="${st.accent}"/>
- ${T(540, 185, 'THÔNG BÁO', { f: 'serif', w: 900, size: 76, fill: '#fff', ls: 6 })}
- ${emblem(P, 540, 370, 0.8)}
+ <rect x="0" y="0" width="1080" height="${250 + d}" fill="${st.primary}"/>
+ <path d="M0 ${250 + d} C300 ${300 + d} 780 ${200 + d} 1080 ${260 + d} L1080 ${230 + d} C780 ${170 + d} 300 ${270 + d} 0 ${220 + d} Z" fill="${st.accent}"/>
+ ${T(540, 185 + d, 'THÔNG BÁO', { f: 'serif', w: 900, size: 76, fill: '#fff', ls: 6 })}
+ ${d ? '' : emblem(P, 540, 370, 0.8)}
  ${T(540, 500, P.head, { f: 'serif', w: 900, size: 64, fill: st.primary, fit: 960 })}
  ${T(540, 555, P.sub, { size: 30, w: 600, fill: ink, ls: 3, fit: 940 })}
  ${T(540, 612, P.greet, { f: 'lora', it: true, size: 26, fill: ink, op: 0.8, fit: 880 })}

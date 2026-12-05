@@ -10,7 +10,7 @@ import { NEW_YEAR_TEMPLATES } from './newYear'
 import { REUNIFY_TEMPLATES } from './reunify'
 import { TEAM_TEMPLATES } from './teamBuilding'
 import { TET_TEMPLATES } from './tet'
-import { H, W, brandLayer } from './kit'
+import { BRAND_TOP_Y, H, W, brandLayer, brandLayout } from './kit'
 
 const OWN = {
   new_year: NEW_YEAR_TEMPLATES,
@@ -36,6 +36,7 @@ export const backgroundOf = (tpl, P) => (typeof tpl.bg === 'function' ? tpl.bg(P
 
 /** Chuỗi SVG đầy đủ của poster. */
 export function posterSvg(tpl, P, attrs = '') {
-  const brand = typeof tpl.brand === 'function' ? tpl.brand(P) : tpl.brand
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" ${attrs}>${tpl.render(P)}${brandLayer(P, brand)}</svg>`
+  const brand = (typeof tpl.brand === 'function' ? tpl.brand(P) : tpl.brand) || {}
+  const Q = { ...P, brandShift: brandLayout(P, brand).nameY - (brand.topY ?? BRAND_TOP_Y) }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" ${attrs}>${tpl.render(Q)}${brandLayer(Q, brand)}</svg>`
 }

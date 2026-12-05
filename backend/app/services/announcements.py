@@ -310,6 +310,10 @@ def _text(value, limit):
     return re.sub(r'\s+', ' ', str(value or '')).strip()[:limit]
 
 
+# Poster cao cố định → logo tối đa 120 % (FE templates/kit.js LOGO_SCALE_MAX)
+LOGO_SIZE_DEFAULT, LOGO_SIZE_MIN, LOGO_SIZE_MAX = 100, 50, 120
+
+
 def clean_content(raw):
     """Chỉ giữ khóa đã biết, cắt độ dài (poster vẽ bằng SVG, không chèn HTML)."""
     raw = raw if isinstance(raw, dict) else {}
@@ -322,6 +326,12 @@ def clean_content(raw):
         {'name': _text(row.get('name'), 60), 'phone': _text(row.get('phone'), 30)}
         for row in duty[:4] if isinstance(row, dict) and (row.get('name') or row.get('phone'))
     ]
+    # Cỡ logo công ty trên poster, % cỡ chuẩn (logo nằm giữa, trên tên công ty) — 2026-12-05
+    try:
+        logo = int(raw.get('logo_size') or LOGO_SIZE_DEFAULT)
+    except (TypeError, ValueError):
+        logo = LOGO_SIZE_DEFAULT
+    content['logo_size'] = max(LOGO_SIZE_MIN, min(LOGO_SIZE_MAX, logo))
     return content
 
 
@@ -413,7 +423,7 @@ def clean_layout(value):
 # ---------------------------------------------------------------- GĐ2: dùng lại nội dung, «Mẫu của công ty»
 
 # Khóa nội dung chép từ mẫu / thông báo năm trước. Tiêu đề poster (head, sub) theo năm → lấy mặc định của năm mới.
-REUSABLE_KEYS = ('greet_staff', 'greet_cust', 'wish_staff', 'wish_cust', 'note_staff', 'note_cust', 'hotline', 'duty', 'place')
+REUSABLE_KEYS = ('greet_staff', 'greet_cust', 'wish_staff', 'wish_cust', 'note_staff', 'note_cust', 'hotline', 'duty', 'place', 'logo_size')
 MAX_TEMPLATES = 50
 
 
