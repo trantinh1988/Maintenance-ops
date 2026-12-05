@@ -16,6 +16,19 @@ export const ROUND_META = {
   due: { label: 'Tới hạn', tone: 'warning' },
   planned: { label: 'Chưa tới', tone: 'neutral' },
   waived: { label: 'Đã duyệt bỏ / gộp', tone: 'neutral' },
+  // HĐ đã hết hạn (services/maintenance_overview.debt_dots)
+  owed: { label: 'Nợ', tone: 'danger' },
+  out_of_term: { label: 'Ngoài thời hạn HĐ', tone: 'neutral' },
+  merged: { label: 'Coi như gộp', tone: 'neutral' },
+}
+
+/** Dòng mô tả nợ đợt của một hệ thống (HĐ đã hết hạn), null nếu không nợ */
+export function debtText(debt) {
+  if (!debt) return null
+  const dots = (debt.owed_dots || []).join(', ')
+  const late = debt.days != null && debt.days < 0 ? ` · quá ${Math.abs(debt.days)} ngày` : ''
+  const how = debt.scheduled ? 'đang làm bù' : 'chưa làm bù'
+  return `Nợ đợt ${dots}${late} · ${how}`
 }
 
 export const CONTRACT_STATE_META = {
@@ -46,6 +59,11 @@ export const TASK_STATUS = {
 export function systemStateText(sys) {
   const r = sys.status_row
   if (!sys.contract) return { text: 'Chưa có hợp đồng bảo trì', tone: 'neutral' }
+  // HĐ đang xem đã hết hạn: nợ đợt (nếu có) thay cho dòng trạng thái
+  if (sys.contract.days_left != null && sys.contract.days_left < 0) {
+    const own = (sys.debts || []).find((d) => d.schedule_id === sys.contract.schedule_id)
+    return own ? { text: `HĐ hết hạn · ${debtText(own)}`, tone: 'danger' } : { text: 'HĐ đã hết hạn', tone: 'neutral' }
+  }
   if (!r) return { text: 'Chưa có đợt bảo trì', tone: 'neutral' }
   const dot = r.dot ? `Đợt ${r.dot}` : 'Đợt kế'
   switch (r.state) {
@@ -83,10 +101,12 @@ export const paths = {
   incident: (id) => `/incidents?id=${id}`,
   newIncident: () => '/incidents?create=1',
   task: (id) => `/assignments/add?id=${id}`,
-  dispatch: (buildingId, systemTypeId, dot) => {
+  dispatch: (buildingId, systemTypeId, dot, makeupScheduleId) => {
     const q = new URLSearchParams({ create: '1', building: String(buildingId) })
     if (systemTypeId) q.set('system_type', String(systemTypeId))
     if (dot) q.set('dot', String(dot))
+    // Làm bù đợt nợ của HĐ đã hết hạn: việc gắn về đúng HĐ đó (services/round_debts.py)
+    if (makeupScheduleId) q.set('makeup', String(makeupScheduleId))
     return `/assignments/add?${q.toString()}`
   },
   system: (buildingId, systemTypeId) => `/buildings/${buildingId}/systems/${systemTypeId}`,

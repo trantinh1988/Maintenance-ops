@@ -5871,6 +5871,31 @@ class MaintenanceRoundWaiver(models.Model):
         return f'Waiver {self.schedule_id}#{self.dot} {self.status}'
 
 
+class MaintenanceMakeupRound(models.Model):
+    """Việc Điều phối làm bù một đợt còn nợ của HĐ đã hết hạn (2026-12-05, services/round_debts.py).
+
+    Việc làm sau ngày hết HĐ không thuộc kỳ HĐ nào theo ngày → bảng này gắn nó về đúng (HĐ, đợt).
+    Một việc / dòng. Bảng riêng, đọc qua `round_debts.table_ready()`. Khóa DO_NOTHING + không ràng buộc
+    DB: xóa việc / HĐ không truy vấn bảng này (máy chưa migrate vẫn xóa được); dòng mồ côi bị bỏ qua khi
+    đọc và dọn bằng signal post_delete của PersonnelTask."""
+
+    task = models.OneToOneField(
+        'PersonnelTask', on_delete=models.DO_NOTHING, db_constraint=False, related_name='makeup_round',
+    )
+    schedule = models.ForeignKey(
+        MaintenanceSchedule, on_delete=models.DO_NOTHING, db_constraint=False, related_name='makeup_rounds',
+    )
+    dot = models.PositiveIntegerField()
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'maintenance_makeup_rounds'
+
+    def __str__(self):
+        return f'Makeup {self.schedule_id}#{self.dot} task {self.task_id}'
+
+
 class ZaloSettings(models.Model):
     """Bot Zalo (singleton pk=1, services/zalo_service.py). Bảng riêng: worker Telegram không đọc bảng này.
 

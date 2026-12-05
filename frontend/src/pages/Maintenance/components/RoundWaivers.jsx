@@ -31,17 +31,22 @@ export function useRoundWaivers() {
   return { ...state, loading, reload }
 }
 
-/** Hộp đề xuất bỏ / gộp đợt cho một dòng Quá hạn. */
+/**
+ * Hộp đề xuất bỏ / gộp đợt cho một dòng Quá hạn hoặc Nợ đợt (`row.state === 'owed'`: HĐ đã hết hạn).
+ * Đợt nợ: HĐ đã gia hạn → «Gộp vào đợt 1 HĐ mới» hoặc Bỏ; HĐ chưa gia hạn không còn đợt sau → chỉ Bỏ.
+ */
 export function ProposeWaiverModal({ row, open, onClose, onDone }) {
+  const owed = row?.state === 'owed'
+  const canMerge = !owed || !!row?.renewed
   const [kind, setKind] = useState('merge')
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (open) {
-      setKind('merge')
+      setKind(canMerge ? 'merge' : 'skip')
       setReason('')
     }
-  }, [open])
+  }, [open, canMerge])
   const tooShort = reason.trim().length < REASON_MIN
   const submit = async () => {
     setSaving(true)
@@ -75,11 +80,23 @@ export function ProposeWaiverModal({ row, open, onClose, onDone }) {
       {row && (
         <Space direction="vertical" style={{ width: '100%' }} size={12}>
           <div className="mnt-round-rule" style={{ margin: 0 }}>
-            {row.system_type_name} · đến hạn {formatDate(row.due_date)}. Sau khi được duyệt, đợt này không còn tính
-            quá hạn — đợt kế tiếp thành đợt cần theo dõi. Kế hoạch và việc đã có không bị sửa.
+            {owed ? (
+              <>
+                {row.system_type_name} · HĐ {formatDate(row.start_date_hd)} – {formatDate(row.end_date_hd)} đã hết hạn, đợt
+                này đến hạn {formatDate(row.due_date)} chưa làm. Sau khi được duyệt, đợt không còn tính nợ.
+                {canMerge
+                  ? ' «Gộp» = làm chung với đợt 1 của HĐ gia hạn.'
+                  : ' HĐ chưa gia hạn nên không có đợt sau để gộp — chỉ bỏ được (vd. khách đồng ý, trừ khi quyết toán).'}
+              </>
+            ) : (
+              <>
+                {row.system_type_name} · đến hạn {formatDate(row.due_date)}. Sau khi được duyệt, đợt này không còn tính
+                quá hạn — đợt kế tiếp thành đợt cần theo dõi. Kế hoạch và việc đã có không bị sửa.
+              </>
+            )}
           </div>
           <Radio.Group value={kind} onChange={(e) => setKind(e.target.value)}>
-            <Radio value="merge">Gộp vào đợt sau</Radio>
+            {canMerge && <Radio value="merge">{owed ? 'Gộp vào đợt 1 HĐ mới' : 'Gộp vào đợt sau'}</Radio>}
             <Radio value="skip">Bỏ đợt này</Radio>
           </Radio.Group>
           <Input.TextArea

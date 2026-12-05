@@ -39,6 +39,7 @@ const { Text } = Typography
 const ATTENTION_QUERY = {
   overdue: { tab: 'overdue' },
   due: { tab: 'due' },
+  owed: { tab: 'owed' },
 }
 
 /**
@@ -157,6 +158,7 @@ const MaintenanceOverviewPage = () => {
     ? {
         overdue: c.overdue_buildings,
         due: c.due_buildings,
+        owed: c.owed_buildings || 0,
         upcoming: data?.lists?.upcoming?.length || 0,
       }
     : null

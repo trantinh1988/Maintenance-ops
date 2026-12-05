@@ -33,6 +33,7 @@ import {
   EyeOutlined,
   AppstoreOutlined,
   RedoOutlined,
+  FileExclamationOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { TabLabel } from '../../components/ui'
@@ -380,7 +381,7 @@ const MaintenancePage = () => {
   // Refresh batches tối đa 5 phút/lần khi tab Plan/Due/Overdue (tab Tới hạn / Quá hạn tải lại theo batches).
   useEffect(() => {
     const clearBatchPoll = setVisibleInterval(() => {
-      if (activeTab === TAB_KEYS.PLAN || activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE) {
+      if (activeTab === TAB_KEYS.PLAN || activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE || activeTab === TAB_KEYS.OWED) {
         if (!batchesFetchingRef.current) fetchBatches({ silent: true })
       }
     }, 5 * 60 * 1000)
@@ -2249,6 +2250,18 @@ const MaintenancePage = () => {
               ),
               children: <RoundStatusTab mode="overdue" />,
             },
+            // Chỉ hiện khi có HĐ hết hạn còn nợ đợt (hoặc mở thẳng từ link ?tab=owed)
+            ...((roundStates?.summary?.owed_buildings || activeTab === TAB_KEYS.OWED)
+              ? [{
+                  key: TAB_KEYS.OWED,
+                  label: (
+                    <div className="equipment-tab-btn maintenance-tab-btn-overdue btn-ripple">
+                      <TabLabel icon={<FileExclamationOutlined />} label="Nợ đợt" count={roundStates?.summary?.owed_buildings ?? null} tone="danger" />
+                    </div>
+                  ),
+                  children: <RoundStatusTab mode="owed" />,
+                }]
+              : []),
             {
               key: TAB_KEYS.CYCLES,
               label: (

@@ -176,7 +176,7 @@ MODULE_SPECS = [
     {
         'key': 'maintenance_plans', 'label': 'Kế hoạch bảo trì', 'section': _ASSETS,
         'subgroup': 'Hồ sơ bảo trì',
-        'tables': ['maintenance_schedules', 'maintenance_plans', 'maintenance_plan_items', 'maintenance_cycles', 'maintenance_round_waivers'],
+        'tables': ['maintenance_schedules', 'maintenance_plans', 'maintenance_plan_items', 'maintenance_cycles', 'maintenance_round_waivers', 'maintenance_makeup_rounds'],
     },
     {
         'key': 'maintenance_reports', 'label': 'Biên bản bảo trì', 'section': _ASSETS,

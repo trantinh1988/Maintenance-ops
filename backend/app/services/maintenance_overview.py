@@ -13,6 +13,12 @@ khi có. Luật (người dùng chốt 2026-10-24): **Ngày bắt đầu đợt 
 - Công trình «Ngừng» không tính. Đợt cũ trước 31/12/2025 đã được `from_schedules` đánh dấu xong.
 - Đợt đã duyệt Bỏ / Gộp (`services/round_waivers.py`, lộ trình D2) mang khóa `waived`: coi như đã xử
   lý (đợt kế tiếp thành đợt theo dõi), không tính «trễ chưa làm» / «sắp tới».
+- **Nợ đợt** (người dùng chốt 2026-12-05, `schedule_debts`): HĐ đã hết hạn (kể cả đã gia hạn) mà còn
+  đợt chưa làm có khung chuẩn bắt đầu trong kỳ HĐ = công ty còn nợ khách đợt đó. Không tính vào Quá hạn /
+  Tới hạn (nhóm riêng «Nợ đợt» — tab Kế hoạch, Tổng quan, Chi tiết hệ thống); theo dõi tới khi làm bù
+  (việc Điều phối gắn về đợt qua `MaintenanceMakeupRound`, `services/round_debts.py`) hoặc được duyệt bỏ /
+  gộp. Hạn của đợt nợ = Ngày bắt đầu đợt, không quá ngày hết HĐ. Đợt khung chuẩn bắt đầu sau ngày hết HĐ
+  = «Ngoài thời hạn HĐ», không phải nợ.
 
 Gom theo `building_id` (không theo tên). Mọi trang đọc chung một hàm nên số trên Tổng quan,
 danh sách Công trình, tab Tới hạn / Quá hạn của Kế hoạch và Dashboard luôn khớp nhau.
@@ -346,6 +352,130 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
     return _dedupe_pairs(rows)
 
 
+def _batch_state(x: dict) -> str:
+    """done | in_progress | waived | planned của một đợt."""
+    st = _status(x.get('trang_thai'))
+    return 'waived' if st == 'planned' and x.get('waived') else st
+
+
+def round_in_term(batch: dict, end_hd: Optional[date]) -> bool:
+    """Đợt thuộc thời hạn HĐ: khung chuẩn bắt đầu không sau ngày hết HĐ."""
+    if not end_hd:
+        return True
+    w_start = round_bounds(batch)[0]
+    return w_start is None or w_start <= end_hd
+
+
+def debt_deadline(batch: dict, end_hd: Optional[date]) -> Optional[date]:
+    """Hạn của đợt nợ = Ngày bắt đầu đợt (ngày đến hạn), không quá ngày hết HĐ."""
+    due = _d(batch.get('ngay_bat_dau')) or round_bounds(batch)[0]
+    if due and end_hd and due > end_hd:
+        return end_hd
+    return due
+
+
+def debt_dots(items: list, end_hd: Optional[date]) -> set:
+    """
+    Số đợt đang nợ của một HĐ đã hết hạn (items = các đợt của HĐ, đã gắn `waived`):
+    đợt đang có việc làm bù (chưa xong) + đợt chưa làm, thuộc thời hạn HĐ, nằm sau đợt đã làm / đã
+    xử lý cuối cùng (đợt chưa làm nằm trước đợt đã làm coi như đã gộp — cùng luật `schedule_states`).
+    """
+    items = sorted(items, key=lambda x: _int(x.get('so_thu_tu_dot')))
+    states = [_batch_state(x) for x in items]
+    last_worked = max((i for i, s in enumerate(states) if s != 'planned'), default=-1)
+    out = set()
+    for i, (x, s) in enumerate(zip(items, states)):
+        if s == 'in_progress' or (s == 'planned' and i > last_worked and round_in_term(x, end_hd)):
+            out.add(_int(x.get('so_thu_tu_dot')))
+    return out
+
+
+def schedule_debts(batches: Iterable[dict], today: date) -> list:
+    """
+    Một dòng / HĐ đã hết hạn còn nợ đợt (state = 'owed'), cùng khuôn dòng `schedule_states` để tab Kế
+    hoạch dùng chung bảng. `days` = hạn đợt nợ đầu tiên − hôm nay (âm); `missed` = số đợt nợ;
+    `renewed` = công trình + hệ thống đã có HĐ mới còn hiệu lực; `scheduled` = đợt nợ đã có việc làm bù.
+    """
+    from app.services.round_waivers import apply_waivers
+
+    by_schedule = defaultdict(list)
+    live_pairs = set()
+    for b in _active_batches(apply_waivers(batches)):
+        if _int(b.get('so_thu_tu_dot')) <= 0:
+            continue
+        end_hd = _d(b.get('end_date_hd'))
+        pair = (b.get('building_id'), b.get('system_type_id'))
+        if end_hd is None or end_hd >= today:
+            live_pairs.add(pair)
+            continue
+        by_schedule[b.get('schedule_id')].append(b)
+
+    rows = []
+    for schedule_id, items in by_schedule.items():
+        items = sorted(items, key=lambda x: _int(x.get('so_thu_tu_dot')))
+        first = items[0]
+        end_hd = _d(first.get('end_date_hd'))
+        dots = debt_dots(items, end_hd)
+        if not dots:
+            continue
+        owed = [x for x in items if _int(x.get('so_thu_tu_dot')) in dots]
+        in_work = [x for x in owed if _batch_state(x) == 'in_progress']
+        rep = in_work[0] if in_work else owed[0]
+        deadline = debt_deadline(owed[0], end_hd)
+        done = [x for x in items if _batch_state(x) == 'done']
+        last_done = max(
+            done, key=lambda x: _d(x.get('ngay_thuc_hien')) or _d(x.get('ngay_bat_dau')) or date.min, default=None,
+        )
+        task_start = (_d(rep.get('ngay_thuc_hien')) or _d(rep.get('ngay_bat_dau'))) if in_work else None
+        cycle = next((_int(x.get('chu_ky_thang')) for x in items if _int(x.get('chu_ky_thang')) > 0), 3)
+        rows.append({
+            'schedule_id': schedule_id,
+            'building_id': first.get('building_id'),
+            'building_name': first.get('building_name') or '',
+            'zone_id': first.get('zone_id'),
+            'zone_name': first.get('zone_name'),
+            'system_type_id': first.get('system_type_id'),
+            'system_type_name': first.get('system_type_name') or '',
+            'cycle_months': cycle,
+            'start_date_hd': _iso(first.get('start_date_hd')),
+            'end_date_hd': _iso(end_hd),
+            'state': 'owed',
+            'due_date': _iso(deadline),
+            'days': (deadline - today).days if deadline else None,
+            'missed': len(owed),
+            'owed_dots': sorted(dots),
+            'dot': _int(rep.get('so_thu_tu_dot')),
+            'dot_start': _iso(rep.get('ngay_bat_dau')),
+            'dot_end': _iso(rep.get('ngay_ket_thuc')),
+            'dot_status': _batch_state(rep),
+            'dot_task_id': rep.get('personnel_task_id') if in_work else None,
+            'dot_leader': rep.get('leader_name') if in_work else None,
+            'plan_item_id': rep.get('id'),
+            'scheduled': bool(in_work),
+            'task_start': _iso(task_start),
+            'started': bool(in_work and task_start and task_start <= today),
+            'renewed': (first.get('building_id'), first.get('system_type_id')) in live_pairs,
+            'last_done_date': (
+                _iso(last_done.get('ngay_thuc_hien')) or _iso(last_done.get('ngay_bat_dau'))
+            ) if last_done else None,
+            'last_done_dot': _int(last_done.get('so_thu_tu_dot')) if last_done else None,
+            'total_dots': len(items),
+            'done_dots': len(done),
+            'waived_dots': sum(1 for x in items if _batch_state(x) == 'waived'),
+        })
+    rows.sort(key=lambda r: (r['days'] if r['days'] is not None else 0, r['building_name']))
+    return rows
+
+
+def debt_summary(debts: list) -> dict:
+    return {
+        'owed_buildings': len({r['building_id'] for r in debts}),
+        'owed_systems': len(debts),
+        'owed_rounds': sum(r['missed'] for r in debts),
+        'owed_unplanned_buildings': len({r['building_id'] for r in debts if not r['scheduled']}),
+    }
+
+
 def _dedupe_pairs(rows: list) -> list:
     """
     Một công trình + hệ thống có thể có HĐ cũ và HĐ gia hạn. Giữ HĐ có vấn đề nặng nhất
@@ -563,6 +693,9 @@ def build_maintenance_overview(year: int, month: Optional[int] = None, today: Op
 
     # --- Tình trạng bảo trì hiện tại (không phụ thuộc kỳ) ---
     compliance = compliance_summary(states, by_building)
+    # Nợ đợt của HĐ đã hết hạn: nhóm riêng, không cộng vào quá hạn / tới hạn
+    debts = schedule_debts(batches, today) if can_view_plans else []
+    compliance.update(debt_summary(debts))
     overdue_rows = [r for r in states if r['state'] == 'overdue']
     due_rows = [r for r in states if r['state'] == 'due']
 
@@ -755,6 +888,11 @@ def build_maintenance_overview(year: int, month: Optional[int] = None, today: Op
             pick=lambda a, b: b if (b['days'] or 0) < (a['days'] or 0) else a,
             sort_key=lambda r: (r['days'] if r['days'] is not None else 0, r['building_name'] or ''),
         )[:LIST_LIMIT],
+        'owed': _merge_by_building(
+            debts, tree,
+            pick=lambda a, b: b if (b['days'] or 0) < (a['days'] or 0) else a,
+            sort_key=lambda r: (r['days'] if r['days'] is not None else 0, r['building_name'] or ''),
+        )[:LIST_LIMIT],
         'missing_report': _merge_by_building(
             [dict(r, days=None) for r in missing_report_rows], tree,
             pick=lambda a, b: b if (b.get('done_date') or '') < (a.get('done_date') or '') else a,
@@ -825,6 +963,16 @@ def _insights(compliance, contracts, period, uncovered, uncovered_buildings, yea
             'title': 'Tới hạn trong 7 ngày',
             'message': 'Còn ≤ 7 ngày tới ngày bắt đầu đợt — chốt lịch với khách hàng và phân công kỹ thuật.',
             'target': 'plans', 'query': {'tab': 'due', 'due_bucket': 'in7'},
+        })
+    if compliance.get('owed_buildings'):
+        out.append({
+            'key': 'owed', 'severity': 'danger', 'count': compliance['owed_buildings'],
+            'title': 'HĐ hết hạn còn nợ đợt',
+            'message': (
+                f"{compliance['owed_rounds']} đợt thuộc thời hạn HĐ chưa làm — điều phối làm bù hoặc "
+                'đề xuất bỏ / gộp đợt.'
+            ),
+            'target': 'plans', 'query': {'tab': 'owed'},
         })
     if contracts['expired_buildings']:
         out.append({
@@ -983,8 +1131,12 @@ def build_buildings_health(today: Optional[date] = None) -> dict:
 ROUND_DUE_DAYS = DUE_DAYS
 
 
-def _round_status(batch: dict, today: date, contract_expired: bool) -> str:
-    """Trạng thái một đợt để vẽ tiến độ: done | in_progress | scheduled(_late) | overdue | due | planned | waived."""
+def _round_status(batch: dict, today: date, contract_expired: bool, owed: Optional[set] = None) -> str:
+    """
+    Trạng thái một đợt để vẽ tiến độ: done | in_progress | scheduled(_late) | overdue | due | planned | waived;
+    HĐ đã hết hạn: đợt chưa làm = owed (nợ — `owed` là tập số đợt nợ của `debt_dots`), out_of_term (khung
+    bắt đầu sau ngày hết HĐ) hoặc merged (nằm trước một đợt đã làm, coi như đã gộp).
+    """
     st = _status(batch.get('trang_thai'))
     if st == 'planned' and batch.get('waived'):
         return 'waived'
@@ -992,7 +1144,15 @@ def _round_status(batch: dict, today: date, contract_expired: bool) -> str:
     if st == 'done':
         return 'done'
     if st == 'in_progress':
+        if contract_expired and owed is not None:
+            # Việc làm bù sau hạn HĐ: ngày của việc nằm ở ngay_thuc_hien
+            work_on = _d(batch.get('ngay_thuc_hien')) or start
+            return 'in_progress' if work_on and work_on <= today else 'scheduled'
         return 'in_progress' if start and start <= today else 'scheduled'
+    if contract_expired and owed is not None:
+        if _int(batch.get('so_thu_tu_dot')) in owed:
+            return 'owed'
+        return 'out_of_term' if not round_in_term(batch, _d(batch.get('end_date_hd'))) else 'merged'
     if start and not contract_expired:
         if start < today:
             return 'overdue'
@@ -1028,6 +1188,7 @@ def build_building_detail(building_id: int, health_row: Optional[dict], today: O
     info = load_building_tree().get(b.id, {})
     batches = [x for x in load_batches() if x.get('building_id') == b.id and _int(x.get('so_thu_tu_dot')) > 0]
     rkeys = report_keys()
+    building_debts = schedule_debts(batches, today)
     contracts = [c for c in load_contracts(today) if c['building_id'] == b.id]
     states = {s['system_type_id']: s for s in (health_row or {}).get('systems', [])}
 
@@ -1083,23 +1244,30 @@ def build_building_detail(building_id: int, health_row: Optional[dict], today: O
         rounds = []
         prev_start = None
         cycle = (chosen or {}).get('cycle_months') or 3
-        for x in sorted(
+        chosen_batches = sorted(
             (x for x in batches if x.get('schedule_id') == chosen_id),
             key=lambda x: _int(x.get('so_thu_tu_dot')),
-        ):
-            status = _round_status(x, today, expired)
+        )
+        owed = debt_dots(chosen_batches, chosen['end']) if expired else None
+        for x in chosen_batches:
+            status = _round_status(x, today, expired, owed)
             start = _d(x.get('ngay_bat_dau'))
             # Ngày đến hạn = Ngày bắt đầu đợt trước + chu kỳ (đợt có việc bị kế hoạch dời theo ngày làm)
             due = prev_start + relativedelta(months=cycle) if prev_start else start
             if status == 'scheduled' and due and start and start > due and due < today:
                 status = 'scheduled_late'
+            if status == 'owed':
+                due = debt_deadline(x, chosen['end'])
             prev_start = start
+            makeup = bool(expired and owed and _int(x.get('so_thu_tu_dot')) in owed
+                          and status in ('in_progress', 'scheduled'))
             rounds.append({
                 'dot': _int(x.get('so_thu_tu_dot')),
-                'start': _iso(start),
+                'start': _iso(_d(x.get('ngay_thuc_hien')) if makeup else start),
                 'end': _iso(x.get('ngay_ket_thuc')),
                 'due_date': _iso(due),
                 'status': status,
+                'owed': makeup or status == 'owed',
                 'days': (due - today).days if due else None,
                 'done_date': _iso(x.get('ngay_thuc_hien')) if status == 'done' else None,
                 'leader': x.get('leader_name'),
@@ -1132,6 +1300,15 @@ def build_building_detail(building_id: int, health_row: Optional[dict], today: O
             'done_rounds': sum(1 for r in rounds if r['status'] == 'done'),
             'total_rounds': len(rounds),
             'missing_reports': sum(1 for r in rounds if r['status'] == 'done' and r['has_report'] is False),
+            'owed_rounds': sum(1 for r in rounds if r['owed']),
+            # Mọi HĐ đã hết hạn của hệ thống còn nợ đợt (gồm HĐ cũ khi đang xem HĐ gia hạn)
+            'debts': [
+                {k: d[k] for k in (
+                    'schedule_id', 'start_date_hd', 'end_date_hd', 'owed_dots', 'missed', 'due_date', 'days',
+                    'dot', 'scheduled', 'dot_task_id', 'renewed',
+                )}
+                for d in building_debts if d['system_type_id'] == sid
+            ],
             'equipment_qty': e.get('qty') or 0,
             'equipment_rows': e.get('rows') or 0,
             'equipment_attention': e.get('error') or 0,
@@ -1552,10 +1729,12 @@ def build_round_states(today: Optional[date] = None) -> dict:
     """Các dòng công trình + hệ thống đang Quá hạn / Tới hạn / Đang làm, kèm danh mục / khu vực."""
     today = today or date.today()
     tree = load_building_tree()
-    states = schedule_states(load_batches(), today)
+    batches = load_batches()
+    states = schedule_states(batches, today)
+    debts = schedule_debts(batches, today)
     rows = []
-    for r in states:
-        if r['state'] not in ('overdue', 'due', 'in_progress'):
+    for r in states + debts:
+        if r['state'] not in ('overdue', 'due', 'in_progress', 'owed'):
             continue
         info = tree.get(r['building_id']) or {}
         rows.append(dict(
@@ -1566,11 +1745,11 @@ def build_round_states(today: Optional[date] = None) -> dict:
             category_name=info.get('category_name'),
             address=info.get('address'),
         ))
-    rows.sort(key=lambda r: (STATE_ORDER[r['state']], r['days'] if r['days'] is not None else 0))
+    rows.sort(key=lambda r: (STATE_ORDER.get(r['state'], -1), r['days'] if r['days'] is not None else 0))
     return {
         'today': today.isoformat(),
         'due_days': DUE_DAYS,
-        'summary': compliance_summary(states),
+        'summary': {**compliance_summary(states), **debt_summary(debts)},
         'rows': rows,
     }
 

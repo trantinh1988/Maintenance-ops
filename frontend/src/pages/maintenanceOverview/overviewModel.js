@@ -58,7 +58,7 @@ export function buildPath(target, query = {}, { year, month } = {}) {
     equipment: '/equipment',
   }[target] || '/maintenance/projects'
   if (target === 'plans' && year) params.set('operating_year', String(year))
-  if ((target === 'plans' || target === 'reports') && month && query.tab !== 'due' && query.tab !== 'overdue') {
+  if ((target === 'plans' || target === 'reports') && month && !['due', 'overdue', 'owed'].includes(query.tab)) {
     params.set('month', String(month))
   }
   if (target === 'reports' && year) params.set('year', String(year))

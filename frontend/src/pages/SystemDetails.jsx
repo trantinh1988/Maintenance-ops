@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { Button, Card, Dropdown, Empty, Input, Modal, Select, Space, Spin, Table, Tag, message } from 'antd'
+import { Alert, Button, Card, Dropdown, Empty, Input, Modal, Select, Space, Spin, Table, Tag, message } from 'antd'
 import {
   CalendarOutlined,
   ClockCircleOutlined,
@@ -10,6 +10,7 @@ import {
   FileDoneOutlined,
   FileProtectOutlined,
   HistoryOutlined,
+  MergeCellsOutlined,
   RightOutlined,
   SaveOutlined,
   SendOutlined,
@@ -23,6 +24,7 @@ import { useModulePermission } from '../hooks/useModulePermission'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import { formatMaintenanceContractPeriod, isMaintenanceContractExpired } from './Maintenance/utils'
 import ExportMenuButton from './Maintenance/components/ExportMenuButton'
+import { ProposeWaiverModal, useRoundWaivers } from './Maintenance/components/RoundWaivers'
 import { exportSystemDetailExcel } from './Maintenance/export/systemDetailReportExcel'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import BuildingsPageShell from './buildings/components/BuildingsPageShell'
@@ -36,6 +38,7 @@ import {
   INCIDENT_STATUS,
   ROUND_META,
   STATE_META,
+  debtText,
   paths,
   systemStateText,
   toneColor,
@@ -66,6 +69,9 @@ const SystemDetails = () => {
   const [contractNotes, setContractNotes] = useState('')
   const [notesSaving, setNotesSaving] = useState(false)
   const { canCreate: canDispatch } = useModulePermission('assignments_maintenance')
+  // Đợt nợ của HĐ đã hết hạn: đề xuất bỏ / gộp (services/round_waivers.py)
+  const waivers = useRoundWaivers()
+  const [waiverRow, setWaiverRow] = useState(null)
   // Tình trạng / đợt / sự cố theo cùng luật với Tổng quan (GET /maintenance-overview/buildings/:id/)
   const { data: detail, loading: detailLoading } = useBuildingDetail(buildingId, {
     systemTypeId: Number(systemTypeId) || null,
@@ -622,6 +628,26 @@ const SystemDetails = () => {
   const stateMeta = sys?.state ? STATE_META[sys.state] : null
   const line = sys ? systemStateText(sys) : null
   const doneQty = rounds.filter((r) => r.status === 'done').length
+  // Nợ đợt (HĐ đã hết hạn còn đợt chưa làm — services/maintenance_overview.schedule_debts)
+  const debts = sys?.debts || []
+  const ownDebt = debts.find((d) => d.schedule_id === sys?.contract?.schedule_id) || null
+  const otherDebts = debts.filter((d) => d.schedule_id !== sys?.contract?.schedule_id)
+  const owedCount = sys?.owed_rounds || 0
+  const pendingWaiver = (dot) =>
+    (waivers.results || []).some((w) => w.schedule_id === sys?.contract?.schedule_id && w.dot === dot)
+  const openWaiver = (r) =>
+    setWaiverRow({
+      state: 'owed',
+      schedule_id: sys?.contract?.schedule_id,
+      dot: r.dot,
+      due_date: r.due_date,
+      renewed: !!ownDebt?.renewed,
+      building_name: systemDetail?.building_name,
+      system_type_name: systemDetail?.system_name,
+      start_date_hd: sys?.contract?.start,
+      end_date_hd: sys?.contract?.end,
+    })
+  const expiredStateText = ownDebt ? debtText(ownDebt) : 'HĐ đã hết hạn — không còn nợ đợt'
   const equipmentQty = (systemDetail?.equipment || []).reduce((sum, eq) => sum + (Number(eq.quantity) || 1), 0)
 
   const uniqueHistory = (() => {
@@ -639,11 +665,18 @@ const SystemDetails = () => {
         {
           key: 'state',
           label: 'Tình trạng bảo trì',
-          value: selectedContractExpired ? 'HĐ đã hết hạn' : stateMeta?.label || (sys?.contract ? 'Chưa có đợt' : 'Chưa có HĐ'),
-          tone: selectedContractExpired ? 'neutral' : stateMeta?.tone || 'neutral',
+          value: selectedContractExpired
+            ? owedCount ? `HĐ hết hạn · nợ ${owedCount} đợt` : 'HĐ đã hết hạn'
+            : stateMeta?.label || (sys?.contract ? 'Chưa có đợt' : 'Chưa có HĐ'),
+          tone: selectedContractExpired ? (owedCount ? 'danger' : 'neutral') : stateMeta?.tone || 'neutral',
           icon: <ClockCircleOutlined />,
-          hint: !selectedContractExpired && line ? line.text : null,
-          go: () => go(sys?.state === 'overdue' ? paths.overdue(buildingId) : paths.plan(buildingId, systemTypeId)),
+          hint: selectedContractExpired ? expiredStateText : line ? line.text : null,
+          go: () =>
+            go(
+              selectedContractExpired && owedCount
+                ? '/maintenance/projects?tab=owed'
+                : sys?.state === 'overdue' ? paths.overdue(buildingId) : paths.plan(buildingId, systemTypeId)
+            ),
         },
         {
           key: 'rounds',
@@ -705,11 +738,14 @@ const SystemDetails = () => {
       width: 170,
       render: (_, r) => {
         const meta = ROUND_META[r.status] || ROUND_META.planned
+        const makeup = r.owed && r.status !== 'owed'
         return (
           <span className="buildings-state" style={{ '--tone': toneColor(meta.tone) }}>
-            {meta.label}
+            {makeup ? `Làm bù · ${meta.label.toLowerCase()}` : meta.label}
             {r.status === 'overdue' && r.days != null ? ` ${Math.abs(r.days)} ngày` : ''}
+            {r.status === 'owed' && r.days != null && r.days < 0 ? ` · quá ${Math.abs(r.days)} ngày` : ''}
             {r.status === 'due' && r.days != null ? ` · còn ${r.days} ngày` : ''}
+            {r.status === 'owed' && pendingWaiver(r.dot) ? ' · chờ duyệt bỏ / gộp' : ''}
           </span>
         )
       },
@@ -733,10 +769,28 @@ const SystemDetails = () => {
     {
       title: '',
       key: 'action',
-      width: 120,
+      width: 190,
       align: 'right',
       render: (_, r) =>
-        r.task_id ? (
+        r.status === 'owed' ? (
+          <Space size={0}>
+            {canDispatch && (
+              <Button
+                size="small"
+                type="link"
+                icon={<SendOutlined />}
+                onClick={() => go(paths.dispatch(buildingId, systemTypeId, r.dot, sys?.contract?.schedule_id))}
+              >
+                Làm bù
+              </Button>
+            )}
+            {waivers.can_propose && waivers.ready && !pendingWaiver(r.dot) && (
+              <Button size="small" type="link" icon={<MergeCellsOutlined />} onClick={() => openWaiver(r)}>
+                Bỏ / gộp
+              </Button>
+            )}
+          </Space>
+        ) : r.task_id ? (
           <Button size="small" type="link" icon={<SendOutlined />} onClick={() => go(paths.task(r.task_id))}>
             Mở việc
           </Button>
@@ -782,6 +836,16 @@ const SystemDetails = () => {
           Mở trang <DownOutlined />
         </Button>
       </Dropdown>
+      {selectedContractExpired && ownDebt && !ownDebt.scheduled && canDispatch && (
+        <Button
+          size="small"
+          type="primary"
+          icon={<SendOutlined />}
+          onClick={() => go(paths.dispatch(buildingId, systemTypeId, ownDebt.dot, ownDebt.schedule_id))}
+        >
+          Điều phối làm bù đợt {ownDebt.dot}
+        </Button>
+      )}
       {row?.state === 'overdue' && !row.scheduled && canDispatch && !selectedContractExpired && (
         <Button
           size="small"
@@ -850,6 +914,34 @@ const SystemDetails = () => {
                   </Button>
                 }
               >
+                {otherDebts.map((d) => (
+                  <Alert
+                    key={d.schedule_id}
+                    type="error"
+                    showIcon
+                    style={{ marginBottom: 12 }}
+                    message={`HĐ ${formatDate(d.start_date_hd)} – ${formatDate(d.end_date_hd)} đã hết hạn còn nợ đợt ${(d.owed_dots || []).join(', ')}`}
+                    description={`${debtText(d)}. Làm bù hoặc đề xuất bỏ / gộp ở kỳ HĐ đó.`}
+                    action={
+                      <Button size="small" onClick={() => handleContractChange(d.schedule_id)}>
+                        Xem kỳ HĐ đó
+                      </Button>
+                    }
+                  />
+                ))}
+                {selectedContractExpired && ownDebt && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    style={{ marginBottom: 12 }}
+                    message={`Hợp đồng đã hết hạn nhưng còn nợ khách ${ownDebt.missed} đợt`}
+                    description={
+                      ownDebt.renewed
+                        ? 'Điều phối làm bù (việc tính cho HĐ này, không tính cho HĐ gia hạn) hoặc đề xuất bỏ / gộp vào đợt 1 HĐ mới.'
+                        : 'Điều phối làm bù (việc tính cho HĐ này) hoặc đề xuất bỏ đợt (vd. khách đồng ý, trừ khi quyết toán).'
+                    }
+                  />
+                )}
                 {rounds.length === 0 ? (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có đợt bảo trì cho kỳ hợp đồng này" />
                 ) : (
@@ -868,7 +960,7 @@ const SystemDetails = () => {
                       dataSource={rounds}
                       pagination={false}
                       scroll={{ x: 820 }}
-                      rowClassName={(r) => (['overdue', 'scheduled_late'].includes(r.status) ? 'dd-row-alert' : '')}
+                      rowClassName={(r) => (['overdue', 'scheduled_late', 'owed'].includes(r.status) ? 'dd-row-alert' : '')}
                     />
                   </>
                 )}
@@ -902,8 +994,14 @@ const SystemDetails = () => {
                   <dt>Làm gần nhất</dt>
                   <dd>{formatDate(row?.last_done_date || systemDetail.last_maintenance_date)}</dd>
                   <dt>Đợt cần theo dõi</dt>
-                  <dd style={line && line.tone !== 'neutral' ? { color: toneColor(line.tone) } : undefined}>
-                    {selectedContractExpired ? 'HĐ đã hết hạn' : line?.text || '—'}
+                  <dd
+                    style={
+                      selectedContractExpired
+                        ? ownDebt ? { color: toneColor('danger') } : undefined
+                        : line && line.tone !== 'neutral' ? { color: toneColor(line.tone) } : undefined
+                    }
+                  >
+                    {selectedContractExpired ? expiredStateText : line?.text || '—'}
                   </dd>
                   {sys?.contracts?.length > 1 && (
                     <>
@@ -1030,6 +1128,12 @@ const SystemDetails = () => {
           </div>
         </div>
       )}
+      <ProposeWaiverModal
+        row={waiverRow}
+        open={!!waiverRow}
+        onClose={() => setWaiverRow(null)}
+        onDone={waivers.reload}
+      />
     </BuildingsPageShell>
   )
 }

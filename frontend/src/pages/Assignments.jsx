@@ -209,6 +209,8 @@ const Assignments = () => {
   const [maintenancePlans, setMaintenancePlans] = useState([])
   const [maintenancePlanItems, setMaintenancePlanItems] = useState([])
   const [modalVisible, setModalVisible] = useState(false)
+  // Làm bù đợt nợ của HĐ đã hết hạn (?makeup=<schedule_id>, services/round_debts.py): {scheduleId, building, dot}
+  const [makeup, setMakeup] = useState(null)
   const [editingAssignment, setEditingAssignment] = useState(null)
   const [selectedWorkType, setSelectedWorkType] = useState(null)
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
@@ -719,6 +721,7 @@ const Assignments = () => {
   const handleCreate = () => {
     editStaffingFetchIdRef.current += 1
     setEditingAssignment(null)
+    setMakeup(null)
     setDailyStaffingChecked(new Map())
     // Cố định work_type dựa trên trang hiện tại
     let defaultWorkType = null
@@ -782,6 +785,12 @@ const Assignments = () => {
     const normEndDate = endDateVal && isMaintenancePage && endDateVal.hour() === 0 && endDateVal.minute() === 0
       ? endDateVal.hour(17).minute(0).second(0).millisecond(0) : endDateVal
 
+    // Việc làm bù đợt nợ: không so đợt với HĐ hiện hành (makeup_schedule_id từ API)
+    setMakeup(
+      record.makeup_schedule_id
+        ? { scheduleId: record.makeup_schedule_id, building: record.building?.id ?? record.building, dot: record.so_thu_tu_dot }
+        : null
+    )
     form.setFieldsValue({
       task_id: record.id,
       work_type: record.work_type,
@@ -1077,6 +1086,12 @@ const Assignments = () => {
     if (deepLinkHandledRef.current === 'create') return
     deepLinkHandledRef.current = 'create'
     handleCreate()
+    const makeupSchedule = Number(searchParams.get('makeup'))
+    setMakeup(
+      makeupSchedule > 0 && Number(searchParams.get('dot')) > 0
+        ? { scheduleId: makeupSchedule, building: Number(searchParams.get('building')), dot: Number(searchParams.get('dot')) }
+        : null
+    )
     // ?building=&system_type=&dot= (từ tab Tới hạn / Quá hạn của Kế hoạch) → điền sẵn khi danh sách công trình đã tải
     const prefillBuilding = Number(searchParams.get('building'))
     if (Number.isFinite(prefillBuilding) && prefillBuilding > 0) {
@@ -1087,7 +1102,7 @@ const Assignments = () => {
       }
     }
     const next = new URLSearchParams(searchParams)
-    ;['create', 'building', 'system_type', 'dot'].forEach((k) => next.delete(k))
+    ;['create', 'building', 'system_type', 'dot', 'makeup'].forEach((k) => next.delete(k))
     setSearchParams(next, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMaintenancePage, searchParams, canCreate])
@@ -1841,6 +1856,7 @@ const Assignments = () => {
   const closeAssignmentDrawer = () => {
     editStaffingFetchIdRef.current += 1
     setModalVisible(false)
+    setMakeup(null)
     setEditingAssignment(null)
     setSelectedWorkType(null)
     setSelectedBuildingInModal(null)
@@ -1895,7 +1911,11 @@ const Assignments = () => {
     // Hỗ trợ cả system_type_id (single) và system_type_ids (multiple)
     const systemTypeIdsForValidation = values.system_type_ids || (values.system_type_id ? [values.system_type_id] : [])
     
-    if (isMaintenancePage && values.building && systemTypeIdsForValidation.length > 0 && values.so_thu_tu_dot) {
+    const makeupScheduleId =
+      !isEditing && makeup && makeup.building === values.building && makeup.dot === values.so_thu_tu_dot && systemTypeIdsForValidation.length === 1
+        ? makeup.scheduleId
+        : null
+    if (isMaintenancePage && values.building && systemTypeIdsForValidation.length > 0 && values.so_thu_tu_dot && !makeupScheduleId) {
       const buildingId = values.building
       const dot = values.so_thu_tu_dot
       for (const systemTypeId of systemTypeIdsForValidation) {
@@ -2128,6 +2148,7 @@ const Assignments = () => {
       description: values.description || null,
       status: values.status || 'active',
       ...(isMaintenancePage ? plannedDaysPayload(values) : {}),
+      ...(makeupScheduleId ? { makeup_schedule_id: makeupScheduleId } : {}),
     }
 
     console.log('Submitting payload:', payload)
@@ -3314,11 +3335,13 @@ const Assignments = () => {
                     maintenancePlans,
                     maintenancePlanItems,
                   })
+                  // Làm bù đợt nợ: đợt thuộc HĐ đã hết hạn, ngày làm sau hạn HĐ — không so với HĐ hiện hành
+                  const isMakeup = !!makeup && makeup.building === buildingId && makeup.dot === currentDot
                   const mismatchError = getDotMismatchError(currentDot, calculatedDot)
-                  const dotValidationError = mismatchError || baseDotError
+                  const dotValidationError = isMakeup ? null : mismatchError || baseDotError
                   // Auto-set đợt: useEffect trên watched fields (không setState trong render)
                   // Cảnh báo trùng: hook useMaintenanceDuplicateWarning (API check-duplicate)
-                  const duplicateWarning = formDuplicateWarning
+                  const duplicateWarning = isMakeup ? null : formDuplicateWarning
                 
                   return (
                     <Form.Item
@@ -3338,12 +3361,17 @@ const Assignments = () => {
                       validateStatus={dotValidationError ? 'error' : duplicateWarning ? 'warning' : ''}
                       help={
                         <>
-                          {schedule && (
+                          {isMakeup && (
+                            <div style={{ color: TONE.danger.color, fontSize: 12 }}>
+                              Làm bù đợt {makeup.dot} của hợp đồng đã hết hạn — việc này tính cho HĐ đó, không tính cho HĐ hiện hành.
+                            </div>
+                          )}
+                          {schedule && !isMakeup && (
                             <span style={{ fontSize: 12 }}>
                               Chu kỳ: {schedule.cycle_months} tháng ({Math.floor(12 / schedule.cycle_months)} đợt/năm)
                             </span>
                           )}
-                          {calculatedDot && !dotValidationError && (
+                          {calculatedDot && !dotValidationError && !isMakeup && (
                             <div style={{ color: TONE.success.color, fontSize: 12 }}>Đợt phù hợp: {calculatedDot}</div>
                           )}
                           {dotValidationError && (

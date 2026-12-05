@@ -181,6 +181,32 @@ def _round_worked(schedule_id, dot) -> bool:
         return False
 
 
+def _has_later_round(schedule) -> bool:
+    """
+    «Gộp vào đợt sau» cần một đợt sau: HĐ còn hiệu lực luôn có (đợt sau trong HĐ hoặc đợt 1 HĐ gia hạn);
+    HĐ đã hết hạn (đợt nợ, 2026-12-05) chỉ khi cùng công trình + hệ thống có HĐ khác còn hiệu lực.
+    """
+    from datetime import date
+
+    from app.models import MaintenancePlan, MaintenanceSchedule
+    from app.views import _resolve_contract_dates, _to_date
+
+    def end_of(s):
+        return _to_date(_resolve_contract_dates(s, MaintenancePlan.objects.filter(schedule=s).first())[1])
+
+    today = date.today()
+    end = end_of(schedule)
+    if not end or end >= today:
+        return True
+    for other in MaintenanceSchedule.objects.filter(
+        building_id=schedule.building_id, system_type_id=schedule.system_type_id, status='active',
+    ).exclude(pk=schedule.pk):
+        o_end = end_of(other)
+        if o_end is None or o_end >= today:
+            return True
+    return False
+
+
 def propose(user, schedule_id, dot, kind, reason):
     from app.models import MaintenanceRoundWaiver, MaintenanceSchedule
 
@@ -199,6 +225,10 @@ def propose(user, schedule_id, dot, kind, reason):
         raise WaiverError('Không tìm thấy hợp đồng bảo trì.', 'not_found', 404)
     if _round_worked(schedule.id, dot):
         raise WaiverError('Đợt này đã có việc / đã làm — không bỏ được.', 'worked')
+    if kind == 'merge' and not _has_later_round(schedule):
+        raise WaiverError(
+            'Hợp đồng đã hết hạn và chưa gia hạn — không có đợt sau để gộp, chọn Bỏ đợt.', 'kind',
+        )
     existing = MaintenanceRoundWaiver.objects.filter(schedule=schedule, dot=dot).first()
     if existing and existing.status in ('pending', 'approved'):
         raise WaiverError(

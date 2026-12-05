@@ -166,6 +166,11 @@ def personnel_task_post_save(sender, instance, created, **kwargs):
 def personnel_task_post_delete(sender, instance, **kwargs):
     _schedule_dashboard_schedule_bump()
     _schedule_maintenance_history_bump(instance)
+    if instance.work_type == 'maintenance':
+        # Việc làm bù đợt nợ (khóa không ràng buộc DB): xóa việc → đợt quay lại «Nợ đợt»
+        from app.services.round_debts import forget_task
+
+        forget_task(instance.pk)
 
 
 @receiver(pre_delete, sender='app.Incident')
