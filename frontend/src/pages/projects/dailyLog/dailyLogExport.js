@@ -1,5 +1,5 @@
 /**
- * Xuất Nhật ký công trình (GĐ4): Excel một dòng / Công việc × ngày; PDF mẫu công ty, mỗi ngày một trang.
+ * Xuất Nhật ký công trình (GĐ4): Excel một dòng / Công việc × ngày; PDF mẫu công ty, các ngày liền nhau, nhiều ngày / trang.
  * Dữ liệu = đúng các ngày đang hiện trên tab Nhật ký (khoảng ngày + bộ lọc đang chọn).
  */
 import dayjs from 'dayjs'
@@ -155,25 +155,20 @@ const entryHtml = (e, thumbs) => {
     </div>`
 }
 
-const dayHtml = (day, headerHtml, project, thumbs) => {
+const dayHtml = (day, thumbs) => {
   const g = day.general
   const general = g && (g.lines?.length || g.photos?.length || g.done)
     ? `<div class="general"><div class="label">Ghi chú chung công trình${g.done ? ` <span class="tag ok">✓ Đã làm${g.done_by ? ` · ${escapeHtml(g.done_by)}` : ''}</span>` : ''}</div>${notesHtml(g.lines || [])}${photosHtml(g.photos, thumbs)}</div>`
     : ''
   const entries = (day.entries || []).map((e) => entryHtml(e, thumbs)).join('')
   return `
-    <section class="page">
-      ${headerHtml}
+    <section class="day">
       <div class="day-head">
         <div class="day-title">${escapeHtml(dayTitle(day.date))}</div>
-        <div class="day-meta">${escapeHtml(projectLabel(project))} · ${day.entries.length} công việc · ${day.people_count} người${day.missing ? ` · ${day.missing} chưa có nhật ký` : ''}</div>
+        <div class="day-meta">${day.entries.length} công việc · ${day.people_count} người${day.missing ? ` · ${day.missing} chưa có nhật ký` : ''}</div>
       </div>
       ${general}
       ${entries || '<p class="empty">Không có công việc trong ngày.</p>'}
-      <div class="sign">
-        <div><b>Người lập</b><br /><i>(Ký, ghi rõ họ tên)</i></div>
-        <div><b>Phụ trách dự án</b><br /><i>(Ký, ghi rõ họ tên)</i></div>
-      </div>
     </section>`
 }
 
@@ -181,11 +176,11 @@ const PRINT_CSS = `
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Arial, sans-serif; color: #222; font-size: 12px; margin: 0; }
   @page { size: A4 portrait; margin: 12mm; }
-  .page { page-break-after: always; break-after: page; padding: 4px 0; }
-  .page:last-child { page-break-after: auto; break-after: auto; }
+  .summary { font-size: 12px; color: #555; margin: 0 0 10px; }
+  .day { margin-bottom: 14px; }
   .header { margin-bottom: 12px; padding-bottom: 10px; }
   .header h1 { font-size: 18px; }
-  .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px solid #d9d9d9; padding-bottom: 6px; margin-bottom: 8px; }
+  .day-head { break-after: avoid; page-break-after: avoid; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px solid #d9d9d9; padding-bottom: 6px; margin-bottom: 8px; }
   .day-title { font-size: 15px; font-weight: 700; }
   .day-meta { font-size: 11px; color: #666; text-align: right; }
   .general { background: #fafafa; border: 1px dashed #d9d9d9; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
@@ -207,7 +202,7 @@ const PRINT_CSS = `
   .photos figcaption { font-size: 9px; color: #777; text-align: center; }
   .photos .more { font-size: 11px; color: #777; }
   .empty { color: #888; font-style: italic; }
-  .sign { display: flex; justify-content: space-around; text-align: center; margin-top: 18px; min-height: 70px; font-size: 12px; }
+  .sign { break-inside: avoid; page-break-inside: avoid; display: flex; justify-content: space-around; text-align: center; margin-top: 18px; min-height: 70px; font-size: 12px; }
   .sign i { font-size: 10px; color: #777; }
 `
 
@@ -229,7 +224,13 @@ export async function printDailyLog({ project, data, days, withPhotos = true }) 
       }),
       withPhotos ? loadThumbs(days) : Promise.resolve({}),
     ])
-    const pages = days.map((d) => dayHtml(d, headerHtml, project, thumbs)).join('')
+    const missing = days.reduce((n, d) => n + (d.missing || 0), 0)
+    const summary = `<p class="summary">${escapeHtml(rangeLabel(data.from, data.to))} · ${days.length} ngày${missing ? ` · ${missing} dòng chưa có nhật ký` : ''}</p>`
+    const sign = `<div class="sign">
+        <div><b>Người lập</b><br /><i>(Ký, ghi rõ họ tên)</i></div>
+        <div><b>Phụ trách dự án</b><br /><i>(Ký, ghi rõ họ tên)</i></div>
+      </div>`
+    const pages = `${headerHtml}${summary}${days.map((d) => dayHtml(d, thumbs)).join('')}${sign}`
     const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8" />
       <title>Nhật ký công trình ${escapeHtml(project?.code || '')} ${escapeHtml(rangeLabel(data.from, data.to))}</title>
       <style>${getHeaderCSS()}${PRINT_CSS}</style></head><body>${pages}</body></html>`
