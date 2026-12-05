@@ -5,7 +5,7 @@
  * quyền Sửa dự án sửa, bổ sung ngay tại đây (GĐ2, `can_write` của API). % chỉ đổi trên Bảng tiến độ.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, App as AntApp, Button, Checkbox, DatePicker, Empty, Image, Input, Select, Spin, Tag, Tooltip } from 'antd'
+import { Alert, Button, Checkbox, DatePicker, Empty, Image, Input, message, Select, Spin, Tag, Tooltip } from 'antd'
 import { CameraOutlined, CheckCircleFilled, EditOutlined } from '@ant-design/icons'
 import { ReloadButton, StatusTag } from '../../../components/ui'
 import HintIcon from '../../../components/ui/HintIcon'
@@ -203,7 +203,6 @@ function DayBlock({ day, editable, onSave }) {
 }
 
 export default function ProjectDailyLogTab({ projectId, refreshToken }) {
-  const { message } = AntApp.useApp()
   const [range, setRange] = useState(defaultRange)
   const [taskId, setTaskId] = useState()
   const [userId, setUserId] = useState()

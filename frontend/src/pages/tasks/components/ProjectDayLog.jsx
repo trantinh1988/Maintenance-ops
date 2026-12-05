@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { App as AntApp, Button, Checkbox, Empty, Input, Select, Spin, Tag, Tooltip, Upload } from 'antd'
+import { Button, Checkbox, Empty, Input, message, Select, Spin, Tag, Tooltip, Upload } from 'antd'
 import { CameraOutlined, PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import dayjs from 'dayjs'
@@ -13,7 +13,6 @@ const errorText = (err, fallback) => err?.response?.data?.detail || fallback
  * (chỉ trên Bảng tiến độ). Người thực hiện: chỉ xem Công việc có tên mình.
  */
 export default function ProjectDayLog({ projectId, day, today, canUpload, phase = 'during', onPhotosChanged, onDayDone }) {
-  const { message } = AntApp.useApp()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [drafts, setDrafts] = useState({})
