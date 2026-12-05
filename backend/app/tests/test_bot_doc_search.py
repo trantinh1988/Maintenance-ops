@@ -174,6 +174,9 @@ class TelegramFlowTests(BotTestBase):
         declared = {d['name'] for d in fake.payloads[0]['tools'][0]['functionDeclarations']}
         self.assertEqual(declared, {'search_documents'})
         self.assertIn('CHỈ tra cứu tài liệu', fake.payloads[0]['systemInstruction']['parts'][0]['text'])
+        # Bước đầu bắt buộc tìm (Flash-Lite từng tự từ chối «mã lỗi E05 cổng Faac» mà không tìm), sau đó tự do.
+        self.assertEqual(fake.payloads[0]['toolConfig']['functionCallingConfig']['mode'], 'ANY')
+        self.assertEqual(fake.payloads[1]['toolConfig']['functionCallingConfig']['mode'], 'AUTO')
         passages = fake.payloads[1]['contents'][2]['parts'][0]['functionResponse']['response']['passages']
         self.assertIn('RESET', passages[0]['text'])
         texts = sent_texts(api)
@@ -211,7 +214,8 @@ class TelegramFlowTests(BotTestBase):
 
     def test_session_follow_up_exit_and_photo_session_priority(self):
         api, _ = self.telegram('/tailieu')
-        self.assertIn('Tra cứu tài liệu kỹ thuật', sent_texts(api)[0])
+        self.assertIn('Bạn vui lòng hỏi bằng tiếng Việt, tôi sẽ tìm', sent_texts(api)[0])
+        self.assertIn('Tôi chỉ tra tài liệu', sent_texts(api)[0])
         fake = FakeGemini(gemini_reply({'text': 'Không tìm thấy trong tài liệu đã lưu.'}))
         api, fake = self.telegram('mã lỗi E99 là gì', fake)
         self.assertEqual(len(fake.payloads), 1, 'Trong phiên: chữ thường = câu hỏi')
@@ -225,6 +229,29 @@ class TelegramFlowTests(BotTestBase):
         api, _ = self.telegram('thoát')
         self.assertIn('Đã thoát', sent_texts(api)[0])
         self.assertFalse(bds.session_active(5551))
+
+    def test_network_error_retried_not_silent(self):
+        from app.services.telegram_service import TelegramNetworkError
+
+        fake = FakeGemini(gemini_reply({'text': 'Không tìm thấy trong tài liệu đã lưu.'}))
+        failures = [TelegramNetworkError('cắt kết nối')]  # lần gửi đầu tiên mất mạng
+
+        def flaky(token, method, payload, timeout=20):
+            if failures:
+                raise failures.pop()
+            return {'ok': True, 'result': {'message_id': 77}}
+
+        with mock.patch('app.services.gemini_translate._request', fake),                 mock.patch(TG_API, side_effect=flaky) as api, mock.patch('time.sleep'):
+            telegram_actions.handle_update(self.tg_row, tg_update(5551, '/tailieu lỗi thường gặp cổng từ Amasec'))
+        methods = [c.args[1] for c in api.call_args_list]
+        self.assertEqual(methods[:2], ['sendMessage', 'sendMessage'], 'Lỗi mạng: gửi lại «Đang tìm…»')
+        self.assertIn('editMessageText', methods)
+        self.assertEqual(len(fake.payloads), 1)
+
+    def test_unexpected_error_still_replies(self):
+        with mock.patch.object(bds, 'ask', side_effect=ValueError('lỗi lạ')):
+            api, _ = self.telegram('/tailieu cách reset')
+        self.assertIn('Gặp lỗi khi nhận câu hỏi', sent_texts(api)[0])
 
     def test_daily_limit(self):
         cache.set(bds._day_key(self.tech.pk), bds.USER_DAILY_LIMIT, 3600)

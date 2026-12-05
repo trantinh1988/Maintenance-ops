@@ -66,9 +66,9 @@ SYSTEM_INSTRUCTION = """Bạn là trợ lý tra cứu TÀI LIỆU KỸ THUẬT c
 Người hỏi: {user_name}. Hôm nay: {today}.
 
 QUY TẮC BẮT BUỘC
-1. Bạn CHỈ tra cứu tài liệu đã lưu ở trang Tài nguyên (sách hướng dẫn, datasheet, catalogue): cách vận hành, cài đặt, lập trình, reset, mã lỗi, đấu nối, thông số của thiết bị / tủ / phần mềm. Mỗi câu hỏi kỹ thuật phải gọi search_documents trước khi trả lời.
-2. Câu hỏi về dữ liệu công việc (sự cố, sửa chữa, bảo trì, lịch, nhân viên, chấm công, OT, doanh thu, công trình, khách hàng…) hoặc chuyện ngoài lề → chỉ trả lời đúng một câu: "Bot chỉ tra cứu tài liệu kỹ thuật. Thông tin công việc xem trên ứng dụng." Không gọi hàm.
-3. Chỉ dùng nội dung trong `passages`, KHÔNG dùng kiến thức chung bên ngoài tài liệu. Passages không có câu trả lời → gọi lại search_documents tối đa 1 lần với từ khóa khác (thuật ngữ tiếng Anh, tên model); vẫn không có → nói "Không tìm thấy trong tài liệu đã lưu" và gợi ý nhờ quản lý tải tài liệu phù hợp lên trang Tài nguyên.
+1. Bạn CHỈ tra cứu tài liệu đã lưu ở trang Tài nguyên (sách hướng dẫn, datasheet, catalogue): cách vận hành, cài đặt, lập trình, reset, mã lỗi, lỗi thường gặp, đấu nối, thông số của thiết bị / board mạch / tủ / cổng / phần mềm. Luôn gọi search_documents trước khi trả lời. Hỏi về thiết bị, model (vd. E024S, E045, TT-208), hãng (Faac, TOA, Hochiki, Amasec…), lỗi, cách vận hành / lập trình LUÔN là câu hỏi tài liệu — không bao giờ từ chối loại câu này.
+2. Chỉ khi người hỏi muốn số liệu công việc của công ty (sự cố đang mở, lịch phân công, nhân viên, chấm công, OT, doanh thu, khách hàng…) hoặc chuyện ngoài lề không liên quan thiết bị → trả lời một câu: "Tôi chỉ tra cứu tài liệu kỹ thuật. Thông tin công việc xem trên ứng dụng."
+3. Chỉ dùng nội dung trong `passages`, KHÔNG dùng kiến thức chung bên ngoài tài liệu. Passages chưa trả lời được → gọi lại search_documents (tối đa 2 lần nữa) với từ khóa khác: chỉ mã model + hãng (vd. "E045", "Faac E024S"), thuật ngữ tiếng Anh ("error", "programming", "troubleshooting", "fault"), hoặc document = mã model. Tài liệu cùng hãng / model gần giống thì vẫn trả lời và nói rõ lấy từ tài liệu nào. Vẫn không có → nói "Không tìm thấy trong tài liệu đã lưu" và gợi ý nhờ quản lý tải tài liệu của thiết bị đó lên trang Tài nguyên.
 4. Trả lời bằng tiếng Việt kể cả khi tài liệu là tiếng Anh; giữ nguyên tên phím, menu, mã lỗi, thông số (vd. nhấn **RESET**, mã **E05**). Chữ OCR lỗi: dịch theo nghĩa, bỏ ký tự rác.
 5. Bám sát câu hỏi, ngắn gọn: câu đầu trả lời thẳng; cách làm = các bước đánh số 1. 2. 3., mỗi bước một câu ngắn nêu cụ thể phím bấm, ký hiệu hiển thị / đèn báo, giá trị cài đặt; cảnh báo quan trọng gói trong một dòng. Không thêm bước không có trong tài liệu.
 6. Nhiều tài liệu khác hãng / model mà người hỏi chưa nói rõ thiết bị nào → nêu ngắn cách của từng loại hoặc hỏi lại thiết bị nào.
@@ -224,7 +224,7 @@ def handle_telegram(row, message):
     if not is_cmd:
         question = (message.get('text') or '').strip()
     user = _active_user(chat_id)
-    return ask(token, chat_id, user, question, new_session=is_cmd, reply_to=message.get('message_id'))
+    return _safe_ask(token, chat_id, user, question, new_session=is_cmd, reply_to=message.get('message_id'))
 
 
 def zalo_wants(chat_id, user, text, *, other_session=False):
@@ -247,20 +247,47 @@ def handle_zalo(chat, user, text):
     if not is_cmd:
         question = (text or '').strip()
     with zalo_bridge.callback_scope():
-        return ask(token, chat_ref, user, question, new_session=is_cmd)
+        return _safe_ask(token, chat_ref, user, question, new_session=is_cmd)
 
 
 # ---------------------------------------------------------------- hỏi
 
-def _send(token, chat_ref, text, *, markup=None, reply_to=None):
-    from app.services.telegram_service import telegram_api
+NETWORK_RETRY_SECONDS = (1.5, 4)
 
+
+def _api(token, method, payload):
+    """telegram_api + gửi lại khi lỗi mạng (VPS hay bị cắt ngầm kết nối tới Telegram — tin hỏi từng mất không dấu vết)."""
+    import time
+
+    from app.services.telegram_service import TelegramNetworkError, telegram_api
+
+    for wait in (*NETWORK_RETRY_SECONDS, None):
+        try:
+            return telegram_api(token, method, payload, timeout=15)
+        except TelegramNetworkError:
+            if wait is None:
+                raise
+            logger.warning('bot doc search %s: lỗi mạng, gửi lại sau %ss', method, wait)
+            time.sleep(wait)
+
+
+def _safe_ask(token, chat_ref, user, question, **kwargs):
+    """Lỗi bất ngờ trước khi trả lời → vẫn báo người hỏi (không im lặng)."""
+    try:
+        return ask(token, chat_ref, user, question, **kwargs)
+    except Exception:
+        logger.exception('bot doc search ask failed')
+        _say(token, chat_ref, '⚠️ Gặp lỗi khi nhận câu hỏi. Thử gửi lại sau ít phút.', kwargs.get('reply_to'))
+        return True
+
+
+def _send(token, chat_ref, text, *, markup=None, reply_to=None):
     payload = {'chat_id': chat_ref, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': True}
     if markup:
         payload['reply_markup'] = markup
     if reply_to:
         payload['reply_parameters'] = {'message_id': reply_to, 'allow_sending_without_reply': True}
-    body = telegram_api(token, 'sendMessage', payload, timeout=15)
+    body = _api(token, 'sendMessage', payload)
     return ((body or {}).get('result') or {}).get('message_id')
 
 
@@ -276,12 +303,9 @@ def _help(chat_ref):
     cmd = _command_hint(chat_ref)
     return (
         '📚 <b>Tra cứu tài liệu kỹ thuật</b>\n'
-        'Hỏi bằng tiếng Việt, bot tìm trong Hướng dẫn vận hành và Tài liệu kỹ thuật đã lưu trên phần mềm. Ví dụ:\n'
-        f'• {cmd} cách reset báo động tủ báo cháy Hochiki\n'
-        f'• {cmd} mã lỗi E05 của cổng tự động Faac là gì\n'
-        f'• {cmd} đấu nối loa cho amply TOA VM-3360\n'
+        'Bạn vui lòng hỏi bằng tiếng Việt, tôi sẽ tìm trong Hướng dẫn vận hành và Tài liệu kỹ thuật đã lưu trên phần mềm.\n'
         f'Trong {SESSION_MINUTES} phút sau đó cứ nhắn tiếp câu hỏi, không cần gõ {cmd}. Nhắn «thoát» để kết thúc.\n'
-        'Bot chỉ tra tài liệu, không tra thông tin công việc.'
+        'Tôi chỉ tra tài liệu, không tra thông tin công việc.'
     )
 
 
@@ -355,7 +379,8 @@ def _run_answer(token, chat_ref, user_id, question, mid):
     try:
         user = User.objects.get(pk=user_id)
         with bot_categories(resource_index.INDEXED_CATEGORIES):
-            turn = engine.run_turn(user, question, _cid(chat_ref), only_tools=TOOLS, system=system_text(user, chat_ref))
+            turn = engine.run_turn(user, question, _cid(chat_ref), only_tools=TOOLS, system=system_text(user, chat_ref),
+                                   first_call=True)
         if turn.status == 'ok':
             _count_question(user_id)
             body = to_telegram_html(turn.answer)
@@ -380,7 +405,7 @@ def _run_answer(token, chat_ref, user_id, question, mid):
 
 def _deliver(token, chat_ref, mid, body, markup):
     """Sửa tin «Đang tìm…» thành phần đầu, phần còn lại gửi tiếp; nút trang ở tin cuối."""
-    from app.services.telegram_service import telegram_api
+    from app.services.telegram_service import TelegramNetworkError
 
     parts = split_html(body, TELEGRAM_CHUNK)
     for index, part in enumerate(parts):
@@ -390,9 +415,11 @@ def _deliver(token, chat_ref, mid, body, markup):
             payload['reply_markup'] = markup
         try:
             if index == 0 and mid:
-                telegram_api(token, 'editMessageText', {**payload, 'message_id': mid}, timeout=15)
+                _api(token, 'editMessageText', {**payload, 'message_id': mid})
             else:
-                telegram_api(token, 'sendMessage', payload, timeout=15)
+                _api(token, 'sendMessage', payload)
+        except TelegramNetworkError:
+            raise
         except RuntimeError as exc:
             if 'not modified' in str(exc):
                 continue
@@ -400,7 +427,7 @@ def _deliver(token, chat_ref, mid, body, markup):
             logger.warning('bot doc search send failed, retry as plain: %s', exc)
             plain = dict(payload, text=html.unescape(re.sub(r'<[^>]+>', '', part)))
             plain.pop('parse_mode', None)
-            telegram_api(token, 'sendMessage', plain, timeout=15)
+            _api(token, 'sendMessage', plain)
 
 
 # ---------------------------------------------------------------- định dạng
