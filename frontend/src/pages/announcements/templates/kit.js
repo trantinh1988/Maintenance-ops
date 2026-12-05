@@ -160,7 +160,6 @@ export function calendar(P, { x0, y0, cw = 120, height = 236, c }) {
  * logo / tên công ty / website. `topY` = dòng tên khi không có logo; có logo thì tên dời xuống vừa đủ chỗ cho logo
  * (logo không cao hơn `logoTop`, mặc định 26 — mẫu có khung đặt bên trong khung). Cỡ logo = LOGO_H × P.logoScale
  * (50–120 %; tên công ty giữ vị trí của cỡ chuẩn, logo to hơn lấn vào lề trên tối đa 18 px).
- * Chữ tên công ty màu sáng (nền tối / đỏ) → logo có nền trắng bo góc phía sau (`logoPlate`: màu khác / false = tắt).
  * `P.brandShift` (posterSvg gắn) = số px tên công ty bị dời xuống → mẫu có tiêu đề sát đầu trang dời theo.
  */
 export const BRAND_TOP_Y = 80
@@ -175,18 +174,14 @@ export function brandLayout(P, b = {}) {
   // Tên công ty luôn ở vị trí của cỡ chuẩn → đổi cỡ logo không làm xô lệch mẫu; đáy logo bám sát tên
   const nameY = Math.max(topY, logoTop + LOGO_H + LOGO_GAP)
   const bottom = nameY - LOGO_GAP
-  const h = Math.min(Math.round(LOGO_H * Math.max(0.5, Math.min(LOGO_SCALE_MAX, P.logoScale || 1))), bottom - (logoTop - 18))
+  // Mẫu có khung (khai `logoTop`) → logo không vượt mép trên đã khai; mẫu không khung được lấn thêm 18 px vào lề
+  const minTop = b.logoTop != null ? logoTop - 4 : logoTop - 18
+  const h = Math.min(Math.round(LOGO_H * Math.max(0.5, Math.min(LOGO_SCALE_MAX, P.logoScale || 1))), bottom - minTop)
   return { nameY, logo: { cy: bottom - h / 2, h } }
 }
-/** Màu sáng (chữ tên công ty sáng = nền tối) → logo cần nền sáng phía sau để không chìm (logo đỏ trên nền đỏ…). */
-function isLight(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '')
-  if (!m) return false
-  const n = parseInt(m[1], 16)
-  return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 160
-}
+/** Nền sau logo — mặc định KHÔNG có (người dùng chốt 2026-12-05: logo nền trong suốt); mẫu cần thì khai `logoPlate: '#màu'`. */
 function logoPlate(P, logo, b) {
-  const plate = b.logoPlate ?? (isLight(b.top) ? '#ffffff' : null)
+  const plate = b.logoPlate
   if (!plate || !P.logo) return ''
   const aspect = P.logoAspect || 1
   const w = Math.min(logo.h * aspect, logo.h * 3) + 32
