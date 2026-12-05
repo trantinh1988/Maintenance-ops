@@ -22,6 +22,7 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   ExportOutlined,
+  PlusOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../hooks/useIsMobile'
@@ -245,6 +246,7 @@ export default function TaskDetailDrawer({
   // (ảnh thu nhỏ của chế độ Tất cả chỉ tải khi chọn), mỗi nhóm hiện dần
   const [photoView, setPhotoView] = useState('day')
   const [phaseMore, setPhaseMore] = useState({})
+  const [showGeneral, setShowGeneral] = useState(false)
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
   const uploadChain = useRef(Promise.resolve())
@@ -322,6 +324,7 @@ export default function TaskDetailDrawer({
   // Chọn ngày khác (dải ngày / lịch / nhật ký) = xem ảnh ngày đó
   useEffect(() => {
     setPhotoView('day')
+    setShowGeneral(false)
   }, [selectedDay])
 
   const orderedPhotos = useMemo(
@@ -783,7 +786,35 @@ export default function TaskDetailDrawer({
                 </div>
               ) : null}
 
-              {canWriteNote ? (
+              {projectTask ? (
+                <ProjectDayLog
+                  projectId={task.source_id}
+                  day={selectedDay}
+                  today={today}
+                  crew={crew}
+                  canUpload={canUpload}
+                  phase={phase}
+                  onPhotosChanged={() => {
+                    reloadPhotos().catch(() => {})
+                    onChanged()
+                  }}
+                  onDayDone={(day, done) => {
+                    setDoneDays((current) => {
+                      const next = { ...current }
+                      if (done) next[day] = true
+                      else delete next[day]
+                      return next
+                    })
+                    onChanged()
+                  }}
+                />
+              ) : null}
+
+              {canWriteNote && projectTask && !showGeneral && !note && !noteDirty ? (
+                <Button type="link" size="small" className="task-day__general-toggle" icon={<PlusOutlined />} onClick={() => setShowGeneral(true)}>
+                  Ghi chú chung công trình
+                </Button>
+              ) : canWriteNote ? (
                 <div className="task-day__note">
                   {projectTask ? <div className="task-muted">Ghi chú chung công trình (thời tiết, an toàn, ý kiến chủ đầu tư…)</div> : null}
                   <Input.TextArea
@@ -808,32 +839,13 @@ export default function TaskDetailDrawer({
                     </Button>
                   </div>
                 </div>
-              ) : (
-                <div className="task-day__note-text">{note || <span className="task-muted">Chưa có ghi chú ngày này</span>}</div>
+              ) : projectTask && !note ? null : (
+                <div className="task-day__note-text">
+                  {projectTask ? <div className="task-muted">Ghi chú chung công trình</div> : null}
+                  {note || <span className="task-muted">Chưa có ghi chú ngày này</span>}
+                </div>
               )}
 
-              {projectTask ? (
-                <ProjectDayLog
-                  projectId={task.source_id}
-                  day={selectedDay}
-                  today={today}
-                  canUpload={canUpload}
-                  phase={phase}
-                  onPhotosChanged={() => {
-                    reloadPhotos().catch(() => {})
-                    onChanged()
-                  }}
-                  onDayDone={(day, done) => {
-                    setDoneDays((current) => {
-                      const next = { ...current }
-                      if (done) next[day] = true
-                      else delete next[day]
-                      return next
-                    })
-                    onChanged()
-                  }}
-                />
-              ) : null}
 
               {/* Dự án: «Đã làm» tick theo từng Công việc ở khối trên (nhật ký công trình) */}
               {!projectTask && (canMarkDay || doneDays[selectedDay]) ? (

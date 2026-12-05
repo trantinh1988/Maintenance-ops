@@ -2596,3 +2596,12 @@
 .task-pdl__pick {
   width: 100%;
 }
+
+.task-day__general-toggle {
+  align-self: flex-start;
+  padding-left: 0;
+}
+
+.task-pdl__link {
+  align-self: flex-end;
+}
