@@ -36,14 +36,19 @@ a { color: inherit; }
   .stage { position: sticky; top: 32px; }
   .content { padding-top: 8px; }
 }
-.brand { display: flex; align-items: center; gap: 12px; color: var(--fg); min-width: 0; }
-.brand-logo { flex: none; display: flex; align-items: center; justify-content: center; }
-.brand-logo img { display: block; height: 52px; width: auto; max-width: 190px; object-fit: contain;
+/* Thương hiệu: logo nằm giữa, tên công ty ngay dưới — cùng một trục cho mọi mẫu.
+   Cỡ logo = cỡ chuẩn × --logo-scale (Cài đặt thiệp → Cỡ logo, 50–200%). */
+.brand { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; align-self: stretch; text-align: center; color: var(--fg); min-width: 0; }
+.brand-logo { flex: none; display: flex; align-items: center; justify-content: center; max-width: 100%; }
+.brand-logo img { display: block; height: calc(56px * var(--logo-scale, 1)); width: auto; max-width: min(100%, calc(240px * var(--logo-scale, 1))); object-fit: contain;
   filter: drop-shadow(0 2px 10px color-mix(in srgb, var(--bg) 70%, transparent)); }
-.brand-name { font-family: var(--f-brand, var(--f-body)); font-size: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-  line-height: 1.35; text-wrap: balance; min-width: 0; padding-left: 12px; border-left: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
-.brand > .brand-name:first-child { padding-left: 0; border-left: 0; }
-@media (min-width: 960px) { .brand-logo img { height: 60px; } .brand-name { font-size: 15px; } }
+.brand-name { font-family: var(--f-brand, var(--f-body)); font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+  line-height: 1.45; text-wrap: balance; max-width: 26em; min-width: 0; }
+.brand-logo + .brand-name { position: relative; padding-top: 10px; }
+.brand-logo + .brand-name::before { content: ""; position: absolute; top: 0; left: 50%; width: 32px; height: 1px; transform: translateX(-50%);
+  background: color-mix(in srgb, var(--accent) 70%, transparent); }
+@media (min-width: 960px) { .brand-logo img { height: calc(64px * var(--logo-scale, 1)); } .brand-name { font-size: 14px; } }
 .eyebrow { font-family: var(--f-mono); font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 10px; }
 .eyebrow::before { content: ""; width: 28px; height: 1px; background: var(--accent); flex: none; }
 .sec-title { font-size: 22px; font-weight: 600; margin: 6px 0 0; text-wrap: balance; }
@@ -103,7 +108,6 @@ a { color: inherit; }
 /* ---------- trang trạng thái (sắp mở, cảm ơn, không tìm thấy) ---------- */
 .state-page { min-height: 100vh; display: grid; place-items: center; padding: 32px max(20px, env(safe-area-inset-right, 0px)) 32px max(20px, env(safe-area-inset-left, 0px)); }
 .state-card { max-width: 520px; width: 100%; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
-.state-card .brand { justify-content: center; }
 .state-card h1 { font-family: var(--f-serif); font-weight: 600; font-size: clamp(30px, 8vw, 44px); line-height: 1.15; margin: 0; text-wrap: balance; }
 .state-card .kicker { font-family: var(--f-mono); font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
 .state-card p { margin: 0; color: var(--muted); white-space: pre-line; }
@@ -189,8 +193,8 @@ a { color: inherit; }
 .cl-frame::before { top: -7px; } .cl-frame::after { bottom: -7px; }
 .cl-mono { min-width: 72px; height: 72px; padding: 0 10px; margin: 0 auto; border-radius: 999px; border: 1px solid var(--accent); box-shadow: 0 0 0 4px var(--panel), 0 0 0 5px color-mix(in srgb, var(--accent) 50%, transparent); display: inline-grid; place-items: center; font-family: var(--f-serif); font-size: 22px; font-weight: 600; color: var(--accent); letter-spacing: .06em; }
 .cl-mono img { max-height: 44px; max-width: 120px; }
-.cl-mono.has-img { height: 96px; min-width: 132px; padding: 0 22px; }
-.cl-mono.has-img img { max-height: 70px; max-width: 170px; }
+.cl-mono.has-img { height: calc(96px * var(--logo-scale, 1)); min-width: calc(132px * var(--logo-scale, 1)); padding: 0 calc(22px * var(--logo-scale, 1)); }
+.cl-mono.has-img img { max-height: calc(70px * var(--logo-scale, 1)); max-width: calc(170px * var(--logo-scale, 1)); }
 .cl-company { margin-top: 16px; font-family: var(--f-serif); font-size: 12.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--accent); text-wrap: balance; }
 .cl-kicker { font-family: var(--f-serif); font-style: italic; font-size: 17px; color: var(--muted); margin-top: 22px; }
 .cl-name { font-family: var(--f-serif); font-size: clamp(28px, 8vw, 38px); font-weight: 600; line-height: 1.15; margin-top: 6px; text-wrap: balance; }

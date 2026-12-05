@@ -10,7 +10,7 @@
 
 /* Thiệp mạ vàng */
 .gf { position: relative; text-align: center; padding: 34px 24px 32px; border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: var(--panel); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.gf .brand { justify-content: center; }
+
 .gf-c { position: absolute; width: 46px; height: 46px; color: var(--accent); }
 .gf-c svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .gf-c svg circle { fill: currentColor; stroke: none; }

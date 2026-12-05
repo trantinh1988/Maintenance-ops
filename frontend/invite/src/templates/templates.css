@@ -66,7 +66,7 @@ body.fx-strong .fc-dot { animation: blink 1.2s steps(2) infinite; }
 
 /* Đêm vinh quang */
 .rc-stage { position: relative; text-align: center; padding: 22px 16px 26px; border-radius: 20px; overflow: hidden; background: radial-gradient(90% 70% at 50% 0%, color-mix(in srgb, var(--accent2) 35%, var(--bg)), var(--bg) 75%); border: 1px solid var(--line); }
-.rc-stage .brand { justify-content: center; position: relative; z-index: 1; }
+.rc-stage .brand { position: relative; z-index: 1; }
 .rc-beams { position: absolute; inset: 0; pointer-events: none; }
 .rc-beams i { position: absolute; top: -40%; width: 46%; height: 160%; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 30%, transparent), transparent 75%); clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%); opacity: .55; transform-origin: 50% 0; }
 .rc-beams i:first-child { left: 2%; transform: rotate(18deg); }

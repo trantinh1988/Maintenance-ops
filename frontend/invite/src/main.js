@@ -41,6 +41,13 @@ function applyBackground(ev) {
   document.body.classList.add('has-bg-photo')
 }
 
+/** Cỡ logo công ty (% cỡ chuẩn, Cài đặt thiệp). Xem thử mẫu nhận thêm ?logo= để chỉnh trước khi lưu. */
+function applyLogoSize(ev) {
+  const raw = Number(new URLSearchParams(window.location.search).get('logo') || ev.logo_size || 100)
+  const pct = Number.isFinite(raw) ? Math.max(50, Math.min(200, raw)) : 100
+  document.body.style.setProperty('--logo-scale', String(pct / 100))
+}
+
 function brand(company) {
   if (!company || (!company.name && !company.logo_url)) return ''
   return `<div class="brand">${company.logo_url ? `<span class="brand-logo"><img src="${esc(company.logo_url)}" alt=""></span>` : ''}${company.name ? `<span class="brand-name">${esc(company.name)}</span>` : ''}</div>`
@@ -202,6 +209,7 @@ async function load() {
   const layout = LAYOUTS[data.event.layout] ? data.event.layout : 'led'
   applyPalette(layout, data.event.palette)
   applyBackground(data.event)
+  applyLogoSize(data.event)
   if (data.state === 'upcoming') renderUpcoming(data)
   else if (data.state === 'ended') renderEnded(data)
   else renderOpen(data, code, params.get('preview'))
