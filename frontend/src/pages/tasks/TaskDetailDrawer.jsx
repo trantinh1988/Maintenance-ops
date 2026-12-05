@@ -42,6 +42,7 @@ import OvertimePanel, { SessionCard } from './components/OvertimePanel'
 import DayCalendar from './components/DayCalendar'
 import TaskStatusSection from './components/TaskStatusSection'
 import ProjectDayLog from './components/ProjectDayLog'
+import HintIcon from '../../components/ui/HintIcon'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
@@ -211,11 +212,6 @@ function DayStrip({ days, selected, scheduled, doneDays, noteDays, photoDays, on
           </button>
         )
       })}
-    </div>
-    <div className="task-daystrip__legend">
-      <span><CheckCircleFilled className="is-done" /> Đã làm</span>
-      <span><i className="is-note" /> Có ghi chú</span>
-      <span><i className="is-photo" /> Có ảnh</span>
     </div>
     </>
   )
@@ -778,7 +774,20 @@ export default function TaskDetailDrawer({
           ) : null}
 
           <section className="task-drawer__section">
-            <div className="task-drawer__label">Theo ngày</div>
+            <div className="task-drawer__label">
+              Theo ngày{' '}
+              <HintIcon
+                title="Dấu trên từng ngày"
+                text={(
+                  <div className="task-daystrip__legend">
+                    <span><CheckCircleFilled className="is-done" /> Đã làm</span>
+                    <span><i className="is-note" /> Có ghi chú</span>
+                    <span><i className="is-photo" /> Có ảnh</span>
+                    {canAct && openTask ? <span>Chỉ đánh dấu «Đã làm» được hôm nay và các ngày đã qua.</span> : null}
+                  </div>
+                )}
+              />
+            </div>
             {longJob ? (
               <DayCalendar
                 days={stripDays}
@@ -908,13 +917,18 @@ export default function TaskDetailDrawer({
                   Đã làm ngày này
                 </Checkbox>
               ) : null}
-              {canAct && openTask && selectedDay > today && (!dates.length || scheduled.has(selectedDay)) ? (
-                <div className="task-muted task-day__hint">Chỉ đánh dấu được hôm nay và các ngày đã qua.</div>
-              ) : null}
 
               <div className="task-day__photos">
                 <div className="task-day__photos-head">
-                  <span>{projectCards ? 'Ảnh chung công trình' : 'Ảnh hiện trường'}</span>
+                  <span>
+                    {projectCards ? 'Ảnh chung công trình' : 'Ảnh hiện trường'}{' '}
+                    <HintIcon
+                      text={[
+                        projectCards ? 'Ảnh không gắn Công việc nào. Ảnh của từng Công việc nằm trong thẻ Công việc ở trên.' : null,
+                        canUpload ? `Ảnh thêm mới được ghi vào ngày ${dayjs(selectedDay).format('DD/MM/YYYY')}.` : null,
+                      ].filter(Boolean).join(' ') || 'Ảnh hiện trường của việc theo từng ngày.'}
+                    />
+                  </span>
                   {hasOtherDayPhotos ? (
                     <Segmented
                       size="small"
@@ -956,9 +970,6 @@ export default function TaskDetailDrawer({
                 ) : null}
                 {showAllPhotos ? (
                   <>
-                    {canUpload ? (
-                      <div className="task-muted">Ảnh thêm mới được ghi vào ngày {dayjs(selectedDay).format('DD/MM/YYYY')}.</div>
-                    ) : null}
                     <div className="task-phase__chips">
                       {photoPhases.map((group) => (
                         <span key={group.value || 'other'} className="task-phase__chip">
@@ -1005,7 +1016,7 @@ export default function TaskDetailDrawer({
                   </div>
                 ) : (
                   projectCards ? (
-                    <div className="task-muted">Chưa có ảnh chung. Ảnh của từng Công việc nằm trong thẻ ở trên.</div>
+                    <div className="task-muted">Chưa có ảnh chung.</div>
                   ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ảnh ngày này" />
                 )}
               </div>

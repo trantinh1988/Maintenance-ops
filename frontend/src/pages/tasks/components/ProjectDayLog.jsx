@@ -3,6 +3,7 @@ import { Button, Checkbox, Empty, Input, InputNumber, message, Popconfirm, Selec
 import { CameraOutlined, PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import dayjs from 'dayjs'
+import HintIcon from '../../../components/ui/HintIcon'
 import { fetchProjectDayLog, fetchWorkPhotoBlob, saveProjectDayLog } from '../api'
 
 const AUTOSAVE_MS = 1500
@@ -292,7 +293,7 @@ export default function ProjectDayLog({
         {showStatus ? (
           <div className={`task-pdl__status${updatedCount < entries.length ? ' is-todo' : ' is-done'}`}>
             Đã cập nhật <b>{updatedCount}/{entries.length}</b> Công việc {day === today ? 'hôm nay' : `ngày ${dayjs(day).format('DD/MM')}`}
-            {updatedCount < entries.length ? <span className="task-muted"> · chấm cam = chưa có ảnh / ghi chú / %</span> : null}
+            {' '}<HintIcon text="Công việc có chấm cam = ngày này chưa có ảnh, ghi chú hay cập nhật %. Không bắt buộc, chỉ để nhắc." />
           </div>
         ) : null}
         {!entries.length && !loading ? (
