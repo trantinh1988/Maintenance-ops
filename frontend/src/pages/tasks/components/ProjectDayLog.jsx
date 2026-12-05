@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Checkbox, Empty, Input, message, Select, Spin, Tag, Tooltip } from 'antd'
+import { Button, Checkbox, Empty, Input, InputNumber, message, Select, Spin, Tag, Tooltip } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { fetchProjectDayLog, saveProjectDayLog } from '../api'
@@ -15,10 +15,39 @@ const sameAsCrew = (people, crew) => {
 
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
+// Ô % tự do (0–100) của một Công việc lá — lưu khi rời ô / Enter, chỉ khi số đổi
+function ProgressInput({ value, busy, onCommit }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => { setDraft(value) }, [value])
+  const commit = () => {
+    const next = draft === null || draft === undefined || draft === '' ? value : Math.round(Number(draft))
+    if (Number.isNaN(next) || next === value) { setDraft(value); return }
+    onCommit(Math.min(100, Math.max(0, next))).then((ok) => { if (!ok) setDraft(value) })
+  }
+  return (
+    <Tooltip title="Tiến độ Công việc — nhập số rồi bấm ra ngoài / Enter để lưu. 100% = hoàn thành">
+      <InputNumber
+        size="small"
+        className="task-pdl__pct"
+        min={0}
+        max={100}
+        precision={0}
+        value={draft}
+        disabled={busy}
+        addonAfter="%"
+        onChange={setDraft}
+        onBlur={commit}
+        onPressEnter={(e) => { e.target.blur() }}
+      />
+    </Tooltip>
+  )
+}
+
 /**
  * Nhật ký công trình trên Bảng công việc (GĐ2): Công việc của dự án có người trên lưới ngày đang chọn.
- * Người phụ trách: ghi chú (một ô / Công việc), «Đã làm», ảnh gắn thẳng vào Công việc. Không đổi % ở đây
- * (chỉ trên Bảng tiến độ). Người thực hiện: chỉ xem Công việc có tên mình.
+ * Người phụ trách: ghi chú (một ô / Công việc), «Đã làm», ảnh gắn thẳng vào Công việc, và % Công việc lá của
+ * hôm nay (số tự do, nhật ký ghi % trước → sau — chủ app chốt 2026-12-05). Người thực hiện: chỉ xem Công việc
+ * có tên mình.
  */
 export default function ProjectDayLog({ projectId, day, today, crew = [], reloadKey = 0, onEntries, onDayDone }) {
   const [data, setData] = useState(null)
@@ -64,7 +93,10 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
       .filter((id) => !have.has(id))
       .map((id) => {
         const t = (data?.tasks || []).find((x) => x.id === id)
-        return t ? { task_id: t.id, task_name: t.name, path: t.path, people: [], body: '', lines: [], photos: [], done: false, progress_now: null } : null
+        return t ? {
+          task_id: t.id, task_name: t.name, path: t.path, people: [], body: '', lines: [], photos: [], done: false,
+          progress_now: t.progress ?? 0, progress_editable: Boolean(data?.can_progress),
+        } : null
       })
       .filter(Boolean)
     return [...list, ...added]
@@ -122,9 +154,17 @@ export default function ProjectDayLog({ projectId, day, today, crew = [], reload
                   <div className="task-pdl__name">{entry.task_name}</div>
                   {entry.path ? <div className="task-muted">{entry.path}</div> : null}
                 </div>
-                <Tooltip title="Tiến độ hiện tại — đổi trên Bảng tiến độ">
-                  <Tag>{entry.progress_now ?? 0}%</Tag>
-                </Tooltip>
+                {entry.progress_editable ? (
+                  <ProgressInput
+                    value={entry.progress_now ?? 0}
+                    busy={busy}
+                    onCommit={(progress) => save(entry, { progress })}
+                  />
+                ) : (
+                  <Tooltip title={canWrite && day !== today ? 'Chỉ cập nhật % cho hôm nay' : 'Tiến độ hiện tại'}>
+                    <Tag>{entry.progress_now ?? 0}%</Tag>
+                  </Tooltip>
+                )}
               </div>
               {sameAsCrew(entry.people, crew) ? null : (
               <div className="task-pdl__people">

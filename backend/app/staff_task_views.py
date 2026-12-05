@@ -661,9 +661,9 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
     @action(detail=False, methods=['get', 'post'], url_path='project-log')
     def project_log(self, request):
         """Khối «Công việc ngày dd/mm» của việc Dự án (nhật ký công trình).
-        GET ?project_id=&work_date= · POST {project_id, task_id, work_date, body?, done?}."""
+        GET ?project_id=&work_date= · POST {project_id, task_id, work_date, body?, done?, progress?}."""
         from app.models import Project
-        from app.services.project_daily_log import DailyLogError, day_entries, save_entry
+        from app.services.project_daily_log import DailyLogError, day_entries, save_entry, set_progress
 
         data = request.query_params if request.method.lower() == 'get' else request.data
         try:
@@ -683,7 +683,12 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
                 raw = data.get('done')
                 done = raw if isinstance(raw, bool) else str(raw).lower() in ('1', 'true', 'yes')
             try:
-                save_entry(request.user, project, int(data.get('task_id') or 0), work_date, body=body, done=done)
+                task_id = int(data.get('task_id') or 0)
+                has_progress = 'progress' in data and data.get('progress') not in (None, '')
+                if has_progress:
+                    set_progress(request.user, project, task_id, data.get('progress'), work_date=work_date)
+                if body is not None or done is not None or not has_progress:
+                    save_entry(request.user, project, task_id, work_date, body=body, done=done)
             except PermissionError as exc:
                 return Response({'detail': str(exc)}, status=status.HTTP_403_FORBIDDEN)
             except (DailyLogError, ValueError) as exc:

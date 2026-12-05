@@ -2661,3 +2661,8 @@
 .task-ot__body[hidden] {
   display: none;
 }
+
+.task-pdl__pct {
+  width: 92px;
+  flex: none;
+}
