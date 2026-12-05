@@ -154,16 +154,50 @@ export function calendar(P, { x0, y0, cw = 120, height = 236, c }) {
 }
 
 /**
- * Tên công ty (trên cùng) + website (dưới cùng), luôn canh giữa — người dùng chốt 2026-11-27, áp cho mọi mẫu.
- * Mỗi mẫu khai báo `brand: { top, bottom, topY?, bottomY? }` (màu hợp nền); mẫu không tự vẽ tên công ty / website.
+ * Thương hiệu: logo (giữa) → tên công ty ngay dưới (trên cùng) + website (dưới cùng), luôn canh giữa —
+ * người dùng chốt 2026-11-27 (tên + website), 2026-12-05 (logo nằm giữa trên tên công ty, cỡ chỉnh được), áp cho mọi mẫu.
+ * Mỗi mẫu khai báo `brand: { top, bottom, topY?, bottomY?, topFit?, logoTop? }` (màu hợp nền); mẫu không tự vẽ
+ * logo / tên công ty / website. `topY` = dòng tên khi không có logo; có logo thì tên dời xuống vừa đủ chỗ cho logo
+ * (logo không cao hơn `logoTop`, mặc định 26 — mẫu có khung đặt bên trong khung). Cỡ logo = LOGO_H × P.logoScale
+ * (50–120 %; tên công ty giữ vị trí của cỡ chuẩn, logo to hơn lấn vào lề trên tối đa 18 px).
+ * Chữ tên công ty màu sáng (nền tối / đỏ) → logo có nền trắng bo góc phía sau (`logoPlate`: màu khác / false = tắt).
+ * `P.brandShift` (posterSvg gắn) = số px tên công ty bị dời xuống → mẫu có tiêu đề sát đầu trang dời theo.
  */
 export const BRAND_TOP_Y = 80
 export const BRAND_BOTTOM_Y = 1308
-export function brandLayer(P, brand = {}) {
-  const top = brand.topY ?? BRAND_TOP_Y
-  const bottom = brand.bottomY ?? BRAND_BOTTOM_Y
-  return T(540, top, P.company, { size: 26, w: 700, fill: brand.top || '#222', ls: 5, fit: brand.topFit || 900 })
-    + T(540, bottom, P.website, { size: 22, w: 600, fill: brand.bottom || '#222', ls: 1, op: brand.bottomOp ?? 0.9, fit: 900 })
+export const LOGO_H = 72
+const LOGO_GAP = 34 // từ đáy logo tới dòng chân chữ của tên công ty (chữ 26 px + khoảng trống)
+export const LOGO_SCALE_MAX = 1.2 // poster cao cố định: logo chỉ lớn thêm vào lề trên, không đẩy nội dung
+export function brandLayout(P, b = {}) {
+  const topY = b.topY ?? BRAND_TOP_Y
+  if (!P.logo) return { nameY: topY, logo: null }
+  const logoTop = b.logoTop ?? 26
+  // Tên công ty luôn ở vị trí của cỡ chuẩn → đổi cỡ logo không làm xô lệch mẫu; đáy logo bám sát tên
+  const nameY = Math.max(topY, logoTop + LOGO_H + LOGO_GAP)
+  const bottom = nameY - LOGO_GAP
+  const h = Math.min(Math.round(LOGO_H * Math.max(0.5, Math.min(LOGO_SCALE_MAX, P.logoScale || 1))), bottom - (logoTop - 18))
+  return { nameY, logo: { cy: bottom - h / 2, h } }
+}
+/** Màu sáng (chữ tên công ty sáng = nền tối) → logo cần nền sáng phía sau để không chìm (logo đỏ trên nền đỏ…). */
+function isLight(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '')
+  if (!m) return false
+  const n = parseInt(m[1], 16)
+  return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 160
+}
+function logoPlate(P, logo, b) {
+  const plate = b.logoPlate ?? (isLight(b.top) ? '#ffffff' : null)
+  if (!plate || !P.logo) return ''
+  const aspect = P.logoAspect || 1
+  const w = Math.min(logo.h * aspect, logo.h * 3) + 32
+  const h = (aspect > 3 ? (logo.h * 3) / aspect : logo.h) + 20
+  return `<rect x="${fx(540 - w / 2)}" y="${fx(logo.cy - h / 2)}" width="${fx(w)}" height="${fx(h)}" rx="${fx(Math.min(16, h / 4))}" fill="${plate}" opacity=".96"/>`
+}
+export function brandLayer(P, b = {}) {
+  const { nameY, logo } = brandLayout(P, b)
+  return (logo ? logoPlate(P, logo, b) + brand(P, 540, logo.cy, logo.h, b.top || '#222') : '')
+    + T(540, nameY, P.company, { size: 26, w: 700, fill: b.top || '#222', ls: 5, fit: b.topFit || 900 })
+    + T(540, b.bottomY ?? BRAND_BOTTOM_Y, P.website, { size: 22, w: 600, fill: b.bottom || '#222', ls: 1, op: b.bottomOp ?? 0.9, fit: 900 })
 }
 export const linesAt = (lines, y, gap, o) => lines.map((l, i) => T(540, y + i * gap, l, o(i))).join('')
 export const wish2 = (P, y, gap, o) => T(540, y, P.wish[0], o) + T(540, y + gap, P.wish[1], o)

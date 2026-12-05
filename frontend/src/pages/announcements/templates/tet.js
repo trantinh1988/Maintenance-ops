@@ -1,11 +1,11 @@
 // Mẫu Tết Nguyên đán (5) — người dùng duyệt bản xem thử 2026-11-27.
 import {
-  T, arrowDot, blossom, branch, brand, bud, calendar, card, firework, lantern, linesAt, rowsTable, sparkles, star, wish2,
+  T, arrowDot, blossom, branch, bud, calendar, card, firework, lantern, linesAt, rowsTable, sparkles, star, wish2,
 } from './kit'
 
 export const TET_TEMPLATES = [
   {
-    key: 'tet-doi', name: 'Câu đối đỏ', note: 'Nền đỏ, khung kép vàng, mai vàng hai góc', bg: '#9b1c1c', brand: { top: '#e9bd5e', bottom: '#f1d9b5', topY: 100, bottomY: 1270, topFit: 600 },
+    key: 'tet-doi', name: 'Câu đối đỏ', note: 'Nền đỏ, khung kép vàng, mai vàng hai góc', bg: '#9b1c1c', brand: { top: '#e9bd5e', bottom: '#f1d9b5', topY: 100, bottomY: 1270, topFit: 500, logoTop: 70 },
     render(P) {
       const g = '#e9bd5e'
       const cream = '#fff3dc'
@@ -16,7 +16,6 @@ export const TET_TEMPLATES = [
  ${[[54, 54], [1026, 54], [54, 1296], [1026, 1296]].map(([x, y]) => `<rect x="${x - 12}" y="${y - 12}" width="24" height="24" transform="rotate(45 ${x} ${y})" fill="${g}"/>`).join('')}
  <g transform="translate(36 36) scale(0.75) translate(-36 -36)">${branch('M60 330 C140 260 200 210 330 170 M150 262 C170 220 170 190 200 150', 9, '#4a240b', [blossom(330, 170, 34, '#f7c948'), blossom(250, 205, 28, '#f7c948', '#b3121b', 20), blossom(200, 150, 24, '#f7c948', '#b3121b', 40), blossom(120, 290, 30, '#f7c948', '#b3121b', 10), bud(290, 150, 14, '#f7c948')])}</g>
  ${branch('M1026 1010 C990 1040 960 1062 912 1080', 9, '#4a240b', [blossom(990, 1040, 30, '#f7c948', '#b3121b', 15), blossom(940, 1066, 24, '#f7c948', '#b3121b', 30), bud(908, 1084, 12, '#f7c948')])}
- ${brand(P, 540, 178, 108, g)}
  ${T(540, 262, P.greet, { f: 'lora', it: true, size: 30, fill: cream, fit: 600 })}
  ${T(540, 350, 'THÔNG BÁO', { f: 'serif', w: 900, size: 100, fill: g, ls: 4 })}
  ${T(540, 428, P.head, { f: 'serif', w: 700, size: 60, fill: cream, fit: 900 })}

@@ -160,7 +160,9 @@ export function photoLayer(P, { x = 0, y = 0, w = 1080, h = 1350, tint = '#000',
   if (!P.photo) {
     return `<defs><linearGradient id="${id}-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${fallback[0]}"/><stop offset="1" stop-color="${fallback[1]}"/></linearGradient></defs>
  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}-g)"/>
- ${T(x + w / 2, y + 34, 'Chưa có ảnh nền — tải ảnh ở mục «Ảnh nền»', { size: 18, fill: '#fff', op: 0.7, fit: w - 60 })}`
+ ${P.logo // có logo giữa đầu trang → lời nhắc dời sang góc trái
+    ? T(x + 30, y + 34, 'Chưa có ảnh nền — tải ở «Ảnh nền»', { size: 18, fill: '#fff', op: 0.7, anchor: 'start', fit: 330 })
+    : T(x + w / 2, y + 34, 'Chưa có ảnh nền — tải ảnh ở mục «Ảnh nền»', { size: 18, fill: '#fff', op: 0.7, fit: w - 60 })}`
   }
   return `<defs><clipPath id="${id}-c"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs>
  <g clip-path="url(#${id}-c)"><image href="${esc(P.photo)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"/></g>

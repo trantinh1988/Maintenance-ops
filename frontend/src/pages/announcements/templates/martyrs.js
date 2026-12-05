@@ -1,6 +1,6 @@
 // Mẫu Ngày Thương binh – Liệt sĩ 27/7 (5) — trang nghiêm, tri ân. Thường không có ngày nghỉ:
 // khối ngày = ngày kỷ niệm; nếu công ty có khai báo nghỉ thì hiện kỳ nghỉ.
-import { T, brand, linesAt, star, wish2 } from './kit'
+import { T, linesAt, star, wish2 } from './kit'
 import { candle, chrysanthemum, laurel, lotus, monument } from './motifs'
 import { bigDates } from './blocks'
 
@@ -67,7 +67,7 @@ export const MARTYRS_TEMPLATES = [
     },
   },
   {
-    key: 'mt-trang-trong', name: 'Tổ quốc ghi công', note: 'Nền ngà, khung đỏ, sao trong bông lúa', bg: '#fbf6ee', brand: { top: '#2b2320', bottom: '#2b2320', topY: 100, bottomY: 1272 },
+    key: 'mt-trang-trong', name: 'Tổ quốc ghi công', note: 'Nền ngà, khung đỏ, sao trong bông lúa', bg: '#fbf6ee', brand: { top: '#2b2320', bottom: '#2b2320', topY: 100, bottomY: 1272, logoTop: 84 },
     render(P) {
       const red = '#7a1c1c'
       const g = '#b8892e'
@@ -75,7 +75,7 @@ export const MARTYRS_TEMPLATES = [
       return `<rect width="1080" height="1350" fill="#fbf6ee"/>
  <rect x="40" y="40" width="1000" height="1270" fill="none" stroke="${red}" stroke-width="5"/>
  <rect x="60" y="60" width="960" height="1230" fill="none" stroke="${g}" stroke-width="1.5"/>
- ${laurel(540, 230, 120, g)}<circle cx="540" cy="220" r="66" fill="${red}"/>${star(540, 226, 44, '#ffd23f')}
+ <g${P.brandShift ? ' transform="translate(540 282) scale(.52) translate(-540 -220)"' : ''}>${laurel(540, 230, 120, g)}<circle cx="540" cy="220" r="66" fill="${red}"/>${star(540, 226, 44, '#ffd23f')}</g>
  ${T(540, 420, QUOTE.toUpperCase(), { f: 'serif', w: 900, size: 76, fill: red, ls: 4, fit: 900 })}
  ${T(540, 485, P.head, { size: 32, w: 700, fill: ink, ls: 3, fit: 900 })}
  ${T(540, 535, P.sub, { f: 'gara', it: true, w: 600, size: 36, fill: g, fit: 900 })}
@@ -83,7 +83,6 @@ export const MARTYRS_TEMPLATES = [
  ${bigDates(P, 780, { big: red, small: ink }, { f: 'gara', size: 140 })}
  ${linesAt(P.lines, 920, 44, (i) => ({ size: i ? 25 : 28, w: i ? 400 : 600, fill: ink, fit: 880 }))}
  ${wish2(P, 1060, 50, { f: 'gara', it: true, w: 600, size: 42, fill: red, fit: 860 })}
- ${brand(P, 540, 1196, 90, red)}
  `
     },
   },

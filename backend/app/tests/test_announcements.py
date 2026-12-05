@@ -88,6 +88,10 @@ class SpanTests(TestCase):
         self.assertNotIn('bogus', content)
         self.assertEqual(content['wish_staff'], ['a', 'b'])
         self.assertEqual(content['duty'], [{'name': 'An', 'phone': '0909'}])
+        self.assertEqual(content['logo_size'], an.LOGO_SIZE_DEFAULT)
+        self.assertEqual(an.clean_content({'logo_size': 500})['logo_size'], an.LOGO_SIZE_MAX)
+        self.assertEqual(an.clean_content({'logo_size': 10})['logo_size'], an.LOGO_SIZE_MIN)
+        self.assertEqual(an.clean_content({'logo_size': 'x'})['logo_size'], an.LOGO_SIZE_DEFAULT)
 
 
 class AnnouncementApiTests(TestCase):

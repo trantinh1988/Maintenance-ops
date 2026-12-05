@@ -1,6 +1,6 @@
 // Mẫu 30/4 – 1/5 (5) — người dùng duyệt bản xem thử 2026-11-27.
 import {
-  T, arrowDot, brand, calendar, card, dove, flagWave, linesAt, skyline, star, tear, wish2,
+  T, arrowDot, calendar, card, dove, flagWave, linesAt, skyline, star, tear, wish2,
 } from './kit'
 
 /** «GIẢI PHÓNG MIỀN NAM & QUỐC TẾ LAO ĐỘNG» → hai dòng tách ở dấu &. */
@@ -20,7 +20,6 @@ export const REUNIFY_TEMPLATES = [
       const cc = { bg: '#fff', stroke: red, sw: 3, rx: 40, lab: red, labText: '#fff', date: red, text: navy, muted: '#6b6f7a' }
       return `<rect width="1080" height="1350" fill="#fbf8f2"/>
  <rect x="30" y="30" width="1020" height="1290" rx="18" fill="none" stroke="#1d5c3a" stroke-width="3"/>
- ${brand(P, 540, 158, 96, red)}
  ${T(540, 256, P.greet, { f: 'lora', it: true, size: 26, fill: navy, op: 0.85, fit: 880 })}
  ${T(540, 334, 'THÔNG BÁO NGHỈ LỄ', { f: 'serif', w: 900, size: 84, fill: red, fit: 960 })}
  ${T(540, 394, s1, { size: 32, w: 700, fill: navy, ls: 2, fit: 940 })}${T(540, 438, s2, { size: 32, w: 700, fill: navy, ls: 2, fit: 940 })}
@@ -40,7 +39,7 @@ export const REUNIFY_TEMPLATES = [
       const ink = '#3a2a24'
       return `<rect width="1080" height="1350" fill="#f6eee3"/>
  ${star(990, 100, 26, red)}
- ${T(540, 230, 'Lịch nghỉ lễ', { f: 'script', w: 700, size: 112, fill: red })}
+ ${T(540, P.brandShift ? 252 : 230, 'Lịch nghỉ lễ', { f: 'script', w: 700, size: P.brandShift ? 96 : 112, fill: red })}
  ${T(540, 350, '30/4 – 1/5', { f: 'serif', w: 900, size: 130, fill: red })}
  ${T(540, 410, 'Giải phóng miền Nam & Quốc tế Lao động', { size: 30, w: 600, fill: ink, fit: 900 })}
  ${T(540, 458, P.greet, { f: 'lora', it: true, size: 26, fill: ink, op: 0.8, fit: 880 })}
@@ -94,7 +93,7 @@ export const REUNIFY_TEMPLATES = [
     },
   },
   {
-    key: 'le-trang-trong', name: 'Trang trọng', note: 'Nền ngà, khung đỏ vàng, huy hiệu sao, dải lụa', bg: '#fffaf1', brand: { top: '#2b2320', bottom: '#2b2320', topY: 98, bottomY: 1276 },
+    key: 'le-trang-trong', name: 'Trang trọng', note: 'Nền ngà, khung đỏ vàng, huy hiệu sao, dải lụa', bg: '#fffaf1', brand: { top: '#2b2320', bottom: '#2b2320', topY: 98, bottomY: 1276, logoTop: 84 },
     render(P) {
       const red = '#a3161a'
       const g = '#c49a2c'
@@ -108,7 +107,7 @@ export const REUNIFY_TEMPLATES = [
       }).join('')
       return `<rect width="1080" height="1350" fill="#fffaf1"/>
  <rect x="40" y="40" width="1000" height="1270" fill="none" stroke="${red}" stroke-width="6"/><rect x="62" y="62" width="956" height="1226" fill="none" stroke="${g}" stroke-width="2"/>
- <circle cx="540" cy="190" r="78" fill="${red}"/><circle cx="540" cy="190" r="66" fill="none" stroke="${g}" stroke-width="3"/>${star(540, 196, 48, '#ffd23f')}
+ <g${P.brandShift ? ' transform="translate(540 300) scale(.7) translate(-540 -190)"' : ''}><circle cx="540" cy="190" r="78" fill="${red}"/><circle cx="540" cy="190" r="66" fill="none" stroke="${g}" stroke-width="3"/>${star(540, 196, 48, '#ffd23f')}</g>
  ${T(540, 440, 'Thông báo nghỉ lễ', { f: 'gara', w: 700, size: 96, fill: red })}
  ${T(540, 505, 'Giải phóng miền Nam 30/4 & Quốc tế Lao động 1/5', { f: 'gara', it: true, w: 600, size: 38, fill: ink, fit: 880 })}
  ${T(540, 600, P.greet, { size: 24, w: 500, fill: ink, ls: 1, op: 0.75, fit: 860 })}

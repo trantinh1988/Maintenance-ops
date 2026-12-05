@@ -1,5 +1,5 @@
 // Mẫu Tết Dương lịch (5).
-import { T, brand, firework, linesAt, rowsTable, sparkles, wish2 } from './kit'
+import { T, firework, linesAt, rowsTable, sparkles, wish2 } from './kit'
 import { clockFace, confetti } from './motifs'
 import { dateCards } from './blocks'
 
@@ -83,14 +83,13 @@ export const NEW_YEAR_TEMPLATES = [
     },
   },
   {
-    key: 'ny-vang-den', name: 'Vàng đen sang trọng', note: 'Nền đen, khung vàng, năm mới viền chữ', bg: '#141414', brand: { top: '#d4af5a', bottom: '#d4af5a', topY: 100, bottomY: 1272 },
+    key: 'ny-vang-den', name: 'Vàng đen sang trọng', note: 'Nền đen, khung vàng, năm mới viền chữ', bg: '#141414', brand: { top: '#d4af5a', bottom: '#d4af5a', topY: 100, bottomY: 1272, logoTop: 76 },
     render(P) {
       const g = '#d4af5a'
       const rows = [...P.dateRows, P.keyRow].filter(Boolean)
       return `<rect width="1080" height="1350" fill="#141414"/>
  <rect x="40" y="40" width="1000" height="1270" fill="none" stroke="${g}" stroke-width="3"/>
  <rect x="58" y="58" width="964" height="1234" fill="none" stroke="${g}" stroke-width="1" opacity=".6"/>
- ${brand(P, 540, 176, 96, g)}
  ${T(540, 420, String(P.year), { f: 'serif', w: 900, size: 260, fill: 'none', stroke: g, sw: 3 })}
  ${T(540, 520, 'Thông báo', { f: 'gara', it: true, w: 600, size: 84, fill: '#f3ead2' })}
  ${T(540, 580, P.head, { size: 32, w: 700, fill: g, ls: 6, fit: 900 })}

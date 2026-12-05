@@ -13,7 +13,7 @@ export const HUNG_TEMPLATES = [
       const ink = '#3b2416'
       const c = { bg: '#fffaf0', stroke: BRONZE, sw: 3, rx: 20, lab: BRONZE, labText: '#fff', date: BRONZE, text: ink, muted: '#8a6a50', arrow: GOLD }
       return `<rect width="1080" height="1350" fill="#f5ead6"/>
- ${drum(540, 335, 235, { face: '#8a4f1f', line: '#f0cd85' })}
+ ${drum(540, 335 + (P.brandShift || 0) / 2, 235 - (P.brandShift || 0) / 2, { face: '#8a4f1f', line: '#f0cd85' })}
  ${T(540, 640, P.head, { f: 'serif', w: 900, size: 58, fill: '#7a2e12', fit: 960 })}
  ${T(540, 695, P.sub, { size: 28, w: 700, fill: BRONZE, ls: 6, fit: 900 })}
  ${T(540, 745, P.greet, { f: 'lora', it: true, size: 26, fill: ink, op: 0.8, fit: 880 })}
@@ -89,13 +89,13 @@ export const HUNG_TEMPLATES = [
     },
   },
   {
-    key: 'hung-hoa-van', name: 'Hoa văn trang trọng', note: 'Nền ngà, dải hoa văn, trống đồng nhỏ', bg: '#fbf6ec', brand: { top: '#3b2416', bottom: '#fbf6ec', topY: 112, bottomY: 1320 },
+    key: 'hung-hoa-van', name: 'Hoa văn trang trọng', note: 'Nền ngà, dải hoa văn, trống đồng nhỏ', bg: '#fbf6ec', brand: { top: '#3b2416', bottom: '#fbf6ec', topY: 112, bottomY: 1320, logoTop: 84 },
     render(P) {
       const ink = '#2b2320'
       const c = { bg: '#fff', stroke: BRONZE, sw: 2, rx: 14, lab: BRONZE, labText: '#fff', date: '#7a2e12', text: ink, muted: '#8a6a50', arrow: GOLD }
       return `<rect width="1080" height="1350" fill="#fbf6ec"/>
  ${patternBand(0, 70, '#fbf6ec', BRONZE)}<rect x="0" y="1270" width="1080" height="80" fill="${BRONZE}"/>
- ${drum(540, 250, 120, { face: BRONZE, line: '#f0cd85' })}
+ ${P.brandShift ? drum(540, 300, 68, { face: BRONZE, line: '#f0cd85' }) : drum(540, 250, 120, { face: BRONZE, line: '#f0cd85' })}
  ${T(540, 450, 'Thông báo', { f: 'gara', w: 700, size: 100, fill: '#7a2e12' })}
  ${T(540, 515, P.head, { size: 34, w: 700, fill: ink, ls: 3, fit: 900 })}
  ${T(540, 565, P.sub, { f: 'gara', it: true, w: 600, size: 36, fill: BRONZE, fit: 900 })}

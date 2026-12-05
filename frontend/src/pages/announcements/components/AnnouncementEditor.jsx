@@ -32,6 +32,7 @@ function formFromRecord(rec) {
     duty: c.duty?.length ? c.duty : [{ name: '', phone: '' }],
     greet_cust: c.greet_cust, wish_cust_0: c.wish_cust?.[0], wish_cust_1: c.wish_cust?.[1], hotline: c.hotline, note_cust: c.note_cust,
     background_dim: rec.background_dim ?? 45,
+    logo_size: c.logo_size ?? 100,
   }
 }
 
@@ -49,6 +50,7 @@ function recordFromForm(v, base) {
       greet_staff: v.greet_staff || '', wish_staff: [v.wish_staff_0 || '', v.wish_staff_1 || ''], note_staff: v.note_staff || '',
       duty: (v.duty || []).filter((r) => r && (r.name || r.phone)),
       greet_cust: v.greet_cust || '', wish_cust: [v.wish_cust_0 || '', v.wish_cust_1 || ''], hotline: v.hotline || '', note_cust: v.note_cust || '',
+      logo_size: v.logo_size ?? 100,
     },
   }
 }
@@ -359,6 +361,12 @@ export default function AnnouncementEditor({ initial, onClose, onSaved, onDelete
                 <Input maxLength={120} placeholder={initial.theme === 'team_building' ? 'Ví dụ: Phú Quốc · 3 ngày 2 đêm' : ''} />
               </Form.Item>
             ) : null}
+          </FormSection>
+
+          <FormSection title="Logo công ty" tooltip="Logo lấy ở Hệ thống → Cài đặt → Liên hệ. Logo nằm giữa, ngay trên tên công ty; nền tối / đỏ tự có nền trắng sau logo cho rõ.">
+            <Form.Item name="logo_size" label="Cỡ logo" style={{ marginBottom: 0 }}>
+              <Slider min={50} max={120} step={5} marks={{ 50: '50%', 100: 'Chuẩn', 120: '120%' }} tooltip={{ formatter: (v) => `${v}%` }} />
+            </Form.Item>
           </FormSection>
 
           <FormSection title="Ảnh nền" description="Dùng cho 3 mẫu «Ảnh nền». PNG / JPG / WEBP tối đa 10 MB.">

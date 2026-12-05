@@ -179,6 +179,7 @@ export function posterData(rec, cal, occasion, audience, company, photo = null) 
     short: company.short || 'GB',
     logo: company.logo || null,
     logoAspect: company.logoAspect || 1,
+    logoScale: (Number(c.logo_size) || 100) / 100,
     photo,
     photoDim: rec.background_dim ?? 45,
     head: c.head || '',

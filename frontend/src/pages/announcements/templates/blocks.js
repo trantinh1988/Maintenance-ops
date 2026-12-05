@@ -1,5 +1,5 @@
 // Khối dùng chung của mẫu GĐ2: ngày nghỉ (hai thẻ / một ngày / ngày kỷ niệm) và 3 bố cục ảnh nền.
-import { T, arrowDot, brand, card, linesAt, wish2 } from './kit'
+import { T, arrowDot, card, linesAt, wish2 } from './kit'
 import { THEME_STYLE } from './themeStyle'
 import { photoLayer } from './motifs'
 
@@ -55,7 +55,6 @@ export const PHOTO_TEMPLATES = [
       const ink = '#22252b'
       const c = { bg: '#fff', stroke: st.primary, sw: 3, rx: 24, lab: st.primary, labText: '#fff', date: st.primary, text: ink, muted: '#6b6b6b', arrow: st.accent }
       return `${photoLayer(P, { fallback: [st.primary, '#1f2430'] })}
- ${brand(P, 540, 172, 96, '#fff')}
  ${T(540, 278, 'THÔNG BÁO', { size: 34, w: 700, fill: '#fff', ls: 14 })}
  ${T(540, 350, P.head, { f: 'serif', w: 900, size: 72, fill: '#fff', fit: 960 })}
  ${T(540, 410, P.sub, { size: 30, w: 600, fill: '#fff', ls: 3, op: 0.92, fit: 940 })}

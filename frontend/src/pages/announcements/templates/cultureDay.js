@@ -10,7 +10,7 @@ const GOLD = '#c49a2c'
 
 export const CULTURE_TEMPLATES = [
   {
-    key: 'cd-hoa-van', name: 'Hoa văn truyền thống', note: 'Nền kem, dải hoa văn đất nung, trống đồng chìm', bg: '#fbf3e6', brand: { top: '#2c2420', bottom: '#fbf3e6', topY: 125, bottomY: 1318 },
+    key: 'cd-hoa-van', name: 'Hoa văn truyền thống', note: 'Nền kem, dải hoa văn đất nung, trống đồng chìm', bg: '#fbf3e6', brand: { top: '#2c2420', bottom: '#fbf3e6', topY: 125, bottomY: 1318, logoTop: 94 },
     render(P) {
       const ink = '#2c2420'
       const c = { bg: '#fff', stroke: TERRA, sw: 3, rx: 18, lab: TERRA, labText: '#fff', date: TERRA, text: ink, muted: '#7a6a5e', arrow: GOLD }
@@ -81,7 +81,7 @@ export const CULTURE_TEMPLATES = [
     },
   },
   {
-    key: 'cd-trang-trong', name: 'Trang trọng', note: 'Nền ngà, trống đồng nhỏ, bảng ngày', bg: '#fbf7f0', brand: { top: '#2b2320', bottom: '#2b2320', topY: 90, bottomY: 1278 },
+    key: 'cd-trang-trong', name: 'Trang trọng', note: 'Nền ngà, trống đồng nhỏ, bảng ngày', bg: '#fbf7f0', brand: { top: '#2b2320', bottom: '#2b2320', topY: 90, bottomY: 1278, logoTop: 80 },
     render(P) {
       const ink = '#2b2320'
       const rows = P.hasSpan
@@ -89,7 +89,7 @@ export const CULTURE_TEMPLATES = [
         : [['Ngày', P.occasion ? `${P.occasion.dow}, ${P.occasion.full}` : '', '']]
       return `<rect width="1080" height="1350" fill="#fbf7f0"/>
  <rect x="40" y="40" width="1000" height="1270" fill="none" stroke="${INDIGO}" stroke-width="5"/><rect x="60" y="60" width="960" height="1230" fill="none" stroke="${GOLD}" stroke-width="1.5"/>
- ${drum(540, 210, 110, { face: INDIGO, line: '#f0cd85' })}
+ ${P.brandShift ? drum(540, 330, 68, { face: INDIGO, line: '#f0cd85' }) : drum(540, 210, 110, { face: INDIGO, line: '#f0cd85' })}
  ${T(540, 490, 'Thông báo', { f: 'gara', w: 700, size: 100, fill: INDIGO })}
  ${T(540, 550, P.head, { size: 32, w: 700, fill: ink, ls: 3, fit: 880 })}
  ${T(540, 600, P.sub, { f: 'gara', it: true, w: 600, size: 34, fill: GOLD, fit: 880 })}
