@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timedelta
 
 from django.core.cache import cache
+from django.db import transaction
 from django.db.models import Q
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404
@@ -347,6 +348,7 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
         'upload_photo': 'view',
         'delete_photo': 'view',
         'context': 'view',
+        'project_log': 'view',
         **OVERTIME_ACTIONS,
     }
 
@@ -625,19 +627,68 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
         uploaded = request.FILES.get('file')
         if uploaded is None:
             return Response({'detail': 'Chọn một ảnh.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Nhật ký công trình: ảnh gửi từ một Công việc dự án → gắn thẳng vào Công việc đó.
+        project_task = None
+        raw_task = request.data.get('project_task_id')
+        if raw_task not in (None, ''):
+            from app.models import ProjectTask
+            try:
+                project_task = ProjectTask.objects.filter(
+                    id=int(raw_task), project_id=source_id,
+                ).first() if source_type == 'project' else None
+            except (TypeError, ValueError):
+                project_task = None
+            if project_task is None:
+                return Response({'detail': 'Công việc không thuộc dự án này.'}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            photo = add_work_photo(
-                request.user,
-                source_type=source_type,
-                source_id=source_id,
-                work_date=work_date,
-                phase=(request.data.get('phase') or WorkPhoto.PHASE_DURING).strip(),
-                caption=request.data.get('caption') or '',
-                uploaded=uploaded,
-            )
+            with transaction.atomic():
+                photo = add_work_photo(
+                    request.user,
+                    source_type=source_type,
+                    source_id=source_id,
+                    work_date=work_date,
+                    phase=(request.data.get('phase') or WorkPhoto.PHASE_DURING).strip(),
+                    caption=request.data.get('caption') or '',
+                    uploaded=uploaded,
+                )
+                if project_task is not None:
+                    from app.services.project_daily_log import link_photo
+                    link_photo(photo, project_task)
         except StaffTaskError as exc:
             return _error(exc)
         return Response(_serialize_photo(photo), status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['get', 'post'], url_path='project-log')
+    def project_log(self, request):
+        """Khối «Công việc ngày dd/mm» của việc Dự án (nhật ký công trình).
+        GET ?project_id=&work_date= · POST {project_id, task_id, work_date, body?, done?}."""
+        from app.models import Project
+        from app.services.project_daily_log import DailyLogError, day_entries, save_entry
+
+        data = request.query_params if request.method.lower() == 'get' else request.data
+        try:
+            project_id = int(data.get('project_id'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Thiếu dự án.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not user_can_see_source(request.user, 'project', project_id):
+            return Response({'detail': 'Bạn không có việc trên dự án này.'}, status=status.HTTP_404_NOT_FOUND)
+        project = Project.objects.filter(id=project_id).first()
+        if project is None:
+            return Response({'detail': 'Không tìm thấy dự án.'}, status=status.HTTP_404_NOT_FOUND)
+        work_date = parse_date(str(data.get('work_date') or '')) or timezone.localdate()
+        if request.method.lower() == 'post':
+            body = data.get('body') if 'body' in data else None
+            done = None
+            if 'done' in data:
+                raw = data.get('done')
+                done = raw if isinstance(raw, bool) else str(raw).lower() in ('1', 'true', 'yes')
+            try:
+                save_entry(request.user, project, int(data.get('task_id') or 0), work_date, body=body, done=done)
+            except PermissionError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+            except (DailyLogError, ValueError) as exc:
+                return Response({'detail': str(exc) or 'Dữ liệu không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(day_entries(project, work_date, user=request.user))
 
     @action(detail=False, methods=['get', 'post'])
     def notes(self, request):

@@ -505,11 +505,36 @@ def task_updates(project: Project, *, days: int = TASK_UPDATE_DAYS) -> Dict[int,
         push(int(log['object_id']), log['timestamp'], log['user_id'], log['user_display'],
              'task_created' if log['action'] == 'create' else 'task_updated', detail)
 
-    photos = WorkPhoto.objects.filter(
+    photos = list(WorkPhoto.objects.filter(
         source_type='project', source_id=project.id, deleted_at__isnull=True, created_at__gte=since,
-    ).values('caption', 'created_at', 'uploaded_by_id', 'uploaded_by__full_name')
+    ).values('id', 'caption', 'created_at', 'uploaded_by_id', 'uploaded_by__full_name'))
+    # Nhật ký công trình (GĐ2): ảnh có liên kết Công việc + dòng nhật ký đọc từ bảng mới;
+    # chú thích «Tên việc: …» chỉ còn cho ảnh chưa liên kết.
+    links: Dict[int, int] = {}
+    task_ids = {i for i, _ in rows}
+    try:
+        from app.models import ProjectTaskLog, ProjectTaskLogLink
+        from app.services.project_daily_log import tables_ready
+
+        if tables_ready():
+            if photos:
+                links = dict(ProjectTaskLogLink.objects.filter(
+                    photo_id__in=[p['id'] for p in photos],
+                ).values_list('photo_id', 'task_id'))
+            for lg in ProjectTaskLog.objects.filter(
+                project_id=project.id, updated_at__gte=since, updated_by__isnull=False,
+            ).exclude(done_at__isnull=True, body='').values(
+                'task_id', 'body', 'done_at', 'updated_at', 'updated_by_id', 'updated_by__full_name',
+            ):
+                if lg['task_id'] not in task_ids:
+                    continue
+                body = (lg['body'] or '').strip()
+                push(lg['task_id'], lg['updated_at'], lg['updated_by_id'], lg['updated_by__full_name'],
+                     'note' if body else 'done', _clip(body, 160) if body else '')
+    except Exception:
+        logger.warning('task_updates: đọc nhật ký lỗi project=%s', project.id, exc_info=True)
     for ph in photos:
-        task_id = _match_task(ph['caption'], names)
+        task_id = links.get(ph['id']) or _match_task(ph['caption'], names)
         if task_id:
             push(task_id, ph['created_at'], ph['uploaded_by_id'], ph['uploaded_by__full_name'], 'photo')
 

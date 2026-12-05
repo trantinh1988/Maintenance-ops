@@ -1,6 +1,6 @@
 """Nhật ký công trình của dự án — một dòng = một Công việc × một ngày (chủ app chốt 2026-12-05).
 
-Gom ở một chỗ, chỉ đọc (giai đoạn 1):
+Đọc (giai đoạn 1) — gom ở một chỗ:
 - **Người làm + ca**: lưới `ProjectTaskDailyStaffing` (không lưu lại; sửa lưới là nhật ký tự đúng).
 - **Ghi chú / Đã làm / % trước → sau**: bảng riêng `ProjectTaskLog` (giai đoạn 2 mới ghi từ web).
 - **Ghi chú cũ**: dòng «HH:MM Tên việc: nội dung» trong `WorkDailyNote` của dự án (nút 📝 Telegram)
@@ -10,6 +10,18 @@ Gom ở một chỗ, chỉ đọc (giai đoạn 1):
 
 «Chưa có nhật ký» = ngày đã qua, Công việc có người trên lưới mà không có ghi chú / ảnh / Đã làm.
 Không bắt buộc ghi — chỉ hiện và đếm (`missing`).
+
+Ghi (giai đoạn 2, `save_entry`):
+- **Ai ghi**: người phụ trách dự án (`is_project_lead`, cả tài khoản ↔ hồ sơ) hoặc người có quyền Sửa
+  dự án (`projects.edit` + `can_edit_project`) — `can_write`. Người thực hiện chỉ xem.
+- Một ô ghi chú / Công việc / ngày; chỉ hôm nay hoặc ngày đã qua. Sửa ghi chú của ngày đã qua có
+  nội dung cũ → `ActivityLog` (ai, lúc nào, nội dung cũ).
+- **Đã làm** tick theo Công việc; «Đã làm hôm nay» của dự án (`WorkDailyNote.done_at`, Bảng công việc /
+  Telegram / KPI / Dashboard đọc) = có ít nhất một Công việc được tick ngày đó (`_sync_project_done`).
+- **% trước → sau**: `record_progress` (signal ProjectTask, chỉ Công việc lá) ghi vào dòng của hôm nay;
+  % trước giữ giá trị đầu ngày. Bảng công việc không đổi %.
+- Ảnh gửi từ một Công việc → `ProjectTaskLogLink` (`link_photo`).
+Dòng không còn gì (không ghi chú, không Đã làm, không %) thì xóa.
 """
 from __future__ import annotations
 
@@ -17,7 +29,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Dict, List, Optional, Tuple
 
-from django.db import connection
+from django.db import connection, transaction
 from django.utils import timezone
 
 from app.models import (
@@ -264,3 +276,188 @@ def missing_count(project: Project, *, today: Optional[date] = None, days: int =
     today = today or timezone.localdate()
     data = build_daily_log(project, start=today - timedelta(days=days), end=today - timedelta(days=1), today=today)
     return data['summary']['missing']
+
+
+# ---------------------------------------------------------------------------
+# Ghi nhật ký (giai đoạn 2)
+# ---------------------------------------------------------------------------
+
+BODY_MAX = 2000
+
+
+def can_write(user, project: Project) -> bool:
+    """Người phụ trách dự án, hoặc người có quyền Sửa dự án (ma trận + phạm vi)."""
+    from app.permissions import user_has_module_action
+    from app.services.project_access import can_edit_project, is_project_lead
+
+    if not user or not getattr(user, 'is_authenticated', False) or project is None:
+        return False
+    if is_project_lead(user, project):
+        return True
+    return bool(user_has_module_action(user, 'projects', 'edit') and can_edit_project(user, project))
+
+
+def _clip(text, limit: int) -> str:
+    return (text or '').replace('\r\n', '\n').strip()[:limit]
+
+
+def _log_history(user, task: ProjectTask, work_date: date, old: str, new: str) -> None:
+    from app.models import ActivityLog
+
+    try:
+        ActivityLog.log(
+            'update', 'projects',
+            object_name=f'Nhật ký {work_date:%d/%m/%Y} — {task.name}'[:500],
+            object_id=str(task.id),
+            description=(
+                f'Sửa nhật ký công trình ngày {work_date:%d/%m/%Y} — {task.name}. '
+                f'Nội dung cũ: {old[:1500]}'
+            ),
+            user=user,
+        )
+    except Exception:  # lịch sử không bao giờ chặn việc lưu
+        pass
+
+
+def _sync_project_done(project_id: int, work_date: date, user) -> None:
+    """«Đã làm» của dự án ngày đó = còn ít nhất một Công việc được tick."""
+    any_done = ProjectTaskLog.objects.filter(
+        project_id=project_id, work_date=work_date, done_at__isnull=False,
+    ).order_by('done_at').first()
+    note = WorkDailyNote.objects.filter(source_type='project', source_id=project_id, work_date=work_date).first()
+    if any_done:
+        if note is None:
+            WorkDailyNote.objects.create(
+                source_type='project', source_id=project_id, work_date=work_date, body='',
+                done_at=any_done.done_at, done_by=any_done.done_by, updated_by=user,
+            )
+        elif note.done_at is None:
+            note.done_at = any_done.done_at
+            note.done_by = any_done.done_by
+            note.updated_by = user
+            note.save(update_fields=['done_at', 'done_by', 'updated_by', 'updated_at'])
+        return
+    if note is not None and note.done_at is not None:
+        if (note.body or '').strip():
+            note.done_at = None
+            note.done_by = None
+            note.updated_by = user
+            note.save(update_fields=['done_at', 'done_by', 'updated_by', 'updated_at'])
+        else:
+            note.delete()
+
+
+def _empty(log: ProjectTaskLog) -> bool:
+    return not (log.body or '').strip() and log.done_at is None and log.progress_after is None
+
+
+def save_entry(user, project: Project, task_id: int, work_date: date, *, body=None, done=None,
+               today: Optional[date] = None) -> Optional[ProjectTaskLog]:
+    """Ghi / sửa ghi chú và «Đã làm» của một Công việc ngày `work_date`. body / done = None → giữ nguyên."""
+    today = today or timezone.localdate()
+    if not tables_ready():
+        raise DailyLogError('Chưa cập nhật CSDL cho nhật ký công trình.')
+    if not can_write(user, project):
+        raise PermissionError('Chỉ người phụ trách dự án hoặc người có quyền Sửa dự án được ghi nhật ký.')
+    if not isinstance(work_date, date):
+        raise DailyLogError('Ngày không hợp lệ.')
+    if work_date > today:
+        raise DailyLogError('Chỉ ghi nhật ký cho hôm nay hoặc ngày đã qua.')
+    task = ProjectTask.objects.filter(id=task_id, project_id=project.id).first()
+    if task is None:
+        raise DailyLogError('Công việc không thuộc dự án này.')
+    if body is None and done is None:
+        raise DailyLogError('Không có gì để lưu.')
+
+    with transaction.atomic():
+        log = ProjectTaskLog.objects.select_for_update().filter(task=task, work_date=work_date).first()
+        created = log is None
+        if created:
+            log = ProjectTaskLog(project=project, task=task, work_date=work_date, created_by=user)
+        old_body = log.body or ''
+        if body is not None:
+            log.body = _clip(body, BODY_MAX)
+        done_changed = False
+        if done is not None:
+            if done and log.done_at is None:
+                log.done_at = timezone.now()
+                log.done_by = user
+                done_changed = True
+            elif not done and log.done_at is not None:
+                log.done_at = None
+                log.done_by = None
+                done_changed = True
+        log.updated_by = user
+        if _empty(log):
+            if not created:
+                log.delete()
+            log = None
+        else:
+            log.save()
+        if body is not None and work_date < today and old_body.strip() and old_body.strip() != (body or '').strip():
+            _log_history(user, task, work_date, old_body, body or '')
+        if done_changed:
+            _sync_project_done(project.id, work_date, user)
+        if log is not None:
+            project_id = project.id
+
+            def _start():
+                try:
+                    from app.services.project_field_start import mark_field_started
+                    mark_field_started(project_id, work_date)
+                except Exception:
+                    pass
+
+            transaction.on_commit(_start)
+    return log
+
+
+def link_photo(photo, task: ProjectTask) -> None:
+    """Ảnh gửi từ nút / khối của một Công việc → gắn thẳng vào Công việc đó."""
+    if not tables_ready() or photo is None or task is None:
+        return
+    ProjectTaskLogLink.objects.update_or_create(photo=photo, defaults={'task': task})
+
+
+def record_progress(task: ProjectTask, before, after, user=None, *, today: Optional[date] = None) -> None:
+    """% Công việc lá đổi (Bảng tiến độ, nút Telegram / Zalo) → ghi % trước → sau vào dòng hôm nay."""
+    if not tables_ready() or before == after or after is None:
+        return
+    today = today or timezone.localdate()
+    log = ProjectTaskLog.objects.filter(task_id=task.id, work_date=today).first()
+    if log is None:
+        log = ProjectTaskLog(project_id=task.project_id, task_id=task.id, work_date=today, created_by=user)
+    if log.progress_after is None:
+        log.progress_before = int(before or 0)
+    log.progress_after = int(after)
+    log.progress_at = timezone.now()
+    log.progress_by = user
+    if log.progress_before == log.progress_after and not (log.body or '').strip() and log.done_at is None:
+        # Đổi rồi đổi lại trong ngày, không còn gì khác → bỏ dòng
+        if log.pk:
+            log.delete()
+        return
+    log.updated_by = user or log.updated_by
+    log.save()
+
+
+def day_entries(project: Project, work_date: date, *, user=None, today: Optional[date] = None) -> dict:
+    """Khối «Công việc ngày dd/mm» của Bảng công việc: Công việc có người trên lưới + Công việc đã có nhật ký
+    ngày đó. Người thực hiện (không ghi được) chỉ thấy Công việc có tên mình."""
+    from app.services.people import same_person_ids
+
+    data = build_daily_log(project, start=work_date, end=work_date, today=today)
+    day = data['days'][0] if data['days'] else {'entries': [], 'general': None}
+    writable = can_write(user, project) if user is not None else False
+    entries = day['entries']
+    if user is not None and not writable:
+        mine = set(same_person_ids(user))
+        entries = [e for e in entries if mine & {p['id'] for p in e['people']}]
+    return {
+        'project_id': project.id,
+        'date': work_date.isoformat(),
+        'can_write': writable,
+        'entries': entries,
+        'general': day.get('general') if writable else None,
+        'tasks': data['tasks'] if writable else [],
+    }

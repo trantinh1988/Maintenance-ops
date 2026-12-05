@@ -1,16 +1,17 @@
 /**
- * Tab Nhật ký công trình của dự án (giai đoạn 1 — chỉ xem).
+ * Tab Nhật ký công trình của dự án.
  * Một dòng = một Công việc × một ngày: người + ca từ lưới Phân công, ghi chú, ảnh hiện trường.
- * Ghi chú / ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo.
+ * Ghi chú / ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo; người phụ trách / người có
+ * quyền Sửa dự án sửa, bổ sung ngay tại đây (GĐ2, `can_write` của API). % chỉ đổi trên Bảng tiến độ.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Checkbox, DatePicker, Empty, Image, Select, Spin, Tag, Tooltip } from 'antd'
-import { CameraOutlined, CheckCircleFilled } from '@ant-design/icons'
+import { Alert, App as AntApp, Button, Checkbox, DatePicker, Empty, Image, Input, Select, Spin, Tag, Tooltip } from 'antd'
+import { CameraOutlined, CheckCircleFilled, EditOutlined } from '@ant-design/icons'
 import { ReloadButton, StatusTag } from '../../../components/ui'
 import HintIcon from '../../../components/ui/HintIcon'
 import { useMobilePhotoPreview } from '../../../components/photoPreview/MobilePhotoPreview'
 import { fetchWorkPhotoBlob } from '../../tasks/api'
-import { fetchProjectDailyLog } from '../api/projectApi'
+import { fetchProjectDailyLog, saveProjectDailyLogEntry } from '../api/projectApi'
 import {
   MAX_DAYS,
   dayTitle,
@@ -20,9 +21,10 @@ import {
   progressText,
   shiftLabel,
 } from './dailyLogModel'
+import dayjs from 'dayjs'
 import './dailyLog.css'
 
-const HINT = 'Mỗi dòng là một Công việc trong một ngày. Người làm và ca lấy từ lưới Phân công; ghi chú và ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo. «Chưa có nhật ký» = ngày đã qua có người trên lưới mà chưa có ghi chú, ảnh hay xác nhận đã làm (không bắt buộc).'
+const HINT = 'Mỗi dòng là một Công việc trong một ngày. Người làm và ca lấy từ lưới Phân công; ghi chú và ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo, người phụ trách / người có quyền Sửa dự án sửa, bổ sung được ngay tại đây (nút bút). % tiến độ đổi trên Bảng tiến độ, mỗi lần đổi ghi % trước → sau vào nhật ký ngày đó. «Chưa có nhật ký» = ngày đã qua có người trên lưới mà chưa có ghi chú, ảnh hay xác nhận đã làm (không bắt buộc).'
 
 function PhotoThumb({ photo }) {
   const [src, setSrc] = useState(null)
@@ -87,9 +89,40 @@ function Notes({ notes }) {
   )
 }
 
-function EntryRow({ entry }) {
+function EntryEditor({ entry, onSave, onCancel }) {
+  const [body, setBody] = useState(entry.body || '')
+  const [done, setDone] = useState(Boolean(entry.done))
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    setBusy(true)
+    const ok = await onSave({ body, done })
+    setBusy(false)
+    if (ok) onCancel()
+  }
+  return (
+    <div className="dl-editor">
+      <Input.TextArea
+        value={body}
+        autoFocus
+        autoSize={{ minRows: 2, maxRows: 8 }}
+        maxLength={2000}
+        placeholder="Làm được gì, còn vướng gì…"
+        onChange={(e) => setBody(e.target.value)}
+      />
+      <div className="dl-editor-actions">
+        <Checkbox checked={done} onChange={(e) => setDone(e.target.checked)}>Đã làm</Checkbox>
+        <span className="dl-editor-spacer" />
+        <Button size="small" onClick={onCancel} disabled={busy}>Hủy</Button>
+        <Button size="small" type="primary" loading={busy} onClick={submit}>Lưu</Button>
+      </div>
+    </div>
+  )
+}
+
+function EntryRow({ entry, editable, onSave }) {
   const notes = entryNotes(entry)
   const progress = progressText(entry.progress)
+  const [editing, setEditing] = useState(false)
   return (
     <div className={`dl-entry${entry.missing ? ' is-missing' : ''}`}>
       <div className="dl-entry-head">
@@ -112,6 +145,11 @@ function EntryRow({ entry }) {
             <span className="dl-count"><CameraOutlined /> {entry.photos.length}</span>
           )}
           {entry.missing && <StatusTag tone="warning">Chưa có nhật ký</StatusTag>}
+          {editable && !editing && (
+            <Tooltip title={entry.body ? 'Sửa ghi chú / Đã làm' : 'Ghi nhật ký'}>
+              <Button size="small" type="text" icon={<EditOutlined />} onClick={() => setEditing(true)} />
+            </Tooltip>
+          )}
         </div>
       </div>
       {entry.people.length > 0 && (
@@ -126,13 +164,17 @@ function EntryRow({ entry }) {
           ))}
         </div>
       )}
-      <Notes notes={notes} />
+      {editing ? (
+        <EntryEditor entry={entry} onSave={(payload) => onSave(entry, payload)} onCancel={() => setEditing(false)} />
+      ) : (
+        <Notes notes={notes} />
+      )}
       <Photos photos={entry.photos} />
     </div>
   )
 }
 
-function DayBlock({ day }) {
+function DayBlock({ day, editable, onSave }) {
   const g = day.general
   return (
     <section className="dl-day">
@@ -153,12 +195,15 @@ function DayBlock({ day }) {
           <Photos photos={g.photos} />
         </div>
       )}
-      {day.entries.map((e) => <EntryRow key={e.task_id} entry={e} />)}
+      {day.entries.map((e) => (
+        <EntryRow key={e.task_id} entry={e} editable={editable} onSave={(entry, payload) => onSave(day.date, entry, payload)} />
+      ))}
     </section>
   )
 }
 
 export default function ProjectDailyLogTab({ projectId, refreshToken }) {
+  const { message } = AntApp.useApp()
   const [range, setRange] = useState(defaultRange)
   const [taskId, setTaskId] = useState()
   const [userId, setUserId] = useState()
@@ -189,6 +234,19 @@ export default function ProjectDailyLogTab({ projectId, refreshToken }) {
   useEffect(() => { load() }, [load, refreshToken])
 
   const days = useMemo(() => filterDays(data?.days, { onlyMissing }), [data, onlyMissing])
+  const today = dayjs().format('YYYY-MM-DD')
+
+  const saveEntry = async (day, entry, payload) => {
+    try {
+      await saveProjectDailyLogEntry(projectId, entry.task_id, day, payload)
+      message.success('Đã lưu nhật ký')
+      load()
+      return true
+    } catch (err) {
+      message.error(err?.response?.data?.detail || 'Không lưu được nhật ký')
+      return false
+    }
+  }
   const summary = data?.summary
 
   return (
@@ -243,7 +301,9 @@ export default function ProjectDailyLogTab({ projectId, refreshToken }) {
         {!data && loading ? (
           <div className="dl-loading"><Spin /></div>
         ) : days.length ? (
-          days.map((d) => <DayBlock key={d.date} day={d} />)
+          days.map((d) => (
+            <DayBlock key={d.date} day={d} editable={Boolean(data?.can_write) && d.date <= today} onSave={saveEntry} />
+          ))
         ) : (
           <Empty description={onlyMissing ? 'Không có dòng nào thiếu nhật ký' : 'Chưa có lịch hay nhật ký trong khoảng này'} />
         )}

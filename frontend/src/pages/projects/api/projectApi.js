@@ -160,3 +160,9 @@ export const fetchProjectDailyLog = async (projectId, params = {}) => {
   const res = await api.get(`/projects/${projectId}/daily-log/`, { params })
   return getResponseObject(res)
 }
+
+/** Ghi / sửa nhật ký một Công việc ngày `day` ({ body?, done? }) — người phụ trách / quyền Sửa dự án. */
+export const saveProjectDailyLogEntry = async (projectId, taskId, day, payload) => {
+  const res = await api.put(`/projects/${projectId}/daily-log/${taskId}/${day}/`, payload)
+  return getResponseObject(res)
+}

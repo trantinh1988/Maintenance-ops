@@ -34,8 +34,9 @@ export const fetchWorkPhotos = async (sourceType, sourceId) => {
   return Array.isArray(data) ? data : []
 }
 
-export const uploadWorkPhoto = async ({ sourceType, sourceId, workDate, phase, caption, file }) => {
+export const uploadWorkPhoto = async ({ sourceType, sourceId, workDate, phase, caption, file, projectTaskId }) => {
   const body = new FormData()
+  if (projectTaskId) body.append('project_task_id', String(projectTaskId))
   body.append('source_type', sourceType)
   body.append('source_id', String(sourceId))
   body.append('work_date', workDate)
@@ -175,5 +176,22 @@ export const fetchTaskContext = async (sourceType, sourceId, part = 'overview') 
   const { data } = await api.get('/staff-tasks/context/', {
     params: { source_type: sourceType, source_id: sourceId, part },
   })
+  return data
+}
+
+/** Nhật ký công trình: Công việc của dự án ngày `workDate` (khối «Công việc ngày dd/mm»). */
+export const fetchProjectDayLog = async (projectId, workDate) => {
+  const { data } = await api.get('/staff-tasks/project-log/', {
+    params: { project_id: projectId, work_date: workDate },
+  })
+  return data
+}
+
+/** Ghi ghi chú / «Đã làm» của một Công việc ngày `workDate` (chỉ người phụ trách / quyền Sửa dự án). */
+export const saveProjectDayLog = async ({ projectId, taskId, workDate, body, done }) => {
+  const payload = { project_id: projectId, task_id: taskId, work_date: workDate }
+  if (body !== undefined) payload.body = body
+  if (done !== undefined) payload.done = done
+  const { data } = await api.post('/staff-tasks/project-log/', payload)
   return data
 }

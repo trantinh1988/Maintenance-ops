@@ -4967,7 +4967,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, ModuleWritePermission]
     write_modules = ('projects',)
     # Ghim / xem trước lịch là thao tác đọc, không cần quyền sửa dự án
-    module_action_map = {'pin': 'view', 'validate_dependencies': 'view', 'schedule_preview': 'view'}
+    module_action_map = {
+        'pin': 'view', 'validate_dependencies': 'view', 'schedule_preview': 'view',
+        # Người phụ trách dự án ghi nhật ký kể cả khi ma trận không có Sửa dự án — kiểm ở can_write
+        'daily_log_entry': 'view',
+    }
     filterset_fields = ['organization', 'building', 'status', 'converted_to_maintenance', 'converted_to_warranty']
     search_fields = ['name', 'code', 'description', 'building_name', 'address', 'contact_person', 'contact_phone']
 
@@ -5244,7 +5248,39 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
         except ValueError:
             return Response({'detail': 'Tham số không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
-        return Response(build_daily_log(project, start=start, end=end, task_id=task_id, user_id=user_id))
+        from app.services.project_daily_log import can_write
+
+        data = build_daily_log(project, start=start, end=end, task_id=task_id, user_id=user_id)
+        data['can_write'] = can_write(request.user, project)
+        return Response(data)
+
+    @action(detail=True, methods=['put', 'patch'],
+            url_path=r'daily-log/(?P<task_id>[0-9]+)/(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})')
+    def daily_log_entry(self, request, pk=None, task_id=None, day=None):
+        """Ghi / sửa nhật ký một Công việc ngày `day`: {body?, done?} — chỉ người phụ trách dự án
+        hoặc người có quyền Sửa dự án (services/project_daily_log.save_entry)."""
+        from app.services.project_daily_log import DailyLogError, build_daily_log, save_entry
+
+        project = self.get_object()
+        try:
+            work_date = date.fromisoformat(day)
+        except ValueError:
+            return Response({'detail': 'Ngày không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        data = request.data
+        body = data.get('body') if 'body' in data else None
+        done = None
+        if 'done' in data:
+            raw = data.get('done')
+            done = raw if isinstance(raw, bool) else str(raw).lower() in ('1', 'true', 'yes')
+        try:
+            save_entry(request.user, project, int(task_id), work_date, body=body, done=done)
+        except PermissionError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_403_FORBIDDEN)
+        except DailyLogError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+        result = build_daily_log(project, start=work_date, end=work_date, task_id=int(task_id))
+        entries = result['days'][0]['entries'] if result['days'] else []
+        return Response(entries[0] if entries else {'task_id': int(task_id), 'date': day, 'body': '', 'done': False})
 
     @action(detail=True, methods=['get'])
     def team(self, request, pk=None):

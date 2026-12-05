@@ -10,6 +10,10 @@ Không đổi % tiến độ (tiến độ vẫn do người phụ trách nhập
 - `field_started_task_ids` dùng trong rollup (`project_rollup._prepare_leaf_tasks`) để lần tính lại không
   trả về «Chưa bắt đầu».
 - `mark_field_started` gọi từ signal khi có ảnh / «Đã làm hôm nay» của dự án → đổi ngay, không chờ rollup.
+
+Nhật ký công trình (giai đoạn 2, 2026-12-05): ngày đã có dấu hiện trường **gắn đúng Công việc**
+(`ProjectTaskLog` có ghi chú / Đã làm, ảnh có `ProjectTaskLogLink`) chỉ tính cho Công việc đó; luật cũ
+(mọi Công việc có lịch ngày đó) chỉ còn cho ngày mà dấu hiện trường chưa gắn Công việc nào.
 """
 from __future__ import annotations
 
@@ -37,6 +41,27 @@ def _field_days(project_id: int, as_of: date, days: Optional[Iterable[date]] = N
     return set(notes.values_list('work_date', flat=True)) | set(photos.values_list('work_date', flat=True))
 
 
+def _task_evidence(project_id: int, as_of: date, days: Optional[Iterable[date]] = None):
+    """{(ngày, task_id)} có dấu hiện trường gắn đúng Công việc (nhật ký / ảnh có liên kết)."""
+    from app.models import ProjectTaskLog, ProjectTaskLogLink
+    from app.services.project_daily_log import tables_ready
+
+    if not tables_ready():
+        return set()
+    logs = ProjectTaskLog.objects.filter(project_id=project_id, work_date__lte=as_of).exclude(
+        done_at__isnull=True, body='',
+    )
+    links = ProjectTaskLogLink.objects.filter(
+        photo__source_type=SOURCE_PROJECT, photo__source_id=project_id, photo__deleted_at__isnull=True,
+        photo__work_date__lte=as_of,
+    )
+    if days is not None:
+        days = list(days)
+        logs = logs.filter(work_date__in=days)
+        links = links.filter(photo__work_date__in=days)
+    return set(logs.values_list('work_date', 'task_id')) | set(links.values_list('photo__work_date', 'task_id'))
+
+
 def field_started_task_ids(project_id: int, task_ids: Iterable[int], as_of: date) -> Set[int]:
     """Công việc (trong `task_ids`) có ngày trên lưới trùng ngày có dấu hiện trường của dự án."""
     from app.models import ProjectTaskDailyStaffing
@@ -45,10 +70,12 @@ def field_started_task_ids(project_id: int, task_ids: Iterable[int], as_of: date
     if not ids or not project_id:
         return set()
     try:
-        days = _field_days(project_id, as_of)
+        evidence = _task_evidence(project_id, as_of)
+        own = {tid for _day, tid in evidence} & ids
+        days = _field_days(project_id, as_of) - {day for day, _tid in evidence}
         if not days:
-            return set()
-        return set(
+            return own
+        return own | set(
             ProjectTaskDailyStaffing.objects.filter(task_id__in=ids, work_date__in=days)
             .values_list('task_id', flat=True)
             .distinct()
@@ -65,12 +92,16 @@ def mark_field_started(project_id: int, work_date: Optional[date]) -> int:
 
     if not project_id or not work_date or work_date > timezone.localdate():
         return 0
-    if not _field_days(project_id, work_date, [work_date]):
-        return 0
-    staffed = set(
-        ProjectTaskDailyStaffing.objects.filter(task__project_id=project_id, work_date=work_date)
-        .values_list('task_id', flat=True)
-    )
+    evidence = _task_evidence(project_id, work_date, [work_date])
+    if evidence:
+        staffed = {tid for _day, tid in evidence}
+    else:
+        if not _field_days(project_id, work_date, [work_date]):
+            return 0
+        staffed = set(
+            ProjectTaskDailyStaffing.objects.filter(task__project_id=project_id, work_date=work_date)
+            .values_list('task_id', flat=True)
+        )
     if not staffed:
         return 0
     parent_ids = set(
