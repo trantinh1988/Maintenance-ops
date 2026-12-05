@@ -333,3 +333,14 @@ class PlanIncompleteTests(_Base):
         self.assertTrue(plan['incomplete'])
         self.assertLess(plan['coverage_percent'], 50)
         self.assertIn('phủ', data['health']['verdict']['label'])
+
+    def test_list_signals_match_overview_plan(self):
+        """Danh sách Dự án dùng cùng luật: không hiện «Chậm X%» khi kế hoạch chưa đủ (DH26/1014, 05/12/2026)."""
+        from app.services.project_overview import project_list_signals
+        self.project.planned_end_date = self.today + timedelta(days=200)
+        self.project.save(update_fields=['planned_end_date'])
+        sig = project_list_signals([self.project.id], today=self.today)[self.project.id]
+        overview = build_project_overview(self.project, today=self.today)['health']['plan']
+        self.assertTrue(sig['plan_incomplete'])
+        self.assertEqual(sig['plan_incomplete'], overview['incomplete'])
+        self.assertEqual(sig['plan_label'], overview['label'])

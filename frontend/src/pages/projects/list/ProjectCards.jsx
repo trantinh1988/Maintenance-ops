@@ -15,11 +15,12 @@ const fmt = (d, pattern = 'DD/MM/YYYY') => (d ? dayjs(d).format(pattern) : '—'
 export const ScheduleText = ({ project }) => {
   const s = scheduleLabel(project)
   if (!s) return null
-  return (
+  const text = (
     <span className="pl-schedule-text" style={{ color: s.tone === 'neutral' ? undefined : toneColor(s.tone) }}>
       {s.text}
     </span>
   )
+  return s.hint ? <Tooltip title={`${s.hint}. Chưa so Chậm / Vượt cho tới khi kế hoạch phủ đủ.`}>{text}</Tooltip> : text
 }
 
 /**
