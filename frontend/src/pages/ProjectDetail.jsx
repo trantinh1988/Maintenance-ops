@@ -1052,7 +1052,7 @@ const ProjectDetail = () => {
     {
       key: 'log',
       label: 'Nhật ký',
-      children: <ProjectDailyLogTab projectId={id} refreshToken={teamRefreshToken} />,
+      children: <ProjectDailyLogTab projectId={id} project={project} refreshToken={teamRefreshToken} />,
     },
     {
       key: 'staffing',
