@@ -3,11 +3,12 @@
  * Một dòng = một Công việc × một ngày: người + ca từ lưới Phân công, ghi chú, ảnh hiện trường.
  * Ghi chú / ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo; người phụ trách / người có
  * quyền Sửa dự án sửa, bổ sung ngay tại đây (GĐ2, `can_write` của API). % chỉ đổi trên Bảng tiến độ.
+ * Xuất (GĐ4): Excel / PDF mỗi ngày một trang theo đúng khoảng ngày + bộ lọc đang hiện (`dailyLogExport.js`).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, DatePicker, Empty, Image, Input, message, Select, Spin, Tag, Tooltip } from 'antd'
 import { CameraOutlined, CheckCircleFilled, EditOutlined } from '@ant-design/icons'
-import { ReloadButton, StatusTag } from '../../../components/ui'
+import { ExportMenu, ReloadButton, StatusTag } from '../../../components/ui'
 import HintIcon from '../../../components/ui/HintIcon'
 import { useMobilePhotoPreview } from '../../../components/photoPreview/MobilePhotoPreview'
 import { fetchWorkPhotoBlob } from '../../tasks/api'
@@ -21,6 +22,7 @@ import {
   progressText,
   shiftLabel,
 } from './dailyLogModel'
+import { exportDailyLogExcel, printDailyLog } from './dailyLogExport'
 import dayjs from 'dayjs'
 import './dailyLog.css'
 
@@ -202,7 +204,7 @@ function DayBlock({ day, editable, onSave }) {
   )
 }
 
-export default function ProjectDailyLogTab({ projectId, refreshToken }) {
+export default function ProjectDailyLogTab({ projectId, project, refreshToken }) {
   const [range, setRange] = useState(defaultRange)
   const [taskId, setTaskId] = useState()
   const [userId, setUserId] = useState()
@@ -248,6 +250,26 @@ export default function ProjectDailyLogTab({ projectId, refreshToken }) {
   }
   const summary = data?.summary
 
+  const [exporting, setExporting] = useState(false)
+  const runExport = async (kind) => {
+    if (!data || !days.length) {
+      message.info('Không có nhật ký để xuất trong khoảng này')
+      return
+    }
+    setExporting(true)
+    try {
+      const res = kind === 'excel'
+        ? await exportDailyLogExcel({ project, data, days })
+        : await printDailyLog({ project, data, days })
+      if (res?.reason === 'popup_blocked') message.warning('Trình duyệt chặn cửa sổ in — cho phép cửa sổ bật lên rồi thử lại')
+      else if (res?.ok && kind === 'excel') message.success('Đã xuất Excel')
+    } catch {
+      message.error('Không xuất được nhật ký')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div className="dl">
       <div className="dl-toolbar">
@@ -284,6 +306,14 @@ export default function ProjectDailyLogTab({ projectId, refreshToken }) {
         </div>
         <div className="dl-filters">
           <HintIcon title="Nhật ký công trình" text={HINT} />
+          <ExportMenu
+            loading={exporting}
+            disabled={!days.length}
+            items={[
+              { key: 'excel', label: 'Excel (mỗi dòng một Công việc × ngày)', onClick: () => runExport('excel') },
+              { key: 'pdf', label: 'PDF / In (mỗi ngày một trang)', onClick: () => runExport('pdf') },
+            ]}
+          />
           <ReloadButton onClick={load} loading={loading} />
         </div>
       </div>
