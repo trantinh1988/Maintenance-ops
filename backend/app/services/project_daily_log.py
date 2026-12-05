@@ -86,7 +86,7 @@ def parse_range(date_from: Optional[str], date_to: Optional[str], *, today: date
 
 def _task_rows(project_id: int) -> Dict[int, dict]:
     rows = ProjectTask.objects.filter(project_id=project_id).values(
-        'id', 'name', 'progress_percent', 'phase__name', 'item__name', 'parent_task__name', 'start_date',
+        'id', 'name', 'progress_percent', 'phase__name', 'item__name', 'parent_task__name', 'start_date', 'due_date',
     )
     out = {}
     for r in rows:
@@ -97,6 +97,8 @@ def _task_rows(project_id: int) -> Dict[int, dict]:
             'path': ' › '.join(path),
             'start': r['start_date'].isoformat() if r['start_date'] else '',
             'progress': r['progress_percent'] or 0,
+            'start_date': r['start_date'],
+            'due_date': r['due_date'],
         }
     return out
 
@@ -506,6 +508,17 @@ def day_entries(project: Project, work_date: date, *, user=None, today: Optional
         entries = [e for e in entries if mine & {p['id'] for p in e['people']}]
     today = today or timezone.localdate()
     can_progress = writable and work_date == today and project.status in PROGRESS_OPEN_STATUSES
+    # % kế hoạch tới ngày đang xem (cùng luật calc_planned_progress của rollup) → gợi ý «KH hôm nay» trên thẻ
+    if entries:
+        from app.services.project_planned_progress import calc_planned_progress
+
+        rows = _task_rows(project.id)
+        for e in entries:
+            info = rows.get(e['task_id']) or {}
+            if info.get('start_date') and info.get('due_date'):
+                e['planned_today'] = calc_planned_progress(info['start_date'], info['due_date'], work_date)
+            else:
+                e['planned_today'] = None
     if can_progress and entries:
         parents = set(
             ProjectTask.objects.filter(parent_task_id__in=[e['task_id'] for e in entries])

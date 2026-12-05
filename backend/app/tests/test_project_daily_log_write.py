@@ -172,6 +172,18 @@ class DailyLogWriteTests(TestCase):
         lead_data = day_entries(self.project, self.d1, user=self.lead)
         self.assertEqual([t['id'] for t in lead_data['tasks']], [self.wire.id])
 
+    def test_day_entries_planned_today(self):
+        # Việc 3 ngày bắt đầu hôm qua: ngày 2 = 33% (calc_planned_progress), không có ngày = None
+        ProjectTask.objects.filter(pk=self.cam.pk).update(start_date=self.d1, due_date=self.today + timedelta(days=1))
+        data = day_entries(self.project, self.d1, user=self.lead)
+        planned = {e['task_id']: e['planned_today'] for e in data['entries']}
+        self.assertEqual(planned[self.cam.id], 0)
+        self.assertIsNone(planned[self.wire.id])
+        ProjectTaskDailyStaffing.objects.create(task=self.cam, user=self.worker, work_date=self.today, shift='full')
+        data = day_entries(self.project, self.today, user=self.lead)
+        planned = {e['task_id']: e['planned_today'] for e in data['entries']}
+        self.assertEqual(planned[self.cam.id], 33)
+
     def test_api_put_entry(self):
         client = APIClient()
         client.force_authenticate(self.admin)
