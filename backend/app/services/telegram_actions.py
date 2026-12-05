@@ -140,6 +140,8 @@ def set_webhook(row):
     url = webhook_url(row)
     if not url.startswith('https://'):
         raise RuntimeError('Telegram chỉ gọi webhook qua HTTPS. Nhập «Địa chỉ ứng dụng trong tin» dạng https://… rồi Lưu.')
+    from app import webhook_guard
+    webhook_guard.reset('telegram')  # bỏ lệnh chặn gửi sai secret cũ (gồm cả lượt thử của chính máy chủ)
     probe_webhook(url)
     telegram_api(token, 'setWebhook', {
         'url': url,

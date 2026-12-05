@@ -252,6 +252,8 @@ def set_webhook(row):
     if not url.startswith('https://'):
         raise ZaloError('Webhook cần địa chỉ ứng dụng https (tab Kết nối bot). Máy local dùng cách tự hỏi Zalo.')
     zalo_api(bot_token(row), 'setWebhook', {'url': url, 'secret_token': webhook_secret(row)})
+    from app import webhook_guard
+    webhook_guard.reset('zalo')
     row.webhook_on = True
     row.save(update_fields=['webhook_on', 'updated_at'])
     return {'webhook_on': True, 'url': url}
@@ -486,7 +488,10 @@ def _set_poller_status(result, seconds):
 
 def _say(text):
     """In ra log container (docker logs) — logger của app không phải lúc nào cũng hiện mức INFO."""
-    print(f'[zalo-poller] {text}', flush=True)
+    try:
+        print(f'[zalo-poller] {text}', flush=True)
+    except (UnicodeError, OSError, ValueError):
+        pass  # bàn điều khiển không in được tiếng Việt (Windows) — không được làm vỡ luồng nhận tin
 
 
 def run_poller_loop(stop_event=None):

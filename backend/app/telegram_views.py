@@ -330,11 +330,16 @@ class TelegramWebhookView(APIView):
     throttle_classes = []
 
     def post(self, request):
+        from . import webhook_guard
         from .services.telegram_actions import handle_update, verify_webhook_secret
 
+        ip = webhook_guard.client_ip(request)
+        if webhook_guard.is_blocked('telegram', ip):
+            return Response({'detail': 'Too many requests'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
         row = get_settings()
         if not verify_webhook_secret(row, request.headers.get('X-Telegram-Bot-Api-Secret-Token')):
-            logger.warning('telegram webhook rejected: bad secret from %s', request.META.get('REMOTE_ADDR'))
+            if webhook_guard.record_failure('telegram', ip):
+                logger.warning('telegram webhook rejected: bad secret from %s', ip)
             return Response({'detail': 'Forbidden'}, status=status.HTTP_403_FORBIDDEN)
         update = request.data if isinstance(request.data, dict) else {}
         # Luôn trả 200 khi đã xác thực, để Telegram không gửi lại; lỗi xử lý chỉ ghi log.
