@@ -2529,3 +2529,70 @@
   white-space: pre-line;
   color: var(--app-text);
 }
+
+/* Nhật ký công trình — khối «Công việc ngày dd/mm» của việc Dự án */
+.task-pdl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--app-border);
+}
+
+.task-pdl__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.task-pdl__link {
+  font-size: 12px;
+}
+
+.task-pdl__item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--app-border-split);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+
+.task-pdl__item.is-missing {
+  border-color: color-mix(in srgb, var(--app-tone-warning) 45%, transparent);
+}
+
+.task-pdl__title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-pdl__name {
+  font-weight: 600;
+}
+
+.task-pdl__people,
+.task-pdl__line {
+  font-size: 13px;
+}
+
+.task-pdl__body {
+  white-space: pre-line;
+}
+
+.task-pdl__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.task-pdl__pick {
+  width: 100%;
+}

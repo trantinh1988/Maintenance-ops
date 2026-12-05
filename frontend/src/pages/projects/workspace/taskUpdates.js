@@ -78,7 +78,8 @@ export function freshCountByKey(nodes = [], freshIds = new Set()) {
 
 const KIND_TEXT = {
   photo: 'gửi ảnh',
-  note: 'ghi chú',
+  note: 'ghi nhật ký',
+  done: 'đánh dấu đã làm',
   task_updated: 'cập nhật',
   task_created: 'thêm công việc',
 }

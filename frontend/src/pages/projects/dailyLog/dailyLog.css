@@ -51,3 +51,20 @@
   .dl-select, .dl-select-person { min-width: 0; flex: 1 1 140px; }
   .dl { padding-bottom: 72px; }
 }
+
+.dl-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.dl-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dl-editor-spacer {
+  flex: 1;
+}

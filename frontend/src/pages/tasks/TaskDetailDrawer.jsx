@@ -40,6 +40,7 @@ import {
 import OvertimePanel, { SessionCard } from './components/OvertimePanel'
 import DayCalendar from './components/DayCalendar'
 import TaskStatusSection from './components/TaskStatusSection'
+import ProjectDayLog from './components/ProjectDayLog'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
 import PlanBaselineInfo from '../../components/workCompletion/PlanBaselineInfo'
@@ -784,11 +785,12 @@ export default function TaskDetailDrawer({
 
               {canWriteNote ? (
                 <div className="task-day__note">
+                  {projectTask ? <div className="task-muted">Ghi chú chung công trình (thời tiết, an toàn, ý kiến chủ đầu tư…)</div> : null}
                   <Input.TextArea
                     value={note}
-                    autoSize={{ minRows: 3, maxRows: 8 }}
+                    autoSize={{ minRows: projectTask ? 2 : 3, maxRows: 8 }}
                     maxLength={2000}
-                    placeholder="Hôm nay đã làm gì, còn vướng gì…"
+                    placeholder={projectTask ? 'Ghi chú chung của công trình ngày này…' : 'Hôm nay đã làm gì, còn vướng gì…'}
                     onChange={(event) => {
                       const value = event.target.value
                       setDrafts((current) => ({ ...current, [selectedDay]: value }))
@@ -810,7 +812,31 @@ export default function TaskDetailDrawer({
                 <div className="task-day__note-text">{note || <span className="task-muted">Chưa có ghi chú ngày này</span>}</div>
               )}
 
-              {canMarkDay || doneDays[selectedDay] ? (
+              {projectTask ? (
+                <ProjectDayLog
+                  projectId={task.source_id}
+                  day={selectedDay}
+                  today={today}
+                  canUpload={canUpload}
+                  phase={phase}
+                  onPhotosChanged={() => {
+                    reloadPhotos().catch(() => {})
+                    onChanged()
+                  }}
+                  onDayDone={(day, done) => {
+                    setDoneDays((current) => {
+                      const next = { ...current }
+                      if (done) next[day] = true
+                      else delete next[day]
+                      return next
+                    })
+                    onChanged()
+                  }}
+                />
+              ) : null}
+
+              {/* Dự án: «Đã làm» tick theo từng Công việc ở khối trên (nhật ký công trình) */}
+              {!projectTask && (canMarkDay || doneDays[selectedDay]) ? (
                 <Checkbox
                   className="task-day__done"
                   checked={Boolean(doneDays[selectedDay])}
