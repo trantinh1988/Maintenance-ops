@@ -10,7 +10,7 @@ const fmt = (d) => (d ? dayjs(d).format('DD/MM') : '—')
  * Danh sách công việc cần xử lý của dự án, chia nhóm: Quá hạn / Đến hạn / Chưa phân công / Thiếu ngày.
  * Bấm một dòng → `onOpenTask(task)` (mở form công việc hoặc bảng tiến độ).
  */
-const ProjectAttentionPanel = ({ insights, group, onGroupChange, onOpenTask, maxHeight = 360 }) => {
+const ProjectAttentionPanel = ({ insights, group, onGroupChange, onOpenTask, onOpenLog, maxHeight = 360 }) => {
   const current = ATTENTION_GROUPS.find((g) => g.key === group) || ATTENTION_GROUPS[0]
   const rows = insights?.groups?.[current.key] || []
 
@@ -26,6 +26,15 @@ const ProjectAttentionPanel = ({ insights, group, onGroupChange, onOpenTask, max
           description={plan.empty_phases?.length
             ? `Chưa có công việc: ${plan.empty_phases.join(', ')}. Tiến độ kế hoạch chưa đáng tin tới khi lập đủ công việc.`
             : 'Tiến độ kế hoạch chưa đáng tin tới khi lập đủ công việc.'}
+        />
+      ) : null}
+      {insights?.logMissing > 0 ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 8 }}
+          message={`${insights.logMissing} lượt công việc 14 ngày qua có người làm mà chưa có nhật ký`}
+          action={onOpenLog ? <a onClick={onOpenLog}>Mở nhật ký</a> : null}
         />
       ) : null}
       <Segmented

@@ -1502,6 +1502,54 @@ class ProjectTaskDailyStaffing(models.Model):
         return f"{self.task.name} - {self.user.full_name} @ {self.work_date}"
 
 
+class ProjectTaskLog(models.Model):
+    """Nhật ký công trình: một dòng = một Công việc × một ngày (services/project_daily_log.py).
+
+    Người làm + ca KHÔNG lưu ở đây — đọc từ lưới ProjectTaskDailyStaffing lúc hiển thị.
+    Bảng riêng (không thêm cột vào project_tasks / work_daily_notes mà worker đọc); đọc qua table_ready().
+    """
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='task_logs')
+    task = models.ForeignKey(ProjectTask, on_delete=models.CASCADE, related_name='daily_logs')
+    work_date = models.DateField(db_index=True)
+    body = models.TextField(blank=True, default='')
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    progress_before = models.IntegerField(null=True, blank=True)
+    progress_after = models.IntegerField(null=True, blank=True)
+    progress_at = models.DateTimeField(null=True, blank=True)
+    progress_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    updated_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'project_task_logs'
+        unique_together = [['task', 'work_date']]
+        indexes = [models.Index(fields=['project', 'work_date'], name='project_task_log_proj_date')]
+        ordering = ['work_date', 'task_id']
+
+
+class ProjectTaskLogLink(models.Model):
+    """Ảnh hiện trường của dự án ↔ Công việc (ảnh cũ chỉ có chú thích «Tên việc: …»)."""
+
+    photo = models.OneToOneField('WorkPhoto', on_delete=models.CASCADE, related_name='project_task_link')
+    task = models.ForeignKey(ProjectTask, on_delete=models.CASCADE, related_name='log_photo_links')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'project_task_log_links'
+
+
 # =====================================================
 # PROJECT TASK DOCUMENT – Tài liệu gắn nhiệm vụ dự án
 # =====================================================

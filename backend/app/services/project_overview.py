@@ -21,6 +21,7 @@ tab Nhân sự — FE không tự tính lại):
 """
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections import defaultdict
@@ -448,6 +449,8 @@ def project_activity(project: Project, task_ids: Iterable[int], *, days: int = A
     return events[:limit]
 
 
+logger = logging.getLogger(__name__)
+
 TASK_UPDATE_DAYS = 14
 _NOTE_LINE = re.compile(r'^(\d{1,2}):(\d{2})\s+(.*)$')
 
@@ -570,6 +573,13 @@ def build_project_overview(project: Project, *, today: Optional[date] = None) ->
     phases = _phases(project, tasks, today)
     plan = plan_coverage(project, tasks, phases)
     attention_counts['plan_incomplete'] = 1 if plan['incomplete'] else 0
+    try:  # nhật ký công trình: ngày đã qua có người trên lưới mà chưa ghi gì (không bắt buộc)
+        from app.services.project_daily_log import missing_count
+
+        attention_counts['log_missing'] = missing_count(project, today=today)
+    except Exception:
+        logger.exception('[project_overview] log_missing project=%s', project.id)
+        attention_counts['log_missing'] = 0
     return {
         'project_id': project.id,
         'as_of': today,

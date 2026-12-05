@@ -127,7 +127,8 @@ MODULE_SPECS = [
         'tables': [
             'projects', 'user_project_pins', 'project_phases', 'project_items',
             'project_assignments', 'project_tasks', 'project_task_assignments',
-            'project_task_daily_staffing', 'project_task_documents', 'project_files',
+            'project_task_daily_staffing', 'project_task_logs', 'project_task_log_links',
+            'project_task_documents', 'project_files',
             'project_schedule_dependencies', 'project_schedule_logs', 'project_baselines',
             'project_baseline_items', 'project_acceptances',
         ],

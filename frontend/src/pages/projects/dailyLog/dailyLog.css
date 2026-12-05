@@ -1,0 +1,53 @@
+/* Tab Nhật ký công trình (dl-*) — màu lấy từ biến --app-* */
+.dl { display: flex; flex-direction: column; gap: 10px; }
+.dl-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dl-select { min-width: 220px; }
+.dl-select-person { min-width: 160px; }
+.dl-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--app-text-65); font-size: 13px; }
+.dl-summary strong { color: var(--app-text-88); font-size: 15px; margin-right: 2px; }
+.dl-summary-warn strong { color: var(--app-tone-warning); }
+.dl-loading { display: flex; justify-content: center; padding: 40px 0; }
+
+.dl-day { border: 1px solid var(--app-border-split); border-radius: 10px; background: var(--app-surface); margin-bottom: 12px; overflow: hidden; }
+.dl-day-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px;
+  padding: 8px 12px; background: var(--app-fill); border-bottom: 1px solid var(--app-border-split);
+}
+.dl-day-title { font-weight: 600; color: var(--app-text-88); }
+.dl-day-meta { font-size: 12px; color: var(--app-text-45); }
+.dl-day-missing { color: var(--app-tone-warning); }
+
+.dl-general { padding: 8px 12px; border-bottom: 1px dashed var(--app-border-split); }
+.dl-general-label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--app-text-55); margin-bottom: 4px; }
+
+.dl-entry { padding: 10px 12px; border-bottom: 1px solid var(--app-border-split); }
+.dl-entry:last-child { border-bottom: 0; }
+.dl-entry.is-missing { background: var(--app-tone-warning-bg); }
+.dl-entry-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.dl-entry-title { display: flex; flex-direction: column; min-width: 0; }
+.dl-task { font-weight: 600; color: var(--app-text-88); }
+.dl-path { font-size: 12px; color: var(--app-text-45); }
+.dl-entry-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dl-chip { margin: 0; }
+.dl-count { font-size: 12px; color: var(--app-text-55); }
+
+.dl-people { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.dl-person {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 1px 8px;
+  border-radius: 10px; background: var(--app-fill); color: var(--app-text-65);
+}
+.dl-shift { font-size: 11px; font-weight: 600; color: var(--app-tone-info); }
+
+.dl-notes { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dl-notes li { font-size: 13px; color: var(--app-text-88); white-space: pre-wrap; }
+.dl-note-at { color: var(--app-text-45); font-variant-numeric: tabular-nums; margin-right: 6px; font-size: 12px; }
+
+.dl-photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dl-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; }
+.dl-thumb.is-loading { background: var(--app-fill); }
+
+@media (max-width: 767px) {
+  .dl-select, .dl-select-person { min-width: 0; flex: 1 1 140px; }
+  .dl { padding-bottom: 72px; }
+}
