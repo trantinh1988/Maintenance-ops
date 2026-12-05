@@ -114,7 +114,7 @@ def _rollup_parent_task(
 ) -> None:
     metrics = [_task_child_metrics(c, as_of) for c in children]
     progress = rollup_progress(metrics, rollup_strategy=rollup_strategy)
-    planned = rollup_planned_progress(metrics)
+    planned = rollup_planned_progress(metrics, rollup_strategy=rollup_strategy)
     new_start = min_date(c.start_date for c in children)
     new_finish = max_date(c.due_date for c in children)
     effective_start = new_start if new_start is not None else task.start_date
@@ -153,7 +153,7 @@ def _rollup_item(
 
     metrics = [_task_child_metrics(t, as_of) for t in root_tasks]
     progress = rollup_progress(metrics, rollup_strategy=rollup_strategy)
-    planned = rollup_planned_progress(metrics)
+    planned = rollup_planned_progress(metrics, rollup_strategy=rollup_strategy)
     new_start = min_date(t.start_date for t in root_tasks)
     new_finish = max_date(t.due_date for t in root_tasks)
     effective_start = new_start if new_start is not None else item.start_date
@@ -204,7 +204,7 @@ def _orphan_bucket_metrics(
     duration = max((m['duration_days'] for m in orphan_metrics), default=0)
     return {
         'progress_percent': rollup_progress(orphan_metrics, rollup_strategy=rollup_strategy),
-        'planned_progress': rollup_planned_progress(orphan_metrics),
+        'planned_progress': rollup_planned_progress(orphan_metrics, rollup_strategy=rollup_strategy),
         'duration_days': duration,
         # weight 0 → manual_weight strategy skips; duration/effort/average apply
         'weight': 0,
@@ -231,7 +231,9 @@ def _rollup_phase(
     progress = rollup_progress(
         children, rollup_strategy=rollup_strategy, exclude_virtual=False,
     )
-    planned = rollup_planned_progress(children, exclude_virtual=False)
+    planned = rollup_planned_progress(
+        children, rollup_strategy=rollup_strategy, exclude_virtual=False,
+    )
     new_start = min_date(c['start_date'] for c in children)
     new_finish = max_date(c['finish_date'] for c in children)
     effective_start = new_start if new_start is not None else phase.start_date
@@ -505,7 +507,9 @@ def _recalculate_full(project_id: int, as_of: date) -> RollupResult:
         overall = rollup_progress(
             project_phase_metrics, rollup_strategy=strategy, exclude_virtual=False,
         )
-        planned = rollup_planned_progress(project_phase_metrics, exclude_virtual=False)
+        planned = rollup_planned_progress(
+            project_phase_metrics, rollup_strategy=strategy, exclude_virtual=False,
+        )
     else:
         overall = 0
         planned = calc_planned_progress(project.start_date, project.planned_end_date, as_of)
@@ -672,7 +676,9 @@ def _recalculate_incremental(project_id: int, seed_task_id: int, as_of: date) ->
         overall = rollup_progress(
             project_phase_metrics, rollup_strategy=strategy, exclude_virtual=False,
         )
-        planned = rollup_planned_progress(project_phase_metrics, exclude_virtual=False)
+        planned = rollup_planned_progress(
+            project_phase_metrics, rollup_strategy=strategy, exclude_virtual=False,
+        )
     else:
         overall = 0
         planned = calc_planned_progress(project.start_date, project.planned_end_date, as_of)

@@ -12,6 +12,18 @@ def _progress_value(child: Mapping) -> int:
     return int(child.get('progress') or 0)
 
 
+def _planned_value(child: Mapping) -> int:
+    return int(child.get('planned_progress') or 0)
+
+
+# Giá trị đem đi tổng hợp: % thực tế (mặc định) hoặc % kế hoạch. Hai số PHẢI dùng cùng trọng số,
+# nếu không «Lệch» = thực tế − kế hoạch so hai phép bình quân khác nhau (xem rollup_planned_progress).
+VALUE_GETTERS = {
+    'progress': _progress_value,
+    'planned': _planned_value,
+}
+
+
 def _weight_value(child: Mapping) -> int:
     return int(child.get('weight') or 0)
 
@@ -36,29 +48,29 @@ def _filter_real(children: Sequence[Mapping], exclude_virtual: bool) -> list:
     ]
 
 
-def _earned_value_rollup(real: Sequence[Mapping]) -> int | None:
+def _earned_value_rollup(real: Sequence[Mapping], value=_progress_value) -> int | None:
     """BAC-weighted progress — same weights as planned_effort (EV-ready)."""
-    return _effort_rollup(real)
+    return _effort_rollup(real, value)
 
 
-def _effort_rollup(real: Sequence[Mapping]) -> int | None:
+def _effort_rollup(real: Sequence[Mapping], value=_progress_value) -> int | None:
     efforts = [_effort_value(c) for c in real]
     total = sum(e for e in efforts if e > 0)
     if total <= 0:
         return None
-    weighted = sum(_progress_value(c) * _effort_value(c) for c in real if _effort_value(c) > 0)
+    weighted = sum(value(c) * _effort_value(c) for c in real if _effort_value(c) > 0)
     return int(weighted / total)
 
 
-def _duration_rollup(real: Sequence[Mapping]) -> int | None:
+def _duration_rollup(real: Sequence[Mapping], value=_progress_value) -> int | None:
     total_duration = sum(_duration_value(c) for c in real)
     if total_duration <= 0:
         return None
-    weighted = sum(_progress_value(c) * _duration_value(c) for c in real)
+    weighted = sum(value(c) * _duration_value(c) for c in real)
     return int(weighted / total_duration)
 
 
-def _manual_weight_rollup(real: Sequence[Mapping]) -> int | None:
+def _manual_weight_rollup(real: Sequence[Mapping], value=_progress_value) -> int | None:
     """
     Weighted average by manual weight — applied ONLY when every child has an
     explicit positive weight. If any child is unweighted (weight<=0), return
@@ -73,14 +85,14 @@ def _manual_weight_rollup(real: Sequence[Mapping]) -> int | None:
     total_weight = sum(weights)
     if total_weight <= 0:
         return None
-    weighted = sum(_progress_value(c) * w for c, w in zip(real, weights))
+    weighted = sum(value(c) * w for c, w in zip(real, weights))
     return int(weighted / total_weight)
 
 
-def _average_rollup(real: Sequence[Mapping]) -> int:
+def _average_rollup(real: Sequence[Mapping], value=_progress_value) -> int:
     if not real:
         return 0
-    total = sum(_progress_value(c) for c in real)
+    total = sum(value(c) for c in real)
     return round(total / len(real))
 
 
@@ -89,12 +101,14 @@ def rollup_with_strategies(
     *,
     exclude_virtual: bool = True,
     strategy_order: Sequence[str] | None = None,
+    value_key: str = 'progress',
 ) -> int:
+    value = VALUE_GETTERS[value_key]
     real = _filter_real(children, exclude_virtual)
     if not real:
         if not children:
             return 0
-        return round(sum(_progress_value(c) for c in children) / len(children))
+        return round(sum(value(c) for c in children) / len(children))
 
     order = list(strategy_order or resolve_strategy_order())
     handlers = {
@@ -102,7 +116,7 @@ def rollup_with_strategies(
         'planned_effort': _effort_rollup,
         'duration': _duration_rollup,
         'manual_weight': _manual_weight_rollup,
-        'average': lambda r: _average_rollup(r),
+        'average': _average_rollup,
     }
 
     for name in order:
@@ -110,9 +124,9 @@ def rollup_with_strategies(
         if not fn:
             continue
         if name == 'average':
-            return fn(real)
-        result = fn(real)
+            return fn(real, value)
+        result = fn(real, value)
         if result is not None:
             return result
 
-    return _average_rollup(real)
+    return _average_rollup(real, value)

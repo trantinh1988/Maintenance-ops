@@ -33,28 +33,26 @@ def rollup_progress(
     )
 
 
-def rollup_planned_progress(children: Sequence[Mapping], *, exclude_virtual: bool = True) -> int:
-    """Duration-weighted planned progress rollup; falls back to simple average."""
-    if exclude_virtual:
-        real = [
-            c for c in children
-            if c.get('node_type') != 'virtual' and not c.get('is_virtual')
-        ]
-    else:
-        real = list(children)
+def rollup_planned_progress(
+    children: Sequence[Mapping],
+    *,
+    exclude_virtual: bool = True,
+    rollup_strategy: str = 'default',
+) -> int:
+    """
+    % kế hoạch của cấp cha — CÙNG trọng số với % thực tế (`rollup_progress`).
 
-    if not real:
-        return 0
-
-    total_duration = sum(max(int(c.get('duration_days') or 0), 0) for c in real)
-    if total_duration > 0:
-        weighted = sum(
-            int(c.get('planned_progress') or 0) * max(int(c.get('duration_days') or 0), 0)
-            for c in real
-        )
-        return int(weighted / total_duration)
-
-    return round(sum(int(c.get('planned_progress') or 0) for c in real) / len(real))
+    Trước 2026-12-05 hàm này luôn bình quân theo số ngày, trong khi % thực tế đi theo trọng số
+    (mặc định chia đều cho công việc không có giờ công KH) → «Lệch» so hai phép bình quân khác nhau:
+    3 việc 2 / 10 / 18 ngày, xong việc 2 ngày, hôm nay ngày 3 của việc 10 ngày → thực tế 34%
+    (bình quân đều) mà kế hoạch 13% (theo ngày) → báo «Vượt 21%» dù đang chậm.
+    """
+    return _rollup_progress_strategic(
+        children,
+        exclude_virtual=exclude_virtual,
+        rollup_strategy=rollup_strategy,
+        value_key='planned',
+    )
 
 
 def derive_rollup_status(progress_percent: int) -> str:

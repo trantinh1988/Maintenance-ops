@@ -39,12 +39,16 @@ export function remainingLabel(project) {
   return { text: `${remaining} ngày`, tone: remaining <= 7 ? 'warning' : 'neutral' }
 }
 
+/** Kế hoạch chưa đủ để so tiến độ (backend `plan_coverage`, gắn vào `signals` của danh sách) */
+export const planIncomplete = (project) => Boolean(project.signals?.plan_incomplete)
+
 /** Tông thanh tiến độ: so thực tế với kế hoạch hôm nay */
 export function progressTone(project) {
   const actual = project.overall_progress ?? 0
   const planned = project.planned_progress ?? 0
   if (actual >= 100) return 'success'
   if (project.status === 'planning' || !planned) return 'info'
+  if (planIncomplete(project)) return 'info'
   if (actual < planned - 10) return 'danger'
   if (actual < planned - 5) return 'warning'
   return 'info'
@@ -55,7 +59,8 @@ export const toneColor = (tone) => (TONE[tone] || TONE.neutral).color
 /**
  * Chữ tình hình tiến độ dưới thanh tiến độ — cùng luật tab Tổng quan
  * (backend project_overview._verdict: lệch quá 5 điểm = Chậm / Vượt).
- * Trả { text, tone } hoặc null khi dự án đã xong / hủy.
+ * Kế hoạch chưa đủ (`signals.plan_incomplete`) → «Kế hoạch chưa đủ», không kết luận Chậm / Vượt.
+ * Trả { text, tone, hint? } hoặc null khi dự án đã xong / hủy.
  */
 export function scheduleLabel(project) {
   if (FINISHED.includes(project.status)) return null
@@ -63,6 +68,8 @@ export function scheduleLabel(project) {
   const planned = project.planned_progress ?? 0
   if (actual >= 100) return { text: 'Đủ 100% — chờ nghiệm thu', tone: 'success' }
   if (project.status === 'planning') return { text: 'Chưa triển khai', tone: 'neutral' }
+  // Cùng tab Tổng quan: kế hoạch mới có vài công việc đầu → % KH không đại diện cho cả dự án
+  if (planIncomplete(project)) return { text: 'Kế hoạch chưa đủ', tone: 'warning', hint: project.signals.plan_label }
   const v = actual - planned
   if (v < -5) return { text: `Chậm ${-v}% so với KH`, tone: v <= -15 ? 'danger' : 'warning' }
   if (v > 5) return { text: `Vượt ${v}% so với KH`, tone: 'success' }

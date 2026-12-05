@@ -606,28 +606,43 @@ def project_list_signals(project_ids: Iterable[int], *, today: Optional[date] = 
     `overdue_tasks` = công việc lá ở tình trạng Quá hạn (`task_state`);
     `last_update_at` / `last_update_by` = lần cập nhật gần nhất của người (ảnh, ghi chú ngày,
     đã làm ngày, sửa công việc — 30 ngày, như `project_activity`);
-    `recent_updates` = số cập nhật trong 24 giờ qua. Truy vấn gộp cho cả trang (không N+1)."""
+    `recent_updates` = số cập nhật trong 24 giờ qua; `plan_incomplete` / `plan_label` = `plan_coverage`
+    (FE không kết luận Chậm / Vượt khi kế hoạch chưa đủ). Truy vấn gộp cho cả trang (không N+1)."""
     ids = [int(i) for i in project_ids if i]
     if not ids:
         return {}
     today = today or timezone.localdate()
     out = {pid: {'overdue_tasks': 0, 'open_tasks': 0, 'last_update_at': None, 'last_update_by': '',
-                 'recent_updates': 0} for pid in ids}
+                 'recent_updates': 0, 'plan_incomplete': False, 'plan_label': ''} for pid in ids}
 
     rows = list(ProjectTask.objects.filter(project_id__in=ids).values(
         'id', 'project_id', 'parent_task_id', 'status', 'progress_percent', 'due_date',
+        'start_date', 'phase_id',
     ))
     parent_ids = {r['parent_task_id'] for r in rows if r['parent_task_id']}
     task_project = {}
+    leaves: Dict[int, List[dict]] = defaultdict(list)
     for r in rows:
         task_project[r['id']] = r['project_id']
         if r['id'] in parent_ids:
             continue
+        leaves[r['project_id']].append(r)
         state = task_state(r, today)
         if state == 'overdue':
             out[r['project_id']]['overdue_tasks'] += 1
         if state != 'done':
             out[r['project_id']]['open_tasks'] += 1
+
+    # «Kế hoạch chưa đủ» — cùng luật tab Tổng quan (`plan_coverage`), để cột Tiến độ của danh sách không
+    # báo «Chậm 32%» cho dự án mới nhập vài công việc đầu (DH26/1014, 05/12/2026: 149 ngày, ngày thứ 3).
+    phases_by_project: Dict[int, List[dict]] = defaultdict(list)
+    for ph in ProjectPhase.objects.filter(project_id__in=ids).values('id', 'project_id', 'name'):
+        count = sum(1 for t in leaves.get(ph['project_id'], []) if t['phase_id'] == ph['id'])
+        phases_by_project[ph['project_id']].append({'id': ph['id'], 'name': ph['name'], 'tasks_total': count})
+    for project in Project.objects.filter(id__in=ids).only('id', 'start_date', 'planned_end_date'):
+        plan = plan_coverage(project, leaves.get(project.id, []), phases_by_project.get(project.id, []))
+        out[project.id]['plan_incomplete'] = plan['incomplete']
+        out[project.id]['plan_label'] = plan['label']
 
     since = timezone.now() - timedelta(days=ACTIVITY_DAYS)
     recent = timezone.now() - timedelta(hours=LIST_RECENT_HOURS)
