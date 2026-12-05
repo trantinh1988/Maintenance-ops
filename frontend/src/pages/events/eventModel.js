@@ -91,7 +91,7 @@ export function toFormValues(event) {
     valid_from: toDay(event.valid_from),
     valid_to: toDay(event.valid_to),
     rsvp_deadline: toDay(event.rsvp_deadline),
-    content: event.content || {},
+    content: { logo_size: 100, ...(event.content || {}) },
   }
 }
 

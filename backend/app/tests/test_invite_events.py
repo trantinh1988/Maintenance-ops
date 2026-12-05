@@ -179,6 +179,12 @@ class ContentTests(TestCase):
         self.assertNotIn('bogus', out['show'])
         self.assertEqual(out['rsvp']['plus'], ie.MAX_PLUS)
 
+    def test_clean_content_logo_size_clamped(self):
+        self.assertEqual(ie.clean_content({}, 'led')['logo_size'], ie.LOGO_SIZE_DEFAULT)
+        self.assertEqual(ie.clean_content({'logo_size': 999}, 'led')['logo_size'], ie.LOGO_SIZE_MAX)
+        self.assertEqual(ie.clean_content({'logo_size': 10}, 'led')['logo_size'], ie.LOGO_SIZE_MIN)
+        self.assertEqual(ie.clean_content({'logo_size': 'abc'}, 'led')['logo_size'], ie.LOGO_SIZE_DEFAULT)
+
     def test_clean_content_rejects_bad_types(self):
         with self.assertRaises(ie.InviteError):
             ie.clean_content({'program': 'abc'}, 'led')

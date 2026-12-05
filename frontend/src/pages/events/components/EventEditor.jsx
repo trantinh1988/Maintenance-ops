@@ -295,6 +295,14 @@ function ContentPart({ layout, disabled, eventId }) {
 
 function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBase, event, dirty, onSaved }) {
   const palette = Form.useWatch('palette', form)
+  // Ảnh thu nhỏ mẫu theo cỡ logo đang chỉnh (chờ kéo xong mới tải lại các khung xem thử)
+  const logoSize = Form.useWatch(['content', 'logo_size'], form)
+  const [thumbLogo, setThumbLogo] = useState(logoSize)
+  useEffect(() => {
+    const t = setTimeout(() => setThumbLogo(logoSize), 500)
+    return () => clearTimeout(t)
+  }, [logoSize])
+  const thumbBase = previewBase && thumbLogo ? `${previewBase}&logo=${thumbLogo}` : previewBase
   return (
     <>
       <FormSection title="Bật / tắt & thời gian hiệu lực"
@@ -317,10 +325,11 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
       <FormSection title="Mẫu thiệp" description="Ảnh thu nhỏ dùng nội dung đã lưu của sự kiện. Bấm ảnh hoặc «Dùng mẫu này» để chọn, chấm màu để đổi bảng màu; nhớ bấm Lưu thiệp. Đổi mẫu không mất nội dung.">
         <Form.Item name="layout" hidden><Input /></Form.Item>
         <Form.Item name="palette" hidden><Input /></Form.Item>
-        <TemplateGallery layout={layout} palette={palette} disabled={disabled} previewBase={previewBase} onOpen={onPreview}
+        <TemplateGallery layout={layout} palette={palette} disabled={disabled} previewBase={thumbBase} onOpen={onPreview}
           eventTitle={form.getFieldValue('title')}
           onPick={(l, p) => { form.setFieldsValue({ layout: l, palette: p }); markDirty() }} />
       </FormSection>
+      <LogoSizeSection disabled={disabled} />
       <BackgroundSection event={event} disabled={disabled} dirty={dirty} previewBase={previewBase} onSaved={onSaved} />
       <FormSection title="Hiệu ứng">
         <Form.Item name="effects" label="Hiệu ứng" tooltip="Nhẹ: chỉ hiệu ứng lúc mở thiệp. Tắt: hợp máy yếu, khách lớn tuổi. Máy khách bật «giảm chuyển động» thì luôn tắt.">
@@ -328,6 +337,18 @@ function SettingsPart({ form, layout, disabled, markDirty, onPreview, previewBas
         </Form.Item>
       </FormSection>
     </>
+  )
+}
+
+/** Cỡ logo công ty trên thiệp: logo luôn nằm giữa, trên tên công ty; lưu cùng nút «Lưu thiệp». */
+function LogoSizeSection({ disabled }) {
+  return (
+    <FormSection title="Logo công ty" tooltip="Logo lấy ở Hệ thống → Cài đặt → Liên hệ. Logo nằm giữa, ngay trên tên công ty; chỉnh cỡ cho cân với tiêu đề thiệp.">
+      <Form.Item name={['content', 'logo_size']} label="Cỡ logo" style={{ marginBottom: 0, maxWidth: 360 }}>
+        <Slider min={50} max={200} step={10} disabled={disabled}
+          marks={{ 50: '50%', 100: 'Chuẩn', 150: '150%', 200: '200%' }} tooltip={{ formatter: (v) => `${v}%` }} />
+      </Form.Item>
+    </FormSection>
   )
 }
 
@@ -414,7 +435,9 @@ export default function EventEditor({ event, part, onSaved }) {
 
   const save = async () => {
     const values = await form.validateFields()
-    const all = { ...initial, ...form.getFieldsValue(true), ...values }
+    const store = form.getFieldsValue(true)
+    // validateFields chỉ trả ô đang hiện → gộp sâu «content» để ô của phần kia (vd. Cỡ logo) không xóa nội dung thiệp
+    const all = { ...initial, ...store, ...values, content: { ...(initial.content || {}), ...(store.content || {}), ...(values.content || {}) } }
     setSaving(true)
     try {
       const next = await eventApi.update(event.id, fromFormValues(all))

@@ -123,6 +123,8 @@ TEXT_LIMITS = {
     'eyebrow': 80, 'headline': 40, 'marquee': 200, 'tagline': 200, 'intro': 1500, 'contact': 200,
     'team_label': 60, 'seat_label': 40, 'album_url': 500, 'thanks_title': 120, 'thanks_message': 1500, 'upcoming_message': 300,
 }
+# Cỡ logo công ty trên thiệp, % so với cỡ chuẩn (logo nằm giữa, trên tên công ty).
+LOGO_SIZE_DEFAULT, LOGO_SIZE_MIN, LOGO_SIZE_MAX = 100, 50, 200
 SHOW_KEYS = ('seat', 'qr', 'countdown', 'program', 'itinerary', 'checklist', 'milestones', 'stats', 'map', 'calendar')
 MAX_PROGRAM = 30
 MAX_DAYS = 7
@@ -160,6 +162,7 @@ def default_content(layout):
         'show': {key: True for key in SHOW_KEYS},
         'rsvp': {'enabled': True, 'plus': 2, 'food': True, 'size': False, 'pickup': False, 'pickup_options': []},
         'years': 10,
+        'logo_size': LOGO_SIZE_DEFAULT,
     }
     category = LAYOUT_CATEGORY.get(layout, 'year_end')
     if category == 'year_end':
@@ -316,6 +319,11 @@ def clean_content(raw, layout):
     except (TypeError, ValueError):
         years = base['years']
     out['years'] = max(1, min(200, years))
+    try:
+        logo = int(raw.get('logo_size', base['logo_size']) or LOGO_SIZE_DEFAULT)
+    except (TypeError, ValueError):
+        logo = LOGO_SIZE_DEFAULT
+    out['logo_size'] = max(LOGO_SIZE_MIN, min(LOGO_SIZE_MAX, logo))
     return out
 
 
@@ -431,6 +439,7 @@ def public_payload(event, guest=None, *, state=None, preview=False, preview_toke
             'valid_from': _iso(event.valid_from),
             'background_url': invite_media.background_url(event, code, token),
             'background_dim': event.background_dim,
+            'logo_size': content['logo_size'],
         },
         'company': _company(),
         'server_now': _iso(timezone.now()),
