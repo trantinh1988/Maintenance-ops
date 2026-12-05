@@ -11,7 +11,9 @@ của thông báo không có link công khai (link /tb/<mã> là bản khách h�
 - Hạn theo thông báo: hết ngày cuối của dịp (ngày đi làm lại / ngày nghỉ cuối / ngày của dịp) + `GRACE_DAYS`,
   ít nhất `MIN_DAYS` kể từ lúc gửi, nhiều nhất `MAX_DAYS`.
 - Loại: `a` = ảnh poster bản nhân viên của thông báo (Announcement.image_staff); `g` = ảnh thiệp chúc mừng
-  đã gửi (GreetingCard.image, hạn = lúc gửi + `GRACE_DAYS`).
+  đã gửi (GreetingCard.image, hạn = lúc gửi + `GRACE_DAYS`); `d` = ảnh một trang PDF tài liệu Tài nguyên cho câu trả lời
+  của bot tra tài liệu (services/bot_doc_search.py; id = tài liệu × 10000 + trang, phiên bản = file + trang, hạn
+  `bot_doc_search.PAGE_LINK_DAYS` ngày).
 - Tên miền sự kiện phải là https (Zalo không tải link http) — không thì `photo_url` trả '' và bot gửi chữ.
 """
 import base64
@@ -25,7 +27,9 @@ from django.utils import timezone
 
 KIND_ANNOUNCEMENT = 'a'
 KIND_GREETING = 'g'
-KINDS = (KIND_ANNOUNCEMENT, KIND_GREETING)
+KIND_DOC_PAGE = 'd'
+KINDS = (KIND_ANNOUNCEMENT, KIND_GREETING, KIND_DOC_PAGE)
+DOC_PAGE_FACTOR = 10000
 GRACE_DAYS = 30
 MIN_DAYS = 3
 MAX_DAYS = 180
@@ -122,6 +126,22 @@ def greeting_url(card, now=None):
     return f'{base}/api/public/invite/sm/{token}.jpg'
 
 
+def doc_page_url(file_id, page, now=None):
+    """Link ảnh một trang tài liệu cho Zalo ('' = không có trang / tên miền sự kiện không phải https)."""
+    from app.services import bot_doc_search
+
+    base = public_https_base()
+    if not base or not 0 < int(page) < DOC_PAGE_FACTOR:
+        return ''
+    version = bot_doc_search.page_version(file_id, page)
+    if not version:
+        return ''
+    now = now or timezone.now()
+    token = make_token(KIND_DOC_PAGE, int(file_id) * DOC_PAGE_FACTOR + int(page), version,
+                       now + timedelta(days=bot_doc_search.PAGE_LINK_DAYS))
+    return f'{base}/api/public/invite/sm/{token}.jpg'
+
+
 def image_for(token):
     """(bytes, version, content_type) của ảnh theo token, hoặc None."""
     from app.models import Announcement, GreetingCard
@@ -131,6 +151,9 @@ def image_for(token):
             return Announcement.objects.filter(pk=obj_id).values_list('image_version', flat=True).first()
         if kind == KIND_GREETING:
             return GreetingCard.objects.filter(pk=obj_id).values_list('image_version', flat=True).first()
+        if kind == KIND_DOC_PAGE:
+            from app.services import bot_doc_search
+            return bot_doc_search.page_version(*divmod(obj_id, DOC_PAGE_FACTOR))
         return None
 
     parsed = parse_token(token, version_of)
@@ -147,4 +170,11 @@ def image_for(token):
         if card is None or not card.image:
             return None
         return bytes(card.image), card.image_version, 'image/jpeg'
+    if kind == KIND_DOC_PAGE:
+        from app.services import bot_doc_search
+        file_id, page = divmod(obj_id, DOC_PAGE_FACTOR)
+        data = bot_doc_search.render_page(file_id, page)
+        if not data:
+            return None
+        return data, bot_doc_search.page_version(file_id, page), 'image/jpeg'
     return None

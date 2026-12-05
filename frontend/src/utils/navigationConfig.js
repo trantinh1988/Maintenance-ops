@@ -155,6 +155,17 @@ export const NAVIGATION_TREE = [
         menuHidden: true,
         noPage: true,
       },
+      // Hỏi bot Telegram / Zalo về tài liệu ở Tài nguyên (Hướng dẫn vận hành, Tài liệu kỹ thuật) — không có trang,
+      // không phải quyền vào web (kỹ thuật viên vẫn không vào web). Xem = được hỏi bot.
+      {
+        key: 'bot_doc_search',
+        label: 'Tra cứu tài liệu qua bot',
+        iconName: 'FileSearchOutlined',
+        module: 'bot_doc_search',
+        actions: ['view'],
+        menuHidden: true,
+        noPage: true,
+      },
     ],
   },
   {

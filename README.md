@@ -177,6 +177,8 @@ Sau đăng nhập, mọi trang nằm trong `AppLayout`:
 
 **Tài khoản** (avatar): Thông tin cá nhân, Đăng xuất.
 
+**Tra cứu tài liệu qua bot Telegram / Zalo** (ô **Tra cứu tài liệu qua bot** trên tab Vai trò; mặc định quản trị, quản lý, QL dự án, kỹ thuật viên — ô này không cho kỹ thuật viên vào web): nhân viên hỏi bot bằng tiếng Việt, Gemini trả lời **chỉ từ tài liệu** ở Tài nguyên (Hướng dẫn vận hành, Tài liệu kỹ thuật) kèm nguồn; bot không tra được dữ liệu công việc. Telegram: `/tailieu <câu hỏi>` (có trong menu lệnh «/»); Zalo: `tl <câu hỏi>`, `tài liệu …` hoặc `? …`. Trong 15 phút sau đó cứ nhắn tiếp câu hỏi, «thoát» để kết thúc. Dưới câu trả lời có nút **📄 tài liệu · tr. N** (Zalo: mã trả lời) → bot gửi ảnh trang PDF đó (Zalo cần tên miền sự kiện https). Giới hạn 20 câu / người / ngày, dùng chung hạn mức Gemini của Trợ lý tra cứu; Trợ lý tắt ở Hệ thống → Cài đặt thì bot cũng không trả lời. Nhật ký ở trang Log → Trợ lý tra cứu (hội thoại `bot-telegram` / `bot-zalo`).
+
 ### Cây menu
 
 Thứ tự sidebar hiện tại (sắp lại 2026-10-30, route và quyền không đổi). Mục đánh dấu *ẩn* vẫn có route và module quyền, không hiện trên menu.

@@ -36,6 +36,10 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'announcements',
 })
 
+# Quyền chỉ dùng qua bot nhắn tin, không phải quyền vào web: không tính khi xét kỹ thuật viên có vào web không
+# (password_reset._can_use_web, FE permissions.js#isNoUiRole).
+BOT_ONLY_MODULES = frozenset({'bot_doc_search'})
+
 # Mỗi mục menu = 1 module — khớp NAVIGATION_TREE
 MODULE_ACTIONS = {
     'dashboard': ['view'],
@@ -63,6 +67,9 @@ MODULE_ACTIONS = {
     'data_assistant': ['view'],
     # Thông báo đẩy (chuông → điện thoại / máy tính): Xem = được bật và nhận trên thiết bị của mình
     'web_push': ['view'],
+    # Tra cứu tài liệu qua bot Telegram / Zalo (2026-12-05): Xem = được hỏi bot về tài liệu Tài nguyên.
+    # Không mở web: BOT_ONLY_MODULES không tính vào «technician đã được cấp quyền → vào web».
+    'bot_doc_search': ['view'],
     'hr_overview': ['view'],
     'hr_employees': ['view', 'create', 'edit', 'delete'],
     'hr_attendance': ['view', 'create', 'edit', 'delete'],
@@ -120,6 +127,7 @@ def project_manager_permissions():
     }
     perms['tasks'] = {'view': True, 'view_all': False, 'edit': True, 'delete': False}
     perms['web_push'] = {'view': True}
+    perms['bot_doc_search'] = {'view': True}
     for module in ('resources_operation', 'resources_technical', 'resources_system', 'resources_system_config'):
         perms[module] = {
             'view': True,
@@ -131,15 +139,17 @@ def project_manager_permissions():
 
 
 def technician_permissions():
-    """Technician — no UI access; empty permission template."""
-    return build_module_permissions(set())
+    """Technician — no UI access; chỉ được hỏi bot tra tài liệu (không phải quyền web)."""
+    perms = build_module_permissions(set())
+    perms['bot_doc_search'] = {'view': True}
+    return perms
 
 
 def office_permissions():
     """Office staff — view-only; cannot access user management / HR / hệ thống."""
     perms = build_module_permissions(set())
     for module, actions in MODULE_ACTIONS.items():
-        if module in RESTRICTED_ADMIN_MODULES:
+        if module in RESTRICTED_ADMIN_MODULES or module in BOT_ONLY_MODULES:
             continue
         if 'view' in actions:
             perms[module]['view'] = True
@@ -151,7 +161,7 @@ def sale_permissions():
     """Sale — view all (trừ admin/HR); create/edit on projects only."""
     perms = build_module_permissions(set())
     for module, actions in MODULE_ACTIONS.items():
-        if module in RESTRICTED_ADMIN_MODULES:
+        if module in RESTRICTED_ADMIN_MODULES or module in BOT_ONLY_MODULES:
             continue
         if 'view' in actions:
             perms[module]['view'] = True
@@ -244,6 +254,8 @@ DATA_ASSISTANT_DEFAULT_ROLES = frozenset({'admin', 'manager'})
 WEB_PUSH_DENIED_DEFAULT_ROLES = frozenset({'warehouse_keeper', 'technician'})
 # Sự kiện & Thiệp mời (2026-11-25): người dùng chốt chỉ admin, manager, hr tạo / gửi thiệp.
 EVENTS_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr'})
+# Tra cứu tài liệu qua bot (2026-12-05, người dùng chốt): kỹ thuật + quản lý.
+BOT_DOC_SEARCH_DEFAULT_ROLES = frozenset({'admin', 'manager', 'project_manager', 'technician'})
 OT_SETTINGS_DEFAULTS = {
     'admin': {'view': True, 'edit': True, 'edit_pay': True},
     'manager': {'view': True, 'edit': True, 'edit_pay': False},
@@ -267,6 +279,10 @@ def apply_permission_defaults(role_code, perms):
         perms['data_assistant'] = {'view': role_code in DATA_ASSISTANT_DEFAULT_ROLES}
     if isinstance(perms, dict) and perms and 'web_push' not in perms:
         perms['web_push'] = {'view': role_code not in WEB_PUSH_DENIED_DEFAULT_ROLES}
+    # Kỹ thuật viên hay có ma trận rỗng (không vào web) → vẫn bổ sung; vai trò khác ma trận rỗng = chưa có ma trận
+    # (admin / manager toàn quyền theo mẫu), không thêm để không biến thành «ma trận chỉ có một ô».
+    if isinstance(perms, dict) and (perms or role_code == 'technician') and 'bot_doc_search' not in perms:
+        perms['bot_doc_search'] = {'view': role_code in BOT_DOC_SEARCH_DEFAULT_ROLES}
     # Cài đặt OT (2026-10-31): admin đủ quyền, manager sửa thông số, hr sửa hệ số lương.
     if isinstance(perms, dict) and perms and 'ot_settings' not in perms:
         perms['ot_settings'] = dict(OT_SETTINGS_DEFAULTS.get(role_code, {'view': False, 'edit': False, 'edit_pay': False}))

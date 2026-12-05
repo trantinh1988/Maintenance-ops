@@ -196,6 +196,7 @@ def _can_use_web(user):
     from app.constants import UserRole
     if user.role not in UserRole.NO_UI_ROLES:
         return True
+    from app.services.role_permissions import BOT_ONLY_MODULES
     try:
         from app.services.role_permissions import resolve_effective_permissions
         perms = resolve_effective_permissions(user) or {}
@@ -203,7 +204,7 @@ def _can_use_web(user):
         perms = user.permissions or {}
     return any(
         isinstance(actions, dict) and any(v is True for v in actions.values())
-        for actions in perms.values()
+        for module, actions in perms.items() if module not in BOT_ONLY_MODULES
     )
 
 

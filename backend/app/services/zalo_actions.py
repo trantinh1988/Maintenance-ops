@@ -86,6 +86,9 @@ def awaiting_text(chat_id, user):
     session = _get_session(chat_id, user)
     if session and session.get('mode') == 'note':
         return True
+    from app.services import bot_doc_search, zalo_bridge
+    if bot_doc_search.session_active(zalo_bridge.ref(chat_id), user.id):
+        return True  # đang hỏi tài liệu: chuỗi 6 số (mã model…) là câu hỏi, không phải mã liên kết
     state = _ot_state(chat_id)
     return bool(state and state.get('mode') in OT_TEXT_MODES and state.get('user_id') == user.id)
 
@@ -125,6 +128,9 @@ def dispatch(chat, user, *, text='', photo_url='', event=''):
             handled = handle_text_message(None, zalo_bridge.fake_text_message(chat.chat_id, text))
         if handled is not None:
             return True
+    from app.services import bot_doc_search
+    if bot_doc_search.zalo_wants(chat.chat_id, user, text, other_session=bool(session)):
+        return bot_doc_search.handle_zalo(chat, user, text)
     if is_travel_text(text):
         from app.services.telegram_travel import handle_command
         with zalo_bridge.callback_scope():
@@ -146,7 +152,8 @@ def _help_once(chat):
     if first:
         _reply(chat.chat_id, 'Bot nhận lệnh bằng <b>mã trả lời</b> in trên tin việc (ví dụ A12). '
                              'Nhắn đúng mã để cập nhật việc, gửi ảnh, ghi chú, tăng ca. '
-                             'Nhắn <b>dichuyen</b> để ghi giờ di chuyển đi / về công trình.')
+                             'Nhắn <b>dichuyen</b> để ghi giờ di chuyển đi / về công trình. '
+                             'Hỏi tài liệu kỹ thuật: nhắn <b>tl</b> + câu hỏi (ví dụ «tl cách reset tủ báo cháy»).')
     return True
 
 
@@ -166,6 +173,14 @@ def handle_data(chat, user, data, mid=None):
         _reply(chat.chat_id, 'Mã không hợp lệ.')
         return True
     prefix, action, obj_id, n = match.group(1), match.group(2), int(match.group(3)), int(match.group(4))
+    if prefix == 'bd':
+        # Ảnh trang tài liệu của câu trả lời tra cứu (services/bot_doc_search.py): obj_id = tài liệu, n = trang.
+        from app.services import bot_doc_search, messaging, zalo_bridge
+        chat_ref = zalo_bridge.ref(chat.chat_id)
+        error = bot_doc_search.send_page(messaging.bot_token_for(chat_ref), chat_ref, user, obj_id, n)
+        if error:
+            _reply(chat.chat_id, '⚠️ ' + _e(error))
+        return True
     if prefix in BRIDGED_PREFIXES:
         from app.services import zalo_bridge
         try:
