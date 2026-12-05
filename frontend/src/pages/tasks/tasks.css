@@ -2605,3 +2605,44 @@
 .task-pdl__link {
   align-self: flex-end;
 }
+
+/* Khung «Thông tin việc» thu gọn mặc định (2026-12-05) */
+.task-info__toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--app-text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.task-info__chevron {
+  font-size: 11px;
+  color: var(--app-text-45);
+}
+
+.task-info__toggle-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.task-info__brief {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text-55);
+  font-size: 13px;
+}
+
+.task-info__call {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+}

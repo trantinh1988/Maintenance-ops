@@ -3,9 +3,11 @@ import { Button, Empty, Skeleton } from 'antd'
 import { Link } from 'react-router-dom'
 import {
   CameraOutlined,
+  DownOutlined,
   HistoryOutlined,
   PhoneOutlined,
   ReloadOutlined,
+  RightOutlined,
   ToolOutlined,
   UserOutlined,
 } from '@ant-design/icons'
@@ -92,9 +94,36 @@ export function TaskInfoPanel({ task, timeText }) {
     ))
   const contact = data?.contact
   const handedOver = task.status === 'handed_over'
+  // Mặc định thu gọn (người dùng chốt 2026-12-05): việc hằng ngày không cần đọc lại thông tin phiếu.
+  // Dòng tóm tắt = công trình · thời gian; nút gọi khách vẫn hiện khi thu gọn.
+  const [open, setOpen] = useState(false)
+  const brief = [task.site_name, timeText].filter(Boolean).join(' · ')
+  const callButton = contact?.phone ? (
+    <Button size="small" icon={<PhoneOutlined />} href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`}>
+      {contact.phone}
+    </Button>
+  ) : null
+
+  if (!open) {
+    return (
+      <div className="task-info is-collapsed">
+        <button type="button" className="task-info__toggle" onClick={() => setOpen(true)} aria-expanded="false">
+          <RightOutlined className="task-info__chevron" />
+          <span className="task-info__toggle-title">Thông tin việc</span>
+          <span className="task-info__brief">{brief}</span>
+        </button>
+        {callButton ? <div className="task-info__call">{contact.name ? <span className="task-muted">{contact.name}</span> : null}{callButton}</div> : null}
+      </div>
+    )
+  }
 
   return (
     <div className="task-info">
+      <button type="button" className="task-info__toggle" onClick={() => setOpen(false)} aria-expanded="true">
+        <DownOutlined className="task-info__chevron" />
+        <span className="task-info__toggle-title">Thông tin việc</span>
+        <span className="task-info__brief">Thu gọn</span>
+      </button>
       {task.summary ? (
         <div className="task-info__group">
           <div className="task-info__title">Nội dung</div>
