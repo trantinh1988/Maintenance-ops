@@ -154,3 +154,9 @@ export const fetchProjectTeam = async (projectId) => {
   const res = await api.get(`/projects/${projectId}/team/`)
   return getResponseObject(res)
 }
+
+/** Nhật ký công trình: Công việc × ngày (services/project_daily_log.py). params: from, to, task, user */
+export const fetchProjectDailyLog = async (projectId, params = {}) => {
+  const res = await api.get(`/projects/${projectId}/daily-log/`, { params })
+  return getResponseObject(res)
+}

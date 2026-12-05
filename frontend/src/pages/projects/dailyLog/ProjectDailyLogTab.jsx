@@ -1,0 +1,253 @@
+/**
+ * Tab Nhật ký công trình của dự án (giai đoạn 1 — chỉ xem).
+ * Một dòng = một Công việc × một ngày: người + ca từ lưới Phân công, ghi chú, ảnh hiện trường.
+ * Ghi chú / ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, Checkbox, DatePicker, Empty, Image, Select, Spin, Tag, Tooltip } from 'antd'
+import { CameraOutlined, CheckCircleFilled } from '@ant-design/icons'
+import { ReloadButton, StatusTag } from '../../../components/ui'
+import HintIcon from '../../../components/ui/HintIcon'
+import { useMobilePhotoPreview } from '../../../components/photoPreview/MobilePhotoPreview'
+import { fetchWorkPhotoBlob } from '../../tasks/api'
+import { fetchProjectDailyLog } from '../api/projectApi'
+import {
+  MAX_DAYS,
+  dayTitle,
+  defaultRange,
+  entryNotes,
+  filterDays,
+  progressText,
+  shiftLabel,
+} from './dailyLogModel'
+import './dailyLog.css'
+
+const HINT = 'Mỗi dòng là một Công việc trong một ngày. Người làm và ca lấy từ lưới Phân công; ghi chú và ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo. «Chưa có nhật ký» = ngày đã qua có người trên lưới mà chưa có ghi chú, ảnh hay xác nhận đã làm (không bắt buộc).'
+
+function PhotoThumb({ photo }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let url = null
+    let alive = true
+    fetchWorkPhotoBlob(photo.id, 'thumb')
+      .then((u) => {
+        url = u
+        if (alive) setSrc(u)
+        else URL.revokeObjectURL(u)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [photo.id])
+  const [full, setFull] = useState(null)
+  const loadFull = () => {
+    if (full) return
+    fetchWorkPhotoBlob(photo.id, 'full').then(setFull).catch(() => {})
+  }
+  const title = [photo.at, photo.by, photo.caption].filter(Boolean).join(' · ')
+  if (!src) return <div className="dl-thumb is-loading" title={title} />
+  return (
+    <Image
+      className="dl-thumb"
+      width={64}
+      height={64}
+      src={src}
+      alt={photo.caption || 'Ảnh hiện trường'}
+      title={title}
+      preview={{ src: full || src, onVisibleChange: (v) => v && loadFull() }}
+    />
+  )
+}
+
+function Photos({ photos }) {
+  const mobilePreview = useMobilePhotoPreview()
+  if (!photos?.length) return null
+  return (
+    <Image.PreviewGroup preview={{ ...mobilePreview }}>
+      <div className="dl-photos">
+        {photos.map((p) => <PhotoThumb key={p.id} photo={p} />)}
+      </div>
+    </Image.PreviewGroup>
+  )
+}
+
+function Notes({ notes }) {
+  if (!notes.length) return null
+  return (
+    <ul className="dl-notes">
+      {notes.map((n, i) => (
+        <li key={i}>
+          {n.at && <span className="dl-note-at">{n.at}</span>}
+          <span className="dl-note-text">{n.text}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function EntryRow({ entry }) {
+  const notes = entryNotes(entry)
+  const progress = progressText(entry.progress)
+  return (
+    <div className={`dl-entry${entry.missing ? ' is-missing' : ''}`}>
+      <div className="dl-entry-head">
+        <div className="dl-entry-title">
+          <span className="dl-task">{entry.task_name}</span>
+          {entry.path && <span className="dl-path">{entry.path}</span>}
+        </div>
+        <div className="dl-entry-tags">
+          {entry.done && (
+            <Tooltip title={[entry.done_by, entry.done_at].filter(Boolean).join(' · ')}>
+              <StatusTag tone="success"><CheckCircleFilled /> Đã làm</StatusTag>
+            </Tooltip>
+          )}
+          {progress && (
+            <Tooltip title={[entry.progress.by, entry.progress.at].filter(Boolean).join(' · ')}>
+              <Tag className="dl-chip">{progress}</Tag>
+            </Tooltip>
+          )}
+          {entry.photos.length > 0 && (
+            <span className="dl-count"><CameraOutlined /> {entry.photos.length}</span>
+          )}
+          {entry.missing && <StatusTag tone="warning">Chưa có nhật ký</StatusTag>}
+        </div>
+      </div>
+      {entry.people.length > 0 && (
+        <div className="dl-people">
+          {entry.people.map((p) => (
+            <Tooltip key={p.id} title={shiftLabel(p.shift) ? `Ca ${shiftLabel(p.shift)}` : ''}>
+              <span className="dl-person">
+                {p.name}
+                {p.shift && p.shift !== 'N' && <span className="dl-shift">{p.shift}</span>}
+              </span>
+            </Tooltip>
+          ))}
+        </div>
+      )}
+      <Notes notes={notes} />
+      <Photos photos={entry.photos} />
+    </div>
+  )
+}
+
+function DayBlock({ day }) {
+  const g = day.general
+  return (
+    <section className="dl-day">
+      <header className="dl-day-head">
+        <span className="dl-day-title">{dayTitle(day.date)}</span>
+        <span className="dl-day-meta">
+          {day.entries.length} công việc · {day.people_count} người
+          {day.missing > 0 && <span className="dl-day-missing"> · {day.missing} chưa có nhật ký</span>}
+        </span>
+      </header>
+      {g && (
+        <div className="dl-general">
+          <div className="dl-general-label">
+            Ghi chú chung công trình
+            {g.done && <StatusTag tone="success"><CheckCircleFilled /> Đã làm{g.done_by ? ` · ${g.done_by}` : ''}</StatusTag>}
+          </div>
+          <Notes notes={g.lines} />
+          <Photos photos={g.photos} />
+        </div>
+      )}
+      {day.entries.map((e) => <EntryRow key={e.task_id} entry={e} />)}
+    </section>
+  )
+}
+
+export default function ProjectDailyLogTab({ projectId, refreshToken }) {
+  const [range, setRange] = useState(defaultRange)
+  const [taskId, setTaskId] = useState()
+  const [userId, setUserId] = useState()
+  const [onlyMissing, setOnlyMissing] = useState(false)
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    if (!projectId || !range?.[0] || !range?.[1]) return
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetchProjectDailyLog(projectId, {
+        from: range[0].format('YYYY-MM-DD'),
+        to: range[1].format('YYYY-MM-DD'),
+        ...(taskId ? { task: taskId } : {}),
+        ...(userId ? { user: userId } : {}),
+      })
+      setData(res)
+    } catch (err) {
+      setError(err?.response?.data?.detail || 'Không tải được nhật ký.')
+    } finally {
+      setLoading(false)
+    }
+  }, [projectId, range, taskId, userId])
+
+  useEffect(() => { load() }, [load, refreshToken])
+
+  const days = useMemo(() => filterDays(data?.days, { onlyMissing }), [data, onlyMissing])
+  const summary = data?.summary
+
+  return (
+    <div className="dl">
+      <div className="dl-toolbar">
+        <div className="dl-filters">
+          <DatePicker.RangePicker
+            value={range}
+            format="DD/MM/YYYY"
+            allowClear={false}
+            onChange={(v) => v && setRange(v)}
+          />
+          <Select
+            allowClear
+            showSearch
+            placeholder="Công việc"
+            className="dl-select"
+            value={taskId}
+            onChange={setTaskId}
+            optionFilterProp="label"
+            options={(data?.tasks || []).map((t) => ({ value: t.id, label: t.path ? `${t.name} · ${t.path}` : t.name }))}
+          />
+          <Select
+            allowClear
+            showSearch
+            placeholder="Nhân sự"
+            className="dl-select dl-select-person"
+            value={userId}
+            onChange={setUserId}
+            optionFilterProp="label"
+            options={(data?.people || []).map((p) => ({ value: p.id, label: p.name }))}
+          />
+          <Checkbox checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)}>
+            Chỉ dòng chưa có nhật ký
+          </Checkbox>
+        </div>
+        <div className="dl-filters">
+          <HintIcon title="Nhật ký công trình" text={HINT} />
+          <ReloadButton onClick={load} loading={loading} />
+        </div>
+      </div>
+      {summary && (
+        <div className="dl-summary">
+          <span><strong>{summary.entries}</strong> lượt công việc</span>
+          <span><strong>{summary.logged}</strong> đã có nhật ký</span>
+          <span><strong>{summary.photos}</strong> ảnh</span>
+          {summary.missing > 0 && <span className="dl-summary-warn"><strong>{summary.missing}</strong> chưa có nhật ký</span>}
+        </div>
+      )}
+      {error && <Alert type="error" showIcon message={error} />}
+      <Spin spinning={loading && !!data}>
+        {!data && loading ? (
+          <div className="dl-loading"><Spin /></div>
+        ) : days.length ? (
+          days.map((d) => <DayBlock key={d.date} day={d} />)
+        ) : (
+          <Empty description={onlyMissing ? 'Không có dòng nào thiếu nhật ký' : 'Chưa có lịch hay nhật ký trong khoảng này'} />
+        )}
+      </Spin>
+    </div>
+  )
+}

@@ -62,6 +62,7 @@ import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import ProjectOverviewTab from './projects/ProjectOverviewTab'
 import ProjectTeamTab from './projects/ProjectTeamTab'
 import ProjectStaffingTab from './projects/staffing/ProjectStaffingTab'
+import ProjectDailyLogTab from './projects/dailyLog/ProjectDailyLogTab'
 import ProjectDocumentsTab from './projects/ProjectDocumentsTab'
 import ProjectAttentionPanel from './projects/ProjectAttentionPanel'
 import ProjectSummaryStrip from './projects/workspace/ProjectSummaryStrip'
@@ -75,7 +76,7 @@ import './projects/staffing/projectStaffing.css'
 const { TextArea } = Input
 
 const WORKSPACE_REFRESH_DEBOUNCE_MS = 500
-const PROJECT_TABS = ['overview', 'workspace', 'staffing', 'team', 'documents']
+const PROJECT_TABS = ['overview', 'workspace', 'log', 'staffing', 'team', 'documents']
 
 /** Gắn assignments vào tasks — chỉ lấy assignment của dự án hiện tại */
 const enrichTasksWithAssignments = async (taskList, projectId) => {
@@ -1049,6 +1050,11 @@ const ProjectDetail = () => {
     },
     workspaceTab,
     {
+      key: 'log',
+      label: 'Nhật ký',
+      children: <ProjectDailyLogTab projectId={id} refreshToken={teamRefreshToken} />,
+    },
+    {
       key: 'staffing',
       label: 'Phân công',
       children: (
@@ -1313,6 +1319,7 @@ const ProjectDetail = () => {
           group={attentionGroup || 'overdue'}
           onGroupChange={setAttentionGroup}
           onOpenTask={openTaskFromAttention}
+          onOpenLog={() => { setAttentionGroup(null); setActiveTab('log') }}
           maxHeight="none"
         />
       </Drawer>

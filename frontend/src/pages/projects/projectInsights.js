@@ -52,6 +52,8 @@ export function insightsFromOverview(overview, tasks = []) {
     onsiteToday: overview?.labor?.today_count ?? 0,
     // Lộ trình G2: kế hoạch chưa đủ (giai đoạn chưa có việc / việc phủ < 50% thời gian) — backend plan_coverage
     planIncomplete: overview?.health?.plan?.incomplete ? overview.health.plan : null,
+    // Nhật ký công trình: lượt Công việc × ngày (14 ngày qua) có người trên lưới mà chưa ghi gì
+    logMissing: overview?.attention_counts?.log_missing ?? 0,
     ready: Boolean(overview),
   }
 }

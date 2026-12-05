@@ -5228,6 +5228,24 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
 
         return Response(build_project_overview(self.get_object()))
 
+    @action(detail=True, methods=['get'], url_path='daily-log')
+    def daily_log(self, request, pk=None):
+        """Tab Nhật ký công trình: Công việc × ngày — người + ca từ lưới, ghi chú, ảnh
+        (services/project_daily_log.py). ?from=&to= (≤ 62 ngày), ?task=, ?user=."""
+        from app.services.project_daily_log import DailyLogError, build_daily_log, parse_range
+
+        project = self.get_object()
+        params = request.query_params
+        try:
+            start, end = parse_range(params.get('from'), params.get('to'), today=timezone.localdate())
+            task_id = int(params['task']) if params.get('task') else None
+            user_id = int(params['user']) if params.get('user') else None
+        except DailyLogError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+        except ValueError:
+            return Response({'detail': 'Tham số không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response(build_daily_log(project, start=start, end=end, task_id=task_id, user_id=user_id))
+
     @action(detail=True, methods=['get'])
     def team(self, request, pk=None):
         """Tab Nhân sự: phụ trách + nhóm + người trên lưới, ngày công đã làm / sắp tới
