@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Input, Modal, Radio, Select, Space, TimePicker, message } from 'antd'
-import { CameraOutlined, ClockCircleOutlined, MoonOutlined, StopOutlined } from '@ant-design/icons'
+import { CameraOutlined, ClockCircleOutlined, DownOutlined, MoonOutlined, RightOutlined, StopOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import StatusTag from '../../../components/ui/StatusTag'
 import DateTimeField from '../../../components/ui/DateTimeField'
@@ -395,6 +395,19 @@ function StayModal({ open, state, busy, onClose, onSubmit }) {
  * (giờ = lúc máy chủ nhận ảnh), ghi người về sớm; người được ghi OT tự xác nhận Đúng / Không đúng.
  * Ẩn hẳn khi máy chủ chưa bật tính năng.
  */
+// Dòng tóm tắt khi khối OT thu gọn
+function otBrief(state) {
+  const running = (state.open_sessions || []).length
+  const planned = (state.planned || []).length
+  const pending = (state.my_pending || []).length
+  const parts = []
+  if (running) parts.push(`${running} phiên đang chạy`)
+  if (pending) parts.push(`${pending} cần xác nhận giờ`)
+  if (planned) parts.push(`${planned} phiếu chưa bắt đầu`)
+  if (!parts.length && (state.recent || []).length) parts.push(`${state.recent.length} phiên gần đây`)
+  return parts.length ? parts.join(' · ') : 'Chưa có phiếu'
+}
+
 export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onRecentChange, autoTravel = '' }) {
   const [state, setState] = useState(null)
   const [busy, setBusy] = useState('')
@@ -406,6 +419,8 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
   const [requesting, setRequesting] = useState(false)
   const [staying, setStaying] = useState(false)
   const [traveling, setTraveling] = useState(false)
+  // Khối thu gọn mặc định; tự mở khi có việc cần làm ngay (đang OT / đang đi, chờ xác nhận giờ, phiếu chưa bắt đầu)
+  const [expanded, setExpanded] = useState(false)
   const autoTravelDone = useRef('')
   const fileRef = useRef(null)
   const shot = useRef(null)
@@ -432,6 +447,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
   useEffect(() => {
     setPicking(false)
     setProjectTaskId(null)
+    setExpanded(false)
     if (open) load(null)
   }, [open, sourceType, sourceId])
 
@@ -444,6 +460,13 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
     const allowed = autoTravel === 'back' ? travelState.has_outbound : travelState.can_go
     if (allowed && ((travelState.can_start && canAct) || travelState.can_plan)) setTraveling(true)
   }, [open, autoTravel, travelState, sourceType, sourceId, canAct])
+
+  const needsAttention = Boolean(
+    (state?.open_sessions || []).length || (state?.my_pending || []).length || (state?.planned || []).length,
+  )
+  useEffect(() => {
+    if (needsAttention || traveling) setExpanded(true)
+  }, [needsAttention, traveling])
 
   if (!state?.enabled) return null
 
@@ -675,7 +698,16 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
 
   return (
     <section className="task-drawer__section task-ot">
-      <div className="task-drawer__label">Ngoài giờ (OT)</div>
+      <button
+        type="button"
+        className="task-info__toggle task-ot__toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <span className="task-info__chevron">{expanded ? <DownOutlined /> : <RightOutlined />}</span>
+        <span className="task-info__toggle-title">Ngoài giờ (OT) · Di chuyển</span>
+        {!expanded ? <span className="task-info__brief">{otBrief(state)}</span> : null}
+      </button>
       <input
         ref={fileRef}
         type="file"
@@ -684,6 +716,8 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
         hidden
         onChange={onFile}
       />
+
+      <div className="task-ot__body" hidden={!expanded}>
 
       {(state.my_pending || []).map((member) => (
         <div key={member.id} className="task-ot__confirm">
@@ -816,6 +850,8 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
         && !(state.my_pending || []).length && !canStart && !state.can_request && !state.can_ask ? (
         <div className="task-muted">Chưa có phiên OT nào trên phiếu này.</div>
       ) : null}
+
+      </div>
 
       <TravelModal
         open={traveling}

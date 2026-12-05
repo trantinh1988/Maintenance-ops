@@ -696,6 +696,15 @@ export default function TaskDetailDrawer({
             ) : null}
           </section>
 
+          <OvertimePanel
+            task={task}
+            open={open}
+            canAct={canAct && !executorView}
+            autoTravel={autoTravel}
+            onPhotosChanged={() => reloadPhotos().catch(() => {})}
+            onRecentChange={setOtRecent}
+          />
+
           <EquipmentSection task={task} />
           <PreviousJobsSection task={task} />
 
@@ -728,15 +737,6 @@ export default function TaskDetailDrawer({
               onHandover={() => setHandoverOpen(true)}
             />
           ) : null}
-
-          <OvertimePanel
-            task={task}
-            open={open}
-            canAct={canAct && !executorView}
-            autoTravel={autoTravel}
-            onPhotosChanged={() => reloadPhotos().catch(() => {})}
-            onRecentChange={setOtRecent}
-          />
 
           <section className="task-drawer__section">
             <div className="task-drawer__label">Theo ngày</div>
