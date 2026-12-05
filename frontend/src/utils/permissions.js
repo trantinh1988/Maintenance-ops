@@ -24,6 +24,10 @@ const SYSTEM_SETTINGS_DEFAULT_ROLES = new Set(['admin', 'manager'])
 const DATA_ASSISTANT_DEFAULT_ROLES = new Set(['admin', 'manager'])
 // Thông báo đẩy: mọi vai trò dùng web, trừ thủ kho (khớp backend WEB_PUSH_DENIED_DEFAULT_ROLES)
 const WEB_PUSH_DENIED_DEFAULT_ROLES = new Set(['warehouse_keeper', 'technician'])
+// Tra cứu tài liệu qua bot (khớp backend BOT_DOC_SEARCH_DEFAULT_ROLES)
+const BOT_DOC_SEARCH_DEFAULT_ROLES = new Set(['admin', 'manager', 'project_manager', 'technician'])
+// Quyền chỉ dùng qua bot nhắn tin — không tính là «đã cấp quyền vào web» (backend BOT_ONLY_MODULES)
+const BOT_ONLY_MODULES = new Set(['bot_doc_search'])
 // Sự kiện & Thiệp mời (khớp backend EVENTS_DEFAULT_ROLES)
 const EVENTS_DEFAULT_ROLES = new Set(['admin', 'manager', 'hr'])
 
@@ -47,8 +51,9 @@ export function seesAllTasks(user) {
 
 function grantsAnyAction(permissions) {
   if (!permissions || typeof permissions !== 'object') return false
-  return Object.values(permissions).some((actions) => (
-    actions
+  return Object.entries(permissions).some(([module, actions]) => (
+    !BOT_ONLY_MODULES.has(module)
+    && actions
     && typeof actions === 'object'
     && Object.values(actions).some((granted) => granted === true)
   ))
@@ -125,6 +130,9 @@ export function hasPermission(user, module, action = 'view') {
         return action === 'view'
       }
       if (module === 'web_push' && !WEB_PUSH_DENIED_DEFAULT_ROLES.has(user.role)) {
+        return action === 'view'
+      }
+      if (module === 'bot_doc_search' && BOT_DOC_SEARCH_DEFAULT_ROLES.has(user.role)) {
         return action === 'view'
       }
       if ((module === 'events' || module === 'announcements') && EVENTS_DEFAULT_ROLES.has(user.role)) return true

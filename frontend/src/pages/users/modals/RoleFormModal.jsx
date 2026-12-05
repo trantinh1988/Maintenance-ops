@@ -12,7 +12,7 @@ import {
   FileOutlined, UnorderedListOutlined, ApartmentOutlined, InboxOutlined, BuildOutlined,
   FundProjectionScreenOutlined,
   CloudServerOutlined, SendOutlined, CalculatorOutlined, KeyOutlined,
-  CheckSquareOutlined, BellOutlined,
+  CheckSquareOutlined, BellOutlined, FileSearchOutlined,
 } from '@ant-design/icons'
 import { PERMISSION_MATRIX_TREE, PERMISSION_MATRIX_MODULES } from '../../../utils/moduleConfig'
 import useIsMobile from '../../../hooks/useIsMobile'
@@ -23,6 +23,7 @@ const { Group: CheckboxGroup } = Checkbox
 
 const ICON_COMPONENTS = {
   BellOutlined,
+  FileSearchOutlined,
   DashboardOutlined,
   ProjectOutlined,
   HomeOutlined,

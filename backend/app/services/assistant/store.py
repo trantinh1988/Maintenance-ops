@@ -79,6 +79,11 @@ def save_conversation(user_id, cid, *, model, contents, qa):
     _set(_last_key(user_id), cid)
 
 
+def forget_conversation(user_id, cid):
+    """Xóa lịch sử gửi Gemini của một hội thoại (bot tra tài liệu bắt đầu phiên mới) — không đụng drawer web."""
+    _delete(_conv_key(user_id, cid))
+
+
 def text_history(conversation):
     """Lịch sử chỉ gồm chữ (khi đổi model giữa chừng: chữ ký suy luận của model cũ không dùng được)."""
     contents = []
