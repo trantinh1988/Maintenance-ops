@@ -340,9 +340,8 @@ export default function BuildingsTab() {
                 Thêm công trình
               </Button>
             )}
-          </div>
-          <div className="mnt-m-toolbar-row">
-            <div className="mnt-m-toolbar-actions">
+            {/* Một hàng: nút chính + các nút biểu tượng (không để hàng riêng chỉ có biểu tượng) */}
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
               {canEdit && (
                 <Tooltip title="Đồng bộ hệ thiếu">
                   <Button

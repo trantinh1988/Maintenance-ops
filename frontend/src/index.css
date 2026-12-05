@@ -2960,3 +2960,26 @@ body {
     padding: 0 5px;
   }
 }
+
+/* Điện thoại: tab dạng nút của Kế hoạch bảo trì (5 tab) xuống dòng thay vì cuộn ngang —
+   tab này không có thanh gạch chân nên xuống dòng không lệch gì */
+@media (max-width: 768px) {
+  .maintenance-page-tabs > .ant-tabs-nav .ant-tabs-nav-wrap {
+    overflow: visible !important;
+  }
+  .maintenance-page-tabs > .ant-tabs-nav .ant-tabs-nav-list {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    transform: none !important;
+  }
+  .maintenance-page-tabs > .ant-tabs-nav .ant-tabs-nav-operations {
+    display: none !important;
+  }
+  .maintenance-page-tabs > .ant-tabs-nav .ant-tabs-tab {
+    padding: 0 !important;
+    margin: 0 6px 0 0 !important;
+  }
+  .maintenance-page-tabs > .ant-tabs-nav .ant-tabs-tab .equipment-tab-btn {
+    padding: 6px 10px !important;
+  }
+}
