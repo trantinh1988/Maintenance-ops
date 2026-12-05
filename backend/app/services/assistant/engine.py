@@ -201,16 +201,19 @@ class Turn:
         self.started = time.monotonic()
 
 
-def run_turn(user, question, conversation_id, *, on_status=None, is_cancelled=None, only_tools=None, system=None):
+def run_turn(user, question, conversation_id, *, on_status=None, is_cancelled=None, only_tools=None, system=None,
+             first_call=False):
     """Trả lời một câu hỏi. Trả về Turn; lỗi người dùng cần biết nằm ở turn.status / turn.error.
 
     `only_tools` = chỉ khai báo / chỉ chạy các hàm này (bot tra tài liệu: ('search_documents',) — Gemini yêu cầu
-    hàm khác bị từ chối như hàm không tồn tại). `system` = system instruction thay cho bản mặc định."""
+    hàm khác bị từ chối như hàm không tồn tại). `system` = system instruction thay cho bản mặc định.
+    `first_call` = bước đầu bắt buộc gọi hàm (functionCallingConfig ANY): Flash-Lite hay tự từ chối mà không tìm."""
     turn = Turn(question)
     status = on_status or (lambda text: None)
     cancelled = is_cancelled or (lambda: False)
     try:
-        _run(user, turn, conversation_id, status, cancelled, only_tools=only_tools, system_text=system)
+        _run(user, turn, conversation_id, status, cancelled, only_tools=only_tools, system_text=system,
+             first_call=first_call)
     except AssistantError as exc:
         turn.status, turn.error = exc.status, str(exc)
     except gt.GeminiError as exc:
@@ -224,7 +227,7 @@ def run_turn(user, question, conversation_id, *, on_status=None, is_cancelled=No
     return turn
 
 
-def _run(user, turn, cid, status, cancelled, *, only_tools=None, system_text=None):
+def _run(user, turn, cid, status, cancelled, *, only_tools=None, system_text=None, first_call=False):
     question = ' '.join(str(turn.question or '').split())
     if not question:
         raise AssistantError('Câu hỏi trống.')
@@ -261,7 +264,8 @@ def _run(user, turn, cid, status, cancelled, *, only_tools=None, system_text=Non
         steps += 1
         last_step = steps >= MAX_STEPS
         model_before = caller.model
-        content, finish = caller.step(contents, declarations, 'NONE' if last_step else 'AUTO', system)
+        mode = 'NONE' if last_step else ('ANY' if first_call and steps == 1 and declarations else 'AUTO')
+        content, finish = caller.step(contents, declarations, mode, system)
         if caller.model != model_before and turn.calls and not restarted:
             # Model đổi giữa lượt: chạy lại từ câu hỏi với lịch sử chỉ có chữ.
             restarted = True
