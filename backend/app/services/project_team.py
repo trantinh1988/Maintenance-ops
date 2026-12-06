@@ -11,8 +11,11 @@ Tài khoản đăng nhập và hồ sơ nhân viên đã liên kết là một n
 
 Số liệu mỗi người:
 - `done_days` / `upcoming_days`: ngày công trên lưới tính tới hôm nay / sau hôm nay.
-- `share_percent`: phần của người đó trong tổng ngày công đã làm của dự án (cộng các người = 100).
-- `tasks`: công việc có tên người đó (lưới hoặc người thực hiện), tình trạng theo `task_state`.
+- `share_percent`: phần của người đó trong tổng ngày công đã làm của dự án — làm tròn theo phần dư lớn
+  nhất nên cộng mọi người đúng 100 (`_shares`). Người chưa có ngày công nào = 0.
+- `tasks`: công việc có tên người đó (lưới hoặc người thực hiện), tình trạng theo `task_state`. Ngày công
+  từng công việc chia lại khi một ngày làm nhiều công việc vượt 1 công (cả ngày việc A + cả ngày việc B
+  = 0,5 + 0,5) — cộng các công việc = ngày công của người đó.
 - `last_update_at`: lần gửi ảnh / ghi chú / đánh dấu đã làm / sửa công việc gần nhất.
 """
 from __future__ import annotations
@@ -70,6 +73,19 @@ def _person_base(user: User) -> dict:
         'last_update_at': None,
         'updates_30d': 0,
     }
+
+
+def _shares(done: Dict[int, float]) -> Dict[int, int]:
+    """% ngày công đã làm của từng người, tổng đúng 100 (phần dư lớn nhất nhận thêm 1)."""
+    total = sum(done.values())
+    if not total:
+        return {uid: 0 for uid in done}
+    raw = {uid: 100 * v / total for uid, v in done.items()}
+    out = {uid: int(v) for uid, v in raw.items()}
+    rest = 100 - sum(out.values())
+    for uid in sorted(raw, key=lambda u: raw[u] - out[u], reverse=True)[:rest]:
+        out[uid] += 1
+    return out
 
 
 def build_project_team(project: Project, *, today: Optional[date] = None) -> dict:
@@ -140,11 +156,18 @@ def build_project_team(project: Project, *, today: Optional[date] = None) -> dic
         total_done += sum(days[d] for d in past)
 
     # Công việc theo người
+    # Một ngày làm nhiều công việc vượt 1 công → chia lại theo tỉ lệ ca (cùng luật trần 1 công / ngày)
+    day_total: Dict[tuple, float] = defaultdict(float)
+    for r in staffing:
+        day_total[(canon.get(r['user_id'], r['user_id']), r['work_date'])] += 0.5 if r['shift'] in ('am', 'pm') else 1.0
     per_task: Dict[int, Dict[int, dict]] = defaultdict(dict)
     for r in staffing:
         uid = canon.get(r['user_id'], r['user_id'])
         slot = per_task[uid].setdefault(r['task_id'], {'done': 0.0, 'upcoming': 0.0, 'pool': False})
         w = 0.5 if r['shift'] in ('am', 'pm') else 1.0
+        total = day_total[(uid, r['work_date'])]
+        if total > 1:
+            w = w / total
         if r['work_date'] <= today:
             slot['done'] += w
         else:
@@ -172,8 +195,8 @@ def build_project_team(project: Project, *, today: Optional[date] = None) -> dic
                 'due_date': t.get('due_date'),
                 'progress': int(t.get('progress_percent') or 0),
                 'state': state,
-                'done_days': round_days(slot['done']),
-                'upcoming_days': round_days(slot['upcoming']),
+                'done_days': round(slot['done'], 1),
+                'upcoming_days': round(slot['upcoming'], 1),
                 'on_grid': slot['done'] > 0 or slot['upcoming'] > 0,
             })
         rows.sort(key=lambda r: (r['state'] == 'done', str(r['due_date'] or '9999'), r['name'].lower()))
@@ -201,7 +224,9 @@ def build_project_team(project: Project, *, today: Optional[date] = None) -> dic
             p['not_in_team'] = True
             p['role'] = p['role'] or 'technician'
             p['role_label'] = 'Chưa vào nhóm'
-        p['share_percent'] = round(100 * p['done_days'] / total_done) if total_done else 0
+
+    for uid, pct in _shares({uid: p['done_days'] for uid, p in people.items()}).items():
+        people[uid]['share_percent'] = pct
 
     rows = sorted(
         people.values(),

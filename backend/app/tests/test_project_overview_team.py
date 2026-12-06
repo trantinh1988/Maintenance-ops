@@ -204,6 +204,20 @@ class TeamTests(_Base):
         self.assertEqual(data['summary']['not_in_team'], 1)
         self.assertEqual(w['share_percent'] + h['share_percent'], 100)
 
+    def test_shares_sum_to_100(self):
+        from app.services.project_team import _shares
+        self.assertEqual(sum(_shares({1: 1, 2: 1, 3: 1}).values()), 100)
+        self.assertEqual(_shares({1: 0, 2: 0}), {1: 0, 2: 0})
+
+    def test_task_days_split_when_two_tasks_same_day(self):
+        day = self.today - timedelta(days=5)
+        ProjectTaskDailyStaffing.objects.create(task=self.late, user=self.helper, work_date=day, shift='full')
+        ProjectTaskDailyStaffing.objects.create(task=self.soon, user=self.helper, work_date=day, shift='full')
+        data = build_project_team(self.project, today=self.today)
+        h = next(p for p in data['people'] if p['name'] == 'Phạm Phụ')
+        self.assertEqual(h['done_days'], 2)
+        self.assertEqual(sum(t['done_days'] for t in h['tasks']), 2)
+
     def test_state_helper(self):
         self.assertEqual(task_state({'status': 'pending', 'progress_percent': 100}, self.today), 'done')
         self.assertEqual(task_state({'status': 'on_hold', 'due_date': self.today}, self.today), 'on_hold')
