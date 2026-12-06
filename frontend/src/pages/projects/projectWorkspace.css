@@ -1065,36 +1065,41 @@
   border-radius: 1px;
 }
 
+/* Số người / ngày trên thanh Gantt (2026-12-06): viên nhỏ nền đặc — trước dùng viền chữ trắng,
+   nền tối thành đốm trắng không đọc được. Ngày quá hẹp (Tuần / Tháng) không vẽ số. */
 .gantt-staffing-count {
   position: absolute;
-  top: 7px;
-  height: 18px;
+  top: 6px;
+  height: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--app-text-strong);
-  text-shadow:
-    -1px -1px 0 #fff,
-    1px -1px 0 #fff,
-    -1px 1px 0 #fff,
-    1px 1px 0 #fff,
-    0 0 4px rgba(255, 255, 255, 0.95);
-  background: transparent;
-  border-radius: 0;
-  box-sizing: border-box;
   pointer-events: auto;
   cursor: pointer;
   z-index: 3;
-  overflow: hidden;
-  padding: 0 1px;
+  box-sizing: border-box;
 }
 
-.gantt-staffing-count:hover {
-  background: rgba(255, 255, 255, 0.45);
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.2);
+.gantt-staffing-count > span {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--app-text-88);
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-strong);
+  box-sizing: border-box;
+}
+
+.gantt-staffing-count:hover > span {
+  border-color: var(--app-primary);
+  color: var(--app-primary);
 }
 
 .gantt-milestone {
@@ -3070,4 +3075,61 @@
   font-weight: 600;
   line-height: 18px;
   text-align: center;
+}
+
+/* Bảng tiến độ gọn (2026-12-06): màu ô Đã xong / Trạng thái theo ý nghĩa, đọc được cả nền tối */
+.wbs-cell-muted {
+  color: var(--app-text-45);
+}
+.wbs-pct-td .wbs-pct,
+.wbs-pct-td .wbs-pct * {
+  font-weight: 600;
+}
+.wbs-pct.is-rollup {
+  font-weight: 700;
+}
+.wbs-pct-td.wbs-pct--done,
+.wbs-pct-td.wbs-pct--done * {
+  color: var(--app-tone-success);
+}
+.wbs-pct-td.wbs-pct--late,
+.wbs-pct-td.wbs-pct--late * {
+  color: var(--app-tone-danger);
+}
+.wbs-pct-td.wbs-pct--behind,
+.wbs-pct-td.wbs-pct--behind * {
+  color: var(--app-tone-warning);
+}
+.wbs-pct-td.wbs-pct--active,
+.wbs-pct-td.wbs-pct--active * {
+  color: var(--app-text-88);
+}
+.wbs-pct-td.wbs-pct--zero,
+.wbs-pct-td.wbs-pct--zero * {
+  color: var(--app-text-45);
+}
+.wbs-status-td.wbs-status--success,
+.wbs-status-td.wbs-status--success * {
+  color: var(--app-tone-success);
+}
+.wbs-status-td.wbs-status--info,
+.wbs-status-td.wbs-status--info * {
+  color: var(--app-tone-info);
+}
+.wbs-status-td.wbs-status--danger,
+.wbs-status-td.wbs-status--danger * {
+  color: var(--app-tone-danger);
+  font-weight: 600;
+}
+.wbs-status-td.wbs-status--warning,
+.wbs-status-td.wbs-status--warning * {
+  color: var(--app-tone-warning);
+}
+.wbs-status-td.wbs-status--neutral,
+.wbs-status-td.wbs-status--neutral * {
+  color: var(--app-text-65);
+}
+.wbs-status-td.wbs-status--empty,
+.wbs-status-td.wbs-status--empty * {
+  color: var(--app-text-45);
 }
