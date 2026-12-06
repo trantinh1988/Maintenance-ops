@@ -2,7 +2,7 @@
 from datetime import date, timedelta
 from unittest import mock
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from app.constants import UserRole
@@ -17,7 +17,7 @@ from app.models import (
     WorkDailyNote,
 )
 from app.services.project_access import can_edit_project, can_view_project, filter_projects_queryset_for_user
-from app.services.project_overview import build_project_overview, task_state
+from app.services.project_overview import _phase_verdict, build_project_overview, task_state
 from app.services.project_team import build_project_team
 
 
@@ -344,3 +344,68 @@ class PlanIncompleteTests(_Base):
         self.assertTrue(sig['plan_incomplete'])
         self.assertEqual(sig['plan_incomplete'], overview['incomplete'])
         self.assertEqual(sig['plan_label'], overview['label'])
+
+
+class PhaseVerdictTests(SimpleTestCase):
+    """Chủ app chốt 2026-12-06: giai đoạn chưa làm không báo «Đúng tiến độ»."""
+
+    today = date(2026, 12, 6)
+
+    def _v(self, states, actual=0, planned=0, start=None, finish=None):
+        tasks = [{}] * len(states)
+        return _phase_verdict(tasks, states, actual, planned, start, finish, self.today)
+
+    def test_not_started_phases(self):
+        t = self.today
+        self.assertEqual(self._v([])['key'], 'empty')
+        self.assertEqual(self._v(['not_started'] * 4)['key'], 'unscheduled')
+        v = self._v(['not_started'], start=t + timedelta(days=1), finish=t + timedelta(days=6))
+        self.assertEqual((v['key'], v['label']), ('upcoming', 'Bắt đầu 07/12'))
+        self.assertEqual(self._v(['not_started'], start=t, finish=t + timedelta(days=3))['key'], 'starting')
+        v = self._v(['not_started'], start=t - timedelta(days=2), finish=t + timedelta(days=8))
+        self.assertEqual((v['key'], v['label']), ('late_start', 'Trễ bắt đầu 2 ngày'))
+        v = self._v(['not_started'], planned=30, start=t - timedelta(days=3), finish=t + timedelta(days=7))
+        self.assertEqual((v['key'], v['label']), ('behind', 'Chậm 30%'))
+        for v in (self._v(['not_started'] * 2), self._v(['not_started'], start=t + timedelta(days=1))):
+            self.assertNotEqual(v['key'], 'on_track')
+
+    def test_started_and_finished_phases(self):
+        t = self.today
+        self.assertEqual(self._v(['done', 'done'], actual=100)['key'], 'done')
+        self.assertEqual(self._v(['in_progress'], actual=40, planned=42, start=t - timedelta(days=4),
+                                 finish=t + timedelta(days=5))['key'], 'on_track')
+        self.assertEqual(self._v(['in_progress'], actual=40, start=t - timedelta(days=9),
+                                 finish=t - timedelta(days=1))['label'], 'Trễ 1 ngày')
+
+
+class OverviewRedesignTests(_Base):
+    """Tab Tổng quan làm lại 2026-12-06: Hôm nay + nhật ký gần đây, tỉ trọng giai đoạn, ước tính ngày xong."""
+
+    def test_today_tasks_and_recent_log(self):
+        from app.models import ProjectTaskLog
+
+        data = build_project_overview(self.project, today=self.today)
+        names = [r['name'] for r in data['today']['tasks']]
+        self.assertIn('Cấu hình', names)
+        self.assertNotIn('Đi dây', names)
+        self.assertEqual(data['today']['logged'], 0)
+        ProjectTaskLog.objects.create(
+            project=self.project, task=self.soon, work_date=self.today, body='Đã đi ống', updated_by=self.admin,
+        )
+        data = build_project_overview(self.project, today=self.today)
+        row = next(r for r in data['today']['tasks'] if r['name'] == 'Cấu hình')
+        self.assertTrue(row['has_log'])
+        self.assertEqual(data['today']['logged'], 1)
+        day = data['recent_log']['days'][0]
+        self.assertEqual(day['date'], self.today.isoformat())
+        self.assertEqual(day['items'][0]['text'], 'Đã đi ống')
+
+    def test_phase_share_and_early_forecast_hidden(self):
+        data = build_project_overview(self.project, today=self.today)
+        self.assertEqual(data['phases'][0]['share'], 100.0)
+        self.project.start_date = self.today - timedelta(days=1)
+        self.project.planned_end_date = self.today + timedelta(days=60)
+        self.project.save(update_fields=['start_date', 'planned_end_date'])
+        h = build_project_overview(self.project, today=self.today)['health']
+        self.assertIsNone(h['forecast_end'])
+        self.assertTrue(h['forecast_note'])

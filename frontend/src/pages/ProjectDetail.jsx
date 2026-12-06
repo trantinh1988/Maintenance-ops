@@ -1044,6 +1044,7 @@ const ProjectDetail = () => {
           onFilterWorkspace={openWorkspaceFiltered}
           onGoStaffing={() => setActiveTab('staffing')}
           onGoTeam={() => setActiveTab('team')}
+          onGoLog={() => setActiveTab('log')}
           onOpenTask={openTaskFromAttention}
         />
       ),

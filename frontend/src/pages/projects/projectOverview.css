@@ -63,10 +63,11 @@
 /* Giai đoạn */
 .pov-phases { display: flex; flex-direction: column; }
 .pov-phase {
-  display: grid; grid-template-columns: minmax(110px, 1.2fr) minmax(120px, 1.4fr) auto 70px 70px;
+  display: grid; grid-template-columns: minmax(110px, 1.3fr) 56px minmax(120px, 1.6fr) 132px 70px 70px;
   gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--app-border-split);
 }
 .pov-phase:last-child { border-bottom: 0; }
+.pov-phase.is-total { border-top: 1px solid var(--app-border-strong); border-bottom: 0; font-weight: 600; }
 .pov-phase.is-head { font-size: 12px; color: var(--app-text-45); padding-top: 0; }
 .pov-phase .is-num { text-align: right; font-variant-numeric: tabular-nums; }
 .pov-phase-name { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -97,15 +98,78 @@
 .pov-info th, .pov-info td { border: 1px solid var(--app-border-split); padding: 6px 10px; text-align: left; vertical-align: top; }
 .pov-info th { width: 130px; background: var(--app-fill-quaternary); font-weight: 500; color: var(--app-text-65); }
 
+/* Làm lại 2026-12-06 */
+.pov-status-tag { margin-left: 8px; text-transform: none; letter-spacing: 0; }
+.pov-health-grid {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; align-items: center;
+}
+.pov-health-grid .pov-facts { margin: 0; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.pov-verdict { display: flex; align-items: center; gap: 6px; }
+.pov-health-progress { display: flex; flex-direction: column; gap: 6px; }
+.pov-health-nums { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.pov-health-nums b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.pov-health-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
+.pov-facts dt { display: flex; align-items: center; gap: 4px; }
+.pov-alert-line {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-bottom: 8px;
+  border-radius: 6px; background: var(--app-fill-quaternary); border-left: 3px solid var(--app-tone-info);
+}
+.pov-alert-line.is-warning { border-left-color: var(--app-tone-warning); background: var(--app-tone-warning-bg); }
+.pov-alert-line > span { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.pov-today-people { font-size: 13px; margin-bottom: 8px; }
+.pov-today-empty { padding: 8px 0; }
+.pov-today-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+.pov-today-list li {
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) 150px; gap: 8px; align-items: center;
+  padding: 6px 0; border-bottom: 1px solid var(--app-border-split);
+}
+.pov-today-list li:last-child { border-bottom: 0; }
+.pov-today-main { display: flex; flex-direction: column; min-width: 0; }
+.pov-today-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pov-today-pct { display: flex; flex-direction: column; gap: 2px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.pov-today-pct .pov-bar { height: 6px; }
+.pov-today-pct .is-behind { color: var(--app-tone-warning); }
+.pov-log-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--app-tone-warning); }
+.pov-log-dot.is-done { background: var(--app-tone-success); }
+.pov-card-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--app-border-split);
+}
+.pov-card-foot > span { display: inline-flex; align-items: center; gap: 4px; }
+.pov-foot-actions { display: inline-flex; flex-wrap: wrap; }
+.pov-state-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pov-state-chips button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; font-size: 12px; border-radius: 12px;
+  border: 1px solid var(--app-border-split); background: transparent; color: var(--app-text-88); cursor: pointer;
+}
+.pov-state-chips button:hover:not(:disabled) { background: var(--app-fill); }
+.pov-log { display: flex; flex-direction: column; gap: 10px; max-height: 460px; overflow: auto; }
+.pov-log-date { font-size: 12px; font-weight: 600; color: var(--app-text-55); text-transform: capitalize; margin-bottom: 4px; }
+.pov-log-day ul { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--app-border-split); }
+.pov-log-day li { padding: 4px 0 4px 8px; font-size: 13px; }
+.pov-log-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pov-log-chip {
+  display: inline-flex; align-items: center; gap: 3px; font-size: 11px; padding: 0 6px; border-radius: 8px;
+  background: var(--app-fill-secondary); color: var(--app-text-65); font-variant-numeric: tabular-nums;
+}
+.pov-log-chip.is-done { background: var(--app-tone-success-bg); color: var(--app-tone-success); }
+.pov-log-text { color: var(--app-text-65); white-space: pre-line; margin-top: 2px; }
+
+@media (max-width: 1200px) {
+  .pov-health-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pov-health-grid .pov-facts { grid-column: 1 / -1; }
+}
 @media (max-width: 992px) {
   .pov-grid, .pov-grid--top { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 768px) {
   .pov-verdict { font-size: 17px; }
   .pov-metric-value { font-size: 18px; }
-  .pov-phase { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .pov-health-grid { grid-template-columns: minmax(0, 1fr); }
+  .pov-phase { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 4px; }
   .pov-phase.is-head { display: none; }
   .pov-phase-bar { grid-column: 1 / -1; grid-row: 2; }
-  .pov-phase > :nth-child(4), .pov-phase > :nth-child(5) { display: none; }
+  .pov-phase > :nth-child(2), .pov-phase > :nth-child(6) { display: none; }
+  .pov-today-list li { grid-template-columns: 10px minmax(0, 1fr) 96px; }
   .pov-info th { width: 100px; }
 }

@@ -130,3 +130,42 @@ def rollup_with_strategies(
             return result
 
     return _average_rollup(real, value)
+
+
+def rollup_shares(
+    children: Sequence[Mapping],
+    *,
+    exclude_virtual: bool = True,
+    strategy_order: Sequence[str] | None = None,
+) -> list[float]:
+    """Tỉ trọng (0–1) của từng con trong % cấp cha — đúng chuỗi trọng số của
+    `rollup_with_strategies` (hiện ở cột «Tỉ trọng» của bảng giai đoạn, tab Tổng quan).
+    Con ảo bị loại = 0."""
+    real_ids = {id(c) for c in _filter_real(children, exclude_virtual)}
+    real = [c for c in children if id(c) in real_ids]
+    if not real:
+        n = len(children)
+        return [1 / n] * n if n else []
+
+    def spread(values):
+        total = sum(values)
+        by_id = {id(c): v / total for c, v in zip(real, values)}
+        return [by_id.get(id(c), 0.0) for c in children]
+
+    order = list(strategy_order or resolve_strategy_order())
+    for name in order:
+        if name in ('earned_value', 'planned_effort'):
+            efforts = [max(_effort_value(c), 0.0) for c in real]
+            if sum(efforts) > 0:
+                return spread(efforts)
+        elif name == 'duration':
+            durations = [_duration_value(c) for c in real]
+            if sum(durations) > 0:
+                return spread(durations)
+        elif name == 'manual_weight':
+            weights = [_weight_value(c) for c in real]
+            if weights and all(w > 0 for w in weights):
+                return spread(weights)
+        elif name == 'average':
+            break
+    return spread([1] * len(real))

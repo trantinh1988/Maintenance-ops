@@ -10,11 +10,15 @@ const fmt = (d) => (d ? dayjs(d).format('DD/MM') : '—')
  * Danh sách công việc cần xử lý của dự án, chia nhóm: Quá hạn / Đến hạn / Chưa phân công / Thiếu ngày.
  * Bấm một dòng → `onOpenTask(task)` (mở form công việc hoặc bảng tiến độ).
  */
-const ProjectAttentionPanel = ({ insights, group, onGroupChange, onOpenTask, onOpenLog, maxHeight = 360 }) => {
-  const current = ATTENTION_GROUPS.find((g) => g.key === group) || ATTENTION_GROUPS[0]
+const ProjectAttentionPanel = ({
+  insights, group, onGroupChange, onOpenTask, onOpenLog, maxHeight = 360, hideAlerts = false, hideZero = false,
+}) => {
+  // hideZero (tab Tổng quan, 2026-12-06): chỉ hiện nhóm có việc
+  const shown = hideZero ? ATTENTION_GROUPS.filter((g) => insights?.counts?.[g.key]) : ATTENTION_GROUPS
+  const current = shown.find((g) => g.key === group) || shown[0] || ATTENTION_GROUPS[0]
   const rows = insights?.groups?.[current.key] || []
 
-  const plan = insights?.planIncomplete
+  const plan = hideAlerts ? null : insights?.planIncomplete
   return (
     <div className="pa-panel">
       {plan ? (
@@ -28,7 +32,7 @@ const ProjectAttentionPanel = ({ insights, group, onGroupChange, onOpenTask, onO
             : 'Tiến độ kế hoạch chưa đáng tin tới khi lập đủ công việc.'}
         />
       ) : null}
-      {insights?.logMissing > 0 ? (
+      {!hideAlerts && insights?.logMissing > 0 ? (
         <Alert
           type="info"
           showIcon
@@ -41,7 +45,7 @@ const ProjectAttentionPanel = ({ insights, group, onGroupChange, onOpenTask, onO
         size="small"
         value={current.key}
         onChange={onGroupChange}
-        options={ATTENTION_GROUPS.map((g) => ({
+        options={shown.map((g) => ({
           value: g.key,
           label: (
             <span className="pa-seg">
