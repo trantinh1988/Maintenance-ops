@@ -196,6 +196,9 @@ def plan_coverage(project: Project, tasks: List[dict], phases: List[dict]) -> di
     }
 
 
+FORECAST_MIN_ELAPSED = 15  # % thời gian dự án đã qua trước khi ước tính ngày xong (chủ app chốt 2026-12-06)
+
+
 def _health(project: Project, tasks: List[dict], today: date, plan: Optional[dict] = None) -> dict:
     actual = int(project.overall_progress or 0)
     planned = int(project.planned_progress or 0)
@@ -213,7 +216,12 @@ def _health(project: Project, tasks: List[dict], today: date, plan: Optional[dic
     forecast_note = None
     if project.status == 'in_progress' and start and today >= start and actual < 100:
         worked = (today - start).days + 1
-        if actual <= 0:
+        time_pct = 100 * elapsed / total_days if elapsed is not None and total_days else None
+        if plan and plan.get('incomplete'):
+            forecast_note = 'Kế hoạch chưa đủ nên chưa ước tính ngày hoàn thành'
+        elif time_pct is not None and time_pct < FORECAST_MIN_ELAPSED:
+            forecast_note = f'Ước tính khi dự án đã qua {FORECAST_MIN_ELAPSED}% thời gian'
+        elif actual <= 0:
             forecast_note = 'Chưa có tiến độ để ước tính ngày hoàn thành'
         else:
             rate = actual / worked
@@ -285,12 +293,70 @@ def _attention(tasks: List[dict], today: date, staffed: set, pool: Dict[int, set
     return {k: v[:ATTENTION_LIMIT] for k, v in groups.items()}, {k: len(v) for k, v in groups.items()}
 
 
+def _phase_verdict(ph_tasks, states, actual, planned, start, finish, today) -> dict:
+    """Nhãn tình trạng của một giai đoạn (chủ app chốt 2026-12-06: giai đoạn chưa làm
+    không bao giờ báo «Đúng tiến độ»).
+
+    Không có Công việc → «Chưa có công việc»; mọi Công việc xong → «Xong»; không Công việc
+    nào có ngày → «Chưa lên lịch»; qua ngày kết thúc mà chưa 100% → «Trễ N ngày».
+    Chưa làm (0%, không Công việc nào đang làm / xong): bắt đầu sau hôm nay → «Bắt đầu dd/mm»,
+    đúng hôm nay → «Bắt đầu hôm nay», đã qua ngày bắt đầu → «Chậm X%» khi kế hoạch đã vượt
+    ngưỡng, không thì «Trễ bắt đầu N ngày». Đã làm → so thực tế với kế hoạch (±ngưỡng).
+    """
+    if not ph_tasks:
+        return {'key': 'empty', 'label': 'Chưa có công việc', 'tone': 'neutral'}
+    if states.count('done') == len(ph_tasks):
+        return {'key': 'done', 'label': 'Xong', 'tone': 'success'}
+    if not start and not finish:
+        return {'key': 'unscheduled', 'label': 'Chưa lên lịch', 'tone': 'warning'}
+    if finish and finish < today and actual < 100:
+        return {'key': 'late', 'label': f'Trễ {(today - finish).days} ngày', 'tone': 'danger'}
+    not_started = actual == 0 and not any(s in ('in_progress', 'done') for s in states)
+    if not_started:
+        if not start:
+            return {'key': 'not_started', 'label': 'Chưa bắt đầu', 'tone': 'neutral'}
+        if start > today:
+            return {'key': 'upcoming', 'label': f'Bắt đầu {start:%d/%m}', 'tone': 'neutral'}
+        if start == today:
+            return {'key': 'starting', 'label': 'Bắt đầu hôm nay', 'tone': 'info'}
+        if planned > SCHEDULE_STATUS_THRESHOLD:
+            return {'key': 'behind', 'label': f'Chậm {planned}%', 'tone': 'warning'}
+        return {'key': 'late_start', 'label': f'Trễ bắt đầu {(today - start).days} ngày', 'tone': 'warning'}
+    s = calc_schedule_status(actual - planned)
+    if s == 'behind':
+        return {'key': 'behind', 'label': f'Chậm {planned - actual}%', 'tone': 'warning'}
+    if s == 'ahead':
+        return {'key': 'ahead', 'label': f'Vượt {actual - planned}%', 'tone': 'success'}
+    return {'key': 'on_track', 'label': 'Đúng tiến độ', 'tone': 'info'}
+
+
+def _phase_shares(project: Project, phases: list, today: date) -> List[float]:
+    """Tỉ trọng (%) của từng giai đoạn (+ nhóm việc chưa gắn giai đoạn, nếu có) trong % cả dự án —
+    cùng số liệu + chuỗi trọng số mà rollup dùng (`project_rollup`), để người xem hiểu vì sao
+    giai đoạn 100% mà cả dự án chỉ vài %."""
+    from app.services.progress.config import resolve_strategy_order
+    from app.services.progress.strategies import rollup_shares
+    from app.services.project_rollup import _orphan_bucket_metrics, _phase_metrics
+
+    strategy = getattr(project, 'rollup_strategy', None) or 'default'
+    metrics = [_phase_metrics(p) for p in phases]
+    orphan = list(ProjectTask.objects.filter(project=project, parent_task_id__isnull=True, phase_id__isnull=True))
+    if orphan:
+        metrics.append(_orphan_bucket_metrics(orphan, today, rollup_strategy=strategy))
+    if not metrics:
+        return []
+    shares = rollup_shares(metrics, exclude_virtual=False, strategy_order=resolve_strategy_order(strategy))
+    return [round(100 * s, 1) for s in shares]
+
+
 def _phases(project: Project, tasks: List[dict], today: date) -> List[dict]:
     by_phase: Dict[Optional[int], List[dict]] = defaultdict(list)
     for t in tasks:
         by_phase[t.get('phase_id')].append(t)
     rows = []
-    for ph in ProjectPhase.objects.filter(project=project).order_by('order', 'id'):
+    phases = list(ProjectPhase.objects.filter(project=project).order_by('order', 'id'))
+    shares = _phase_shares(project, phases, today)
+    for idx, ph in enumerate(phases):
         ph_tasks = by_phase.get(ph.id, [])
         actual = int(ph.progress_percent or 0)
         planned = int(ph.planned_progress or 0)
@@ -298,18 +364,7 @@ def _phases(project: Project, tasks: List[dict], today: date) -> List[dict]:
         start = ph.start_date or min((t['start_date'] for t in ph_tasks if t['start_date']), default=None)
         states = [task_state(t, today) for t in ph_tasks]
         done = states.count('done')
-        if ph_tasks and done == len(ph_tasks):
-            verdict = {'key': 'done', 'label': 'Xong', 'tone': 'success'}
-        elif start and start > today and actual == 0:
-            verdict = {'key': 'upcoming', 'label': 'Chưa tới', 'tone': 'neutral'}
-        elif finish and finish < today and actual < 100:
-            verdict = {'key': 'late', 'label': f'Trễ {(today - finish).days} ngày', 'tone': 'danger'}
-        else:
-            s = calc_schedule_status(actual - planned)
-            verdict = {
-                'behind': {'key': 'behind', 'label': f'Chậm {planned - actual}%', 'tone': 'warning'},
-                'ahead': {'key': 'ahead', 'label': f'Vượt {actual - planned}%', 'tone': 'success'},
-            }.get(s, {'key': 'on_track', 'label': 'Đúng tiến độ', 'tone': 'info'})
+        verdict = _phase_verdict(ph_tasks, states, actual, planned, start, finish, today)
         rows.append({
             'id': ph.id,
             'name': ph.name,
@@ -321,6 +376,7 @@ def _phases(project: Project, tasks: List[dict], today: date) -> List[dict]:
             'tasks_total': len(ph_tasks),
             'tasks_done': done,
             'tasks_overdue': states.count('overdue'),
+            'share': shares[idx] if idx < len(shares) else None,
             'verdict': verdict,
         })
     loose = by_phase.get(None) or []
@@ -330,6 +386,7 @@ def _phases(project: Project, tasks: List[dict], today: date) -> List[dict]:
             'id': None, 'name': 'Chưa gắn giai đoạn', 'actual': None, 'planned': None, 'variance': None,
             'start_date': None, 'finish_date': None, 'tasks_total': len(loose),
             'tasks_done': states.count('done'), 'tasks_overdue': states.count('overdue'),
+            'share': shares[len(rows)] if len(shares) > len(rows) else None,
             'verdict': {'key': 'loose', 'label': '—', 'tone': 'neutral'},
         })
     return rows
@@ -578,6 +635,86 @@ def _task_people(task_ids: List[int], staffing: List[dict]):
     return staffed, pool, by_task
 
 
+RECENT_LOG_DAYS = 7  # khối «Nhật ký gần đây» của tab Tổng quan
+
+
+def _today_and_log(project: Project, tasks: List[dict], today: date) -> dict:
+    """Khối «Hôm nay» + «Nhật ký gần đây» của tab Tổng quan (chủ app chốt 2026-12-06), đọc nhật ký
+    công trình (`build_daily_log`, cùng nguồn tab Nhật ký).
+
+    `today.tasks` = Công việc lá chưa xong mà kế hoạch phủ hôm nay (bắt đầu ≤ hôm nay ≤ hạn) hoặc có người
+    trên lưới hôm nay; mỗi việc: % thực tế, % kế hoạch tới hôm nay (`calc_planned_progress`), người, đã có
+    nhật ký hôm nay chưa. `recent_log` = ngày có nhật ký trong `RECENT_LOG_DAYS` ngày, mới nhất trước."""
+    from app.services.project_daily_log import build_daily_log
+    from app.services.project_planned_progress import calc_planned_progress
+
+    start = today - timedelta(days=RECENT_LOG_DAYS - 1)
+    try:
+        data = build_daily_log(project, start=start, end=today, today=today)
+    except Exception:
+        logger.exception('[project_overview] daily log project=%s', project.id)
+        data = {'days': []}
+    by_day = {d['date']: d for d in data['days']}
+    today_entries = {e['task_id']: e for e in (by_day.get(today.isoformat()) or {}).get('entries', [])}
+
+    rows = []
+    for t in tasks:
+        e = today_entries.get(t['id'])
+        planned_on = t['start_date'] and t['due_date'] and t['start_date'] <= today <= t['due_date']
+        if is_task_done(t) and not (e and e['has_log']):
+            continue
+        if not planned_on and not (e and e['people']):
+            continue
+        rows.append({
+            'id': t['id'],
+            'name': t['name'],
+            'phase': t.get('phase__name') or '',
+            'progress': int(t['progress_percent'] or 0),
+            'planned': calc_planned_progress(t['start_date'], t['due_date'], today) if planned_on else None,
+            'people': [p['name'] for p in (e['people'] if e else [])],
+            'has_log': bool(e and e['has_log']),
+            'state': task_state(t, today),
+        })
+    rows.sort(key=lambda r: (r['has_log'], r['phase'].lower(), r['name'].lower()))
+
+    recent = []
+    for d in data['days']:
+        items = []
+        for e in d['entries']:
+            if not e['has_log']:
+                continue
+            text = e['body'].strip() or '; '.join(ln['text'] for ln in e['lines'])
+            items.append({
+                'task_id': e['task_id'],
+                'task_name': e['task_name'],
+                'text': _clip(text, 200),
+                'progress': e['progress'],
+                'done': e['done'],
+                'photos': len(e['photos']),
+                'by': e['updated_by'] or (e['progress'] or {}).get('by') or e['done_by']
+                      or next((p['by'] for p in e['photos'] if p['by']), ''),
+            })
+        g = d.get('general')
+        general = None
+        if g:
+            general = {
+                'text': _clip('; '.join(ln['text'] for ln in g['lines']), 200),
+                'photos': len(g['photos']),
+            }
+        if items or general:
+            recent.append({'date': d['date'], 'items': items, 'general': general,
+                           'missing': d.get('missing', 0)})
+    return {
+        'today': {
+            'date': today,
+            'tasks': rows,
+            'logged': sum(1 for r in rows if r['has_log']),
+            'total': len(rows),
+        },
+        'recent_log': {'days': recent, 'from': start, 'to': today},
+    }
+
+
 def build_project_overview(project: Project, *, today: Optional[date] = None) -> dict:
     today = today or timezone.localdate()
     tasks = load_leaf_tasks(project.id)
@@ -619,6 +756,7 @@ def build_project_overview(project: Project, *, today: Optional[date] = None) ->
         'attention': attention,
         'phases': phases,
         'labor': _labor(staffing, canon, today),
+        **_today_and_log(project, tasks, today),
         'activity': activity,
         # {id công việc: lần cập nhật gần nhất} — Bảng tiến độ đánh dấu «mới cập nhật» từng dòng
         'task_updates': {str(k): v for k, v in task_updates(project).items()},
