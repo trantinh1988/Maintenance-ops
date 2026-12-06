@@ -19,7 +19,7 @@ from app.models import (
     WorkDailyNote,
     WorkPhoto,
 )
-from app.services.project_daily_log import DailyLogError, build_daily_log, parse_range
+from app.services.project_daily_log import DailyLogError, build_daily_log, log_calendar, parse_range
 
 
 def _profile(code, name):
@@ -115,8 +115,25 @@ class DailyLogTests(TestCase):
         self.assertEqual(parse_range(None, '2026-12-05', today=self.today)[0], date(2026, 11, 22))
         with self.assertRaises(DailyLogError):
             parse_range('2026-01-01', '2026-12-05', today=self.today)
+        # ~6 tháng một lần xem (2026-12-06, trước 62 ngày).
+        self.assertEqual(parse_range('2026-06-03', '2026-12-05', today=self.today)[0], date(2026, 6, 3))
         with self.assertRaises(DailyLogError):
             parse_range('2026-12-06', '2026-12-05', today=self.today)
+
+    def test_calendar_marks_log_days_and_span(self):
+        cal = log_calendar(self.project, today=self.today)
+        self.assertEqual(cal['log_days'], [])
+        self.assertIsNone(cal['first'])
+        self.assertEqual(cal['work_days'], [self.d1.isoformat(), self.d2.isoformat()])
+        early = self.today - timedelta(days=40)
+        self._photo(early, 'Khảo sát')
+        WorkDailyNote.objects.create(source_type='project', source_id=self.project.id, work_date=self.d2, body='Mưa')
+        WorkDailyNote.objects.create(source_type='project', source_id=self.project.id, work_date=self.today, body='  ')
+        ProjectTaskLog.objects.create(project=self.project, task=self.cam, work_date=self.d1, body='Xong 2 mắt')
+        cal = log_calendar(self.project, today=self.today)
+        self.assertEqual(cal['log_days'], [early.isoformat(), self.d1.isoformat(), self.d2.isoformat()])
+        self.assertEqual(cal['work_days'], [])
+        self.assertEqual((cal['first'], cal['last']), (early.isoformat(), self.d2.isoformat()))
 
     def test_api_and_overview_count(self):
         client = APIClient()

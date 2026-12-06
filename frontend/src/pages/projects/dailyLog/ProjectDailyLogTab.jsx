@@ -3,6 +3,8 @@
  * Một dòng = một Công việc × một ngày: người + ca từ lưới Phân công, ghi chú, ảnh hiện trường.
  * Ghi chú / ảnh do người phụ trách gửi từ Bảng công việc hoặc Telegram / Zalo; người phụ trách / người có
  * quyền Sửa dự án sửa, bổ sung ngay tại đây (GĐ2, `can_write` của API). % chỉ đổi trên Bảng tiến độ.
+ * Khoảng ngày (2026-12-06): tối đa 186 ngày, lịch chấm ngày có nhật ký (xanh) / chỉ có người trên lưới (xám),
+ * mốc chọn nhanh + «Toàn bộ nhật ký»; khoảng ngày có nhật ký của dự án nằm trong dấu «?» cạnh ô (`calendar`).
  * Xuất (GĐ4): Excel / PDF (các ngày liền nhau) theo đúng khoảng ngày + bộ lọc đang hiện (`dailyLogExport.js`).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -15,12 +17,16 @@ import { fetchWorkPhotoBlob } from '../../tasks/api'
 import { fetchProjectDailyLog, saveProjectDailyLogEntry } from '../api/projectApi'
 import {
   MAX_DAYS,
+  calendarMarks,
   dayTitle,
   defaultRange,
   entryNotes,
   filterDays,
+  logSpanText,
   progressText,
+  rangePresets,
   shiftLabel,
+  tooLong,
 } from './dailyLogModel'
 import { exportDailyLogExcel, printDailyLog } from './dailyLogExport'
 import dayjs from 'dayjs'
@@ -236,6 +242,29 @@ export default function ProjectDailyLogTab({ projectId, project, refreshToken })
 
   const days = useMemo(() => filterDays(data?.days, { onlyMissing }), [data, onlyMissing])
   const today = dayjs().format('YYYY-MM-DD')
+  const calendar = data?.calendar
+  const marks = useMemo(() => calendarMarks(calendar), [calendar])
+  const presets = useMemo(() => rangePresets(calendar), [calendar])
+  const rangeHint = (
+    <>
+      <div>{logSpanText(calendar)}</div>
+      <div className="dl-hint-legend">
+        <span><i className="dl-dot is-log" /> có nhật ký</span>
+        <span><i className="dl-dot is-work" /> có người làm, chưa có nhật ký</span>
+      </div>
+      <div>Chọn nhanh ở cột trái của lịch («Toàn bộ nhật ký» = từ ngày đầu tới ngày gần nhất). Tối đa {MAX_DAYS} ngày mỗi lần xem.</div>
+    </>
+  )
+  const cellRender = (current, info) => {
+    if (info.type !== 'date') return info.originNode
+    const mark = marks.get(current.format('YYYY-MM-DD'))
+    return (
+      <div className="ant-picker-cell-inner dl-cell">
+        {current.date()}
+        {mark && <i className={`dl-dot is-${mark}`} />}
+      </div>
+    )
+  }
 
   const saveEntry = async (day, entry, payload) => {
     try {
@@ -274,12 +303,19 @@ export default function ProjectDailyLogTab({ projectId, project, refreshToken })
     <div className="dl">
       <div className="dl-toolbar">
         <div className="dl-filters">
-          <DatePicker.RangePicker
-            value={range}
-            format="DD/MM/YYYY"
-            allowClear={false}
-            onChange={(v) => v && setRange(v)}
-          />
+          <span className="dl-range">
+            <DatePicker.RangePicker
+              value={range}
+              format="DD/MM/YYYY"
+              allowClear={false}
+              inputReadOnly
+              presets={presets}
+              cellRender={cellRender}
+              disabledDate={(current, { from } = {}) => tooLong(current, from)}
+              onChange={(v) => v && setRange(v)}
+            />
+            <HintIcon title="Khoảng ngày có nhật ký" text={rangeHint} />
+          </span>
           <Select
             allowClear
             showSearch

@@ -26,6 +26,10 @@ Ghi (giai đoạn 2, `save_entry`):
   rollup + signal % trước → sau chạy như Bảng tiến độ.
 - Ảnh gửi từ một Công việc → `ProjectTaskLogLink` (`link_photo`).
 Dòng không còn gì (không ghi chú, không Đã làm, không %) thì xóa.
+
+Lịch chọn ngày (`log_calendar`, 2026-12-06): mọi ngày của dự án có nhật ký (ghi chú / Đã làm / % / ảnh /
+ghi chú chung) → `log_days`, ngày chỉ có người trên lưới → `work_days`; `first` / `last` = ngày có nhật ký
+đầu tiên / gần nhất (≤ hôm nay). Tab Nhật ký chấm các ngày đó trên lịch và ghi khoảng vào dấu «?».
 """
 from __future__ import annotations
 
@@ -49,7 +53,7 @@ from app.models import (
 from app.services.project_overview import _NOTE_LINE, _match_task
 
 DEFAULT_DAYS = 14
-MAX_DAYS = 62
+MAX_DAYS = 186  # ~6 tháng / lần xem (2026-12-06, trước 62); lịch chọn ngày có chấm ở ngày có dữ liệu
 SHIFT_LABEL = {'full': 'N', 'am': 'S', 'pm': 'C'}
 
 _TABLES_READY = False
@@ -274,6 +278,36 @@ def build_daily_log(
             'missing': sum(1 for _d, e in rows if e['missing']),
             'photos': sum(len(e['photos']) for _d, e in rows),
         },
+    }
+
+
+def log_calendar(project: Project, *, today: Optional[date] = None) -> dict:
+    """Ngày có dữ liệu của cả dự án (không giới hạn khoảng) cho lịch chọn ngày của tab Nhật ký."""
+    today = today or timezone.localdate()
+    logged = set()
+    if tables_ready():
+        logged.update(ProjectTaskLog.objects.filter(project_id=project.id).values_list('work_date', flat=True).distinct())
+    for day, body, done_at in WorkDailyNote.objects.filter(
+        source_type='project', source_id=project.id,
+    ).values_list('work_date', 'body', 'done_at'):
+        if (body or '').strip() or done_at:
+            logged.add(day)
+    logged.update(
+        WorkPhoto.objects.filter(
+            source_type='project', source_id=project.id, deleted_at__isnull=True,
+        ).values_list('work_date', flat=True).distinct()
+    )
+    logged = {d for d in logged if d and d <= today}
+    worked = set(
+        ProjectTaskDailyStaffing.objects.filter(task__project_id=project.id)
+        .values_list('work_date', flat=True).distinct()
+    ) - logged
+    return {
+        'log_days': sorted(d.isoformat() for d in logged),
+        'work_days': sorted(d.isoformat() for d in worked if d),
+        'first': min(logged).isoformat() if logged else None,
+        'last': max(logged).isoformat() if logged else None,
+        'max_days': MAX_DAYS,
     }
 
 
