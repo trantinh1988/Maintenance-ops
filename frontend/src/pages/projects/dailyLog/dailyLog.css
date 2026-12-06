@@ -68,3 +68,16 @@
 .dl-editor-spacer {
   flex: 1;
 }
+
+/* Lịch chọn ngày: chấm ngày có dữ liệu (2026-12-06) */
+.dl-range { display: inline-flex; align-items: center; gap: 6px; }
+.dl-cell { position: relative; }
+.dl-dot {
+  display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+  vertical-align: middle;
+}
+.dl-cell .dl-dot { position: absolute; left: 50%; bottom: -1px; transform: translateX(-50%); }
+.dl-dot.is-log { background: var(--app-tone-success); }
+.dl-dot.is-work { background: var(--app-text-45); }
+.dl-hint-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; font-size: 12px; }
+.dl-hint-legend .dl-dot { margin-right: 4px; }

@@ -5235,7 +5235,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='daily-log')
     def daily_log(self, request, pk=None):
         """Tab Nhật ký công trình: Công việc × ngày — người + ca từ lưới, ghi chú, ảnh
-        (services/project_daily_log.py). ?from=&to= (≤ 62 ngày), ?task=, ?user=."""
+        (services/project_daily_log.py). ?from=&to= (≤ 186 ngày), ?task=, ?user=; `calendar` = ngày có dữ liệu cho lịch chọn ngày."""
         from app.services.project_daily_log import DailyLogError, build_daily_log, parse_range
 
         project = self.get_object()
@@ -5248,10 +5248,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
         except ValueError:
             return Response({'detail': 'Tham số không hợp lệ.'}, status=http_status.HTTP_400_BAD_REQUEST)
-        from app.services.project_daily_log import can_write
+        from app.services.project_daily_log import can_write, log_calendar
 
         data = build_daily_log(project, start=start, end=end, task_id=task_id, user_id=user_id)
         data['can_write'] = can_write(request.user, project)
+        data['calendar'] = log_calendar(project)
         return Response(data)
 
     @action(detail=True, methods=['put', 'patch'],
