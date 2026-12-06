@@ -216,98 +216,51 @@ export const getGanttStatusColor = (node, asOf = dayjs()) => {
 export const getBarColor = (node) => getGanttStatusColor(node, dayjs())
 
 /** Màu 2 lớp (track + fill) — công việc, hạng mục, giai đoạn, summary. */
+/**
+ * Màu thanh Gantt theo trạng thái — cùng một bộ cho Dự án / Giai đoạn / Công việc (2026-12-06:
+ * giai đoạn trước là đen #1a1a1a, nền tối không thấy; nền thanh nhạt dùng màu trong suốt để đọc
+ * được cả Sáng / Tối). Cấp trên chỉ khác độ dày (CSS `.gantt-bar.phase|summary|item`).
+ */
+const BAR_FILL = {
+  pending: '#64748b',
+  in_progress: '#2563eb',
+  overdue: '#dc2626',
+  completed: '#16a34a',
+}
+const BAR_TRACK = {
+  pending: 'rgba(148, 163, 184, 0.28)',
+  in_progress: 'rgba(37, 99, 235, 0.18)',
+  overdue: 'rgba(220, 38, 38, 0.18)',
+  completed: '#16a34a',
+}
+
 export const getTaskGanttBarVisual = (statusKey, progress, variant = 'task') => {
   const pct = Math.min(100, Math.max(0, progress ?? 0))
-  const key = statusKey || 'pending'
+  const key = BAR_FILL[statusKey] ? statusKey : 'pending'
+  const isTask = variant === 'task'
 
   if (key === 'completed') {
-    const completedFill =
-      variant === 'phase' ? '#1a1a1a' : variant === 'project' ? '#0a3a6b' : '#15803d'
-    const completedTrack =
-      variant === 'phase' ? '#1a1a1a' : variant === 'project' ? '#0f4c81' : '#16a34a'
     return {
-      trackBackground: completedTrack,
-      trackBorder:
-        variant === 'phase' ? 'none' : variant === 'project' ? '3px solid #0a3a6b' : '1px solid #15803d',
-      fillBackground: completedFill,
+      trackBackground: BAR_TRACK.completed,
+      trackBorder: isTask ? '1px solid #15803d' : 'none',
+      fillBackground: BAR_FILL.completed,
       fillWidth: 100,
       showFill: true,
     }
   }
 
-  const fillWidth = pct
-  const showFill = fillWidth > 0
-
-  const fillColors = {
-    pending: variant === 'phase' ? '#1a1a1a' : variant === 'project' ? '#64748b' : '#64748b',
-    in_progress: variant === 'phase' ? '#1a1a1a' : variant === 'project' ? '#2563eb' : '#2563eb',
-    overdue: variant === 'phase' ? '#991b1b' : variant === 'project' ? '#dc2626' : '#dc2626',
+  const border = {
+    pending: isTask ? '1.5px dashed #64748b' : '1px solid rgba(100, 116, 139, 0.6)',
+    in_progress: isTask ? '1px solid #3b82f6' : '1px solid rgba(37, 99, 235, 0.6)',
+    overdue: isTask ? '2px solid #dc2626' : '1px solid rgba(220, 38, 38, 0.7)',
   }
-
-  const trackColors = {
-    pending:
-      variant === 'project'
-        ? '#dbeafe'
-        : variant === 'phase'
-          ? '#cbd5e1'
-          : 'rgba(148, 163, 184, 0.35)',
-    in_progress:
-      variant === 'project'
-        ? '#dbeafe'
-        : variant === 'phase'
-          ? '#94a3b8'
-          : '#eff6ff',
-    overdue:
-      variant === 'project'
-        ? '#fecaca'
-        : variant === 'phase'
-          ? '#fecaca'
-          : 'repeating-linear-gradient(-45deg, rgba(254,226,226,0.9), rgba(254,226,226,0.9) 4px, rgba(254,202,202,0.9) 4px, rgba(254,202,202,0.9) 8px)',
-  }
-
-  const borderStyles = {
-    pending:
-      variant === 'project'
-        ? '3px solid #0f4c81'
-        : variant === 'phase'
-          ? 'none'
-          : '1.5px dashed #64748b',
-    in_progress:
-      variant === 'project'
-        ? '3px solid #0f4c81'
-        : variant === 'phase'
-          ? 'none'
-          : '1px solid #93c5fd',
-    overdue:
-      variant === 'project'
-        ? '3px solid #991b1b'
-        : variant === 'phase'
-          ? 'none'
-          : '2px solid #991b1b',
-  }
-
-  const rollupBorder =
-    variant === 'project'
-      ? borderStyles[key]
-      : variant === 'item' || variant === 'summary'
-        ? '2px solid #333333'
-        : borderStyles[key]
-
-  const rollupTrack =
-    variant === 'project'
-      ? trackColors[key]
-      : variant === 'item'
-        ? '#ececec'
-        : variant === 'summary'
-          ? '#e6e6e6'
-          : trackColors[key]
 
   return {
-    trackBackground: rollupTrack ?? trackColors.pending,
-    trackBorder: rollupBorder ?? borderStyles.pending,
-    fillBackground: fillColors[key] ?? fillColors.pending,
-    fillWidth,
-    showFill,
+    trackBackground: BAR_TRACK[key],
+    trackBorder: border[key],
+    fillBackground: BAR_FILL[key],
+    fillWidth: pct,
+    showFill: pct > 0,
   }
 }
 

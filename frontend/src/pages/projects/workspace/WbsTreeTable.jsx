@@ -12,7 +12,7 @@ import {
 } from './buildWbsTree'
 import { describeUpdate } from './taskUpdates'
 import InlineEditCell from './InlineEditCell'
-import { formatDisplayDate } from './ganttUtils'
+import { formatDisplayDate, isOverdue } from './ganttUtils'
 import {
   TASK_STATUS_OPTIONS,
   ITEM_STATUS_OPTIONS,
@@ -30,6 +30,49 @@ import {
   formatScheduleCompareTooltip,
   formatScheduleVarianceSimple,
 } from './wbsScheduleMetrics'
+
+/**
+ * Tông màu ô «Đã xong» (2026-12-06): xong = xanh lá · quá hạn = đỏ · chậm hơn kế hoạch
+ * tới hôm nay > 5 điểm = cam · đang làm = chữ thường · 0% = mờ (đọc được cả nền tối).
+ */
+const progressTone = (record) => {
+  const pct = record.progressPercent ?? 0
+  if (pct >= 100) return 'done'
+  if (record.finishDate && isOverdue(record)) return 'late'
+  const planned = record.plannedProgress ?? 0
+  if (planned - pct > 5) return 'behind'
+  return pct > 0 ? 'active' : 'zero'
+}
+
+const progressPlanLine = (record) => {
+  const pct = record.progressPercent ?? 0
+  const planned = record.plannedProgress ?? 0
+  const tone = progressTone(record)
+  if (tone === 'done') return 'Đã hoàn thành'
+  if (tone === 'late') return `Quá hạn kết thúc (${formatDisplayDate(record.finishDate)}) mà chưa xong`
+  const gap = Math.round(planned - pct)
+  const tail = gap > 5 ? ` · chậm ${gap} điểm` : gap < -5 ? ` · vượt ${-gap} điểm` : ' · đúng kế hoạch'
+  return `Kế hoạch tới hôm nay: ${planned}%${tail}`
+}
+
+/** Tông màu ô Trạng thái theo ý nghĩa (statusTones): xong · đang làm · quá hạn · tạm dừng · chưa bắt đầu. */
+const STATUS_TONE = {
+  completed: 'success',
+  accepted: 'success',
+  closed: 'neutral',
+  in_progress: 'info',
+  overdue: 'danger',
+  on_hold: 'warning',
+  pending_acceptance: 'warning',
+  planning: 'neutral',
+  pending: 'neutral',
+  cancelled: 'neutral',
+}
+
+const hasNoTasks = (record) =>
+  (record.nodeType === NODE_TYPES.ITEM || record.nodeType === NODE_TYPES.PHASE) &&
+  record.taskCount != null &&
+  record.taskCount === 0
 
 const tipTitle = (key) => (
   <div style={{ whiteSpace: 'pre-wrap', maxWidth: 320 }}>{WBS_COLUMN_TOOLTIPS[key]}</div>
@@ -548,7 +591,7 @@ const WbsTreeTable = ({
         render: (_, record) => {
           const isTask =
             record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK
-          if (!isTask) return <span className="wbs-cell-readonly">—</span>
+          if (!isTask) return null
           const label = formatStaffingHeadcountLabel(record.staffingSummary)
           const tooltip = formatStaffingTooltip(record.staffingSummary)
           if (!label) {
@@ -654,79 +697,62 @@ const WbsTreeTable = ({
         width: 72,
         align: 'center',
         onCell: (record) => ({
-          className: isCellFocused(record.key, 'progressPercent') ? 'wbs-td-focused' : '',
+          className: [
+            isCellFocused(record.key, 'progressPercent') ? 'wbs-td-focused' : '',
+            `wbs-pct-td wbs-pct--${progressTone(record)}`,
+          ].join(' '),
           onClick: () => focusCell(record.key, 'progressPercent', record),
         }),
         render: (_, record) => {
-          const isItem = record.nodeType === NODE_TYPES.ITEM
           const isRollupNode =
             record.nodeType === NODE_TYPES.PROJECT ||
-            record.nodeType === NODE_TYPES.PHASE
-          const isTaskRollup =
-            (record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK) &&
-            record.isRollup
+            record.nodeType === NODE_TYPES.PHASE ||
+            record.nodeType === NODE_TYPES.ITEM ||
+            ((record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK) &&
+              record.isRollup)
 
-          if (isItem) {
-            const hasTasks = record.taskCount != null ? record.taskCount > 0 : record.isRollup
-            if (!hasTasks) {
-              return (
-                <Tooltip title="Chưa có công việc — thêm công việc để tính tiến độ">
-                  <span className="wbs-cell-readonly" style={{ color: '#bfbfbf', fontSize: 12 }}>
-                    —
-                  </span>
-                </Tooltip>
-              )
-            }
-            const pct = record.progressPercent ?? 0
-            const color = pct >= 100 ? 'var(--c-tx-52c41a)' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : 'var(--c-bg-d9d9d9)'
+          if (hasNoTasks(record)) {
             return (
-              <Tooltip title={formatRollupProgressTooltip(record)}>
-                <span
-                  className="wbs-cell-readonly"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 2,
-                    fontWeight: 600,
-                    color,
-                    fontSize: 12,
-                  }}
-                >
-                  {pct}%
-                  <span style={{ fontSize: 10, opacity: 0.7 }}>↑</span>
-                </span>
+              <Tooltip title="Chưa có công việc — thêm công việc để tính tiến độ">
+                <span className="wbs-cell-readonly wbs-cell-muted">—</span>
               </Tooltip>
             )
           }
 
-          if (isRollupNode || isTaskRollup) {
-            const pct = record.progressPercent ?? 0
-            const color = pct >= 100 ? 'var(--c-tx-52c41a)' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : 'var(--c-bg-d9d9d9)'
+          const planLine = progressPlanLine(record)
+          if (isRollupNode) {
             return (
-              <Tooltip title={formatRollupProgressTooltip(record)}>
-                <span
-                  className="wbs-cell-readonly"
-                  style={{ fontWeight: 600, color, fontSize: 12 }}
-                >
-                  {pct}% ↑
+              <Tooltip
+                title={
+                  <div style={{ whiteSpace: 'pre-wrap' }}>
+                    {`${planLine}\n${formatRollupProgressTooltip(record)}`}
+                  </div>
+                }
+              >
+                <span className="wbs-cell-readonly wbs-pct is-rollup">
+                  {record.progressPercent ?? 0}%
                 </span>
               </Tooltip>
             )
           }
 
           return (
-            <InlineEditCell
-              ref={bindCellRef(record.key, 'progressPercent')}
-              value={record.progressPercent}
-              displayValue={`${record.progressPercent ?? 0}%`}
-              type="number"
-              editable={fieldEditable(record, 'progressPercent')}
-              quickEdit
-              isFocused={isCellFocused(record.key, 'progressPercent')}
-              editSignal={editSignal}
-              onEditingChange={setIsEditing}
-              onSave={(v) => onSaveNode?.(record, 'progress_percent', v)}
-            />
+            <Tooltip title={planLine} mouseEnterDelay={0.4}>
+              <span className="wbs-pct">
+                <InlineEditCell
+                  ref={bindCellRef(record.key, 'progressPercent')}
+                  value={record.progressPercent}
+                  displayValue={`${record.progressPercent ?? 0}%`}
+                  type="number"
+                  editable={fieldEditable(record, 'progressPercent')}
+                  quickEdit
+                  isFocused={isCellFocused(record.key, 'progressPercent')}
+                  editSignal={editSignal}
+                  onEditingChange={setIsEditing}
+                  onSave={(v) => onSaveNode?.(record, 'progress_percent', v)}
+                />
+              </span>
+            </Tooltip>
           )
         },
       },
@@ -872,11 +898,17 @@ const WbsTreeTable = ({
         key: 'status',
         width: 110,
         onCell: (record) => ({
-          className: isCellFocused(record.key, 'status') ? 'wbs-td-focused' : '',
+          className: [
+            isCellFocused(record.key, 'status') ? 'wbs-td-focused' : '',
+            `wbs-status-td wbs-status--${hasNoTasks(record) ? 'empty' : STATUS_TONE[record.status] || 'neutral'}`,
+          ].join(' '),
           onClick: () => focusCell(record.key, 'status', record),
         }),
         render: (_, record) => {
           const opts = statusOptionsFor(record.nodeType)
+          if (hasNoTasks(record)) {
+            return <span className="wbs-cell-readonly wbs-cell-muted">Chưa có công việc</span>
+          }
           const label = opts.length ? getOptionLabel(opts, record.status) : record.status || '—'
           return (
             <InlineEditCell

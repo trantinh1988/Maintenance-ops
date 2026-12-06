@@ -14,6 +14,8 @@ const GanttStaffingHeadcounts = ({
   const summary = node.staffingSummary
   const isTask = node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
   if (!isTask || !bar || !summary || summary.staffing_mode !== 'daily') return null
+  // Ngày hẹp hơn 16px (xem Tuần / Tháng) thì số chồng lên nhau — bỏ, xem ở cột NS.
+  if (!dayWidth || dayWidth < 16) return null
 
   const byDate = summary.by_date || {}
   const range = dayjs(rangeStart).startOf('day')
@@ -48,7 +50,7 @@ const GanttStaffingHeadcounts = ({
                 if (e.key === 'Enter') onOpenStaffing?.(node)
               }}
             >
-              {count}
+              <span>{count}</span>
             </div>
           </Tooltip>
         )
