@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Empty, Progress, Space, Spin, Table, Tag, Tooltip, message } from 'antd'
+import { Alert, Button, Empty, Space, Spin, Table, Tag, Tooltip, message } from 'antd'
 import {
   CalendarOutlined,
   DeleteOutlined,
@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { ExportMenu, RowActions, StatusTag } from '../../components/ui'
+import { ExportMenu, HintIcon, RowActions, StatusTag } from '../../components/ui'
 import { exportStyledListExcel, openStyledListReportPrint } from '../../utils/listReportKit'
 import { fetchProjectTeam } from './api/projectApi'
 import { TASK_STATE_META, formatPersonDays, formatRelative } from './projectInsights'
@@ -21,9 +21,8 @@ import './projectTeam.css'
 const fmt = (d, p = 'DD/MM/YYYY') => (d ? dayjs(d).format(p) : '—')
 
 const DEFS = {
-  done: 'Ngày công trên lưới Phân công từ đầu dự án tới hôm nay. Cả ngày = 1, ca sáng / chiều = 0,5; một ngày tối đa 1 công dù làm nhiều công việc.',
+  done: 'Số ngày công người này đã làm trên lưới Phân công, từ đầu dự án tới hôm nay. Cả ngày = 1 công, ca sáng / chiều = 0,5; một ngày tối đa 1 công dù làm nhiều công việc. Dòng % dưới số = phần của người này trong tổng ngày công đã làm của cả dự án (cộng mọi người = 100%) — cho biết ai làm nhiều, không phải tiến độ.',
   upcoming: 'Ngày công đã xếp trên lưới sau hôm nay.',
-  share: 'Phần của người này trong tổng ngày công đã làm của dự án (cộng mọi người ≈ 100%).',
   update: 'Lần gần nhất gửi ảnh hiện trường, ghi chú ngày, xác nhận đã làm hoặc sửa công việc (30 ngày).',
 }
 
@@ -55,6 +54,19 @@ const RoleCell = ({ p }) => {
       {p.is_lead ? <StatusTag tone="accent">Phụ trách dự án</StatusTag> : p.role_label}
       {p.is_lead && p.member_role_label ? <div className="pt-muted">{p.member_role_label}</div> : null}
     </span>
+  )
+}
+
+/** «12 công» + dòng nhỏ «28% của dự án»; người chưa có ngày công (vd. chỉ phụ trách) ghi rõ lý do. */
+const DoneCell = ({ p }) => {
+  if (!p.done_days) {
+    return <span className="pt-muted">{p.is_lead ? 'Chỉ phụ trách' : 'Chưa làm'}</span>
+  }
+  return (
+    <div className="pt-done">
+      <strong>{formatPersonDays(p.done_days)} công</strong>
+      <div className="pt-muted">{p.share_percent}% của dự án</div>
+    </div>
   )
 }
 
@@ -121,7 +133,7 @@ const EXPORT_COLUMNS = [
   { key: 'role', label: 'Vai trò' },
   { key: 'done', label: 'Ngày công đã làm', align: 'right' },
   { key: 'upcoming', label: 'Sắp tới', align: 'right' },
-  { key: 'share', label: 'Tỉ trọng', align: 'right' },
+  { key: 'share', label: '% ngày công dự án', align: 'right' },
   { key: 'tasks', label: 'Công việc (mở / xong / quá hạn)', align: 'center' },
   { key: 'last', label: 'Làm lần cuối' },
   { key: 'next', label: 'Lịch kế tiếp' },
@@ -252,25 +264,20 @@ const ProjectTeamTab = ({
     { title: 'Nhân sự', key: 'name', width: 220, render: (_, p) => <PersonName p={p} /> },
     { title: 'Vai trò', key: 'role', width: 140, render: (_, p) => <RoleCell p={p} /> },
     {
-      title: <Tooltip title={DEFS.done}>Đã làm</Tooltip>,
-      key: 'done', width: 80, align: 'right',
+      title: <span>Đã làm <HintIcon text={DEFS.done} /></span>,
+      key: 'done', width: 120, align: 'right',
       sorter: (a, b) => a.done_days - b.done_days,
-      render: (_, p) => <strong>{formatPersonDays(p.done_days)}</strong>,
+      render: (_, p) => <DoneCell p={p} />,
     },
     {
-      title: <Tooltip title={DEFS.upcoming}>Sắp tới</Tooltip>,
-      key: 'upcoming', width: 80, align: 'right',
-      render: (_, p) => formatPersonDays(p.upcoming_days),
-    },
-    {
-      title: <Tooltip title={DEFS.share}>Tỉ trọng</Tooltip>,
-      key: 'share', width: 110,
-      render: (_, p) => <Progress percent={p.share_percent} size="small" showInfo format={(v) => `${v}%`} />,
+      title: <span>Sắp tới <HintIcon text={DEFS.upcoming} /></span>,
+      key: 'upcoming', width: 90, align: 'right',
+      render: (_, p) => (p.upcoming_days ? `${formatPersonDays(p.upcoming_days)} công` : <span className="pt-muted">—</span>),
     },
     { title: 'Lịch', key: 'schedule', width: 120, render: (_, p) => <ScheduleCell p={p} /> },
     { title: 'Công việc', key: 'tasks', width: 190, render: (_, p) => <TasksCell p={p} /> },
     {
-      title: <Tooltip title={DEFS.update}>Cập nhật gần nhất</Tooltip>,
+      title: <span>Cập nhật gần nhất <HintIcon text={DEFS.update} /></span>,
       key: 'update', width: 130,
       render: (_, p) => <UpdateCell p={p} />,
     },
@@ -331,9 +338,11 @@ const ProjectTeamTab = ({
                   </div>
                   <div className="pt-card-role"><RoleCell p={p} /></div>
                   <div className="pt-card-metrics">
-                    <span>Đã làm <strong>{formatPersonDays(p.done_days)}</strong></span>
+                    <span>
+                      Đã làm <strong>{formatPersonDays(p.done_days)} công</strong>
+                      {p.done_days > 0 && <span className="pt-muted"> · {p.share_percent}% của dự án</span>}
+                    </span>
                     <span>Sắp tới <strong>{formatPersonDays(p.upcoming_days)}</strong></span>
-                    <span>Tỉ trọng <strong>{p.share_percent}%</strong></span>
                   </div>
                   <div className="pt-card-metrics">
                     <TasksCell p={p} />
