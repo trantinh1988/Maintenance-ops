@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Alert, Button, Descriptions, Drawer, Modal, Space, Table, Tag, Tooltip, Typography, message } from 'antd'
 import StepProgress from '../../../components/workQueue/StepProgress'
+import WorkProgressLine from './WorkProgressLine'
 import {
   CheckOutlined,
   EditOutlined,
@@ -237,6 +238,7 @@ const ConstructionWorkViewModal = ({
             >
               <div className="cw-detail-steps">
                 {step >= 0 && <StepProgress steps={CONSTRUCTION_STEPS} current={step} showLabels />}
+                <WorkProgressLine progress={work.progress} />
                 <div className="cw-detail-steps-dates">
                   <span>{formatDateTime(work.start_date) || 'Chưa có ngày bắt đầu'}</span>
                   <span>→</span>

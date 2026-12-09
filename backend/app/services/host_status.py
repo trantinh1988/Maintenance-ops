@@ -120,6 +120,7 @@ MODULE_SPECS = [
         'tables': [
             'construction_works', 'construction_work_files',
             'construction_work_assignments', 'construction_work_daily_staffing',
+            'construction_work_progress',
         ],
     },
     {

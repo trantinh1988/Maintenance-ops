@@ -196,3 +196,14 @@ export const saveProjectDayLog = async ({ projectId, taskId, workDate, body, don
   const { data } = await api.post('/staff-tasks/project-log/', payload)
   return data
 }
+
+// % tiến độ Hạng mục nhỏ (services/construction_progress.py, 2026-12-09)
+export const fetchConstructionProgress = async (workId) => {
+  const { data } = await api.get('/staff-tasks/construction-progress/', { params: { work_id: workId } })
+  return data
+}
+
+export const saveConstructionProgress = async (workId, progress) => {
+  const { data } = await api.post('/staff-tasks/construction-progress/', { work_id: workId, progress })
+  return data
+}
