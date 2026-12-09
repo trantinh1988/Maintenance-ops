@@ -9,9 +9,11 @@ import {
   ATTENTION_COLUMNS,
   DETAIL_COLUMNS,
   KIND_LABEL,
+  MAINT_ROUND_COLUMNS,
   SUMMARY_COLUMNS,
   blockFacts,
   formatRows,
+  maintenanceSiteRows,
   periodText,
   progressRows,
   summaryRows,
@@ -75,6 +77,16 @@ export async function printWorkReport({ data, period, userName, mode = 'print' }
         rows: formatRows(columns, rows.slice(0, PDF_LIST_LIMIT)),
       }))
     }
+    if (kind === 'maintenance' && block.rows?.length) {
+      const rows = maintenanceSiteRows(block.rows)
+      const columns = DETAIL_COLUMNS.maintenance.filter((c) => !['zone', 'first_due', 'last_done'].includes(c.key))
+      parts.push(buildDataTableHtml({
+        title: 'Bảo trì theo công trình'
+          + (rows.length > PDF_LIST_LIMIT ? ` (${PDF_LIST_LIMIT}/${rows.length}, đủ trong Excel)` : ''),
+        columns,
+        rows: formatRows(columns, rows.slice(0, PDF_LIST_LIMIT)),
+      }))
+    }
     if (block.top_sites?.length) {
       parts.push(buildDataTableHtml({
         title: `${KIND_LABEL[kind]} — công trình phát sinh nhiều nhất`,
@@ -88,12 +100,12 @@ export async function printWorkReport({ data, period, userName, mode = 'print' }
     title: TITLE,
     metaItems: metaItems(data, period, userName),
     columns: SUMMARY_COLUMNS,
-    rows: summary.map((r) => ({ ...r, received: r.received ?? 0 })),
+    rows: summary,
     tableTitle: 'Tóm tắt theo loại việc',
     extraHtml: parts.join(''),
     landscape: false,
     mode,
-    footnote: 'Đang mở / quá hạn = tình trạng tại lúc lập báo cáo. Đúng hạn = trên số việc xong có hạn để so.',
+    footnote: 'Việc trong kỳ chia theo trạng thái tại lúc lập báo cáo. Đúng hạn = trên số việc hoàn thành trong kỳ có hạn để so.',
   })
 }
 
@@ -112,11 +124,16 @@ export async function exportWorkReportExcel({ data, period, userName }) {
     const block = data.blocks?.[kind]
     if (!block) return
     const columns = DETAIL_COLUMNS[kind].filter((c) => c.key !== 'actual_cost' || block.revenue)
+    const listRows = kind === 'maintenance' ? maintenanceSiteRows(block.rows) : block.rows
     const tables = [
       { title: `${KIND_LABEL[kind]} — chỉ số`, columns: factColumns, rows: factRows(kind, block) },
-      { title: `${KIND_LABEL[kind]} — danh sách trong kỳ (${(block.rows || []).length})`, columns,
-        rows: formatRows(columns, block.rows), emptyText: 'Không có việc trong kỳ' },
+      { title: `${KIND_LABEL[kind]} — ${kind === 'maintenance' ? 'theo công trình' : 'danh sách trong kỳ'} (${(listRows || []).length})`,
+        columns, rows: formatRows(columns, listRows), emptyText: 'Không có việc trong kỳ' },
     ]
+    if (kind === 'maintenance' && block.round_rows?.length) {
+      tables.push({ title: `Bảo trì — chi tiết từng đợt (${block.round_rows.length})`, columns: MAINT_ROUND_COLUMNS,
+        rows: formatRows(MAINT_ROUND_COLUMNS, block.round_rows) })
+    }
     if (block.top_sites?.length) {
       tables.splice(1, 0, { title: 'Công trình phát sinh nhiều nhất', columns: topColumns, rows: block.top_sites })
     }

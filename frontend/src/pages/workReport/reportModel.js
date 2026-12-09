@@ -7,7 +7,7 @@ import dayjs from 'dayjs'
 export const REPORT_KINDS = [
   { key: 'incident', label: 'Sự cố', unit: 'việc' },
   { key: 'repair', label: 'Sửa chữa', unit: 'phiếu' },
-  { key: 'maintenance', label: 'Bảo trì', unit: 'đợt' },
+  { key: 'maintenance', label: 'Bảo trì', unit: 'công trình' },
   { key: 'construction', label: 'Hạng mục nhỏ', unit: 'hạng mục' },
   { key: 'project', label: 'Dự án', unit: 'dự án' },
 ]
@@ -72,15 +72,17 @@ export function summaryRows(data) {
     const b = blocks[kind]
     if (!b) return { key: kind, kind, label: KIND_LABEL[kind], noAccess: true }
     const s = b.summary || {}
+    const st = s.status || {}
     return {
       key: kind,
       kind,
       label: KIND_LABEL[kind],
       unit: s.unit,
-      received: s.received,
-      done: s.done,
-      open: s.open,
-      overdue: s.overdue,
+      total: st.total ?? 0,
+      pending: st.pending ?? 0,
+      doing: st.doing ?? 0,
+      done: st.done ?? 0,
+      overdue: st.overdue ?? 0,
       onTimeRate: s.on_time_rate,
       onTimeText: s.on_time_base ? `${s.on_time_rate}% (${s.on_time}/${s.on_time_base})` : '—',
     }
@@ -88,11 +90,12 @@ export function summaryRows(data) {
 }
 
 export const SUMMARY_HINTS = {
-  received: 'Phát sinh trong kỳ: Sự cố = báo trong kỳ · Sửa chữa = bắt đầu trong kỳ · Bảo trì = đợt đến hạn trong kỳ · Hạng mục nhỏ / Dự án = bắt đầu trong kỳ.',
-  done: 'Xong trong kỳ: Sự cố / Sửa chữa / Hạng mục nhỏ = hoàn thành trong kỳ · Bảo trì = đợt đến hạn trong kỳ đã làm · Dự án = nghiệm thu trong kỳ.',
-  open: 'Đang mở = tồn đọng hiện tại, mọi thời điểm (Bảo trì: đợt của kỳ chưa xong).',
-  overdue: 'Quá hạn hiện tại, cùng luật trang nguồn (Bảo trì: đợt của kỳ đã qua ngày đến hạn mà chưa làm).',
-  onTime: 'Tỉ lệ việc xong đúng hạn trên số việc xong có hạn để so.',
+  total: 'Việc trong kỳ (không tính đã hủy): Sự cố = báo hoặc hoàn thành trong kỳ · Sửa chữa = bắt đầu hoặc hoàn thành trong kỳ · Bảo trì = công trình có đợt đến hạn trong kỳ · Hạng mục nhỏ / Dự án = thời gian thực hiện nằm trong kỳ. Các cột bên phải chia số này theo trạng thái hiện tại.',
+  pending: 'Chưa bắt đầu. Sự cố gồm cả phiếu mới ghi nhận · Dự án = Lập kế hoạch · Bảo trì = công trình chưa làm đợt nào của kỳ.',
+  doing: 'Đang làm. Dự án gồm Đang thực hiện + Chờ nghiệm thu · Bảo trì = công trình đã làm một phần hoặc có đợt đang làm.',
+  done: 'Hoàn thành (Sửa chữa gồm cả Đã trả khách, Dự án = Đã nghiệm thu / Đã đóng, Bảo trì = công trình đã làm hết các đợt của kỳ).',
+  overdue: 'Trong số việc của kỳ: chưa hoàn thành mà đã quá hạn (Bảo trì: công trình còn đợt đã qua ngày đến hạn mà chưa làm).',
+  onTime: 'Tỉ lệ hoàn thành đúng hạn trên số việc hoàn thành trong kỳ có hạn để so.',
 }
 
 /** Màu cảnh báo cho số «Quá hạn» / «Chậm» */
@@ -112,7 +115,7 @@ export const DETAIL_COLUMNS = {
     { key: 'leader', label: 'Phụ trách', width: 18 },
     { key: 'reported_at', label: 'Báo lúc', width: 17, format: fmtDateTime },
     { key: 'deadline', label: 'Hạn xử lý', width: 17, format: fmtDateTime },
-    { key: 'resolved_at', label: 'Xong lúc', width: 17, format: fmtDateTime },
+    { key: 'resolved_at', label: 'Hoàn thành lúc', width: 17, format: fmtDateTime },
     { key: 'timing', label: 'Đúng hạn', width: 11 },
   ],
   repair: [
@@ -122,22 +125,23 @@ export const DETAIL_COLUMNS = {
     { key: 'status', label: 'Trạng thái', width: 14 },
     { key: 'leader', label: 'Phụ trách', width: 18 },
     { key: 'receive_date', label: 'Bắt đầu', width: 12, format: fmtDate },
-    { key: 'expected_return_date', label: 'Hẹn xong', width: 12, format: fmtDate },
-    { key: 'done_at', label: 'Xong', width: 12, format: fmtDate },
+    { key: 'expected_return_date', label: 'Kết thúc dự kiến', width: 13, format: fmtDate },
+    { key: 'done_at', label: 'Hoàn thành lúc', width: 13, format: fmtDate },
     { key: 'actual_cost', label: 'Thực thu', width: 14, align: 'right', format: (v) => (v == null ? '' : Math.round(v)) },
     { key: 'timing', label: 'Đúng hạn', width: 11 },
   ],
   maintenance: [
     { key: 'site', label: 'Công trình', width: 28 },
     { key: 'zone', label: 'Khu vực', width: 16 },
-    { key: 'system', label: 'Hệ thống', width: 18 },
-    { key: 'dot', label: 'Đợt', width: 6, align: 'center' },
-    { key: 'due_date', label: 'Đến hạn', width: 12, format: fmtDate },
-    { key: 'done_date', label: 'Ngày làm', width: 12, format: fmtDate },
+    { key: 'systems', label: 'Hệ thống', width: 24 },
+    { key: 'progress', label: 'Đợt đã làm / đến hạn', width: 12, align: 'center' },
     { key: 'status', label: 'Trạng thái', width: 14 },
-    { key: 'leader', label: 'Phụ trách', width: 18 },
-    { key: 'report', label: 'Biên bản', width: 10 },
-    { key: 'timing', label: 'Đúng hạn', width: 13 },
+    { key: 'first_due', label: 'Đến hạn từ', width: 12, format: fmtDate },
+    { key: 'last_done', label: 'Ngày làm gần nhất', width: 13, format: fmtDate },
+    { key: 'leader', label: 'Phụ trách', width: 20 },
+    { key: 'missing_report', label: 'Thiếu biên bản', width: 10, align: 'center', format: (v) => (v ? v : '') },
+    { key: 'current', label: 'Tình trạng hiện tại', width: 14 },
+    { key: 'timing', label: 'Đúng hạn', width: 11 },
   ],
   construction: [
     { key: 'name', label: 'Hạng mục', width: 26 },
@@ -164,6 +168,27 @@ export const DETAIL_COLUMNS = {
     { key: 'overdue_tasks', label: 'Công việc quá hạn', width: 11, align: 'center' },
     { key: 'timing', label: 'Đúng hạn', width: 11 },
   ],
+}
+
+/** Chi tiết từng đợt Bảo trì (sheet riêng trong Excel). */
+export const MAINT_ROUND_COLUMNS = [
+  { key: 'site', label: 'Công trình', width: 28 },
+  { key: 'zone', label: 'Khu vực', width: 16 },
+  { key: 'system', label: 'Hệ thống', width: 18 },
+  { key: 'dot', label: 'Đợt', width: 6, align: 'center' },
+  { key: 'due_date', label: 'Đến hạn', width: 12, format: fmtDate },
+  { key: 'done_date', label: 'Ngày làm', width: 12, format: fmtDate },
+  { key: 'status', label: 'Trạng thái', width: 14 },
+  { key: 'leader', label: 'Phụ trách', width: 18 },
+  { key: 'report', label: 'Biên bản', width: 10 },
+  { key: 'timing', label: 'Đúng hạn', width: 13 },
+]
+
+/** Bảo trì trên trang / PDF: công trình quá hạn trước, rồi chưa xong, rồi đã xong. */
+export function maintenanceSiteRows(rows) {
+  const rank = (r) => (r.timing === 'Quá hạn' ? 0 : r.bucket === 'done' ? 2 : 1)
+  return [...(rows || [])].sort((a, b) => rank(a) - rank(b)
+    || String(a.site || '').localeCompare(String(b.site || ''), 'vi'))
 }
 
 /** Dòng đã định dạng theo cột (Excel / PDF). */
@@ -199,9 +224,10 @@ export const ATTENTION_COLUMNS = [
 
 export const SUMMARY_COLUMNS = [
   { key: 'label', label: 'Loại việc', width: 16 },
-  { key: 'received', label: 'Phát sinh', width: 11, align: 'center' },
-  { key: 'done', label: 'Xong', width: 10, align: 'center' },
-  { key: 'open', label: 'Đang mở', width: 10, align: 'center' },
+  { key: 'total', label: 'Tổng trong kỳ', width: 11, align: 'center' },
+  { key: 'pending', label: 'Chờ thực hiện', width: 12, align: 'center' },
+  { key: 'doing', label: 'Đang làm', width: 10, align: 'center' },
+  { key: 'done', label: 'Hoàn thành', width: 11, align: 'center' },
   { key: 'overdue', label: 'Quá hạn', width: 10, align: 'center' },
   { key: 'onTimeText', label: 'Đúng hạn', width: 14, align: 'center' },
 ]
@@ -215,7 +241,7 @@ export function blockFacts(kind, b) {
     case 'incident':
       return [
         ['Báo trong kỳ', s.received],
-        ['Xử lý xong trong kỳ', s.done],
+        ['Hoàn thành trong kỳ', s.done],
         ['Thời gian xử lý trung bình (trung vị)', b.median_hours == null ? '—' : `${b.median_hours} giờ`],
         ['Đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
         ['Đang mở (hiện tại)', a.open],
@@ -243,13 +269,15 @@ export function blockFacts(kind, b) {
     case 'maintenance': {
       const p = b.period || {}
       const c = b.current || {}
+      const st = s.status || {}
       return [
-        ['Đợt đến hạn trong kỳ', `${p.total ?? 0} (${p.buildings ?? 0} công trình)`],
-        ['Đã làm', p.done],
-        ['Đang làm', p.in_progress],
-        ['Trễ chưa làm', p.late_open],
-        ['Làm đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
-        ['Đợt xong thiếu biên bản', p.missing_report],
+        ['Công trình có đợt đến hạn trong kỳ', `${s.received ?? 0} (${p.total ?? 0} đợt)`],
+        ['Hoàn thành (làm hết các đợt)', st.done],
+        ['Đang làm', st.doing],
+        ['Chờ thực hiện', st.pending],
+        ['Còn đợt trễ chưa làm', st.overdue],
+        ['Hoàn thành đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
+        ['Đợt hoàn thành thiếu biên bản', p.missing_report],
         ['Công trình quá hạn (hiện tại)', `${c.overdue_buildings ?? 0} (${c.overdue_unplanned_buildings ?? 0} chưa điều phối)`],
         [`Công trình tới hạn ≤ ${c.due_days ?? 20} ngày`, c.due_buildings],
       ]

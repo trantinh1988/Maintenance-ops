@@ -112,6 +112,9 @@ class WorkReportTests(TestCase):
         self.assertEqual(s['overdue'], 2)
         self.assertEqual(len(block['rows']), 3)
         self.assertEqual(block['top_sites'][0]['name'], 'CT Báo cáo')
+        # Bảng Tóm tắt: trạng thái của việc trong kỳ, tên giống trang
+        st = s['status']
+        self.assertEqual((st['total'], st['pending'], st['doing'], st['done'], st['overdue']), (3, 1, 0, 2, 1))
 
     # --- Sửa chữa ----------------------------------------------------------
 
@@ -214,9 +217,19 @@ class WorkReportTests(TestCase):
         with mock.patch('app.services.maintenance_overview.load_batches', return_value=batches):
             res = self._get(kinds='maintenance')
         block = res.data['blocks']['maintenance']
-        self.assertEqual(block['summary']['received'], 2)
-        self.assertEqual(block['summary']['done'], 1)
+        # Theo công trình: một công trình, 2 đợt (1 xong, 1 chưa làm) → Đang làm, 1/2
+        self.assertEqual(block['summary']['unit'], 'công trình')
+        self.assertEqual(block['summary']['received'], 1)
+        self.assertEqual(block['summary']['done'], 0)
+        self.assertEqual(block['summary']['status']['doing'], 1)
+        self.assertEqual(block['period']['total'], 2)
         self.assertEqual(block['period']['missing_report'], 1)
+        self.assertEqual(len(block['rows']), 1)
+        site = block['rows'][0]
+        self.assertEqual((site['site'], site['progress'], site['status']), ('CT Báo cáo', '1/2', 'Đang làm'))
+        self.assertEqual(site['systems'], 'Camera WR, Báo cháy')
+        self.assertEqual(len(block['round_rows']), 2)
+        self.assertEqual(block['round_rows'][1]['status'], 'Chờ thực hiện')
         if d0 < self.today:
             self.assertEqual(block['summary']['overdue'], 1)
-        self.assertEqual(len(block['rows']), 2)
+            self.assertEqual(block['summary']['status']['overdue'], 1)
