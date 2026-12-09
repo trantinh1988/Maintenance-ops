@@ -2,8 +2,7 @@ import { useMemo } from 'react'
 import { customerDiffers } from '../../../components/customers/SiteCustomerCell'
 import { Table, Button, Tag, Tooltip } from 'antd'
 import { RowActions, StatusTag } from '../../../components/ui'
-import StepProgress from '../../../components/workQueue/StepProgress'
-import WorkProgressLine from './WorkProgressLine'
+import WorkProgressCell from './WorkProgressCell'
 import {
   EditOutlined,
   DeleteOutlined,
@@ -25,9 +24,7 @@ import {
   getConstructionStatusColor,
   getConstructionStatusLabel,
   getConstructionTimelineTooltip,
-  CONSTRUCTION_STEPS,
   constructionStep,
-  constructionStepCaption,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { useModulePermission } from '../../../hooks/useModulePermission'
 import { isProjectManagerRole } from '../../../utils/permissions'
@@ -185,16 +182,7 @@ const ConstructionWorkList = ({
             record.daily_staffing
           )
           if (step < 0) return <Tag color={getConstructionStatusColor(record.status)} style={{ margin: 0 }}>{getConstructionStatusLabel(record.status)}</Tag>
-          return (
-            <>
-              <Tooltip title={tooltip}>
-                <div>
-                  <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
-                </div>
-              </Tooltip>
-              <WorkProgressLine progress={record.progress} />
-            </>
-          )
+          return <WorkProgressCell step={step} progress={record.progress} tooltip={tooltip} />
         },
       },
       {
