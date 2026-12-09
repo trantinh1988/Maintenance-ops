@@ -63,6 +63,7 @@ const MaintenanceReports = lazy(() => import('./pages/MaintenanceReports'))
 const WarrantyProjects = lazy(() => import('./pages/WarrantyProjects'))
 const ConstructionOverview = lazy(() => import('./pages/constructionOverview'))
 const IncidentsRepairsOverview = lazy(() => import('./pages/incidentsRepairsOverview'))
+const WorkReportPage = lazy(() => import('./pages/workReport/WorkReportPage'))
 const MaintenanceOverview = lazy(() => import('./pages/maintenanceOverview'))
 const HrOverview = lazy(() => import('./pages/hrOverview'))
 
@@ -163,6 +164,7 @@ function App() {
             path="incidents-repairs"
             element={<Navigate to="/incidents-repairs/overview" replace />}
           />
+          <Route path="work-report" element={<AdminRoute><WorkReportPage /></AdminRoute>} />
           <Route path="incidents" element={<Incidents />} />
           <Route path="incidents/list" element={<Incidents />} />
           

@@ -34,6 +34,8 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'events',
     # Thông báo nghỉ lễ / sự kiện (2026-11-27): như Sự kiện — admin, manager, hr
     'announcements',
+    # Báo cáo tổng hợp cho lãnh đạo (2026-12-09): mặc định admin, manager
+    'work_report',
 })
 
 # Quyền chỉ dùng qua bot nhắn tin, không phải quyền vào web: không tính khi xét kỹ thuật viên có vào web không
@@ -54,6 +56,8 @@ MODULE_ACTIONS = {
     'maintenance_history': ['view', 'create', 'edit', 'delete'],
     'maintenance_warranty': ['view', 'create', 'edit', 'delete'],
     'incidents_repairs_overview': ['view'],
+    # Báo cáo tổng hợp (2026-12-09): từng khối còn theo quyền Xem module nguồn
+    'work_report': ['view'],
     'incidents': ['view', 'create', 'edit', 'delete'],
     'repairs': ['view', 'create', 'edit', 'delete'],
     'repairs_revenue': ['view', 'create', 'edit', 'delete'],
@@ -256,6 +260,8 @@ WEB_PUSH_DENIED_DEFAULT_ROLES = frozenset({'warehouse_keeper', 'technician'})
 EVENTS_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr'})
 # Tra cứu tài liệu qua bot (2026-12-05, người dùng chốt): kỹ thuật + quản lý.
 BOT_DOC_SEARCH_DEFAULT_ROLES = frozenset({'admin', 'manager', 'project_manager', 'technician'})
+# Báo cáo tổng hợp cho lãnh đạo (2026-12-09, người dùng chốt): admin, manager.
+WORK_REPORT_DEFAULT_ROLES = frozenset({'admin', 'manager'})
 OT_SETTINGS_DEFAULTS = {
     'admin': {'view': True, 'edit': True, 'edit_pay': True},
     'manager': {'view': True, 'edit': True, 'edit_pay': False},
@@ -308,6 +314,8 @@ def apply_permission_defaults(role_code, perms):
     if isinstance(perms, dict) and perms and 'announcements' not in perms:
         allowed = role_code in EVENTS_DEFAULT_ROLES
         perms['announcements'] = {action: allowed for action in MODULE_ACTIONS['announcements']}
+    if isinstance(perms, dict) and perms and 'work_report' not in perms:
+        perms['work_report'] = {'view': role_code in WORK_REPORT_DEFAULT_ROLES}
     return perms
 
 
