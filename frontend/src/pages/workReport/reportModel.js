@@ -85,9 +85,117 @@ export function summaryRows(data) {
       overdue: st.overdue ?? 0,
       onTimeRate: s.on_time_rate,
       onTimeText: s.on_time_base ? `${s.on_time_rate}% (${s.on_time}/${s.on_time_base})` : '—',
+      prev: data?.previous?.summary?.[kind] || null,
     }
   })
 }
+
+/**
+ * So kỳ trước: chênh lệch của một số (null = không có kỳ trước). `goodWhenUp`: true (Hoàn thành, Đúng hạn),
+ * false (Quá hạn), null = trung tính (Tổng trong kỳ).
+ */
+export function compareDelta(cur, prev, goodWhenUp = null) {
+  if (cur == null || prev == null) return null
+  const diff = Number(cur) - Number(prev)
+  let tone = 'neutral'
+  if (diff && goodWhenUp != null) tone = (diff > 0) === goodWhenUp ? 'success' : 'danger'
+  return { diff, prev, tone, text: diff === 0 ? '=' : `${diff > 0 ? '↑' : '↓'}${Math.abs(diff)}` }
+}
+
+/** Nhãn kỳ trước: «Tháng 11/2026» / «01/07/2026 – 30/09/2026» */
+export function previousText(data) {
+  const p = data?.previous
+  if (!p) return ''
+  return periodText({ start: dayjs(p.from), end: dayjs(p.to) })
+}
+
+/** Bảng Tóm tắt khi xuất: thêm cột kỳ trước cạnh Tổng / Hoàn thành / Quá hạn. */
+export function summaryExportRows(data) {
+  return summaryRows(data).filter((r) => !r.noAccess).map((r) => ({
+    ...r,
+    prevTotal: r.prev ? r.prev.total : '—',
+    prevDone: r.prev ? r.prev.done : '—',
+    prevOnTime: r.prev?.on_time_rate == null ? '—' : `${r.prev.on_time_rate}%`,
+  }))
+}
+
+export const SUMMARY_COMPARE_COLUMNS = [
+  { key: 'prevTotal', label: 'Tổng kỳ trước', width: 12, align: 'center' },
+  { key: 'prevDone', label: 'Hoàn thành kỳ trước', width: 13, align: 'center' },
+  { key: 'prevOnTime', label: 'Đúng hạn kỳ trước', width: 13, align: 'center' },
+]
+
+// ---------------------------------------------------------------------------
+// Tiến độ & đúng hạn theo kế hoạch gốc, nhân lực, nhận xét (GĐ2)
+// ---------------------------------------------------------------------------
+
+export const PLAN_HINT = 'Theo kế hoạch gốc (số ngày thực hiện đã chốt khi việc bắt đầu) — cùng luật điểm Tiến độ của KPI. '
+  + 'Mỗi việc tính ở đúng một kỳ: ngày xong nếu xong trước hạn, không thì ngày hết số ngày dự kiến. '
+  + 'Trễ khách quan = có lý do khách hàng, vật tư, thời tiết hoặc khác. Việc chưa có kế hoạch gốc (bắt đầu trước ngày áp dụng) không có ở đây.'
+
+export function planRows(data) {
+  const plan = data?.plan
+  if (!plan) return []
+  return Object.entries(plan.by_kind || {}).map(([kind, c]) => ({
+    key: kind,
+    kind,
+    label: KIND_LABEL[kind],
+    ...c,
+    metText: c.finished ? `${c.met_rate}% (${c.met}/${c.finished})` : '—',
+  }))
+}
+
+export const PLAN_COLUMNS = [
+  { key: 'label', label: 'Loại việc', width: 16 },
+  { key: 'total', label: 'Đến hạn trong kỳ', width: 12, align: 'center' },
+  { key: 'early', label: 'Xong sớm', width: 10, align: 'center' },
+  { key: 'on_time', label: 'Đúng hạn', width: 10, align: 'center' },
+  { key: 'late_team', label: 'Trễ do đội', width: 11, align: 'center' },
+  { key: 'late_excused', label: 'Trễ khách quan', width: 12, align: 'center' },
+  { key: 'overdue', label: 'Đang quá hạn', width: 11, align: 'center' },
+  { key: 'metText', label: 'Đạt hạn', width: 14, align: 'center' },
+]
+
+const lateText = (r) => {
+  if (r.status === 'Đang quá hạn') return r.late_days ? `${r.late_days} ngày` : ''
+  if (r.late_hours != null) return `${r.late_hours} giờ`
+  return r.late_days ? `${r.late_days} ngày` : ''
+}
+
+export const PLAN_LATE_COLUMNS = [
+  { key: 'kind_label', label: 'Loại', width: 13 },
+  { key: 'title', label: 'Việc', width: 28 },
+  { key: 'site', label: 'Công trình / dự án', width: 24 },
+  { key: 'status', label: 'Kết quả', width: 13 },
+  { key: 'days', label: 'Ngày KH → thực tế', width: 14, get: (r) => (r.planned_days != null ? `${r.planned_days} → ${r.actual_days ?? '…'}` : '') },
+  { key: 'late', label: 'Trễ', width: 10, get: lateText },
+  { key: 'reason', label: 'Lý do', width: 20 },
+]
+
+export const MANPOWER_HINT = 'Cùng nguồn Lịch công tác / Thống kê KPI: ngày công = ngày có tên trên lưới phân công (cả ngày 1, ca sáng / chiều 0,5) tới hôm nay; một người một ngày tối đa 1 công, làm nhiều việc cùng ngày thì chia theo ca. Dự án tính 1 việc / dự án.'
+
+export const MANPOWER_KIND_COLUMNS = [
+  { key: 'label', label: 'Loại việc', width: 16 },
+  { key: 'days', label: 'Ngày công', width: 11, align: 'center', get: (r) => fmtNumber(r.days) },
+  { key: 'share', label: '% ngày công', width: 11, align: 'center', get: (r) => fmtPercent(r.share) },
+  { key: 'people', label: 'Số người làm', width: 11, align: 'center' },
+  { key: 'jobs', label: 'Lượt việc', width: 10, align: 'center' },
+]
+
+export const MANPOWER_LEAD_COLUMNS = [
+  { key: 'name', label: 'Người phụ trách', width: 24 },
+  { key: 'lead_jobs', label: 'Việc phụ trách', width: 13, align: 'center' },
+  { key: 'days', label: 'Ngày công làm', width: 13, align: 'center', get: (r) => fmtNumber(r.days) },
+]
+
+export const MANPOWER_DAYS_COLUMNS = [
+  { key: 'name', label: 'Nhân viên', width: 24 },
+  { key: 'days', label: 'Ngày công', width: 12, align: 'center', get: (r) => fmtNumber(r.days) },
+  { key: 'work_jobs', label: 'Việc tham gia', width: 12, align: 'center' },
+  { key: 'lead_jobs', label: 'Việc phụ trách', width: 12, align: 'center' },
+]
+
+export const INSIGHT_TONE = { bad: 'danger', warn: 'warning', good: 'success', info: 'info' }
 
 export const SUMMARY_HINTS = {
   total: 'Việc trong kỳ (không tính đã hủy): Sự cố = báo hoặc hoàn thành trong kỳ · Sửa chữa = bắt đầu hoặc hoàn thành trong kỳ · Bảo trì = công trình có đợt đến hạn trong kỳ · Hạng mục nhỏ / Dự án = thời gian thực hiện nằm trong kỳ. Các cột bên phải chia số này theo trạng thái hiện tại.',
@@ -194,6 +302,7 @@ export function maintenanceSiteRows(rows) {
 /** Dòng đã định dạng theo cột (Excel / PDF). */
 export function formatRows(columns, rows) {
   return (rows || []).map((row) => Object.fromEntries(columns.map((c) => {
+    if (c.get) return [c.key, c.get(row)]
     const raw = row[c.key]
     return [c.key, c.format ? c.format(raw, row) : raw]
   })))

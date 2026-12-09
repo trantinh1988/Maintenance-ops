@@ -1,4 +1,4 @@
-"""Báo cáo tổng hợp cho lãnh đạo — GET /api/work-report/?from=&to=&kinds= (services/work_report.py)."""
+"""Báo cáo tổng hợp cho lãnh đạo — GET /api/work-report/?from=&to=&kinds=&compare= (services/work_report.py)."""
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,4 +20,5 @@ class WorkReportView(APIView):
         except ReportError as exc:
             return Response({'detail': str(exc)}, status=400)
         kinds = parse_kinds(request.query_params.get('kinds'))
-        return Response(build_work_report(user, d_from=d_from, d_to=d_to, kinds=kinds))
+        compare = str(request.query_params.get('compare', '1')).lower() not in ('0', 'false', 'no')
+        return Response(build_work_report(user, d_from=d_from, d_to=d_to, kinds=kinds, compare=compare))

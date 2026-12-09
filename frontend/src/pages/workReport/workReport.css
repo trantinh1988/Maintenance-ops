@@ -51,7 +51,15 @@
 .wr-progress__num { white-space: nowrap; font-size: 13px; }
 .wr-progress__tag { margin-left: 6px; margin-inline-end: 0; }
 .wr-tops__row { display: flex; justify-content: space-between; padding: 2px 0; font-size: 13px; }
+/* GĐ2: so kỳ trước, nhận xét, nhân lực */
+.wr-delta-cell { display: inline-flex; align-items: baseline; gap: 4px; }
+.wr-delta { font-size: 11px; color: var(--app-text-45); white-space: nowrap; }
+.wr-insights ul { list-style: none; margin: 0; padding: 0; }
+.wr-insights li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
+.wr-insights__dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; transform: translateY(-1px); }
+.wr-manpower { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 767px) {
+  .wr-manpower { grid-template-columns: 1fr; }
   .wr-cards { grid-template-columns: 1fr; }
   .wr-facts { grid-template-columns: 1fr; }
   .wr-attn__leader { display: none; }
