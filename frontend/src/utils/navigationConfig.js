@@ -212,6 +212,16 @@ export const NAVIGATION_TREE = [
         routes: ['/hr/overview'],
         adminOnly: true,
       },
+      {
+        key: 'work_report',
+        label: 'Báo cáo tổng hợp',
+        path: '/work-report',
+        iconName: 'FileTextOutlined',
+        module: 'work_report',
+        actions: ['view'],
+        routes: ['/work-report'],
+        adminOnly: true,
+      },
     ],
   },
   {

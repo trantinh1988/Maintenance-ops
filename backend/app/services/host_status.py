@@ -152,6 +152,10 @@ MODULE_SPECS = [
         'tables': [], 'note': 'Trang tổng hợp, không lưu dữ liệu riêng',
     },
     {
+        'key': 'work_report', 'label': 'Báo cáo tổng hợp', 'section': _OVERVIEW,
+        'tables': [], 'note': 'Trang tổng hợp, không lưu dữ liệu riêng',
+    },
+    {
         'key': 'hr_overview', 'label': 'Nhân sự', 'section': _OVERVIEW,
         'tables': [], 'note': 'Trang tổng hợp, không lưu dữ liệu riêng',
     },

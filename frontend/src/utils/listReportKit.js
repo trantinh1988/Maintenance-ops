@@ -295,21 +295,8 @@ export async function exportStyledListExcel({
   return { ok: true, filename, count: rows.length }
 }
 
-/**
- * Xuất .xlsx một sheet gồm nhiều bảng xếp chồng, mỗi bảng có tiêu đề riêng.
- * tables: [{ title, columns: [{key, label, align, width}], rows: [{..., _bold}] }]
- */
-export async function exportStyledTablesExcel({
-  title,
-  filenamePrefix = 'BaoCao',
-  sheetName = 'Báo cáo',
-  metaItems = [],
-  tables = [],
-} = {}) {
-  const XLSX = (await import('xlsx-js-style')).default
-  const wb = XLSX.utils.book_new()
+function buildTablesSheet(XLSX, { title, metaItems = [], tables = [] }) {
   const colCount = Math.max(1, ...tables.map((t) => (t.columns || []).length))
-
   const data = [
     [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
     [metaCell(companyContactLine())],
@@ -332,6 +319,7 @@ export async function exportStyledTablesExcel({
         { align: col.align || 'left', bold: !!row._bold, fill: row._bold ? 'FFE8F0FE' : undefined },
       )))
     })
+    if (!(table.rows || []).length && table.emptyText) data.push([dataCell(table.emptyText, 0)])
     data.push([])
     columns.forEach((col, i) => { widths[i] = Math.max(widths[i], col.width || 12) })
   })
@@ -339,7 +327,43 @@ export async function exportStyledTablesExcel({
   const ws = XLSX.utils.aoa_to_sheet(data)
   ws['!merges'] = merges
   ws['!cols'] = widths.map((wch) => ({ wch }))
-  XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0, 31))
+  return ws
+}
+
+/**
+ * Xuất .xlsx một sheet gồm nhiều bảng xếp chồng, mỗi bảng có tiêu đề riêng.
+ * tables: [{ title, columns: [{key, label, align, width}], rows: [{..., _bold}] }]
+ */
+export async function exportStyledTablesExcel({
+  title,
+  filenamePrefix = 'BaoCao',
+  sheetName = 'Báo cáo',
+  metaItems = [],
+  tables = [],
+} = {}) {
+  return exportStyledSheetsExcel({ title, filenamePrefix, metaItems, sheets: [{ name: sheetName, tables }] })
+}
+
+/**
+ * Xuất .xlsx nhiều sheet, mỗi sheet nhiều bảng xếp chồng (cùng kiểu exportStyledTablesExcel).
+ * sheets: [{ name, title?, tables }]
+ */
+export async function exportStyledSheetsExcel({
+  title,
+  filenamePrefix = 'BaoCao',
+  metaItems = [],
+  sheets = [],
+} = {}) {
+  const XLSX = (await import('xlsx-js-style')).default
+  const wb = XLSX.utils.book_new()
+  const used = new Set()
+  sheets.forEach((sheet, idx) => {
+    const ws = buildTablesSheet(XLSX, { title: sheet.title || title, metaItems, tables: sheet.tables || [] })
+    let name = String(sheet.name || `Sheet${idx + 1}`).replace(/[\\/?*[\]:]/g, ' ').substring(0, 31)
+    while (used.has(name)) name = `${name.substring(0, 28)} ${idx + 1}`
+    used.add(name)
+    XLSX.utils.book_append_sheet(wb, ws, name)
+  })
   const filename = `${filenamePrefix}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`
   await downloadXlsxWorkbook(XLSX, wb, filename)
   return { ok: true, filename }
