@@ -11,6 +11,7 @@ from app.constants import UserRole
 from app.models import (
     Building,
     ConstructionWork,
+    ConstructionWorkDailyStaffing,
     ConstructionWorkProgress,
     Incident,
     Organization,
@@ -19,6 +20,8 @@ from app.models import (
     Role,
     SystemType,
     User,
+    WorkPlanBaseline,
+    WorkPlanSettings,
 )
 
 LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'work-report-tests'}}
@@ -233,3 +236,125 @@ class WorkReportTests(TestCase):
         if d0 < self.today:
             self.assertEqual(block['summary']['overdue'], 1)
             self.assertEqual(block['summary']['status']['overdue'], 1)
+
+
+@override_settings(CACHES=LOCMEM)
+class WorkReportPhase2Tests(TestCase):
+    """GĐ2: so kỳ trước, kế hoạch gốc, nhân lực, nhận xét tự động."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.today = timezone.localdate()
+        self.d_from = self.today - timedelta(days=20)
+        self.admin = User.objects.create_user(
+            username='wr2_admin', email='wr2_admin@t.vn', password='x', full_name='WR2 Admin', role=UserRole.ADMIN,
+        )
+        self.lead = User.objects.create_user(
+            username='wr2_lead', email='wr2_lead@t.vn', password=None, full_name='PT Hai',
+            role=UserRole.TECHNICIAN, employee_code='WR21', status='active',
+        )
+        self.worker = User.objects.create_user(
+            username='wr2_worker', email='wr2_worker@t.vn', password=None, full_name='Thợ Hai',
+            role=UserRole.TECHNICIAN, employee_code='WR22', status='active',
+        )
+        org = Organization.objects.create(name='Org WR2', code='ORGWR2')
+        self.building = Building.objects.create(organization=org, name='CT So sánh', code='WR2-B1',
+                                                building_type='building')
+        self.system = SystemType.objects.create(code='wr2-cam', name='Camera WR2')
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def _get(self, **params):
+        params.setdefault('from', self.d_from.isoformat())
+        params.setdefault('to', self.today.isoformat())
+        return self.client.get('/api/work-report/', params)
+
+    def test_previous_range(self):
+        from datetime import date
+
+        from app.services.work_report import previous_range
+
+        self.assertEqual(previous_range(date(2026, 12, 1), date(2026, 12, 31)), (date(2026, 11, 1), date(2026, 11, 30)))
+        self.assertEqual(previous_range(date(2026, 10, 1), date(2026, 12, 31)), (date(2026, 7, 1), date(2026, 9, 30)))
+        self.assertEqual(previous_range(date(2026, 1, 1), date(2026, 12, 31)), (date(2025, 1, 1), date(2025, 12, 31)))
+        self.assertEqual(previous_range(date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 2, 1), date(2026, 2, 28)))
+        self.assertEqual(previous_range(date(2026, 12, 7), date(2026, 12, 13)), (date(2026, 11, 30), date(2026, 12, 6)))
+
+    def _incident(self, reported, status='resolved'):
+        inc = Incident.objects.create(building=self.building, system_type=self.system, title=f'SC-WR2-{Incident.objects.count() + 1}',
+                                      priority='medium', status=status, leader=self.lead)
+        resolved = reported + timedelta(hours=1) if status == 'resolved' else None
+        Incident.objects.filter(pk=inc.pk).update(reported_at=reported, resolved_at=resolved)
+        return inc
+
+    def test_compare_previous_and_insights(self):
+        from app.services.work_report import previous_range
+
+        p_from, _ = previous_range(self.d_from, self.today)
+        self._incident(_aware(p_from))
+        for _ in range(4):
+            self._incident(_aware(self.d_from))
+        self._incident(timezone.now() - timedelta(hours=40), status='open')   # đang quá hạn
+        data = self._get(kinds='incident').data
+        prev = data['previous']
+        self.assertEqual(prev['from'], p_from.isoformat())
+        self.assertEqual(prev['summary']['incident']['total'], 1)
+        self.assertEqual(data['blocks']['incident']['summary']['status']['total'], 5)
+        texts = [i['text'] for i in data['insights']]
+        self.assertTrue(any('tăng 400% so với kỳ trước (1 → 5 việc)' in t for t in texts), texts)
+        self.assertEqual(data['insights'][0]['tone'], 'bad')          # quá hạn lên đầu
+        self.assertIsNone(self._get(kinds='incident', compare='0').data['previous'])
+
+    def test_plan_block_from_baseline(self):
+        WorkPlanSettings.objects.update_or_create(pk=1, defaults={'started_on': self.today - timedelta(days=60)})
+        start = self.today - timedelta(days=10)
+        cw = ConstructionWork.objects.create(
+            name='HM trễ kế hoạch', building_name='CT So sánh', leader=self.lead, employee_ids=[],
+            start_date=_aware(start), end_date=_aware(start + timedelta(days=2), 17), status='in_progress',
+        )
+        WorkPlanBaseline.objects.filter(source_type='construction', source_id=cw.id).delete()
+        WorkPlanBaseline.objects.create(
+            source_type='construction', source_id=cw.id, planned_start=_aware(start),
+            planned_end=_aware(start + timedelta(days=2), 17), original_end=_aware(start + timedelta(days=2), 17),
+        )
+        plan = self._get(kinds='construction').data['plan']
+        c = plan['by_kind']['construction']
+        self.assertEqual((c['total'], c['overdue']), (1, 1))
+        row = plan['rows'][0]
+        self.assertEqual((row['id'], row['status'], row['reason']), (cw.id, 'Đang quá hạn', 'Chưa ghi lý do'))
+        # Kỳ chưa tới hạn của việc → không tính
+        early = self._get(kinds='construction', **{'from': (start - timedelta(days=30)).isoformat(),
+                                                    'to': (start - timedelta(days=1)).isoformat()}).data['plan']
+        self.assertEqual(early['by_kind']['construction']['total'], 0)
+
+    def test_manpower_days_and_top_lead(self):
+        start = self.today - timedelta(days=3)
+        cw = ConstructionWork.objects.create(
+            name='HM nhân lực', building_name='CT So sánh', leader=self.lead, employee_ids=[self.worker.id],
+            start_date=_aware(start), end_date=_aware(self.today, 17), status='in_progress',
+        )
+        for i in range(3):
+            ConstructionWorkDailyStaffing.objects.create(construction_work=cw, user=self.worker,
+                                                         work_date=start + timedelta(days=i), shift='full')
+        data = self._get(kinds='construction').data
+        self.assertTrue(data['can_manpower'])
+        mp = data['manpower']
+        row = mp['by_kind'][0]
+        self.assertEqual((row['kind'], row['people']), ('construction', 1))
+        self.assertGreaterEqual(row['days'], 2)
+        self.assertEqual(mp['top_leads'][0]['name'], 'PT Hai')
+        self.assertEqual(mp['top_days'][0]['name'], 'Thợ Hai')
+
+    def test_manpower_needs_schedule_permission(self):
+        Role.objects.create(code='wr2_boss', name='Lãnh đạo WR2', permissions={
+            'work_report': {'view': True}, 'incidents': {'view': True},
+        })
+        boss = User.objects.create_user(username='wr2_boss', email='wr2_boss@t.vn', password='x',
+                                        full_name='Sếp', role='wr2_boss')
+        client = APIClient()
+        client.force_authenticate(user=boss)
+        data = client.get('/api/work-report/', {'kinds': 'incident'}).data
+        self.assertFalse(data['can_manpower'])
+        self.assertIsNone(data['manpower'])

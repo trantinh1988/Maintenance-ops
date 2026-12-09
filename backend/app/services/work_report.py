@@ -26,6 +26,15 @@ xem tóm tắt + từng khối rồi xuất PDF / Excel. Mọi luật dùng lạ
   «Kế hoạch chưa đủ» (`project_overview.project_list_signals`) — cùng cột Tiến độ danh sách Dự án.
   Xong trong kỳ = Ngày nghiệm thu trong kỳ; đúng hạn = nghiệm thu ≤ Ngày kết thúc dự kiến.
 
+GĐ2 (2026-12-09):
+- So kỳ trước (`compare=1`, mặc định bật): kỳ trước cùng độ dài (`previous_range`: trọn tháng / quý / năm → lùi
+  đúng số tháng, còn lại lùi số ngày), dựng lại các khối bằng cùng hàm → `previous.summary`.
+- Tiến độ & đúng hạn theo kế hoạch gốc (`_plan_block`, mục 3.17 CLAUDE.md): việc có kỳ KPI (`due_on`) trong kỳ,
+  Xong sớm · Đúng hạn · Trễ (do đội / khách quan) · Đang quá hạn, cùng `work_plan.outcomes` của KPI.
+- Nhân lực (`_manpower_block`, quyền Xem Lịch công tác): ngày công theo loại việc + người phụ trách nhiều việc
+  nhất, cùng nguồn Thống kê KPI (`StaffAssignmentStatsService`, `staff_kpi.apportion_days`).
+- Nhận xét tự động (`_insights`): câu viết theo luật cố định từ đúng các số trên báo cáo, không dùng AI.
+
 Mỗi khối chỉ có khi người xem có quyền Xem module nguồn, dữ liệu lọc theo phạm vi như trang nguồn.
 `rows` = danh sách đầy đủ cho Excel (≤ ROW_LIMIT), `attention` = việc cần lãnh đạo chú ý (≤ ATTENTION_LIMIT).
 """
@@ -831,15 +840,27 @@ def _finish_block(block: dict) -> None:
             block[f'{key}_truncated'] = True
 
 
-def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
-                      today: Optional[date] = None, now=None) -> dict:
-    from app.permissions import user_has_module_action
+# ---------------------------------------------------------------------------
+# GĐ2 — So kỳ trước, tiến độ theo kế hoạch gốc, nhân lực, nhận xét tự động
+# ---------------------------------------------------------------------------
 
-    now = now or timezone.now()
-    today = today or timezone.localdate()
-    kinds = [k for k in KINDS if k in set(kinds)]
-    allowed = {k: can_view_kind(user, k) for k in KINDS}
-    can_revenue = user_has_module_action(user, 'repairs_revenue', 'view')
+def _add_months(d: date, months: int) -> date:
+    idx = d.year * 12 + (d.month - 1) + months
+    return date(idx // 12, idx % 12 + 1, 1)
+
+
+def previous_range(d_from: date, d_to: date):
+    """Kỳ trước cùng độ dài: trọn tháng (tháng / quý / năm) → lùi đúng số tháng; còn lại → lùi số ngày."""
+    if d_from.day == 1 and (d_to + timedelta(days=1)).day == 1:
+        months = (d_to.year - d_from.year) * 12 + d_to.month - d_from.month + 1
+        start = _add_months(d_from, -months)
+        return start, d_from - timedelta(days=1)
+    length = (d_to - d_from).days + 1
+    end = d_from - timedelta(days=1)
+    return end - timedelta(days=length - 1), end
+
+
+def _build_blocks(user, kinds, allowed, can_revenue, d_from, d_to, today, now) -> Dict[str, Optional[dict]]:
     blocks: Dict[str, Optional[dict]] = {}
     for kind in kinds:
         if not allowed[kind]:
@@ -858,7 +879,363 @@ def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
     for block in blocks.values():
         if block:
             _finish_block(block)
+    return blocks
+
+
+def _compare_summary(block: Optional[dict]) -> Optional[dict]:
+    """Phần số của một khối dùng để so kỳ (bảng Tóm tắt + phát sinh + doanh thu)."""
+    if not block:
+        return None
+    s = block['summary']
+    out = {
+        'total': s['status']['total'], 'pending': s['status']['pending'], 'doing': s['status']['doing'],
+        'done': s['status']['done'], 'overdue': s['status']['overdue'], 'received': s['received'],
+        'on_time_rate': s['on_time_rate'], 'unit': s['unit'],
+    }
+    if block.get('revenue'):
+        out['revenue'] = block['revenue']['total']
+    return out
+
+
+def _previous_report(user, kinds, allowed, can_revenue, d_from, d_to, today, now) -> dict:
+    p_from, p_to = previous_range(d_from, d_to)
+    blocks = _build_blocks(user, kinds, allowed, can_revenue, p_from, p_to, today, now)
+    return {
+        'from': p_from.isoformat(),
+        'to': p_to.isoformat(),
+        'summary': {k: _compare_summary(b) for k, b in blocks.items()},
+        '_blocks': blocks,
+    }
+
+
+# Loại việc của báo cáo → loại của kế hoạch gốc (`work_plan`, Dự án đo theo Công việc lá)
+PLAN_KIND = {'incident': 'incident', 'repair': 'repair', 'maintenance': 'maintenance',
+             'construction': 'construction', 'project': 'project_task'}
+PLAN_STATUS_LABELS = {'early': 'Xong sớm', 'on_time': 'Đúng hạn', 'late': 'Trễ', 'overdue': 'Đang quá hạn'}
+PLAN_LIST_LIMIT = 30
+
+
+def _plan_visible(user, plan_kind: str, ids: set) -> Dict[int, dict]:
+    """{id: {title, site}} của việc người xem được thấy (cùng phạm vi trang nguồn); phiếu đã xóa bị bỏ."""
+    if not ids:
+        return {}
+    out: Dict[int, dict] = {}
+    if plan_kind == 'incident':
+        from app.models import Incident
+        from app.services.technician_work_access import filter_led_queryset
+
+        for r in filter_led_queryset(Incident.objects.filter(id__in=ids), user, 'leader_id').values(
+                'id', 'title', 'building__name'):
+            out[r['id']] = {'title': r['title'] or f"#{r['id']}", 'site': r['building__name'] or ''}
+    elif plan_kind == 'repair':
+        from app.models import Repair
+        from app.services.repair_code import codes_for
+        from app.services.technician_work_access import filter_repairs_queryset_for_user
+
+        items = list(filter_repairs_queryset_for_user(Repair.objects.filter(id__in=ids), user).only(
+            'id', 'building_name', 'description', 'equipment_name'))
+        codes = codes_for(items)
+        for r in items:
+            out[r.id] = {'title': codes.get(r.id) or f'#{r.id}', 'site': r.building_name or ''}
+    elif plan_kind == 'construction':
+        from app.models import ConstructionWork
+        from app.services.construction_work_access import filter_construction_works_queryset_for_user
+
+        for r in filter_construction_works_queryset_for_user(
+                ConstructionWork.objects.filter(id__in=ids), user).values('id', 'name', 'building_name'):
+            out[r['id']] = {'title': r['name'] or f"#{r['id']}", 'site': r['building_name'] or ''}
+    elif plan_kind == 'maintenance':
+        from app.models import PersonnelTask
+
+        for r in PersonnelTask.objects.filter(id__in=ids).values('id', 'building__name', 'system_type__name'):
+            out[r['id']] = {'title': r['system_type__name'] or 'Bảo trì', 'site': r['building__name'] or ''}
+    elif plan_kind == 'project_task':
+        from app.models import Project, ProjectTask
+        from app.services.project_access import filter_projects_queryset_for_user
+
+        visible = filter_projects_queryset_for_user(Project.objects.all(), user).values('id')
+        for r in ProjectTask.objects.filter(id__in=ids, project_id__in=visible).values(
+                'id', 'name', 'project_id', 'project__code'):
+            out[r['id']] = {'title': r['name'] or f"#{r['id']}", 'site': r['project__code'] or '',
+                            'project_id': r['project_id']}
+    return out
+
+
+def _plan_block(user, kinds: List[str], d_from: date, d_to: date, today: date) -> Optional[dict]:
+    """Tiến độ & đúng hạn theo kế hoạch gốc (mục 3.17): việc có kỳ KPI (`due_on`) trong kỳ báo cáo.
+
+    Mỗi việc chỉ được tính ở một kỳ — cùng luật KPI: ngày xong nếu xong trước hạn, không thì ngày hết số ngày
+    dự kiến. Trễ tách «do đội» (lý do Do đội hoặc chưa ghi) và «khách quan» (khách hàng, vật tư, thời tiết, khác).
+    Việc không có kế hoạch gốc (trước ngày triển khai, chưa bắt đầu) không có trong mục này.
+    """
+    from app.services import work_plan as wp
+
+    if not kinds or not wp.table_ready():
+        return None
+    until = min(d_to, today)
+    by_kind = {k: {'total': 0, 'early': 0, 'on_time': 0, 'late_team': 0, 'late_excused': 0, 'overdue': 0,
+                   'finished': 0, 'met': 0, 'met_rate': None} for k in kinds}
+    result = {'until': until.isoformat(), 'cutoff': None, 'by_kind': by_kind, 'rows': [],
+              'status_labels': PLAN_STATUS_LABELS}
+    cutoff = wp.cutoff()
+    result['cutoff'] = cutoff.isoformat() if cutoff else None
+    if until < d_from:
+        return result
+    from app.models import WorkPlanBaseline
+
+    plan_kinds = {PLAN_KIND[k]: k for k in kinds}
+    candidates = list(
+        WorkPlanBaseline.objects.filter(source_type__in=list(plan_kinds))
+        .filter(Q(planned_start__lt=_day_start(until + timedelta(days=1)))
+                | Q(planned_start__isnull=True, planned_end__lt=_day_start(until + timedelta(days=1))))
+        .filter(planned_end__gte=_day_start(d_from - timedelta(days=MAX_DAYS)))
+        .values_list('source_type', 'source_id', 'delay_reason')
+    )
+    ids_by_kind: Dict[str, set] = defaultdict(set)
+    reasons = {}
+    for st, sid, reason in candidates:
+        ids_by_kind[st].add(sid)
+        reasons[(st, sid)] = reason or ''
+    visible = {st: _plan_visible(user, st, ids) for st, ids in ids_by_kind.items()}
+    keys = [(st, sid) for st, ids in visible.items() for sid in ids]
+    res = wp.outcomes(keys, until) if keys else {}
+    rows = []
+    for (st, sid), out in res.items():
+        due_on = out.get('due_on')
+        if not due_on or not (d_from.isoformat() <= due_on <= until.isoformat()):
+            continue
+        kind = plan_kinds[st]
+        c = by_kind[kind]
+        status = out['status']
+        c['total'] += 1
+        if status == 'late':
+            c['late_excused' if out.get('excused') else 'late_team'] += 1
+        elif status in c:
+            c[status] += 1
+        if status in ('early', 'on_time', 'late'):
+            c['finished'] += 1
+        if status in ('early', 'on_time'):
+            c['met'] += 1
+        if status in ('late', 'overdue'):
+            info = visible[st].get(sid) or {}
+            rows.append({
+                'kind': kind, 'kind_label': KIND_LABELS[kind],
+                'id': info.get('project_id') if st == 'project_task' else sid,
+                'task_id': sid if st == 'project_task' else None,
+                'title': info.get('title') or f'#{sid}', 'site': info.get('site') or '',
+                'status': PLAN_STATUS_LABELS[status],
+                'planned_days': out.get('planned_days'), 'actual_days': out.get('actual_days'),
+                'late_days': out.get('late_days') or 0, 'late_hours': out.get('late_hours'),
+                'deadline': out.get('deadline'),
+                'reason': wp.REASON_LABELS.get(reasons.get((st, sid)) or '', '') or 'Chưa ghi lý do',
+                'excused': bool(out.get('excused')),
+            })
+    for c in by_kind.values():
+        c['met_rate'] = _rate(c['met'], c['finished'])
+    rows.sort(key=lambda r: (r['excused'], 0 if r['status'] == 'Đang quá hạn' else 1, -(r['late_days'] or 0)))
+    result['rows'] = rows[:PLAN_LIST_LIMIT]
+    result['late_total'] = len(rows)
+    return result
+
+
+MANPOWER_TOP = 5
+
+
+def can_view_manpower(user) -> bool:
+    from app.permissions import is_scoped_role, user_has_module_action
+
+    return not is_scoped_role(user) and user_has_module_action(user, 'hr_schedule', 'view')
+
+
+def _manpower_block(kinds: List[str], d_from: date, d_to: date, today: date) -> Optional[dict]:
+    """Nhân lực trong kỳ — cùng nguồn Lịch công tác / Thống kê KPI (`StaffAssignmentStatsService`).
+
+    Ngày công = phần ngày có tên trên lưới (cả ngày 1, S / C 0,5) tới hôm nay; một người một ngày tối đa
+    1 công, làm nhiều việc cùng ngày thì chia theo tỉ lệ ca (`staff_kpi.apportion_days`, như KPI).
+    «Việc» = định nghĩa chung của Thống kê (dự án = 1 việc / dự án). Chỉ loại việc đang chọn.
+    """
+    from app.services import staff_kpi
+    from app.services.staff_assignment_stats_service import StaffAssignmentStatsService as SAS
+
+    until = min(d_to, today)
+    sources = set(kinds)
+    rows = SAS.collect_rows(date_from=d_from, date_to=d_to)
+    uids = sorted({r['user_id'] for r in rows if r.get('user_id')})
+    user_map, id_to_canonical, _ = SAS._canonical_user_map(uids)
+    jobs_by_user = SAS._jobs_by_user(rows, d_from, d_to, id_to_canonical)
+    days_by_kind = {k: 0.0 for k in kinds}
+    people_by_kind = {k: set() for k in kinds}
+    jobs_by_kind = {k: 0 for k in kinds}
+    people = []
+    for uid, jobs in jobs_by_user.items():
+        staff_kpi.apportion_days(jobs)
+        worked = 0.0
+        lead_jobs = work_jobs = 0
+        by_kind = defaultdict(float)
+        for job in jobs:
+            src = job['source']
+            if src not in sources:
+                continue
+            jobs_by_kind[src] += 1
+            if 'lead' in job['roles']:
+                lead_jobs += 1
+            if 'worker' in job['roles']:
+                work_jobs += 1
+            share = job.get('worker_share') or {}
+            d = 0.0
+            for day, w in share.items():
+                try:
+                    if date.fromisoformat(str(day)[:10]) > until:
+                        continue
+                except ValueError:
+                    continue
+                d += float(w or 0)
+            if d > 0:
+                people_by_kind[src].add(uid)
+                by_kind[src] += d
+                days_by_kind[src] += d
+                worked += d
+        if not (lead_jobs or work_jobs):
+            continue
+        user = user_map.get(uid)
+        people.append({
+            'user_id': uid,
+            'name': (getattr(user, 'full_name', '') or getattr(user, 'username', '') or f'#{uid}') if user else f'#{uid}',
+            'lead_jobs': lead_jobs,
+            'work_jobs': work_jobs,
+            'days': round(worked, 1),
+            'by_kind': {k: round(v, 1) for k, v in by_kind.items()},
+        })
+    total_days = sum(days_by_kind.values())
+    by_kind_rows = [
+        {'kind': k, 'label': KIND_LABELS[k], 'days': round(days_by_kind[k], 1),
+         'people': len(people_by_kind[k]), 'jobs': jobs_by_kind[k],
+         'share': round(days_by_kind[k] * 100 / total_days) if total_days else None}
+        for k in kinds
+    ]
+    top_leads = sorted((p for p in people if p['lead_jobs']),
+                       key=lambda p: (-p['lead_jobs'], -p['days'], p['name'].casefold()))[:MANPOWER_TOP]
+    top_days = sorted((p for p in people if p['days'] > 0),
+                      key=lambda p: (-p['days'], p['name'].casefold()))[:MANPOWER_TOP]
+    return {
+        'until': until.isoformat() if until >= d_from else None,
+        'total_days': round(total_days, 1),
+        'people': sum(1 for p in people if p['days'] > 0),
+        'by_kind': by_kind_rows,
+        'top_leads': top_leads,
+        'top_days': top_days,
+    }
+
+
+INSIGHT_LIMIT = 6
+CHANGE_MIN_PCT = 20
+CHANGE_MIN_ABS = 3
+RATE_DROP_POINTS = 10
+TOP_SHARE_PCT = 30
+
+
+def _pct_change(cur: int, prev: int) -> Optional[int]:
+    return round((cur - prev) * 100 / prev) if prev else None
+
+
+def _insights(blocks: Dict[str, Optional[dict]], previous: Optional[dict], plan: Optional[dict],
+              manpower: Optional[dict]) -> List[dict]:
+    """3–6 câu nhận xét viết theo luật cố định (không dùng AI). tone: bad (đỏ) · warn (cam) · good · info.
+
+    Thứ tự ưu tiên: bad → warn → good → info. Mỗi câu chỉ dùng số đã có trên báo cáo.
+    """
+    out: List[dict] = []
+    prev_sum = (previous or {}).get('summary') or {}
+    for kind, block in blocks.items():
+        if not block:
+            continue
+        label = KIND_LABELS[kind]
+        s = block['summary']
+        st = s['status']
+        unit = s['unit']
+        prev = prev_sum.get(kind)
+        if prev is not None:
+            change = _pct_change(st['total'], prev['total'])
+            if change is not None and abs(change) >= CHANGE_MIN_PCT and abs(st['total'] - prev['total']) >= CHANGE_MIN_ABS:
+                text = (f"{label} {'tăng' if change > 0 else 'giảm'} {abs(change)}% so với kỳ trước "
+                        f"({prev['total']} → {st['total']} {unit})")
+                tops = block.get('top_sites') or []
+                if kind in ('incident', 'repair') and change > 0 and tops and st['total']:
+                    share = round(tops[0]['count'] * 100 / max(1, s['received']))
+                    if share >= TOP_SHARE_PCT and tops[0]['count'] >= CHANGE_MIN_ABS and tops[0]['name'] != '—':
+                        text += f", {share}% nằm ở {tops[0]['name']}"
+                tone = 'warn' if (change > 0 and kind == 'incident') else 'info'
+                out.append({'tone': tone, 'kind': kind, 'text': text + '.'})
+            if (s['on_time_rate'] is not None and prev['on_time_rate'] is not None
+                    and prev['on_time_rate'] - s['on_time_rate'] >= RATE_DROP_POINTS):
+                out.append({'tone': 'warn', 'kind': kind, 'text': (
+                    f"Tỉ lệ đúng hạn {label} giảm từ {prev['on_time_rate']}% xuống {s['on_time_rate']}%.")})
+            elif (s['on_time_rate'] is not None and prev['on_time_rate'] is not None
+                    and s['on_time_rate'] - prev['on_time_rate'] >= RATE_DROP_POINTS):
+                out.append({'tone': 'good', 'kind': kind, 'text': (
+                    f"Tỉ lệ đúng hạn {label} tăng từ {prev['on_time_rate']}% lên {s['on_time_rate']}%.")})
+        if st['overdue']:
+            out.append({'tone': 'bad', 'kind': kind, 'text': f"{label}: {st['overdue']} {unit} trong kỳ đang quá hạn."})
+        if kind == 'construction' and (block.get('progress') or {}).get('behind'):
+            out.append({'tone': 'warn', 'kind': kind, 'text': (
+                f"{block['progress']['behind']} hạng mục đang thi công chậm hơn kế hoạch quá "
+                f"{block['behind_points']} điểm.")})
+        if kind == 'construction' and (block.get('progress') or {}).get('not_updated'):
+            out.append({'tone': 'info', 'kind': kind, 'text': (
+                f"{block['progress']['not_updated']} hạng mục đang thi công chưa ai nhập % tiến độ.")})
+        if kind == 'project' and (block.get('verdicts') or {}).get('Chậm'):
+            out.append({'tone': 'warn', 'kind': kind, 'text': (
+                f"{block['verdicts']['Chậm']} dự án đang thực hiện chậm tiến độ.")})
+        if kind == 'maintenance' and (block.get('period') or {}).get('missing_report'):
+            out.append({'tone': 'info', 'kind': kind, 'text': (
+                f"{block['period']['missing_report']} đợt bảo trì đã làm còn thiếu biên bản.")})
+        if kind == 'repair' and block.get('revenue') and prev and prev.get('revenue'):
+            change = _pct_change(round(block['revenue']['total']), round(prev['revenue']))
+            if change is not None and abs(change) >= CHANGE_MIN_PCT:
+                out.append({'tone': 'good' if change > 0 else 'info', 'kind': kind, 'text': (
+                    f"Doanh thu sửa chữa {'tăng' if change > 0 else 'giảm'} {abs(change)}% so với kỳ trước.")})
+    if plan:
+        team = sum(c['late_team'] for c in plan['by_kind'].values())
+        overdue = sum(c['overdue'] for c in plan['by_kind'].values())
+        finished = sum(c['finished'] for c in plan['by_kind'].values())
+        met = sum(c['met'] for c in plan['by_kind'].values())
+        if team:
+            out.append({'tone': 'warn', 'kind': None, 'text': (
+                f"{team} việc xong trễ so với kế hoạch gốc do đội hoặc chưa ghi lý do.")})
+        if finished >= CHANGE_MIN_ABS and not team and not overdue:
+            out.append({'tone': 'good', 'kind': None, 'text': (
+                f"Mọi việc đến hạn trong kỳ theo kế hoạch gốc đều xong đúng hạn ({met}/{finished}).")})
+    if manpower and manpower.get('top_leads'):
+        top = manpower['top_leads'][0]
+        if top['lead_jobs'] >= CHANGE_MIN_ABS:
+            out.append({'tone': 'info', 'kind': None, 'text': (
+                f"{top['name']} phụ trách nhiều việc nhất trong kỳ ({top['lead_jobs']} việc).")})
+    order = {'bad': 0, 'warn': 1, 'good': 2, 'info': 3}
+    out.sort(key=lambda x: order[x['tone']])
+    return out[:INSIGHT_LIMIT]
+
+
+def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
+                      today: Optional[date] = None, now=None, compare: bool = True) -> dict:
+    from app.permissions import user_has_module_action
+
+    now = now or timezone.now()
+    today = today or timezone.localdate()
+    kinds = [k for k in KINDS if k in set(kinds)]
+    allowed = {k: can_view_kind(user, k) for k in KINDS}
+    can_revenue = user_has_module_action(user, 'repairs_revenue', 'view')
+    blocks = _build_blocks(user, kinds, allowed, can_revenue, d_from, d_to, today, now)
     attention = _attention(blocks)
+    previous = None
+    if compare:
+        previous = _previous_report(user, kinds, allowed, can_revenue, d_from, d_to, today, now)
+        for block in previous.pop('_blocks').values():
+            if block:
+                block.pop('_late', None)
+    visible = [k for k in kinds if blocks.get(k)]
+    plan = _plan_block(user, visible, d_from, d_to, today)
+    can_manpower = can_view_manpower(user)
+    manpower = _manpower_block(visible, d_from, d_to, today) if (can_manpower and visible) else None
     return {
         'from': d_from.isoformat(),
         'to': d_to.isoformat(),
@@ -867,7 +1244,12 @@ def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
         'kinds': kinds,
         'allowed': allowed,
         'can_revenue': can_revenue,
+        'can_manpower': can_manpower,
         'labels': KIND_LABELS,
         'blocks': blocks,
         'attention': attention,
+        'previous': previous,
+        'plan': plan,
+        'manpower': manpower,
+        'insights': _insights(blocks, previous, plan, manpower),
     }

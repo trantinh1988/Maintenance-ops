@@ -10,13 +10,21 @@ import {
   DETAIL_COLUMNS,
   KIND_LABEL,
   MAINT_ROUND_COLUMNS,
+  MANPOWER_DAYS_COLUMNS,
+  MANPOWER_KIND_COLUMNS,
+  MANPOWER_LEAD_COLUMNS,
+  PLAN_COLUMNS,
+  PLAN_LATE_COLUMNS,
   SUMMARY_COLUMNS,
+  SUMMARY_COMPARE_COLUMNS,
   blockFacts,
   formatRows,
   maintenanceSiteRows,
   periodText,
+  planRows,
+  previousText,
   progressRows,
-  summaryRows,
+  summaryExportRows,
 } from './reportModel'
 
 const TITLE = 'BÁO CÁO TỔNG HỢP CÔNG VIỆC'
@@ -35,9 +43,52 @@ const topColumns = [
   { key: 'count', label: 'Số việc', width: 10, align: 'center' },
 ]
 
+const insightColumns = [{ key: 'text', label: 'Nhận xét', width: 90 }]
+
+function summaryColumns(data) {
+  return data?.previous ? [...SUMMARY_COLUMNS, ...SUMMARY_COMPARE_COLUMNS] : SUMMARY_COLUMNS
+}
+
+/** Bảng dùng chung cho PDF + Excel: nhận xét, kế hoạch gốc, nhân lực. */
+function phase2Tables(data, { lateLimit } = {}) {
+  const tables = []
+  if (data?.insights?.length) {
+    tables.push({ title: 'Nhận xét', columns: insightColumns, rows: data.insights })
+  }
+  const plan = data?.plan
+  if (plan && planRows(data).some((r) => r.total)) {
+    tables.push({ title: 'Tiến độ & đúng hạn theo kế hoạch gốc', columns: PLAN_COLUMNS,
+      rows: formatRows(PLAN_COLUMNS, planRows(data)) })
+    const late = plan.rows || []
+    if (late.length) {
+      const rows = lateLimit ? late.slice(0, lateLimit) : late
+      tables.push({
+        title: `Việc trễ / đang quá hạn theo kế hoạch gốc (${plan.late_total}${rows.length < plan.late_total ? `, hiện ${rows.length}` : ''})`,
+        columns: PLAN_LATE_COLUMNS,
+        rows: formatRows(PLAN_LATE_COLUMNS, rows),
+      })
+    }
+  }
+  const mp = data?.manpower
+  if (mp) {
+    tables.push({ title: `Nhân lực — ${mp.total_days} ngày công · ${mp.people} người`, columns: MANPOWER_KIND_COLUMNS,
+      rows: formatRows(MANPOWER_KIND_COLUMNS, mp.by_kind) })
+    if (mp.top_leads?.length) {
+      tables.push({ title: 'Phụ trách nhiều việc nhất', columns: MANPOWER_LEAD_COLUMNS,
+        rows: formatRows(MANPOWER_LEAD_COLUMNS, mp.top_leads) })
+    }
+    if (mp.top_days?.length) {
+      tables.push({ title: 'Nhiều ngày công nhất', columns: MANPOWER_DAYS_COLUMNS,
+        rows: formatRows(MANPOWER_DAYS_COLUMNS, mp.top_days) })
+    }
+  }
+  return tables
+}
+
 function metaItems(data, period, userName) {
   return [
     { label: 'Kỳ báo cáo', value: periodText(period) },
+    ...(data?.previous ? [{ label: 'So với', value: previousText(data) }] : []),
     { label: 'Loại việc', value: (data?.kinds || []).map((k) => KIND_LABEL[k]).join(', ') },
     { label: 'Người lập', value: userName || '' },
     { label: 'Ngày lập', value: dayjs().format('DD/MM/YYYY HH:mm') },
@@ -54,8 +105,11 @@ const signatureHtml = (userName) => `
 
 /** PDF / In */
 export async function printWorkReport({ data, period, userName, mode = 'print' }) {
-  const summary = summaryRows(data).filter((r) => !r.noAccess)
+  const summary = summaryExportRows(data)
   const parts = []
+  const extra = phase2Tables(data, { lateLimit: PDF_LIST_LIMIT })
+  const insight = extra.find((t) => t.title === 'Nhận xét')
+  if (insight) parts.push(buildDataTableHtml(insight))
   if (data?.attention?.length) {
     parts.push(buildDataTableHtml({
       title: 'Việc cần lãnh đạo chú ý',
@@ -95,27 +149,29 @@ export async function printWorkReport({ data, period, userName, mode = 'print' }
       }))
     }
   })
+  extra.filter((t) => t !== insight).forEach((t) => parts.push(buildDataTableHtml(t)))
   parts.push(signatureHtml(userName))
   return openStyledListReportPrint({
     title: TITLE,
     metaItems: metaItems(data, period, userName),
-    columns: SUMMARY_COLUMNS,
+    columns: summaryColumns(data),
     rows: summary,
     tableTitle: 'Tóm tắt theo loại việc',
     extraHtml: parts.join(''),
     landscape: false,
     mode,
-    footnote: 'Việc trong kỳ chia theo trạng thái tại lúc lập báo cáo. Đúng hạn = trên số việc hoàn thành trong kỳ có hạn để so.',
+    footnote: 'Việc trong kỳ chia theo trạng thái tại lúc lập báo cáo. Đúng hạn = trên số việc hoàn thành trong kỳ có hạn để so. Kỳ trước = kỳ liền trước cùng độ dài. Kế hoạch gốc = số ngày thực hiện đã chốt khi việc bắt đầu (cùng luật KPI).',
   })
 }
 
 /** Excel */
 export async function exportWorkReportExcel({ data, period, userName }) {
-  const summary = summaryRows(data).filter((r) => !r.noAccess)
+  const summary = summaryExportRows(data)
   const sheets = [{
     name: 'Tóm tắt',
     tables: [
-      { title: 'Tóm tắt theo loại việc', columns: SUMMARY_COLUMNS, rows: summary },
+      { title: 'Tóm tắt theo loại việc', columns: summaryColumns(data), rows: summary },
+      ...phase2Tables(data).filter((t) => t.title === 'Nhận xét'),
       { title: 'Việc cần lãnh đạo chú ý', columns: ATTENTION_COLUMNS, rows: data?.attention || [],
         emptyText: 'Không có việc cần chú ý' },
     ],
@@ -139,6 +195,11 @@ export async function exportWorkReportExcel({ data, period, userName }) {
     }
     sheets.push({ name: KIND_LABEL[kind], tables })
   })
+  const extra = phase2Tables(data).filter((t) => t.title !== 'Nhận xét')
+  const planTables = extra.filter((t) => t.columns === PLAN_COLUMNS || t.columns === PLAN_LATE_COLUMNS)
+  const mpTables = extra.filter((t) => !planTables.includes(t))
+  if (planTables.length) sheets.push({ name: 'Kế hoạch gốc', tables: planTables })
+  if (mpTables.length) sheets.push({ name: 'Nhân lực', tables: mpTables })
   return exportStyledSheetsExcel({
     title: `${TITLE} — ${periodText(period)}`,
     filenamePrefix: 'BaoCaoTongHop',

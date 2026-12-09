@@ -11,16 +11,27 @@ import { TONE } from '../../theme'
 import { sourcePagePath } from '../../utils/workLinks'
 import {
   ALL_KIND_KEYS,
+  INSIGHT_TONE,
   KIND_LABEL,
+  MANPOWER_DAYS_COLUMNS,
+  MANPOWER_HINT,
+  MANPOWER_KIND_COLUMNS,
+  MANPOWER_LEAD_COLUMNS,
+  PLAN_COLUMNS,
+  PLAN_HINT,
+  PLAN_LATE_COLUMNS,
   REPORT_KINDS,
   SUMMARY_HINTS,
   blockFacts,
+  compareDelta,
   defaultPeriod,
   extraPresets,
   fmtDateTime,
   parseKinds,
   parsePeriod,
   periodText,
+  planRows,
+  previousText,
   progressRows,
   maintenanceSiteRows,
   summaryRows,
@@ -38,6 +49,162 @@ const num = (v, tone) => (
 const headerHint = (label, hint) => (
   <span className="wr-th">{label}<HintIcon text={hint} /></span>
 )
+
+/** Số + chênh lệch so kỳ trước (↑ / ↓) */
+function WithDelta({ value, prev, goodWhenUp, tone }) {
+  const d = compareDelta(value, prev, goodWhenUp)
+  return (
+    <span className="wr-delta-cell">
+      {num(value, tone)}
+      {d && (
+        <span
+          className="wr-delta"
+          title={`Kỳ trước: ${d.prev}`}
+          style={d.tone !== 'neutral' ? { color: TONE[d.tone].color } : undefined}
+        >
+          {d.text}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** Bảng antd từ cột dùng chung với file xuất (`get` / `format`). */
+function SimpleTable({ columns, rows, rowKey = 'key', render = {} }) {
+  const cols = columns.map((c) => ({
+    title: c.label,
+    dataIndex: c.key,
+    align: c.align,
+    render: (v, r) => (render[c.key] ? render[c.key](v, r) : c.get ? c.get(r) : c.format ? c.format(v, r) : v),
+  }))
+  return (
+    <Table
+      size="small"
+      rowKey={rowKey}
+      pagination={false}
+      columns={cols}
+      dataSource={rows}
+      scroll={{ x: 'max-content' }}
+    />
+  )
+}
+
+function Insights({ items }) {
+  if (!items?.length) return null
+  return (
+    <div className="wr-insights">
+      <div className="wr-subtitle">
+        Nhận xét
+        <HintIcon text="Máy tự viết theo luật cố định từ đúng các số trên báo cáo (không dùng AI): đổi nhiều so kỳ trước, quá hạn, chậm tiến độ, trễ kế hoạch gốc." />
+      </div>
+      <ul>
+        {items.map((it) => (
+          <li key={it.text}>
+            <span className="wr-insights__dot" style={{ background: TONE[INSIGHT_TONE[it.tone] || 'info'].color }} />
+            {it.text}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function planLatePath(r) {
+  if (r.kind === 'project') return r.id ? `/projects/${r.id}?tab=staffing${r.task_id ? `&task=${r.task_id}` : ''}` : null
+  return sourcePagePath({ kind: r.kind, id: r.id })
+}
+
+const PLAN_LATE_SHOWN = 10
+
+function PlanCard({ plan }) {
+  if (!plan) return null
+  const rows = planRows({ plan })
+  const late = plan.rows || []
+  const any = rows.some((r) => r.total)
+  return (
+    <Card
+      size="small"
+      className="wr-block"
+      title={<span>Tiến độ &amp; đúng hạn theo kế hoạch gốc<HintIcon text={PLAN_HINT} /></span>}
+    >
+      {any ? (
+        <>
+          <SimpleTable
+            columns={PLAN_COLUMNS}
+            rows={rows}
+            render={{
+              late_team: (v) => num(v, 'danger'),
+              overdue: (v) => num(v, 'danger'),
+              late_excused: (v) => num(v, 'warning'),
+            }}
+          />
+          {late.length > 0 && (
+            <>
+              <div className="wr-subtitle">Việc trễ / đang quá hạn ({plan.late_total})</div>
+              <SimpleTable
+                columns={PLAN_LATE_COLUMNS}
+                rows={late.slice(0, PLAN_LATE_SHOWN)}
+                rowKey={(r) => `${r.kind}-${r.task_id || r.id}`}
+                render={{
+                  title: (v, r) => {
+                    const path = planLatePath(r)
+                    return path ? <Link to={path}>{v}</Link> : v
+                  },
+                }}
+              />
+              {plan.late_total > PLAN_LATE_SHOWN && (
+                <Text type="secondary">… và {plan.late_total - PLAN_LATE_SHOWN} việc khác (xem trong file Excel)</Text>
+              )}
+            </>
+          )}
+        </>
+      ) : (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={plan.cutoff
+            ? `Chưa có việc nào đến hạn trong kỳ theo kế hoạch gốc (áp dụng từ ${dayjs(plan.cutoff).format('DD/MM/YYYY')})`
+            : 'Chưa có việc nào đến hạn trong kỳ theo kế hoạch gốc'}
+        />
+      )}
+    </Card>
+  )
+}
+
+function ManpowerCard({ data }) {
+  if (!data.can_manpower) return null
+  const mp = data.manpower
+  if (!mp) return null
+  return (
+    <Card
+      size="small"
+      className="wr-block"
+      title={(
+        <span>
+          Nhân lực — {fmtNumberSafe(mp.total_days)} ngày công · {mp.people} người
+          <HintIcon text={MANPOWER_HINT} />
+        </span>
+      )}
+    >
+      <SimpleTable columns={MANPOWER_KIND_COLUMNS} rows={mp.by_kind} rowKey="kind" />
+      <div className="wr-manpower">
+        <div>
+          <div className="wr-subtitle">Phụ trách nhiều việc nhất</div>
+          {mp.top_leads.length
+            ? <SimpleTable columns={MANPOWER_LEAD_COLUMNS} rows={mp.top_leads} rowKey="user_id" />
+            : <Text type="secondary">Chưa có</Text>}
+        </div>
+        <div>
+          <div className="wr-subtitle">Nhiều ngày công nhất</div>
+          {mp.top_days.length
+            ? <SimpleTable columns={MANPOWER_DAYS_COLUMNS} rows={mp.top_days} rowKey="user_id" />
+            : <Text type="secondary">Chưa có</Text>}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+const fmtNumberSafe = (n) => (n == null ? 0 : Number(n).toLocaleString('vi-VN'))
 
 function attentionPath(item) {
   return item.path || sourcePagePath({ kind: item.kind, id: item.id })
@@ -258,16 +425,29 @@ export default function WorkReportPage() {
       dataIndex: 'label',
       render: (v, r) => <strong>{v}{r.unit ? <Text type="secondary" className="wr-unit"> ({r.unit})</Text> : null}</strong>,
     },
-    { title: headerHint('Tổng trong kỳ', SUMMARY_HINTS.total), dataIndex: 'total', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
+    { title: headerHint('Tổng trong kỳ', SUMMARY_HINTS.total), dataIndex: 'total', align: 'center', render: (v, r) => (r.noAccess ? '—' : <WithDelta value={v} prev={r.prev?.total} />) },
     { title: headerHint('Chờ thực hiện', SUMMARY_HINTS.pending), dataIndex: 'pending', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
     { title: headerHint('Đang làm', SUMMARY_HINTS.doing), dataIndex: 'doing', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
-    { title: headerHint('Hoàn thành', SUMMARY_HINTS.done), dataIndex: 'done', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v, 'success')) },
-    { title: headerHint('Quá hạn', SUMMARY_HINTS.overdue), dataIndex: 'overdue', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v, 'danger')) },
+    { title: headerHint('Hoàn thành', SUMMARY_HINTS.done), dataIndex: 'done', align: 'center', render: (v, r) => (r.noAccess ? '—' : <WithDelta value={v} prev={r.prev?.done} goodWhenUp tone="success" />) },
+    { title: headerHint('Quá hạn', SUMMARY_HINTS.overdue), dataIndex: 'overdue', align: 'center', render: (v, r) => (r.noAccess ? '—' : <WithDelta value={v} prev={r.prev?.overdue} goodWhenUp={false} tone="danger" />) },
     {
       title: headerHint('Đúng hạn', SUMMARY_HINTS.onTime),
       dataIndex: 'onTimeText',
       align: 'center',
-      render: (v, r) => (r.noAccess ? <Text type="secondary">Không có quyền</Text> : v),
+      render: (v, r) => {
+        if (r.noAccess) return <Text type="secondary">Không có quyền</Text>
+        const d = compareDelta(r.onTimeRate, r.prev?.on_time_rate, true)
+        return (
+          <span className="wr-delta-cell">
+            {v}
+            {d && d.diff !== 0 && (
+              <span className="wr-delta" title={`Kỳ trước: ${d.prev}%`} style={{ color: TONE[d.tone].color }}>
+                {d.diff > 0 ? '↑' : '↓'}{Math.abs(d.diff)} điểm
+              </span>
+            )}
+          </span>
+        )
+      },
     },
   ]
 
@@ -325,7 +505,8 @@ export default function WorkReportPage() {
               title={(
                 <span>
                   Tóm tắt — {periodText(period)}
-                  <HintIcon text="Mỗi dòng đếm việc trong kỳ đã chọn, chia theo trạng thái hiện tại (tên trạng thái giống các trang). Số liệu cùng luật với trang của từng loại việc." />
+                  {data.previous && <Text type="secondary" className="wr-unit"> · so với {previousText(data)}</Text>}
+                  <HintIcon text="Mỗi dòng đếm việc trong kỳ đã chọn, chia theo trạng thái hiện tại (tên trạng thái giống các trang). Số liệu cùng luật với trang của từng loại việc. ↑ / ↓ = chênh lệch so với kỳ trước cùng độ dài (xanh = tốt hơn, đỏ = xấu hơn); rê chuột để xem số kỳ trước." />
                 </span>
               )}
             >
@@ -343,6 +524,7 @@ export default function WorkReportPage() {
                   <strong>{Math.round(data.blocks.repair.revenue.total || 0).toLocaleString('vi-VN')} đ</strong>
                 </div>
               )}
+              <Insights items={data.insights} />
             </Card>
 
             <Card
@@ -381,9 +563,13 @@ export default function WorkReportPage() {
               )}
             </Card>
 
+            <PlanCard plan={data.plan} />
+
             <div className="wr-cards">
               {data.kinds.map((k) => <KindCard key={k} kind={k} block={data.blocks?.[k]} />)}
             </div>
+
+            <ManpowerCard data={data} />
           </>
         )}
       </Spin>
