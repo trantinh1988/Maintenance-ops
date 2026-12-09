@@ -8,8 +8,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd'
-import StepProgress from '../../../components/workQueue/StepProgress'
-import WorkProgressLine from './WorkProgressLine'
+import WorkProgressCell from './WorkProgressCell'
 import {
   CheckOutlined,
   DeleteOutlined,
@@ -31,9 +30,7 @@ import {
   getConstructionStatusColor,
   getConstructionStatusLabel,
   getConstructionTimelineTooltip,
-  CONSTRUCTION_STEPS,
   constructionStep,
-  constructionStepCaption,
   getConstructionDueInfo,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { StatusTag } from '../../../components/ui'
@@ -232,10 +229,7 @@ const MobileConstructionWorkCard = ({
               {startLabel || '—'} → {endLabel || '—'}
             </Text>
           </div>
-          {step >= 0 && (
-            <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
-          )}
-          <WorkProgressLine progress={work.progress} />
+          {step >= 0 && <WorkProgressCell step={step} progress={work.progress} />}
         </div>
       </Tooltip>
 
@@ -314,8 +308,7 @@ const MobileConstructionWorkListRow = ({
         {step >= 0 && (
           <div className="cw-mobile-row-progress">
             <div style={{ flex: 1 }}>
-              <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
-              <WorkProgressLine progress={work.progress} />
+              <WorkProgressCell step={step} progress={work.progress} />
             </div>
           </div>
         )}

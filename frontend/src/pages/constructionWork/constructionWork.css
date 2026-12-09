@@ -659,3 +659,13 @@
 .cw-progress__bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--app-primary); }
 .cw-progress__bar i.is-late { background: var(--app-tone-warning); }
 .cw-progress__bar b { position: absolute; top: -2px; width: 2px; height: 9px; margin-left: -1px; background: var(--app-text-65, var(--app-text)); }
+
+/* Ô Tiến độ gọn (WorkProgressCell): nhãn bước + tối đa một thanh % */
+.cw-progress-cell { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.cw-progress-cell__label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--app-text-65, var(--app-text)); }
+.cw-progress-cell__label::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--app-tone-neutral); flex: none; }
+.cw-progress-cell__label.is-active::before { background: var(--app-tone-info); }
+.cw-progress-cell__label.is-done { color: var(--app-tone-success); }
+.cw-progress-cell__label.is-done::before { background: var(--app-tone-success); }
+.cw-progress-cell .cw-progress { margin-top: 3px; }
+.cw-progress-cell__empty { margin-top: 2px; font-size: 12px; color: var(--app-text-45, var(--app-text)); }
