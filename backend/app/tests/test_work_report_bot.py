@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 from unittest import mock
 
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -103,7 +103,8 @@ class WorkReportBotTests(TestCase):
         uid, text = self.sent[0]
         self.assertEqual(uid, self.admin.id)
         self.assertIn('tuần 30/11 – 06/12/2026', text)
-        self.assertIn('<b>Sự cố</b>: 1 việc', text)
+        self.assertIn('<b>Sự cố</b>: 1 · xong 0 · chờ 1', text)
+        self.assertNotIn('Nhận xét', text)
         self.assertTrue(TelegramMessageLog.objects.filter(
             user=self.admin, source_type='work_report_week', work_date=date(2026, 11, 30), status='sent').exists())
         bot.run_due(now=_at(monday, 9, 0))  # cùng kỳ → không gửi lại
@@ -134,7 +135,7 @@ class WorkReportBotTests(TestCase):
         res = self.client.post('/api/work-report/bot/test/', {'frequency': 'month'}, format='json')
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(self.sent[0][0], self.admin.id)
-        self.assertIn('Báo cáo tổng hợp tháng', self.sent[0][1])
+        self.assertIn('Báo cáo tháng', self.sent[0][1])
         self.assertFalse(TelegramMessageLog.objects.filter(source_type='work_report_month').exists())
         client = APIClient()
         client.force_authenticate(self.manager)  # chưa liên kết bot
@@ -147,5 +148,50 @@ class WorkReportBotTests(TestCase):
         report = bot.build_for(user, 'week', date(2026, 11, 30), date(2026, 12, 6), [])
         text = bot.compose(report, 'week', 'https://app.example.vn')
         self.assertIn('<b>Sự cố</b>', text)
-        self.assertNotIn('Sửa chữa', text.split('Việc cần chú ý')[0])
+        self.assertNotIn('Sửa chữa', text.split('Cần chú ý')[0])
         self.assertIn('https://app.example.vn/work-report?from=2026-11-30&amp;to=2026-12-06', text)
+
+
+class WorkReportBotComposeTests(SimpleTestCase):
+    def _report(self):
+        late = [
+            {'kind': 'maintenance', 'kind_label': 'Bảo trì', 'title': 'Đợt 3 · PCCC', 'site': 'CT A',
+             'reason': 'Bảo trì quá hạn 98 ngày'},
+            {'kind': 'maintenance', 'kind_label': 'Bảo trì', 'title': 'Đợt 2 · Camera', 'site': 'CT B',
+             'reason': 'Bảo trì quá hạn 96 ngày'},
+            {'kind': 'maintenance', 'kind_label': 'Bảo trì', 'title': 'Đợt 3 · PCCC', 'site': 'CT B',
+             'reason': 'Bảo trì quá hạn 96 ngày'},
+            {'kind': 'repair', 'kind_label': 'Sửa chữa', 'title': 'SC-1', 'site': 'CT C', 'reason': 'Quá hẹn trả 2 ngày'},
+            {'kind': 'repair', 'kind_label': 'Sửa chữa', 'title': 'SC-2', 'site': 'CT D', 'reason': 'Quá hẹn trả 1 ngày'},
+        ]
+        status = {'total': 5, 'done': 4, 'doing': 0, 'pending': 1, 'overdue': 1}
+        return {
+            'from': '2026-11-30', 'to': '2026-12-06', 'kinds': ['repair'],
+            'blocks': {'repair': {'summary': {'status': status, 'on_time_rate': 75, 'unit': 'việc'},
+                                  'revenue': {'total': 1400000}}},
+            'previous': {'summary': {'repair': {'total': 11, 'on_time_rate': 100}}},
+            'attention': late, 'insights': [{'text': 'Sửa chữa: 1 việc quá hạn.'}],
+        }
+
+    def test_compact_lines_and_grouped_attention(self):
+        text = bot.compose(self._report(), 'week', 'https://app.example.vn')
+        self.assertIn('<b>Sửa chữa</b>: 5 · xong 4 · chờ 1 · ⚠️ quá hạn 1 · đúng hạn 75% (↓25) · DT 1,4 tr', text)
+        self.assertNotIn('đang làm', text)
+        self.assertNotIn('Nhận xét', text)
+        self.assertIn('Cần chú ý</b>: 5 việc', text)
+        self.assertIn('• CT A: Bảo trì Đợt 3 · PCCC — Bảo trì quá hạn 98 ngày', text)
+        self.assertIn('• CT B: 2 việc bảo trì — Bảo trì quá hạn 96 ngày', text)
+        self.assertIn('• CT C:', text)
+        self.assertNotIn('CT D', text)  # chỉ 3 công trình
+
+    def test_zalo_link_has_plain_ampersand(self):
+        from app.services.messaging import to_zalo_html
+
+        text = to_zalo_html(bot.compose(self._report(), 'week', 'https://app.example.vn'))
+        self.assertIn('https://app.example.vn/work-report?from=2026-11-30&to=2026-12-06&kinds=repair', text)
+        self.assertNotIn('&amp;', text)
+
+    def test_money(self):
+        self.assertEqual(bot._money(1400000), '1,4 tr')
+        self.assertEqual(bot._money(2350000000), '2,35 tỷ')
+        self.assertEqual(bot._money(850000), '850 nghìn')
