@@ -5,7 +5,7 @@ import logging
 
 from .construction_overview_views import ConstructionOverviewView
 from .incidents_repairs_overview_views import IncidentsRepairsOverviewView
-from .work_report_views import WorkReportView
+from .work_report_views import WorkReportBotTestView, WorkReportBotView, WorkReportView
 from .maintenance_overview_views import (
     EquipmentCoverageView,
     MaintenanceBuildingDetailView,
@@ -409,6 +409,8 @@ urlpatterns = [
     path('maintenance-overview/dispatch/', MaintenanceDispatchSummaryView.as_view(), name='maintenance-dispatch-summary'),
     path('incidents-repairs-overview/', IncidentsRepairsOverviewView.as_view(), name='incidents-repairs-overview'),
     path('work-report/', WorkReportView.as_view(), name='work-report'),
+    path('work-report/bot/', WorkReportBotView.as_view(), name='work-report-bot'),
+    path('work-report/bot/test/', WorkReportBotTestView.as_view(), name='work-report-bot-test'),
     path('maintenance-overview/reports-coverage/', MaintenanceReportsCoverageView.as_view(), name='maintenance-reports-coverage'),
     path('maintenance-overview/equipment-coverage/', EquipmentCoverageView.as_view(), name='maintenance-equipment-coverage'),
     path('staffing-busy/', StaffingBusyView.as_view(), name='staffing-busy'),

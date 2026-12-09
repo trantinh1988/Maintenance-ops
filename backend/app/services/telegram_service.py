@@ -1972,8 +1972,16 @@ def tick():
     except Exception as exc:
         logger.exception('greeting run failed')
         errors.append(f'Thiệp chúc mừng: {exc}')
+    work_report = {}
+    try:
+        # Báo cáo tổng hợp tuần / tháng tự gửi cho lãnh đạo (kiểm bảng bên trong)
+        from app.services.work_report_bot import run_due as work_report_run_due
+        work_report = work_report_run_due()
+    except Exception as exc:
+        logger.exception('work report bot run failed')
+        errors.append(f'Báo cáo tổng hợp: {exc}')
     return {
         'poll': polled, 'digest': digest, 'watch': watch, 'reminders': reminders,
         'overtime': overtime, 'invites': invites, 'announcements': announcements, 'greetings': greetings,
-        'cleanup': cleanup, 'errors': errors,
+        'work_report': work_report, 'cleanup': cleanup, 'errors': errors,
     }

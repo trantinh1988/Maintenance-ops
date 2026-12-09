@@ -132,7 +132,7 @@ export function hasPermission(user, module, action = 'view') {
         return action === 'view'
       }
       if (module === 'work_report' && WORK_REPORT_DEFAULT_ROLES.has(user.role)) {
-        return action === 'view'
+        return action === 'view' || action === 'edit'
       }
       if (module === 'web_push' && !WEB_PUSH_DENIED_DEFAULT_ROLES.has(user.role)) {
         return action === 'view'

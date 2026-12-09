@@ -153,7 +153,7 @@ MODULE_SPECS = [
     },
     {
         'key': 'work_report', 'label': 'Báo cáo tổng hợp', 'section': _OVERVIEW,
-        'tables': [], 'note': 'Trang tổng hợp, không lưu dữ liệu riêng',
+        'tables': ['work_report_bot_settings'], 'note': 'Trang tổng hợp; chỉ lưu cài đặt gửi tự động qua bot',
     },
     {
         'key': 'hr_overview', 'label': 'Nhân sự', 'section': _OVERVIEW,
