@@ -143,7 +143,7 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
               <TimePicker format="HH:mm" minuteStep={5} allowClear={false} inputReadOnly={isMobile} />
             </Form.Item>
           </FormSection>
-          <FormSection title="Nội dung" tooltip="Tin gồm số tóm tắt từng loại việc (so kỳ trước), việc cần chú ý, nhận xét và link mở báo cáo đầy đủ.">
+          <FormSection title="Nội dung" tooltip="Tin gọn: mỗi loại việc một dòng số tóm tắt (đúng hạn so kỳ trước), 3 công trình cần chú ý nhất và link mở báo cáo đầy đủ.">
             <Form.Item
               name="kinds"
               label="Loại việc"

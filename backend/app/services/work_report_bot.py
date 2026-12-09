@@ -8,8 +8,9 @@ Luật (một nguồn):
   Mỗi người nhận một báo cáo dựng theo quyền của chính họ (`build_work_report(user)` — khối không có quyền bị bỏ,
   doanh thu chỉ khi có `repairs_revenue`). Kênh = kênh bot của người đó hoặc hồ sơ / tài khoản liên kết
   (`invite_telegram.chat_user` → `messaging.send_to`).
-- Tin = chữ ngắn (không file): dòng tóm tắt mỗi loại việc (Tổng · Hoàn thành · Đang làm · Chờ · Quá hạn · Đúng hạn,
-  ↑/↓ so kỳ trước), doanh thu, ≤ 5 việc cần chú ý, ≤ 4 nhận xét, link mở đúng kỳ trên trang /work-report.
+- Tin = chữ ngắn (không file; chủ app chốt bản gọn 2026-12-10): một dòng / loại việc (Tổng · xong · đang làm /
+  chờ chỉ khi > 0 · quá hạn · đúng hạn + ↑/↓ so kỳ trước; Sửa chữa thêm doanh thu gọn), số việc cần chú ý + ≤ 3
+  công trình nặng nhất (gom theo loại + công trình), link mở đúng kỳ trên trang /work-report. Không có Nhận xét.
 - Chạy trong `telegram_tick` (`run_due`): đúng ngày + đã qua giờ gửi → gửi; chống gửi trùng bằng
   TelegramMessageLog(source_type `work_report_week|month`, work_date = ngày đầu kỳ, user = người nhận, đã gửi).
   Máy chủ tắt đúng ngày gửi → gửi bù trong `CATCH_UP_DAYS` ngày sau. Lỗi gửi thử lại tối đa `MAX_FAILS` lần / kỳ.
@@ -32,8 +33,7 @@ WEEKDAY_LABELS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sá
 MAX_RECIPIENTS = 30
 CATCH_UP_DAYS = 2
 MAX_FAILS = 3
-ATTENTION_SHOWN = 5
-INSIGHTS_SHOWN = 4
+ATTENTION_SHOWN = 3
 LOCK_KEY = 'work_report_bot:run'
 
 
@@ -213,18 +213,44 @@ def _period_label(freq, d_from, d_to):
     return f'tuần {d_from:%d/%m} – {d_to:%d/%m/%Y}'
 
 
+def _money(n) -> str:
+    """Doanh thu gọn: 1,4 tr · 850 nghìn · 2,35 tỷ."""
+    n = float(n or 0)
+    if n >= 1e9:
+        val, unit = n / 1e9, 'tỷ'
+    elif n >= 1e6:
+        val, unit = n / 1e6, 'tr'
+    else:
+        return f'{_num(n / 1000)} nghìn' if n >= 1000 else f'{_num(n)} đ'
+    text = f'{val:.2f}'.rstrip('0').rstrip('.').replace('.', ',')
+    return f'{text} {unit}'
+
+
+def _attention_groups(attention):
+    """Gom việc cần chú ý theo loại + công trình (một công trình nhiều đợt bảo trì = một dòng), giữ thứ tự nặng nhất."""
+    groups, order = {}, []
+    for item in attention:
+        key = (item.get('kind'), item.get('site') or f"#{item.get('title')}")
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(item)
+    return [groups[k] for k in order]
+
+
 def compose(report: dict, freq: str, base_url: str = '') -> str:
-    """Tin HTML (Telegram; Zalo tự đổi qua messaging.to_zalo_html)."""
+    """Tin HTML gọn (Telegram; Zalo tự đổi qua messaging.to_zalo_html). Chủ app chốt 2026-12-10: chỉ tóm tắt
+    mỗi loại + ≤ 3 công trình cần chú ý nặng nhất + link; bỏ Nhận xét, ↑/↓ chỉ cho tỉ lệ đúng hạn."""
     from app.services.work_report import KIND_LABELS
 
     esc = lambda s: html.escape(str(s or ''), quote=False)  # noqa: E731
     d_from = date.fromisoformat(report['from'])
     d_to = date.fromisoformat(report['to'])
     prev = ((report.get('previous') or {}).get('summary')) or {}
-    lines = [f'📊 <b>Báo cáo tổng hợp {_period_label(freq, d_from, d_to)}</b>']
+    head = f'📊 <b>Báo cáo {_period_label(freq, d_from, d_to)}</b>'
     if report.get('previous'):
-        lines.append(f'<i>(↑/↓ so với {FREQ_LABELS[freq]} trước)</i>')
-    lines.append('')
+        head += f' <i>(so với {FREQ_LABELS[freq]} trước)</i>'
+    lines = [head]
     shown = 0
     for kind in report['kinds']:
         block = report['blocks'].get(kind)
@@ -234,35 +260,37 @@ def compose(report: dict, freq: str, base_url: str = '') -> str:
         s = block['summary']
         st = s['status']
         p = prev.get(kind) or {}
-        parts = [f"{st['total']} {s['unit']}{_delta(st['total'], p.get('total'))}",
-                 f"Hoàn thành {st['done']}{_delta(st['done'], p.get('done'))}",
-                 f"Đang làm {st['doing']}", f"Chờ {st['pending']}"]
+        unit = ' CT' if kind == 'maintenance' else ''
+        parts = [f"{st['total']}{unit}", f"xong {st['done']}"]
+        if st['doing']:
+            parts.append(f"đang làm {st['doing']}")
+        if st['pending']:
+            parts.append(f"chờ {st['pending']}")
         if st['overdue']:
-            parts.append(f"⚠️ Quá hạn {st['overdue']}")
+            parts.append(f"⚠️ quá hạn {st['overdue']}")
         if s.get('on_time_rate') is not None:
-            parts.append(f"Đúng hạn {s['on_time_rate']}%"
-                         + _delta(s['on_time_rate'], p.get('on_time_rate'), suffix=' điểm'))
+            parts.append(f"đúng hạn {s['on_time_rate']}%" + _delta(s['on_time_rate'], p.get('on_time_rate')))
+        if kind == 'repair' and block.get('revenue') and block['revenue'].get('total'):
+            parts.append(f"DT {_money(block['revenue']['total'])}")
         lines.append(f'<b>{esc(KIND_LABELS[kind])}</b>: ' + ' · '.join(parts))
-        if kind == 'repair' and block.get('revenue'):
-            rev = block['revenue']['total']
-            lines.append(f'   💰 Doanh thu: {_num(rev)} đ' + _delta(rev, p.get('revenue'), suffix=' đ'))
     if not shown:
         lines.append('Không có loại việc nào bạn được xem.')
     attention = report.get('attention') or []
     if attention:
-        lines += ['', f'⚠️ <b>Việc cần chú ý</b> ({len(attention)})']
-        for item in attention[:ATTENTION_SHOWN]:
-            where = f" · {esc(item['site'])}" if item.get('site') else ''
-            lines.append(f"• {esc(item['kind_label'])} {esc(item['title'])}{where}: {esc(item.get('reason'))}")
-        if len(attention) > ATTENTION_SHOWN:
-            lines.append(f'• … và {len(attention) - ATTENTION_SHOWN} việc khác')
-    insights = report.get('insights') or []
-    if insights:
-        lines += ['', '📝 <b>Nhận xét</b>']
-        lines += [f"• {esc(i['text'])}" for i in insights[:INSIGHTS_SHOWN]]
+        lines += ['', f'⚠️ <b>Cần chú ý</b>: {len(attention)} việc, nặng nhất:']
+        for group in _attention_groups(attention)[:ATTENTION_SHOWN]:
+            first = group[0]
+            site = esc(first.get('site') or first.get('title'))
+            if len(group) > 1:
+                what = f"{len(group)} việc {esc(first['kind_label']).lower()}"
+            elif first.get('site'):
+                what = f"{esc(first['kind_label'])} {esc(first['title'])}"
+            else:
+                what = esc(first['kind_label'])
+            lines.append(f"• {site}: {what} — {esc(first.get('reason'))}")
     if base_url:
         url = f"{base_url}/work-report?from={report['from']}&to={report['to']}&kinds={','.join(report['kinds'])}"
-        lines += ['', f'<a href="{html.escape(url)}">Mở báo cáo đầy đủ</a>']
+        lines += ['', f'<a href="{html.escape(url)}">Xem báo cáo đầy đủ</a>']
     return '\n'.join(lines)
 
 
