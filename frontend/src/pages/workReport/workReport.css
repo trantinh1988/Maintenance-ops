@@ -66,3 +66,7 @@
   .wr-progress__row { grid-template-columns: 1fr auto; }
   .wr-progress__bar { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Gửi tự động qua bot */
+.wr-bot-row { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.wr-bot-row .ant-form-item { margin-bottom: 12px; }

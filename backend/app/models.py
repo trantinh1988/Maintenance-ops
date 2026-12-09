@@ -5955,3 +5955,24 @@ class ZaloMessageLog(models.Model):
     class Meta:
         db_table = 'zalo_message_logs'
         ordering = ['-id']
+
+
+class WorkReportBotSettings(models.Model):
+    """Báo cáo tổng hợp tự gửi qua bot (singleton pk=1; services/work_report_bot.py).
+
+    Báo cáo tuần (tuần trước, gửi vào `weekly_weekday` 0 = Thứ Hai) và / hoặc báo cáo tháng (tháng trước,
+    gửi ngày `monthly_day`) lúc `send_time`, cho các tài khoản `recipient_ids` (phải có quyền Xem Báo cáo tổng hợp).
+    `kinds` trống = mọi loại việc. Bảng riêng — worker đọc qua `tables_ready()`."""
+
+    weekly_enabled = models.BooleanField(default=False)
+    weekly_weekday = models.PositiveSmallIntegerField(default=0)
+    monthly_enabled = models.BooleanField(default=False)
+    monthly_day = models.PositiveSmallIntegerField(default=1)
+    send_time = models.TimeField(default='07:30:00')
+    kinds = models.JSONField(default=list, blank=True)
+    recipient_ids = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'work_report_bot_settings'

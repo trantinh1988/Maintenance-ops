@@ -1,0 +1,151 @@
+"""Báo cáo tổng hợp tự gửi qua bot (services/work_report_bot.py, /api/work-report/bot/)."""
+from datetime import date, datetime, time
+from unittest import mock
+
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from app.constants import UserRole
+from app.models import Building, Incident, Organization, Role, SystemType, TelegramMessageLog, User
+from app.services import work_report_bot as bot
+
+LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'wr-bot-tests'}}
+
+
+def _at(day, hour, minute=0):
+    return timezone.make_aware(datetime.combine(day, time(hour, minute)))
+
+
+@override_settings(CACHES=LOCMEM)
+class WorkReportBotTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.sent = []
+        patches = [
+            mock.patch('app.services.invite_telegram.can_deliver', return_value=True),
+            mock.patch('app.services.messaging.send_to',
+                       side_effect=lambda user, text, **kw: self.sent.append((user.pk, text))),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.admin = User.objects.create_user(username='wrb_admin', email='wrb_a@t.vn', password='x',
+                                              full_name='Giám đốc', role=UserRole.ADMIN, telegram_chat_id=7001)
+        self.manager = User.objects.create_user(username='wrb_mgr', email='wrb_m@t.vn', password='x',
+                                                full_name='Quản lý', role=UserRole.MANAGER)
+        org = Organization.objects.create(name='Org WRB', code='ORGWRB')
+        self.building = Building.objects.create(organization=org, name='CT Bot', code='WRB-1', building_type='building')
+        self.system = SystemType.objects.create(code='wrb-cam', name='Camera WRB')
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def test_periods(self):
+        # Thứ Hai 07/12/2026 → tuần 30/11 – 06/12; ngày 01/12 → tháng 11
+        self.assertEqual(bot.period_for('week', date(2026, 12, 7)), (date(2026, 11, 30), date(2026, 12, 6)))
+        self.assertEqual(bot.period_for('week', date(2026, 12, 9)), (date(2026, 11, 30), date(2026, 12, 6)))
+        self.assertEqual(bot.period_for('month', date(2026, 12, 1)), (date(2026, 11, 1), date(2026, 11, 30)))
+        self.assertEqual(bot.period_for('month', date(2027, 1, 3)), (date(2026, 12, 1), date(2026, 12, 31)))
+
+    def test_api_settings_and_validation(self):
+        res = self.client.get('/api/work-report/bot/')
+        self.assertEqual(res.status_code, 200)
+        ids = [r['id'] for r in res.data['recipients']]
+        self.assertIn(self.admin.id, ids)
+        self.assertEqual(res.data['settings']['send_time'], '07:30')
+        # bật mà chưa có người nhận → lỗi
+        self.assertEqual(self.client.put('/api/work-report/bot/', {'weekly_enabled': True}, format='json').status_code, 400)
+        res = self.client.put('/api/work-report/bot/', {
+            'weekly_enabled': True, 'weekly_weekday': 0, 'send_time': '08:15',
+            'kinds': ['incident', 'repair'], 'recipient_ids': [self.admin.id],
+        }, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['settings']['kinds'], ['incident', 'repair'])
+        self.assertIsNotNone(res.data['settings']['next_week'])
+        # người không có quyền Xem Báo cáo tổng hợp
+        Role.objects.create(code='wrb_office', name='VP', permissions={'dashboard': {'view': True}})
+        office = User.objects.create_user(username='wrb_off', email='wrb_o@t.vn', password='x', role='wrb_office')
+        res = self.client.put('/api/work-report/bot/', {'recipient_ids': [office.id]}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_requires_edit_permission(self):
+        Role.objects.create(code='wrb_viewer', name='Xem BC', permissions={
+            'work_report': {'view': True, 'edit': False}})
+        viewer = User.objects.create_user(username='wrb_v', email='wrb_v@t.vn', password='x', role='wrb_viewer')
+        client = APIClient()
+        client.force_authenticate(viewer)
+        self.assertEqual(client.get('/api/work-report/bot/').status_code, 403)
+        self.assertEqual(client.post('/api/work-report/bot/test/', {'frequency': 'week'}).status_code, 403)
+
+    def test_default_edit_permission(self):
+        from app.services.role_permissions import apply_permission_defaults
+
+        self.assertTrue(apply_permission_defaults('manager', {'dashboard': {'view': True}})['work_report']['edit'])
+        saved = apply_permission_defaults('manager', {'work_report': {'view': True}})
+        self.assertTrue(saved['work_report']['edit'])
+        self.assertFalse(apply_permission_defaults('hr', {'work_report': {'view': True}})['work_report']['edit'])
+
+    def test_run_due_weekly_once_per_period(self):
+        row = bot.get_settings()
+        bot.apply(row, {'weekly_enabled': True, 'weekly_weekday': 0, 'send_time': '07:30',
+                        'recipient_ids': [self.admin.id, self.manager.id]}, self.admin)
+        monday = date(2026, 12, 7)
+        inc = Incident.objects.create(title='SC-BOT-1', building=self.building, system_type=self.system,
+                                      priority='high', status='open')
+        Incident.objects.filter(pk=inc.pk).update(reported_at=_at(date(2026, 12, 2), 9))
+        self.assertEqual(bot.run_due(now=_at(monday, 7, 0)), {})  # chưa tới giờ
+        self.assertEqual(self.sent, [])
+        res = bot.run_due(now=_at(monday, 7, 31))
+        # Quản lý chưa liên kết → bỏ qua, ghi nhật ký
+        self.assertEqual(res, {'sent': 1, 'failed': 1})
+        self.assertEqual(len(self.sent), 1)
+        uid, text = self.sent[0]
+        self.assertEqual(uid, self.admin.id)
+        self.assertIn('tuần 30/11 – 06/12/2026', text)
+        self.assertIn('<b>Sự cố</b>: 1 việc', text)
+        self.assertTrue(TelegramMessageLog.objects.filter(
+            user=self.admin, source_type='work_report_week', work_date=date(2026, 11, 30), status='sent').exists())
+        bot.run_due(now=_at(monday, 9, 0))  # cùng kỳ → không gửi lại
+        self.assertEqual(len(self.sent), 1)
+        # gửi bù hôm sau nếu lỡ, nhưng kỳ đã gửi thì thôi; Thứ Ba tuần sau không phải ngày gửi
+        bot.run_due(now=_at(date(2026, 12, 8), 8, 0))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_run_due_monthly_and_catch_up(self):
+        row = bot.get_settings()
+        bot.apply(row, {'monthly_enabled': True, 'monthly_day': 1, 'send_time': '07:30',
+                        'recipient_ids': [self.admin.id]}, self.admin)
+        res = bot.run_due(now=_at(date(2026, 12, 2), 10, 0))  # máy chủ tắt ngày 1 → gửi bù ngày 2
+        self.assertEqual(res['sent'], 1)
+        self.assertIn('tháng 11/2026', self.sent[0][1])
+        bot.run_due(now=_at(date(2026, 12, 4), 10, 0))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_recipient_loses_permission(self):
+        row = bot.get_settings()
+        bot.apply(row, {'weekly_enabled': True, 'weekly_weekday': 0, 'recipient_ids': [self.admin.id]}, self.admin)
+        self.admin.status = 'inactive'
+        self.admin.save(update_fields=['status'])
+        bot.run_due(now=_at(date(2026, 12, 7), 8, 0))
+        self.assertEqual(self.sent, [])
+
+    def test_send_test_to_self(self):
+        res = self.client.post('/api/work-report/bot/test/', {'frequency': 'month'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(self.sent[0][0], self.admin.id)
+        self.assertIn('Báo cáo tổng hợp tháng', self.sent[0][1])
+        self.assertFalse(TelegramMessageLog.objects.filter(source_type='work_report_month').exists())
+        client = APIClient()
+        client.force_authenticate(self.manager)  # chưa liên kết bot
+        self.assertEqual(client.post('/api/work-report/bot/test/', {'frequency': 'week'}).status_code, 400)
+
+    def test_compose_respects_permissions(self):
+        Role.objects.create(code='wrb_inc', name='Chỉ sự cố', permissions={
+            'work_report': {'view': True}, 'incidents': {'view': True}})
+        user = User.objects.create_user(username='wrb_i', email='wrb_i@t.vn', password='x', role='wrb_inc')
+        report = bot.build_for(user, 'week', date(2026, 11, 30), date(2026, 12, 6), [])
+        text = bot.compose(report, 'week', 'https://app.example.vn')
+        self.assertIn('<b>Sự cố</b>', text)
+        self.assertNotIn('Sửa chữa', text.split('Việc cần chú ý')[0])
+        self.assertIn('https://app.example.vn/work-report?from=2026-11-30&amp;to=2026-12-06', text)

@@ -57,7 +57,7 @@ MODULE_ACTIONS = {
     'maintenance_warranty': ['view', 'create', 'edit', 'delete'],
     'incidents_repairs_overview': ['view'],
     # Báo cáo tổng hợp (2026-12-09): từng khối còn theo quyền Xem module nguồn
-    'work_report': ['view'],
+    'work_report': ['view', 'edit'],  # edit = cài đặt tự gửi báo cáo qua bot (GĐ3)
     'incidents': ['view', 'create', 'edit', 'delete'],
     'repairs': ['view', 'create', 'edit', 'delete'],
     'repairs_revenue': ['view', 'create', 'edit', 'delete'],
@@ -316,6 +316,10 @@ def apply_permission_defaults(role_code, perms):
         perms['announcements'] = {action: allowed for action in MODULE_ACTIONS['announcements']}
     if isinstance(perms, dict) and perms and 'work_report' not in perms:
         perms['work_report'] = {'view': role_code in WORK_REPORT_DEFAULT_ROLES}
+    # Cài đặt gửi tự động (2026-12-10): vai trò đã lưu trước khi có ô Sửa → mặc định như ô Xem của nhóm mặc định
+    work_report = perms.get('work_report') if isinstance(perms, dict) else None
+    if isinstance(work_report, dict) and 'edit' not in work_report:
+        work_report['edit'] = bool(work_report.get('view')) and role_code in WORK_REPORT_DEFAULT_ROLES
     return perms
 
 

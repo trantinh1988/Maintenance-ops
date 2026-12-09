@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Card, Empty, Progress, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Empty, Progress, Spin, Table, Tag, Typography } from 'antd'
+import { SendOutlined } from '@ant-design/icons'
 import { Link, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
 import { ExportMenu, HintIcon, PageToolbar, ReloadButton } from '../../components/ui'
 import FilterBar from '../../components/filters/FilterBar'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { useModulePermission } from '../../hooks/useModulePermission'
 import { useAuthStore } from '../../store/authStore'
 import { TONE } from '../../theme'
 import { sourcePagePath } from '../../utils/workLinks'
@@ -37,6 +39,7 @@ import {
   summaryRows,
 } from './reportModel'
 import { exportWorkReportExcel, printWorkReport } from './reportExport'
+import AutoSendDrawer from './AutoSendDrawer'
 import './workReport.css'
 
 const { Text } = Typography
@@ -346,6 +349,8 @@ function KindCard({ kind, block }) {
  */
 export default function WorkReportPage() {
   const isMobile = useIsMobile()
+  const { canEdit: canEditBot } = useModulePermission('work_report')
+  const [botOpen, setBotOpen] = useState(false)
   const user = useAuthStore((s) => s.user)
   const userName = user?.full_name || user?.username || ''
   const [params, setParams] = useSearchParams()
@@ -482,6 +487,11 @@ export default function WorkReportPage() {
           <>
             <ReloadButton onClick={load} loading={loading} />
             <ExportMenu items={exportItems} loading={exporting} disabled={!data || loading} />
+            {canEditBot ? (
+              <Button icon={<SendOutlined />} onClick={() => setBotOpen(true)}>
+                {isMobile ? 'Gửi tự động' : 'Gửi tự động qua bot'}
+              </Button>
+            ) : null}
           </>
         )}
       />
@@ -576,6 +586,7 @@ export default function WorkReportPage() {
           </>
         )}
       </Spin>
+      {canEditBot ? <AutoSendDrawer open={botOpen} onClose={() => setBotOpen(false)} isMobile={isMobile} /> : null}
     </div>
   )
 }

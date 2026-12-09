@@ -218,7 +218,7 @@ export const NAVIGATION_TREE = [
         path: '/work-report',
         iconName: 'FileTextOutlined',
         module: 'work_report',
-        actions: ['view'],
+        actions: ['view', 'edit'],
         routes: ['/work-report'],
         adminOnly: true,
       },
