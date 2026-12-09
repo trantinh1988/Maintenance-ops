@@ -9,6 +9,7 @@ import {
   Typography,
 } from 'antd'
 import StepProgress from '../../../components/workQueue/StepProgress'
+import WorkProgressLine from './WorkProgressLine'
 import {
   CheckOutlined,
   DeleteOutlined,
@@ -234,6 +235,7 @@ const MobileConstructionWorkCard = ({
           {step >= 0 && (
             <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
           )}
+          <WorkProgressLine progress={work.progress} />
         </div>
       </Tooltip>
 
@@ -313,6 +315,7 @@ const MobileConstructionWorkListRow = ({
           <div className="cw-mobile-row-progress">
             <div style={{ flex: 1 }}>
               <StepProgress steps={CONSTRUCTION_STEPS} current={step} caption={constructionStepCaption(step)} />
+              <WorkProgressLine progress={work.progress} />
             </div>
           </div>
         )}

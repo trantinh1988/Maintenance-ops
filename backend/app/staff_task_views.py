@@ -349,6 +349,7 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
         'delete_photo': 'view',
         'context': 'view',
         'project_log': 'view',
+        'construction_progress': 'view',
         **OVERTIME_ACTIONS,
     }
 
@@ -694,6 +695,33 @@ class StaffTaskViewSet(OvertimeActionsMixin, viewsets.GenericViewSet):
             except (DailyLogError, ValueError) as exc:
                 return Response({'detail': str(exc) or 'Dữ liệu không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
         return Response(day_entries(project, work_date, user=request.user))
+
+    @action(detail=False, methods=['get', 'post'], url_path='construction-progress')
+    def construction_progress(self, request):
+        """% tiến độ Hạng mục nhỏ (services/construction_progress.py).
+        GET ?work_id= · POST {work_id, progress, work_date?} — chỉ hôm nay."""
+        from app.models import ConstructionWork
+        from app.services.construction_progress import ProgressError, payload, set_progress
+
+        data = request.query_params if request.method.lower() == 'get' else request.data
+        try:
+            work_id = int(data.get('work_id'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Thiếu hạng mục.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not user_can_see_source(request.user, 'construction', work_id):
+            return Response({'detail': 'Bạn không có việc trên hạng mục này.'}, status=status.HTTP_404_NOT_FOUND)
+        work = ConstructionWork.objects.filter(pk=work_id).first()
+        if work is None:
+            return Response({'detail': 'Không tìm thấy hạng mục.'}, status=status.HTTP_404_NOT_FOUND)
+        if request.method.lower() == 'post':
+            work_date = parse_date(str(data.get('work_date') or '')) if data.get('work_date') else None
+            try:
+                work = set_progress(request.user, work_id, data.get('progress'), work_date=work_date)
+            except PermissionError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+            except ProgressError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(payload(request.user, work))
 
     @action(detail=False, methods=['get', 'post'])
     def notes(self, request):

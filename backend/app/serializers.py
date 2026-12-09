@@ -2970,7 +2970,29 @@ class ConstructionWorkFileSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class ConstructionWorkListSerializer(CustomerFieldMixin, serializers.ModelSerializer):
+class ConstructionProgressMixin:
+    """`progress` của Hạng mục nhỏ (services/construction_progress.py): % người phụ trách nhập trên Bảng công việc
+    + kế hoạch tới hôm nay. Danh sách đọc một truy vấn cho cả trang (theo `root.instance`)."""
+
+    def get_progress(self, obj):
+        from app.services import construction_progress
+
+        cache = getattr(self.root, '_construction_progress', None)
+        if cache is None or obj.pk not in cache['ids']:
+            objs = self.root.instance
+            if objs is None or isinstance(objs, ConstructionWork):
+                objs = [obj]
+            ids = {o.pk for o in objs if getattr(o, 'pk', None)} | {obj.pk}
+            try:
+                data = construction_progress.progress_map(ids)
+            except Exception:  # bảng chưa migrate
+                data = {}
+            cache = {'ids': ids, 'map': data}
+            self.root._construction_progress = cache
+        return construction_progress.summary(obj, cache['map'].get(obj.pk))
+
+
+class ConstructionWorkListSerializer(ConstructionProgressMixin, CustomerFieldMixin, serializers.ModelSerializer):
     customer_kind = 'construction'
     site_kind = 'construction'
     """Serializer list — gồm description để Dashboard / Lịch công tác hiển thị."""
@@ -2982,6 +3004,7 @@ class ConstructionWorkListSerializer(CustomerFieldMixin, serializers.ModelSerial
     daily_staffing = serializers.SerializerMethodField()
     file_count = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
+    progress = serializers.SerializerMethodField()
 
     class Meta:
         model = ConstructionWork
@@ -2996,7 +3019,7 @@ class ConstructionWorkListSerializer(CustomerFieldMixin, serializers.ModelSerial
             'file_count',
             'created_at', 'updated_at', 'created_by', 'created_by_name',
             'leader_name', 'employee_name', 'leader_id', 'employee_id', 'assignments',
-            'daily_staffing',
+            'daily_staffing', 'progress',
         ]
         read_only_fields = fields
 
@@ -3099,12 +3122,13 @@ def _construction_creator_name(obj):
     return (user.full_name or '').strip() or user.username
 
 
-class ConstructionWorkSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
+class ConstructionWorkSerializer(ConstructionProgressMixin, CustomerFieldMixin, PlannedDaysMixin, serializers.ModelSerializer):
     customer_kind = 'construction'
     site_kind = 'construction'
     plan_kind = 'construction'
     planned_days = planned_days_field()
     created_by_name = serializers.SerializerMethodField()
+    progress = serializers.SerializerMethodField()
     leader_name = serializers.SerializerMethodField()
     employee_name = serializers.SerializerMethodField()
     leader_id = serializers.SerializerMethodField()

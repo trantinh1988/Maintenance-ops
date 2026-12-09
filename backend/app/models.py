@@ -2694,6 +2694,32 @@ class ConstructionWork(models.Model):
         return self.name
 
 
+class ConstructionWorkProgress(models.Model):
+    """% tiến độ Hạng mục nhỏ theo ngày (services/construction_progress.py, người dùng chốt 2026-12-09).
+
+    Một dòng = một hạng mục × một ngày: % đầu ngày → % cuối ngày; % hiện tại = dòng mới nhất.
+    Bảng riêng (không thêm cột vào construction_works mà worker đọc); đọc qua table_ready().
+    """
+
+    work = models.ForeignKey(ConstructionWork, on_delete=models.CASCADE, related_name='progress_logs')
+    work_date = models.DateField(db_index=True)
+    progress_before = models.IntegerField(null=True, blank=True)
+    progress_after = models.IntegerField(default=0)
+    updated_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'construction_work_progress'
+        unique_together = ('work', 'work_date')
+        ordering = ['-work_date']
+
+    def __str__(self):
+        return f'{self.work_id} {self.work_date}: {self.progress_after}%'
+
+
 # =====================================================
 # CONSTRUCTION WORK FILE – Tài liệu đính kèm Hạng mục nhỏ
 # =====================================================

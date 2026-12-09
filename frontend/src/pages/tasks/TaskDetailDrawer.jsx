@@ -42,6 +42,7 @@ import OvertimePanel, { SessionCard } from './components/OvertimePanel'
 import DayCalendar from './components/DayCalendar'
 import TaskStatusSection from './components/TaskStatusSection'
 import ProjectDayLog from './components/ProjectDayLog'
+import ConstructionProgress from './components/ConstructionProgress'
 import HintIcon from '../../components/ui/HintIcon'
 import useCompleteWork from '../../components/workCompletion/useCompleteWork'
 import CompletionInfo from '../../components/workCompletion/CompletionInfo'
@@ -771,6 +772,10 @@ export default function TaskDetailDrawer({
               onComplete={() => changeStatus('done')}
               onHandover={() => setHandoverOpen(true)}
             />
+          ) : null}
+
+          {task.source_type === 'construction' ? (
+            <ConstructionProgress key={task.source_id} workId={task.source_id} onChanged={() => onChanged()} />
           ) : null}
 
           <section className="task-drawer__section">
