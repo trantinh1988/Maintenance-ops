@@ -220,22 +220,61 @@ class WorkReportTests(TestCase):
         with mock.patch('app.services.maintenance_overview.load_batches', return_value=batches):
             res = self._get(kinds='maintenance')
         block = res.data['blocks']['maintenance']
-        # Theo công trình: một công trình, 2 đợt (1 xong, 1 chưa làm) → Đang làm, 1/2
+        # Theo công trình: một công trình, 2 đợt đã đến hạn (1 xong, 1 chưa làm) → Chờ thực hiện, 1/2
         self.assertEqual(block['summary']['unit'], 'công trình')
         self.assertEqual(block['summary']['received'], 1)
         self.assertEqual(block['summary']['done'], 0)
-        self.assertEqual(block['summary']['status']['doing'], 1)
+        self.assertEqual(block['summary']['status']['pending'], 1)
+        self.assertEqual(block['summary']['status']['doing'], 0)
         self.assertEqual(block['period']['total'], 2)
         self.assertEqual(block['period']['missing_report'], 1)
         self.assertEqual(len(block['rows']), 1)
         site = block['rows'][0]
-        self.assertEqual((site['site'], site['progress'], site['status']), ('CT Báo cáo', '1/2', 'Đang làm'))
+        self.assertEqual((site['site'], site['progress'], site['status']), ('CT Báo cáo', '1/2', 'Chờ thực hiện'))
         self.assertEqual(site['systems'], 'Camera WR, Báo cháy')
         self.assertEqual(len(block['round_rows']), 2)
         self.assertEqual(block['round_rows'][1]['status'], 'Chờ thực hiện')
         if d0 < self.today:
             self.assertEqual(block['summary']['overdue'], 1)
             self.assertEqual(block['summary']['status']['overdue'], 1)
+
+
+    def test_maintenance_upcoming_rounds_do_not_decide_status(self):
+        """Đợt chưa tới hạn = «Sắp tới», không làm công trình thành «Đang làm» (chủ app chốt 2026-12-10)."""
+        d0 = self.first
+        later = self.today + timedelta(days=10)
+        other = Building.objects.create(organization=self.building.organization, name='CT Sắp tới',
+                                        code='WR-B2', building_type='building')
+        busy = Building.objects.create(organization=self.building.organization, name='CT Đang làm',
+                                       code='WR-B3', building_type='building')
+
+        def batch(i, building, name, dot, due, status, done=None):
+            return {'id': i, 'schedule_id': i, 'building_id': building.id, 'building_name': name,
+                    'system_type_id': self.system.id, 'system_type_name': 'Camera WR', 'so_thu_tu_dot': dot,
+                    'chu_ky_thang': 1, 'ngay_bat_dau': due.isoformat(), 'trang_thai': status,
+                    'ngay_thuc_hien': done.isoformat() if done else None,
+                    'start_date_hd': (d0 - timedelta(days=60)).isoformat(),
+                    'end_date_hd': (d0 + timedelta(days=360)).isoformat()}
+
+        batches = [
+            batch(1, self.building, 'CT Báo cáo', 3, d0, 'done', d0),  # xong đợt đến hạn
+            batch(2, self.building, 'CT Báo cáo', 4, later, 'planned'),  # đợt sau chưa tới hạn
+            batch(3, other, 'CT Sắp tới', 2, later, 'planned'),  # chỉ có đợt chưa tới hạn
+            batch(4, busy, 'CT Đang làm', 2, d0, 'in_progress'),
+        ]
+        with mock.patch('app.services.maintenance_overview.load_batches', return_value=batches):
+            res = self._get(kinds='maintenance', to=(later + timedelta(days=1)).isoformat())
+        block = res.data['blocks']['maintenance']
+        sites = {r['site']: r for r in block['rows']}
+        self.assertEqual((sites['CT Báo cáo']['status'], sites['CT Báo cáo']['progress']), ('Hoàn thành', '1/1'))
+        self.assertEqual(sites['CT Báo cáo']['upcoming'], 1)
+        self.assertEqual(sites['CT Sắp tới']['bucket'], 'upcoming')
+        self.assertEqual(sites['CT Đang làm']['status'], 'Đang làm')
+        st = block['summary']['status']
+        self.assertEqual((st['total'], st['done'], st['doing'], st['upcoming']), (2, 1, 1, 1))
+        self.assertEqual(block['summary']['received'], 2)
+        self.assertEqual(block['summary']['upcoming_sites'], 1)
+        self.assertEqual((block['period']['due'], block['period']['upcoming']), (2, 2))
 
 
 @override_settings(CACHES=LOCMEM)
