@@ -265,7 +265,7 @@ function ProgressList({ kind, rows }) {
 }
 
 const SITE_LIMIT = 15
-const BUCKET_TAG = { pending: 'default', doing: 'processing', done: 'success' }
+const BUCKET_TAG = { pending: 'warning', doing: 'processing', done: 'success', upcoming: 'default' }
 
 /** Bảo trì theo công trình: đợt đã làm / đến hạn trong kỳ, trạng thái, quá hạn. */
 function MaintenanceSites({ rows }) {
@@ -284,7 +284,10 @@ function MaintenanceSites({ rows }) {
             </Text>
           </div>
           <div className="wr-progress__bar">
-            <Text type="secondary">Đợt đã làm {r.progress}</Text>
+            <Text type="secondary">
+              {r.bucket === 'upcoming' ? `${r.upcoming} đợt sắp tới` : `Đợt đã làm ${r.progress}`}
+              {r.bucket !== 'upcoming' && r.upcoming ? ` · ${r.upcoming} sắp tới` : ''}
+            </Text>
           </div>
           <div className="wr-progress__num">
             <Tag color={BUCKET_TAG[r.bucket]} className="wr-progress__tag">{r.status}</Tag>
@@ -532,17 +535,17 @@ export default function WorkReportPage() {
               className="wr-block"
               title={(
                 <span>
-                  Việc cần lãnh đạo chú ý
+                  Việc cần chú ý
                   <HintIcon text="Tối đa 10 việc nặng nhất: quá hạn lâu nhất trước, sau đó việc chậm tiến độ. Bấm để mở phiếu." />
                 </span>
               )}
             >
               {data.attention?.length ? (
                 <div className="wr-attn">
-                  {data.attention.map((a) => {
+                  {data.attention.map((a, idx) => {
                     const path = attentionPath(a)
                     return (
-                      <div key={`${a.kind}-${a.id ?? a.title}-${a.reason}`} className="wr-attn__row">
+                      <div key={`${a.kind}-${a.id ?? a.title}-${a.site}-${idx}`} className="wr-attn__row">
                         <Tag className="wr-attn__kind">{a.kind_label}</Tag>
                         <div className="wr-attn__main">
                           <div>
