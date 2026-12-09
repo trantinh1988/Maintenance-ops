@@ -36,7 +36,7 @@ GĐ2 (2026-12-09):
 - Nhận xét tự động (`_insights`): câu viết theo luật cố định từ đúng các số trên báo cáo, không dùng AI.
 
 Mỗi khối chỉ có khi người xem có quyền Xem module nguồn, dữ liệu lọc theo phạm vi như trang nguồn.
-`rows` = danh sách đầy đủ cho Excel (≤ ROW_LIMIT), `attention` = việc cần lãnh đạo chú ý (≤ ATTENTION_LIMIT).
+`rows` = danh sách đầy đủ cho Excel (≤ ROW_LIMIT), `attention` = việc cần chú ý (≤ ATTENTION_LIMIT).
 """
 from __future__ import annotations
 
@@ -469,9 +469,16 @@ def _maintenance_block(d_from, d_to, today) -> dict:
     sites = _maintenance_sites(rows, mo.group_by_building(states))
     done = period['done']
     late_items = []
+    seen = set()
     for r in states:
         if r['state'] != 'overdue':
             continue
+        # Một công trình + hệ thống + đợt chỉ một dòng (states có thể lặp khi có nhiều hợp đồng / kế hoạch)
+        key = (r.get('building_id') or r.get('building_name'), r.get('system_type_id') or r.get('system_type_name'),
+               r.get('dot'))
+        if key in seen:
+            continue
+        seen.add(key)
         late_items.append({
             'kind': 'maintenance', 'id': r.get('dot_task_id'),
             'path': None if r.get('dot_task_id') else '/assignments/add?need=overdue',

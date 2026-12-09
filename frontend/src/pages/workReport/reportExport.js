@@ -112,7 +112,7 @@ export async function printWorkReport({ data, period, userName, mode = 'print' }
   if (insight) parts.push(buildDataTableHtml(insight))
   if (data?.attention?.length) {
     parts.push(buildDataTableHtml({
-      title: 'Việc cần lãnh đạo chú ý',
+      title: 'Việc cần chú ý',
       columns: ATTENTION_COLUMNS,
       rows: data.attention,
     }))
@@ -172,7 +172,7 @@ export async function exportWorkReportExcel({ data, period, userName }) {
     tables: [
       { title: 'Tóm tắt theo loại việc', columns: summaryColumns(data), rows: summary },
       ...phase2Tables(data).filter((t) => t.title === 'Nhận xét'),
-      { title: 'Việc cần lãnh đạo chú ý', columns: ATTENTION_COLUMNS, rows: data?.attention || [],
+      { title: 'Việc cần chú ý', columns: ATTENTION_COLUMNS, rows: data?.attention || [],
         emptyText: 'Không có việc cần chú ý' },
     ],
   }]

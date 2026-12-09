@@ -532,17 +532,17 @@ export default function WorkReportPage() {
               className="wr-block"
               title={(
                 <span>
-                  Việc cần lãnh đạo chú ý
+                  Việc cần chú ý
                   <HintIcon text="Tối đa 10 việc nặng nhất: quá hạn lâu nhất trước, sau đó việc chậm tiến độ. Bấm để mở phiếu." />
                 </span>
               )}
             >
               {data.attention?.length ? (
                 <div className="wr-attn">
-                  {data.attention.map((a) => {
+                  {data.attention.map((a, idx) => {
                     const path = attentionPath(a)
                     return (
-                      <div key={`${a.kind}-${a.id ?? a.title}-${a.reason}`} className="wr-attn__row">
+                      <div key={`${a.kind}-${a.id ?? a.title}-${a.site}-${idx}`} className="wr-attn__row">
                         <Tag className="wr-attn__kind">{a.kind_label}</Tag>
                         <div className="wr-attn__main">
                           <div>
