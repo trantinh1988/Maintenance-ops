@@ -14,6 +14,10 @@ xem tóm tắt + từng khối rồi xuất PDF / Excel. Mọi luật dùng lạ
   đúng hạn = làm trong khung đợt chuẩn theo HĐ (`round_bounds`); «trễ chưa làm» = chưa làm mà đã qua ngày đến
   hạn (bỏ đợt đã duyệt bỏ / gộp). Tình trạng hiện tại (công trình quá hạn / tới hạn / đang làm) =
   `compliance_summary(schedule_states(...))` — cùng số thẻ trang Điều phối / Kế hoạch.
+  Báo cáo theo CÔNG TRÌNH (2026-12-09): mỗi dòng = một công trình có đợt đến hạn trong kỳ (`_maintenance_sites`),
+  chi tiết từng đợt ở `round_rows` (sheet riêng trong Excel).
+- Bảng Tóm tắt (2026-12-09, tên cột giống các trang): Tổng trong kỳ · Chờ thực hiện · Đang làm · Hoàn thành ·
+  Quá hạn · Đúng hạn — đếm theo trạng thái hiện tại của việc trong kỳ (`_finish_block`, `*_BUCKET`).
 - Hạng mục nhỏ: trong kỳ = khoảng thực hiện giao kỳ (`construction_range_q`, như Tổng quan công trình);
   bước = Lên lịch / Có người làm / Đang thi công / Hoàn thành (`constructionStep` FE); % tiến độ từ
   `construction_progress` (chậm > 5 điểm so với kế hoạch tới hôm nay); đúng hạn = «Hoàn thành lúc» ≤ giờ
@@ -62,7 +66,20 @@ CW_STEPS = ('Lên lịch', 'Có người làm', 'Đang thi công', 'Hoàn thành
 PROJECT_STATUS = {'planning': 'Lập kế hoạch', 'in_progress': 'Đang thực hiện',
                   'pending_acceptance': 'Chờ nghiệm thu', 'accepted': 'Đã nghiệm thu', 'closed': 'Đã đóng',
                   'cancelled': 'Đã hủy'}
-MAINT_STATUS = {'planned': 'Chưa làm', 'in_progress': 'Đang làm', 'done': 'Hoàn thành', 'waived': 'Đã duyệt bỏ / gộp'}
+MAINT_STATUS = {'planned': 'Chờ thực hiện', 'in_progress': 'Đang làm', 'done': 'Hoàn thành', 'waived': 'Đã duyệt bỏ / gộp'}
+
+
+# Nhóm trạng thái chung cho bảng Tóm tắt — tên giống các trang (Chờ thực hiện · Đang làm · Hoàn thành).
+BUCKET_LABELS = {'pending': 'Chờ thực hiện', 'doing': 'Đang làm', 'done': 'Hoàn thành', 'cancelled': 'Đã hủy'}
+INCIDENT_BUCKET = {'open': 'pending', 'pending': 'pending', 'transferred': 'pending', 'in_progress': 'doing',
+                   'resolved': 'done', 'closed': 'done'}
+REPAIR_BUCKET = {'received': 'pending', 'in_progress': 'doing', 'completed': 'done', 'returned': 'done',
+                 'cancelled': 'cancelled'}
+CW_BUCKET = {'pending': 'pending', 'in_progress': 'doing', 'completed': 'done', 'cancelled': 'cancelled'}
+PROJECT_BUCKET = {'planning': 'pending', 'in_progress': 'doing', 'pending_acceptance': 'doing',
+                  'accepted': 'done', 'closed': 'done', 'cancelled': 'cancelled'}
+MAINT_STATE_LABELS = {'overdue': 'Quá hạn', 'due': 'Tới hạn', 'in_progress': 'Đang làm',
+                      'ok': 'Chưa tới hạn', 'complete': 'Xong các đợt HĐ', 'none': ''}
 
 
 class ReportError(ValueError):
@@ -191,7 +208,7 @@ def _incident_block(user, d_from, d_to, now) -> dict:
         .order_by('reported_at')
     )
     rows, resolved, durations, on_time = [], 0, [], 0
-    for i in rows_qs[:ROW_LIMIT]:
+    for i in rows_qs:
         deadline = incident_deadline(i)
         closed = i.status in CLOSED_INCIDENT_STATUSES and i.resolved_at is not None
         in_time = None
@@ -210,6 +227,7 @@ def _incident_block(user, d_from, d_to, now) -> dict:
             'system': i.system_type.name if i.system_type_id else '',
             'priority': PRIORITY_LABELS.get(i.priority, i.priority or ''),
             'status': INCIDENT_STATUS.get(i.status, i.status or ''),
+            'bucket': INCIDENT_BUCKET.get(i.status, 'pending'),
             'leader': _name(i.leader),
             'reported_at': _iso(i.reported_at),
             'deadline': _iso(deadline),
@@ -302,7 +320,7 @@ def _repair_block(user, d_from, d_to, now, can_revenue) -> dict:
         base.filter(Q(id__in=received_qs.values('id')) | Q(id__in=list(done_ids)))
         .select_related('leader').order_by('receive_date')
     )
-    items = list(rows_qs[:ROW_LIMIT])
+    items = list(rows_qs)
     codes = codes_for(items)
     rows = []
     for r in items:
@@ -320,6 +338,7 @@ def _repair_block(user, d_from, d_to, now, can_revenue) -> dict:
             'site': r.building_name or '',
             'equipment': r.equipment_name or '',
             'status': REPAIR_STATUS.get(r.status, r.status or ''),
+            'bucket': REPAIR_BUCKET.get(r.status, 'pending'),
             'leader': _name(r.leader),
             'receive_date': _iso(r.receive_date),
             'expected_return_date': _iso(r.expected_return_date),
@@ -422,20 +441,23 @@ def _maintenance_block(d_from, d_to, today) -> dict:
             has_report = mo.batch_has_report(b, rkeys)
             if not has_report:
                 period['missing_report'] += 1
-        if len(rows) < ROW_LIMIT:
-            rows.append({
-                'id': b.get('personnel_task_id'),
-                'site': b.get('building_name') or '',
-                'zone': b.get('zone_name') or '',
-                'system': b.get('system_type_name') or '',
-                'dot': mo._int(b.get('so_thu_tu_dot')),
-                'due_date': _iso(due_on),
-                'done_date': _iso(done_on),
-                'status': MAINT_STATUS.get(st, st),
-                'leader': b.get('leader_name') or '',
-                'report': None if has_report is None else ('Có' if has_report else 'Thiếu'),
-                'timing': timing,
-            })
+        rows.append({
+            'id': b.get('personnel_task_id'),
+            'building_id': b.get('building_id'),
+            'state': st,
+            'late_done': timing == 'Trễ',
+            'site': b.get('building_name') or '',
+            'zone': b.get('zone_name') or '',
+            'system': b.get('system_type_name') or '',
+            'dot': mo._int(b.get('so_thu_tu_dot')),
+            'due_date': _iso(due_on),
+            'done_date': _iso(done_on),
+            'status': MAINT_STATUS.get(st, st),
+            'leader': b.get('leader_name') or '',
+            'report': None if has_report is None else ('Có' if has_report else 'Thiếu'),
+            'timing': timing,
+        })
+    sites = _maintenance_sites(rows, mo.group_by_building(states))
     done = period['done']
     late_items = []
     for r in states:
@@ -451,17 +473,81 @@ def _maintenance_block(d_from, d_to, today) -> dict:
             'leader': r.get('dot_leader') or '',
             'severity': 1, 'late_days': -(r.get('days') or 0),
         })
+    site_done = [x for x in sites if x['bucket'] == 'done']
     return {
         'summary': _summary(
-            period['total'], done, period['planned'] + period['in_progress'], period['late_open'],
-            period['on_time'], done, unit='đợt'),
+            len(sites), len(site_done), sum(1 for x in sites if x['bucket'] != 'done'),
+            sum(1 for x in sites if x['late_open']),
+            sum(1 for x in site_done if x['timing'] == 'Đúng hạn'), len(site_done), unit='công trình'),
         'period': dict(period, buildings=len(buildings), report_rate=_rate(done - period['missing_report'], done)),
         'current': {k: compliance.get(k, 0) for k in (
             'overdue_buildings', 'overdue_unplanned_buildings', 'due_buildings', 'in_progress_buildings',
             'tracked_buildings', 'due_days')},
-        'rows': rows,
+        'rows': sites,
+        'round_rows': rows,
         '_late': late_items,
     }
+
+
+def _maintenance_sites(rounds: List[dict], by_building: dict) -> List[dict]:
+    """Gom đợt đến hạn trong kỳ theo công trình (người dùng chốt 2026-12-09: báo cáo Bảo trì theo công trình).
+
+    Hoàn thành = mọi đợt của công trình trong kỳ đã làm (hoặc đã duyệt bỏ / gộp); Đang làm = có đợt đang làm
+    hoặc đã làm một phần; còn lại Chờ thực hiện. Quá hạn = còn đợt đã qua ngày đến hạn mà chưa làm.
+    Đúng hạn (công trình đã xong) = không đợt nào làm trễ khung đợt chuẩn theo HĐ.
+    """
+    groups: Dict[object, dict] = {}
+    for r in rounds:
+        key = r.get('building_id') or r['site']
+        g = groups.get(key)
+        if g is None:
+            state = (by_building.get(r.get('building_id')) or {}).get('state') or 'none'
+            g = groups[key] = {
+                'id': None, 'building_id': r.get('building_id'), 'site': r['site'], 'zone': r['zone'],
+                '_systems': [], '_leaders': [], 'rounds': 0, 'done': 0, 'in_progress': 0, 'pending': 0,
+                'waived': 0, 'late_open': 0, 'late_done': 0, 'missing_report': 0,
+                'first_due': r['due_date'], 'last_done': None,
+                'current': MAINT_STATE_LABELS.get(state, ''),
+            }
+        g['rounds'] += 1
+        st = r['state']
+        g['pending' if st == 'planned' else st] += 1
+        if r['timing'] == 'Trễ chưa làm':
+            g['late_open'] += 1
+        if r.get('late_done'):
+            g['late_done'] += 1
+        if r['report'] == 'Thiếu':
+            g['missing_report'] += 1
+        if r['system'] and r['system'] not in g['_systems']:
+            g['_systems'].append(r['system'])
+        if r['leader'] and r['leader'] not in g['_leaders']:
+            g['_leaders'].append(r['leader'])
+        if r['done_date'] and (g['last_done'] is None or r['done_date'] > g['last_done']):
+            g['last_done'] = r['done_date']
+    out = []
+    for g in groups.values():
+        closed = g['done'] + g['waived']
+        if closed == g['rounds']:
+            bucket = 'done'
+        elif g['in_progress'] or closed:
+            bucket = 'doing'
+        else:
+            bucket = 'pending'
+        if g['late_open']:
+            timing = 'Quá hạn'
+        elif bucket == 'done' and g['done']:
+            timing = 'Trễ' if g['late_done'] else 'Đúng hạn'
+        else:
+            timing = ''
+        g['bucket'] = bucket
+        g['status'] = BUCKET_LABELS[bucket]
+        g['timing'] = timing
+        g['systems'] = ', '.join(g.pop('_systems'))
+        g['leader'] = ', '.join(g.pop('_leaders'))
+        g['progress'] = f"{closed}/{g['rounds']}"
+        out.append(g)
+    out.sort(key=lambda x: (0 if x['timing'] == 'Quá hạn' else 1, x['site'].lower()))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -477,7 +563,7 @@ def _construction_block(user, d_from, d_to, today) -> dict:
 
     base = filter_construction_works_queryset_for_user(ConstructionWork.objects.all(), user)
     period = base.filter(construction_range_q(d_from, d_to))
-    items = list(period.select_related('leader').order_by('start_date', 'id')[:ROW_LIMIT])
+    items = list(period.select_related('leader').order_by('start_date', 'id'))
     ids = [w.id for w in items]
     staffed = set(
         ConstructionWorkDailyStaffing.objects.filter(construction_work_id__in=ids)
@@ -561,6 +647,7 @@ def _construction_block(user, d_from, d_to, today) -> dict:
             'end_date': _iso(w.end_date),
             'step': step,
             'step_label': CW_STEPS[step] if step >= 0 else 'Đã hủy',
+            'bucket': CW_BUCKET.get(status, 'pending'),
             'percent': prog['percent'],
             'planned': prog['planned'],
             'behind': prog['behind'],
@@ -621,7 +708,7 @@ def _project_block(user, d_from, d_to, today) -> dict:
 
     base = filter_projects_queryset_for_user(Project.objects.all(), user)
     period = base.filter(project_range_q(d_from, d_to))
-    items = list(period.select_related('project_manager').order_by('start_date', 'code')[:ROW_LIMIT])
+    items = list(period.select_related('project_manager').order_by('start_date', 'code'))
     signals = project_list_signals([p.id for p in items], today=today)
     groups = {'planning': 0, 'in_progress': 0, 'pending_acceptance': 0, 'done': 0, 'cancelled': 0}
     verdicts = defaultdict(int)
@@ -668,6 +755,7 @@ def _project_block(user, d_from, d_to, today) -> dict:
             'name': p.name,
             'site': p.building_name or '',
             'status': PROJECT_STATUS.get(p.status, p.status),
+            'bucket': PROJECT_BUCKET.get(p.status, 'pending'),
             'manager': _name(p.project_manager),
             'start_date': _iso(p.start_date),
             'planned_end_date': _iso(p.planned_end_date),
@@ -722,6 +810,27 @@ def _attention(blocks: Dict[str, dict]) -> List[dict]:
     return out
 
 
+def _finish_block(block: dict) -> None:
+    """Đếm trạng thái của việc trong kỳ cho bảng Tóm tắt, rồi cắt danh sách còn ≤ ROW_LIMIT dòng.
+
+    Việc trong kỳ = đúng các dòng của danh sách (Sự cố / Sửa chữa: phát sinh hoặc hoàn thành trong kỳ;
+    Bảo trì: công trình có đợt đến hạn trong kỳ; Hạng mục nhỏ / Dự án: thực hiện giao kỳ). Đã hủy không tính.
+    """
+    rows = block.get('rows') or []
+    counts = {'pending': 0, 'doing': 0, 'done': 0, 'cancelled': 0}
+    overdue = 0
+    for r in rows:
+        counts[r.get('bucket') or 'pending'] += 1
+        if r.get('timing') == 'Quá hạn':
+            overdue += 1
+    block['summary']['status'] = dict(
+        counts, total=len(rows) - counts['cancelled'], overdue=overdue)
+    for key in ('rows', 'round_rows'):
+        if key in block and len(block[key]) > ROW_LIMIT:
+            block[key] = block[key][:ROW_LIMIT]
+            block[f'{key}_truncated'] = True
+
+
 def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
                       today: Optional[date] = None, now=None) -> dict:
     from app.permissions import user_has_module_action
@@ -746,6 +855,9 @@ def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
             blocks[kind] = _construction_block(user, d_from, d_to, today)
         elif kind == 'project':
             blocks[kind] = _project_block(user, d_from, d_to, today)
+    for block in blocks.values():
+        if block:
+            _finish_block(block)
     attention = _attention(blocks)
     return {
         'from': d_from.isoformat(),

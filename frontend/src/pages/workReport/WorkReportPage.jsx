@@ -22,6 +22,7 @@ import {
   parsePeriod,
   periodText,
   progressRows,
+  maintenanceSiteRows,
   summaryRows,
 } from './reportModel'
 import { exportWorkReportExcel, printWorkReport } from './reportExport'
@@ -96,6 +97,42 @@ function ProgressList({ kind, rows }) {
   )
 }
 
+const SITE_LIMIT = 15
+const BUCKET_TAG = { pending: 'default', doing: 'processing', done: 'success' }
+
+/** Bảo trì theo công trình: đợt đã làm / đến hạn trong kỳ, trạng thái, quá hạn. */
+function MaintenanceSites({ rows }) {
+  const list = maintenanceSiteRows(rows)
+  if (!list.length) return null
+  const shown = list.slice(0, SITE_LIMIT)
+  return (
+    <div className="wr-progress">
+      <div className="wr-subtitle">Theo công trình</div>
+      {shown.map((r) => (
+        <div key={r.building_id || r.site} className="wr-progress__row">
+          <div className="wr-progress__name">
+            {r.building_id ? <Link to={`/buildings/${r.building_id}/activity?kind=maintenance`}>{r.site}</Link> : r.site}
+            <Text type="secondary" className="wr-progress__sub">
+              {[r.systems, r.leader].filter(Boolean).join(' · ')}
+            </Text>
+          </div>
+          <div className="wr-progress__bar">
+            <Text type="secondary">Đợt đã làm {r.progress}</Text>
+          </div>
+          <div className="wr-progress__num">
+            <Tag color={BUCKET_TAG[r.bucket]} className="wr-progress__tag">{r.status}</Tag>
+            {r.timing === 'Quá hạn' && <Tag color="error" className="wr-progress__tag">Quá hạn</Tag>}
+            {r.timing === 'Trễ' && <Tag color="warning" className="wr-progress__tag">Trễ</Tag>}
+          </div>
+        </div>
+      ))}
+      {list.length > shown.length && (
+        <Text type="secondary">… và {list.length - shown.length} công trình khác (xem đủ trong file Excel)</Text>
+      )}
+    </div>
+  )
+}
+
 function KindCard({ kind, block }) {
   if (!block) {
     return (
@@ -117,6 +154,7 @@ function KindCard({ kind, block }) {
         ))}
       </div>
       {(kind === 'construction' || kind === 'project') && <ProgressList kind={kind} rows={block.rows} />}
+      {kind === 'maintenance' && <MaintenanceSites rows={block.rows} />}
       {tops.length > 0 && (
         <div className="wr-tops">
           <div className="wr-subtitle">Công trình phát sinh nhiều nhất</div>
@@ -220,9 +258,10 @@ export default function WorkReportPage() {
       dataIndex: 'label',
       render: (v, r) => <strong>{v}{r.unit ? <Text type="secondary" className="wr-unit"> ({r.unit})</Text> : null}</strong>,
     },
-    { title: headerHint('Phát sinh', SUMMARY_HINTS.received), dataIndex: 'received', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
-    { title: headerHint('Xong', SUMMARY_HINTS.done), dataIndex: 'done', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v, 'success')) },
-    { title: headerHint('Đang mở', SUMMARY_HINTS.open), dataIndex: 'open', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
+    { title: headerHint('Tổng trong kỳ', SUMMARY_HINTS.total), dataIndex: 'total', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
+    { title: headerHint('Chờ thực hiện', SUMMARY_HINTS.pending), dataIndex: 'pending', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
+    { title: headerHint('Đang làm', SUMMARY_HINTS.doing), dataIndex: 'doing', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v)) },
+    { title: headerHint('Hoàn thành', SUMMARY_HINTS.done), dataIndex: 'done', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v, 'success')) },
     { title: headerHint('Quá hạn', SUMMARY_HINTS.overdue), dataIndex: 'overdue', align: 'center', render: (v, r) => (r.noAccess ? '—' : num(v, 'danger')) },
     {
       title: headerHint('Đúng hạn', SUMMARY_HINTS.onTime),
@@ -286,7 +325,7 @@ export default function WorkReportPage() {
               title={(
                 <span>
                   Tóm tắt — {periodText(period)}
-                  <HintIcon text="Phát sinh / Xong tính trong kỳ đã chọn; Đang mở / Quá hạn là tình hình hiện tại. Số liệu cùng luật với trang của từng loại việc." />
+                  <HintIcon text="Mỗi dòng đếm việc trong kỳ đã chọn, chia theo trạng thái hiện tại (tên trạng thái giống các trang). Số liệu cùng luật với trang của từng loại việc." />
                 </span>
               )}
             >
