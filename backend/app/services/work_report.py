@@ -1291,7 +1291,7 @@ def _insights(blocks: Dict[str, Optional[dict]], previous: Optional[dict], plan:
         if kind == 'construction' and (block.get('progress') or {}).get('behind'):
             out.append({'tone': 'warn', 'kind': kind, 'text': (
                 f"{block['progress']['behind']} hạng mục đang thi công chậm hơn kế hoạch quá "
-                f"{block['behind_points']} điểm.")})
+                f"{block['behind_points']}%.")})
         if kind == 'construction' and (block.get('progress') or {}).get('not_updated'):
             out.append({'tone': 'info', 'kind': kind, 'text': (
                 f"{block['progress']['not_updated']} hạng mục đang thi công chưa ai nhập % tiến độ.")})

@@ -79,11 +79,12 @@ function SimpleTable({ columns, rows, rowKey = 'key', render = {} }) {
 
 function Delta({ cur, prev, goodWhenUp = null, suffix = '' }) {
   const d = compareDelta(cur, prev, goodWhenUp)
-  if (!d || d.diff === 0) return null
+  // Kỳ trước = 0 (chưa có dữ liệu) thì «↑228» không nói lên điều gì → ẩn.
+  if (!d || d.diff === 0 || (!suffix && !Number(d.prev))) return null
   return (
     <span
       className="wr-delta"
-      title={`Kỳ trước: ${d.prev}${suffix === ' điểm' ? '%' : ''}`}
+      title={`Kỳ trước: ${d.prev}${suffix} → kỳ này: ${cur}${suffix}`}
       style={d.tone !== 'neutral' ? { color: TONE[d.tone].color } : undefined}
     >
       {d.diff > 0 ? '↑' : '↓'}{Math.abs(d.diff)}{suffix}
@@ -135,12 +136,11 @@ function ScoreCard({ row, block, onOpen }) {
     >
       <div className="wr-score__head">
         <span>{row.label}</span>
-        <Text type="secondary" className="wr-score__unit">{row.unit}</Text>
       </div>
       <div className="wr-score__main">
         <span className="wr-score__total">{fmtNum(row.total)}</span>
         <Delta cur={row.total} prev={row.prev?.total} />
-        <span className="wr-score__caption">trong kỳ</span>
+        <span className="wr-score__caption">{row.unit} trong kỳ</span>
       </div>
       <StatusBar row={row} />
       <div className="wr-score__kpis">
@@ -151,7 +151,7 @@ function ScoreCard({ row, block, onOpen }) {
         <div>
           <span className="wr-score__label">Đúng hạn</span>
           <strong>{row.onTimeRate == null ? '—' : `${row.onTimeRate}%`}</strong>
-          <Delta cur={row.onTimeRate} prev={row.prev?.on_time_rate} goodWhenUp suffix=" điểm" />
+          <Delta cur={row.onTimeRate} prev={row.prev?.on_time_rate} goodWhenUp suffix="%" />
         </div>
       </div>
       {facts.length > 0 && (
@@ -270,7 +270,7 @@ function ProgressList({ kind, rows }) {
     <div className="wr-list">
       <div className="wr-subtitle">
         {kind === 'construction' ? 'Tiến độ hạng mục đang thi công' : 'Tiến độ dự án đang thực hiện'}
-        <HintIcon text="% thực tế do người phụ trách cập nhật; vạch đen = kế hoạch tới hôm nay. Cam = chậm hơn kế hoạch quá 5 điểm, đỏ = quá hạn." />
+        <HintIcon text="% thực tế do người phụ trách cập nhật; vạch đen = kế hoạch tới hôm nay. Cam = chậm hơn kế hoạch quá 5%, đỏ = quá hạn." />
       </div>
       {shown.map((r) => {
         const late = r.timing === 'Quá hạn'
@@ -631,7 +631,7 @@ export default function WorkReportPage() {
               </div>
             </div>
 
-            <div className="wr-scores">
+            <div className="wr-scores" style={{ '--wr-cols': summary.length }}>
               {summary.map((r) => (
                 <ScoreCard key={r.key} row={r} block={data.blocks?.[r.kind]} onOpen={() => openDetail(r.kind)} />
               ))}
