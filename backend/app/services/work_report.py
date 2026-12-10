@@ -55,6 +55,7 @@ Mỗi khối chỉ có khi người xem có quyền Xem module nguồn, dữ li�
 """
 from __future__ import annotations
 
+import statistics
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional
@@ -241,8 +242,6 @@ def _summary(received, done, open_now, overdue, on_time, on_time_base, unit='vi�
 # ---------------------------------------------------------------------------
 
 def _incident_block(user, d_from, d_to, now) -> dict:
-    import statistics
-
     from app.models import Incident
     from app.services.incidents_repairs_kpi import (
         CLOSED_INCIDENT_STATUSES,
@@ -374,9 +373,13 @@ def _repair_block(user, d_from, d_to, now, can_revenue) -> dict:
                                   'receive_date'))
     with_due = [r for r in done_list if r.expected_return_date]
     on_time = sum(1 for r in with_due if r.done_at <= r.expected_return_date + timedelta(hours=1))
-    turnaround = [
-        max(0.0, (r.done_at - r.receive_date).total_seconds() / 86400) for r in done_list if r.receive_date
-    ]
+    # Thời gian sửa (chủ app hỏi 2026-12-10 vì «trung bình 25,7 ngày»): chỉ phiếu có «Hoàn thành lúc» thật —
+    # phiếu không nhập thì giờ cập nhật cuối (sửa phiếu sau nhiều tháng) làm số phình ra; dùng TRUNG VỊ
+    # («một nửa số phiếu xong trong …», như Sự cố) — vài phiếu chờ linh kiện lâu không kéo cả kỳ.
+    turnaround = sorted(
+        max(0.0, (r.actual_return_date - r.receive_date).total_seconds() / 86400)
+        for r in done_list if r.receive_date and r.actual_return_date
+    )
 
     # Phạm vi (chủ app chốt 2026-12-10) = nhận phiếu tới hết kỳ (Ngày nhận = created_at) mà chưa xong trước kỳ
     cutoff = _cutoff(d_to, now)
@@ -445,7 +448,8 @@ def _repair_block(user, d_from, d_to, now, can_revenue) -> dict:
     block = {
         'summary': _summary(received_qs.count(), len(done_list), attention['open'], attention['overdue'],
                             on_time, len(with_due)),
-        'avg_days': round(sum(turnaround) / len(turnaround), 1) if turnaround else None,
+        'median_days': round(statistics.median(turnaround), 1) if turnaround else None,
+        'duration_count': len(turnaround),
         'attention': {k: attention.get(k, 0) for k in ('open', 'overdue', 'unassigned', 'not_returned',
                                                          'not_returned_overdue', 'no_due', 'no_cost')},
         'top_sites': top_sites,

@@ -590,3 +590,29 @@ class ProjectWorkDoneTests(TestCase):
         st = block['summary']['status']
         self.assertEqual((st['done'], st['overdue']), (1, 0))
         self.assertEqual(block['summary']['on_time_rate'], 100)
+
+
+@override_settings(CACHES=LOCMEM)
+class RepairDurationTests(TestCase):
+    """Thời gian sửa = trung vị trên phiếu có «Hoàn thành lúc» thật (chủ app hỏi 2026-12-10: «25,7 ngày» sai)."""
+
+    def test_median_ignores_phieu_without_completion_time(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        admin = User.objects.create_user(username='wr_rd', email='wr_rd@t.vn', password='x', full_name='RD',
+                                         role=UserRole.ADMIN)
+        today = timezone.localdate()
+        start = _aware(today - timedelta(days=1), 8)
+        for hour in (8, 9, 20):  # xong hôm nay: 1 ngày, ~1,04 ngày, 1,5 ngày
+            Repair.objects.create(building_name='CT', equipment_name='TB', status='completed', receive_date=start,
+                                  actual_return_date=_aware(today, hour))
+        old = Repair.objects.create(building_name='CT', equipment_name='TB cũ', status='completed',
+                                    receive_date=start - timedelta(days=120))  # không nhập «Hoàn thành lúc»
+        client = APIClient()
+        client.force_authenticate(user=admin)
+        block = client.get('/api/work-report/', {'from': today.isoformat(), 'to': today.isoformat(),
+                                                 'kinds': 'repair', 'compare': 0}).data['blocks']['repair']
+        self.assertEqual(block['duration_count'], 3)
+        self.assertEqual(block['median_days'], 1.0)
+        self.assertTrue(any(r['id'] == old.id for r in block['rows']))  # vẫn là phiếu xong trong kỳ

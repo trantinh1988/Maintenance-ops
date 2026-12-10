@@ -397,7 +397,7 @@ export function blockFacts(kind, b) {
       const out = [
         ['Bắt đầu trong kỳ', s.received],
         ['Hoàn thành trong kỳ', s.done],
-        ['Thời gian sửa trung bình / phiếu', b.avg_days == null ? '—' : `${fmtNumber(b.avg_days)} ngày`],
+        ['Một nửa số phiếu sửa xong trong', b.median_days == null ? '—' : fmtDuration(b.median_days)],
         ['Đúng hẹn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
         ['Hiện còn chưa xong (mọi thời điểm)', a.open],
         ['Trong đó quá hẹn trả', a.overdue],
@@ -470,6 +470,12 @@ export function blockFacts(kind, b) {
  * 2–4 điểm chính rút gọn của một loại việc — cho thẻ trên trang và bảng «Điểm chính» của PDF / Excel tóm tắt.
  * tone: danger / warning khi cần chú ý (chỉ khi > 0), còn lại trung tính. Số lấy nguyên từ backend.
  */
+/** Số ngày → «10 giờ» khi < 1 ngày, «2,5 ngày» khi từ 1 ngày. */
+export function fmtDuration(days) {
+  if (days == null) return '—'
+  return days < 1 ? `${fmtNumber(Math.max(1, Math.round(days * 24)))} giờ` : `${fmtNumber(days)} ngày`
+}
+
 /** «Hiện còn N <đơn vị> chưa xong[, M <quá hạn>]» — tồn đọng mọi thời điểm, không chỉ trong kỳ. */
 function stillOpen(open, unit, overdue, overdueLabel) {
   if (!open) return `Hiện không còn ${unit} nào chưa xong`
@@ -489,7 +495,7 @@ export function keyFacts(kind, b) {
       if (a.repeat_pairs) add(`${a.repeat_pairs} hệ thống hỏng lặp lại (≥ 2 lần / 90 ngày)`, a.repeat_pairs, 'warning')
       break
     case 'repair':
-      if (b.avg_days != null) add(`Mỗi phiếu sửa mất trung bình ${fmtNumber(b.avg_days)} ngày`)
+      if (b.median_days != null) add(`Một nửa số phiếu sửa xong trong ${fmtDuration(b.median_days)}`)
       add(stillOpen(a.open, 'phiếu', a.overdue, 'quá hẹn trả'), a.overdue, 'danger')
       if (a.not_returned) add(`${a.not_returned} phiếu sửa xong, chờ trả khách`, a.not_returned_overdue, 'warning')
       if (b.revenue) add(`Doanh thu trong kỳ ${fmtMoneyShort(b.revenue.total)}`)
