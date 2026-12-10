@@ -392,6 +392,10 @@ export function blockFacts(kind, b) {
         ['Đợt hoàn thành thiếu biên bản', p.missing_report],
         ['Công trình quá hạn (hiện tại)', `${c.overdue_buildings ?? 0} (${c.overdue_unplanned_buildings ?? 0} chưa điều phối)`],
         [`Công trình tới hạn ≤ ${c.due_days ?? 20} ngày`, c.due_buildings],
+        // HĐ đã hết hạn còn đợt chưa làm (nhóm riêng, không cộng vào quá hạn)
+        ...(c.owed_buildings
+          ? [['HĐ hết hạn còn nợ đợt (hiện tại)', `${c.owed_buildings} công trình · ${c.owed_rounds ?? 0} đợt (${c.owed_unplanned_buildings ?? 0} chưa làm bù)`]]
+          : []),
       ]
     }
     case 'construction': {

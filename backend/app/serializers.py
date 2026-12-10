@@ -1742,6 +1742,21 @@ class PersonnelTaskSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.
     incident_id = serializers.SerializerMethodField()
     incident_title = serializers.SerializerMethodField()
     incident_error_description = serializers.SerializerMethodField()
+    # Việc làm bù đợt nợ của HĐ đã hết hạn: id HĐ đó (services/round_debts.py), None = việc thường
+    makeup_schedule_id = serializers.SerializerMethodField()
+
+    def get_makeup_schedule_id(self, obj):
+        if getattr(obj, 'work_type', None) != 'maintenance':
+            return None
+        root = self.root
+        cache = getattr(root, '_makeup_map', None)
+        if cache is None:
+            from app.services.round_debts import makeup_map
+
+            cache = makeup_map()
+            root._makeup_map = cache
+        link = cache.get(obj.pk)
+        return link[0] if link else None
 
     def get_incident_id(self, obj):
         return obj.incident_id if obj.incident else None

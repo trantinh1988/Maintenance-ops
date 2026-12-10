@@ -10,6 +10,8 @@ function roundTip(r) {
         Đợt {r.dot} · {meta.label}
       </strong>
       <div>Đến hạn {formatDate(r.due_date)}</div>
+      {r.status === 'owed' && <div>HĐ đã hết hạn — đợt còn nợ, cần làm bù hoặc duyệt bỏ / gộp</div>}
+      {r.owed && r.status !== 'owed' && <div>Làm bù sau khi HĐ hết hạn</div>}
       {r.status === 'done' && <div>Làm xong {formatDate(r.done_date || r.start)}</div>}
       {['scheduled', 'scheduled_late', 'in_progress'].includes(r.status) && <div>Lịch làm {formatDate(r.start)}</div>}
       {r.waiver && (
@@ -35,7 +37,7 @@ const RoundTrack = ({ rounds = [], onSelect, size = 'small' }) => {
       {rounds.map((r) => {
         const meta = ROUND_META[r.status] || ROUND_META.planned
         const tone = toneColor(meta.tone)
-        const filled = ['done', 'overdue', 'in_progress', 'scheduled_late'].includes(r.status)
+        const filled = ['done', 'overdue', 'in_progress', 'scheduled_late', 'owed'].includes(r.status)
         return (
           <Tooltip key={r.dot} title={roundTip(r)}>
             <button

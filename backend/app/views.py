@@ -982,13 +982,20 @@ def _schedule_overlaps_operating_year(schedule, year):
     return True
 
 
-def _resolve_maintenance_schedule_for_task(building, system_type, execution_date=None, operating_year=None):
+def _resolve_maintenance_schedule_for_task(building, system_type, execution_date=None, operating_year=None, task=None):
     """
     Chọn schedule cho phân công bảo trì:
+    - Việc làm bù đợt nợ của HĐ đã hết hạn (`task` có MaintenanceMakeupRound): đúng HĐ đó
     - Ưu tiên HĐ có khoảng ngày chứa execution_date
     - Fallback: _get_current_maintenance_schedule (HĐ chưa hết hạn, start_date mới nhất)
     """
     from .models import MaintenancePlan
+    if task is not None:
+        from app.services.round_debts import makeup_schedule_for
+
+        makeup = makeup_schedule_for(task)
+        if makeup is not None:
+            return makeup
     building_id = building.id if hasattr(building, 'id') else building
     system_type_id = system_type.id if hasattr(system_type, 'id') else system_type
     candidates = list(
@@ -1171,9 +1178,15 @@ def _build_system_maintenance_history(building, system_type, contract_start=None
         .order_by('-execution_date')
     )
 
+    from app.services.round_debts import makeup_map
+
+    makeup = makeup_map()
+    schedule_id = getattr(schedule, 'id', None)
     tasks = [
         t for t in task_qs
-        if _task_belongs_to_contract_period(t, building, system_type, contract_start, contract_end, schedule)
+        # Việc làm bù đợt nợ thuộc đúng HĐ của nó, kể cả làm sau ngày hết HĐ
+        if (makeup[t.id][0] == schedule_id if t.id in makeup else
+            _task_belongs_to_contract_period(t, building, system_type, contract_start, contract_end, schedule))
     ]
     task_keys = [
         (building.id, system_type.id, t.so_thu_tu_dot, _to_date(t.execution_date))
@@ -1401,11 +1414,15 @@ def _build_schedule_tasks_dot_map(
     contract_start,
     contract_end,
     schedule_contract_periods,
+    makeup=None,
 ):
     """
     Map đợt → PersonnelTask cho một schedule (in-memory, không query SQL).
     Gồm task trong HĐ và task TH sớm trước ngày bắt đầu HĐ (cùng logic _lookup_maintenance_task_by_dot).
+    `makeup` = {task_id: (schedule_id, dot)} việc làm bù đợt nợ (services/round_debts.py): việc làm bù
+    chỉ tính cho đúng HĐ của nó (kể cả làm sau ngày hết HĐ), không bao giờ cho HĐ khác.
     """
+    makeup = makeup or {}
     seen_ids = set()
     merged = []
     for task in (active_tasks_map or {}).get(pair_key, []):
@@ -1417,6 +1434,8 @@ def _build_schedule_tasks_dot_map(
             seen_ids.add(task.id)
             merged.append(task)
     merged.sort(key=lambda t: _to_date(t.execution_date) or date.min)
+    own_makeup = [t for t in merged if t.id in makeup and makeup[t.id][0] == (schedule.id if schedule else None)]
+    merged = [t for t in merged if t.id not in makeup]
 
     contract_start = _to_date(contract_start)
     contract_end = _to_date(contract_end)
@@ -1442,6 +1461,11 @@ def _build_schedule_tasks_dot_map(
         if _task_in_other_schedule_period_memory(exec_d, schedule_id, schedule_contract_periods):
             continue
         dot_lookup[norm] = task
+
+    for task in own_makeup:
+        norm = _normalize_dot_key(makeup[task.id][1])
+        if norm is not None:
+            dot_lookup[norm] = task
 
     return dot_lookup
 
@@ -6869,7 +6893,7 @@ def _delete_maintenance_personnel_task(instance):
     if instance.work_type == 'maintenance' and instance.building and instance.system_type and instance.so_thu_tu_dot:
         try:
             schedule = _resolve_maintenance_schedule_for_task(
-                instance.building, instance.system_type, instance.execution_date, None
+                instance.building, instance.system_type, instance.execution_date, None, task=instance
             )
             plan = getattr(schedule, 'plan', None) if schedule else None
             if plan:
@@ -7384,7 +7408,20 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         user_ids = data.pop('user_ids', [])
         days_payload = data.pop('days', None)
         role = data.pop('role', None)
-        
+
+        # Làm bù đợt nợ của HĐ đã hết hạn (services/round_debts.py)
+        makeup_schedule_id = data.pop('makeup_schedule_id', None)
+        makeup_schedule = None
+        if makeup_schedule_id and data.get('work_type') == 'maintenance':
+            from app.services.round_debts import MakeupError, check_makeup
+
+            try:
+                makeup_schedule = check_makeup(
+                    makeup_schedule_id, data.get('building'), data.get('system_type'), data.get('so_thu_tu_dot'),
+                )
+            except MakeupError as exc:
+                return Response({'makeup_schedule_id': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+
         # Validation cho phân công bảo trì - chỉ cảnh báo, không block
         warning_message = None
         
@@ -7395,7 +7432,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             so_thu_tu_dot = data.get('so_thu_tu_dot')
             
             # Kiểm tra phân công trùng: cùng công trình + đợt + hệ thống (chỉ cảnh báo)
-            if building_id and system_type_id and so_thu_tu_dot:
+            if building_id and system_type_id and so_thu_tu_dot and not makeup_schedule:
                 existing_task = self._find_duplicate_maintenance_task(
                     building_id, system_type_id, so_thu_tu_dot,
                     exclude_id=kwargs.get('pk') if 'pk' in kwargs else None,
@@ -7404,7 +7441,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     warning_message = f'Cảnh báo: Đã có phân công bảo trì đợt {so_thu_tu_dot} cho công trình và hệ thống này. Vui lòng kiểm tra lại.'
         
         # Validation cho phân công bảo trì - kiểm tra đợt kế tiếp dựa trên thời gian thực
-        if data.get('work_type') == 'maintenance':
+        if data.get('work_type') == 'maintenance' and not makeup_schedule:
             building_id = data.get('building')
             system_type_id = data.get('system_type')
             execution_date_str = data.get('execution_date')
@@ -7589,6 +7626,10 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
         task = serializer.save()
+        if makeup_schedule is not None:
+            from app.services.round_debts import link_makeup
+
+            link_makeup(task, makeup_schedule, task.so_thu_tu_dot, request.user)
         
         # Hoàn thành Công việc sự cố → cập nhật trạng thái trang Sự cố
         if task.work_type == 'incident' and task.status == 'completed':
@@ -7631,7 +7672,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 
                 # Tìm MaintenanceSchedule và MaintenancePlan
                 schedule = _resolve_maintenance_schedule_for_task(
-                    task.building, task.system_type, task.execution_date, None
+                    task.building, task.system_type, task.execution_date, None, task=task
                 )
                 
                 if not schedule:
@@ -7794,7 +7835,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                             if hasattr(execution_date, 'date'):
                                 execution_date_for_plan = execution_date.date()
                             
-                            plan_item.ngay_du_kien = execution_date_for_plan
+                            # Việc làm sau ngày hết HĐ (làm bù đợt nợ): giữ ngày đợt trong kỳ HĐ, không dời các đợt sau
+                            _hd_end = _to_date(_resolve_contract_dates(schedule, plan)[1])
+                            after_contract = bool(_hd_end and _to_date(execution_date_for_plan) and _to_date(execution_date_for_plan) > _hd_end)
+                            if not after_contract:
+                                plan_item.ngay_du_kien = execution_date_for_plan
                             plan_item.chu_ky_thang = cycle_months
                             logger.info(f'[CREATE] ✓ Synced plan_item.ngay_du_kien from task.execution_date: {execution_date} -> {execution_date_for_plan}')
                             
@@ -7834,7 +7879,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
                             # Tự động cập nhật các đợt còn lại theo chu kỳ
                             next_base_date = plan_item.ngay_thuc_hien if plan_item.trang_thai == 'done' and plan_item.ngay_thuc_hien else plan_item.ngay_du_kien
-                            self._recalculate_following_plan_items(plan_item, next_base_date)
+                            if not after_contract:
+                                self._recalculate_following_plan_items(plan_item, next_base_date)
                             
                             if created:
                                 logger.info(f'[CREATE] Created and synced MaintenancePlanItem: plan={plan.id}, dot={so_thu_tu_dot}, trang_thai={plan_item.trang_thai} from PersonnelTask {task.id}')
@@ -8081,7 +8127,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     logger.info(f'[UPDATE] PersonnelTask {task.id}: status={task.status}, old_status={old_status}, building_id={task.building_id}, system_type_id={task.system_type_id}, so_thu_tu_dot={task.so_thu_tu_dot}, execution_date={task.execution_date}, end_date={task.end_date}')
                     try:
                         schedule = _resolve_maintenance_schedule_for_task(
-                            task.building, task.system_type, task.execution_date, None
+                            task.building, task.system_type, task.execution_date, None, task=task
                         )
                         
                         if not schedule:
@@ -8166,7 +8212,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                     if hasattr(execution_date, 'date'):
                                         execution_date_for_plan = execution_date.date()
                                     
-                                    plan_item.ngay_du_kien = execution_date_for_plan
+                                    # Việc làm sau ngày hết HĐ (làm bù đợt nợ): giữ ngày đợt trong kỳ HĐ, không dời các đợt sau
+                                    _hd_end = _to_date(_resolve_contract_dates(schedule, plan)[1])
+                                    after_contract = bool(_hd_end and _to_date(execution_date_for_plan) and _to_date(execution_date_for_plan) > _hd_end)
+                                    if not after_contract:
+                                        plan_item.ngay_du_kien = execution_date_for_plan
                                     plan_item.chu_ky_thang = cycle_months
                                     logger.info(f'[UPDATE] ✓ Synced plan_item.ngay_du_kien from task.execution_date: {execution_date} -> {execution_date_for_plan}')
                                     
@@ -8206,7 +8256,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
                                     # Tự động cập nhật các đợt còn lại theo chu kỳ
                                     next_base_date = plan_item.ngay_thuc_hien if plan_item.trang_thai == 'done' and plan_item.ngay_thuc_hien else plan_item.ngay_du_kien
-                                    self._recalculate_following_plan_items(plan_item, next_base_date)
+                                    if not after_contract:
+                                        self._recalculate_following_plan_items(plan_item, next_base_date)
                                     
                                     if created:
                                         logger.info(f'[UPDATE] Created and synced MaintenancePlanItem: plan={plan.id}, dot={so_thu_tu_dot}, trang_thai={plan_item.trang_thai} from PersonnelTask {task.id}')
@@ -8885,7 +8936,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     continue
                 
                 schedule = _resolve_maintenance_schedule_for_task(
-                    task.building_id, task.system_type_id, task.execution_date, None
+                    task.building_id, task.system_type_id, task.execution_date, None, task=task
                 )
                 
                 if not schedule:
@@ -9836,6 +9887,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         today = date.today()
         # Gồm cả HĐ chị em ngoài operating_year để không gắn nhầm task/đợt HĐ cũ vào HĐ gia hạn
         schedule_contract_index = _expand_schedule_contract_period_index(schedules, plan_map)
+        from app.services.round_debts import makeup_map
+
+        makeup_links = makeup_map()
         
         for schedule in schedules:
             existing_items_dirty = {}
@@ -10002,6 +10056,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 start_date_hd,
                 end_date_hd,
                 sister_periods,
+                makeup=makeup_links,
             )
 
             while dot_num <= max_iter and dot_num <= max_dots_in_contract:
@@ -10184,7 +10239,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                             existing_item.ngay_thuc_hien = ngay_du_kien
                         elif personnel_task:
                             execution_date = _to_date(personnel_task.execution_date) or date.today()
-                            existing_item.ngay_du_kien = execution_date
+                            # Việc làm bù sau ngày hết HĐ: giữ ngày đợt trong kỳ HĐ (ngày sau hạn = «nhiễm» HĐ khác)
+                            if _candidate_batch_start_in_contract(execution_date, anchor_start_date, anchor_end_date):
+                                existing_item.ngay_du_kien = execution_date
                             existing_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
                         else:
                             existing_item.ngay_thuc_hien = None

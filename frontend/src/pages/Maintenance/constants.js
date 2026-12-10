@@ -36,6 +36,8 @@ export const TAB_KEYS = {
   PLAN: 'plan',
   DUE: 'due',
   OVERDUE: 'overdue',
+  // HĐ đã hết hạn còn đợt chưa làm (services/maintenance_overview.schedule_debts)
+  OWED: 'owed',
 }
 
 export const API_ENDPOINTS = {

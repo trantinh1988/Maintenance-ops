@@ -6,12 +6,15 @@ import { daysTone, formatDate, formatDays, toneColor } from '../overviewModel'
 const VIEWS = [
   { key: 'overdue', label: 'Quá hạn', tone: 'danger', empty: 'Không có đợt nào quá hạn' },
   { key: 'due', label: 'Tới hạn', tone: 'warning', empty: 'Không có đợt đến hạn trong 20 ngày tới' },
+  // HĐ đã hết hạn còn đợt chưa làm (nhóm riêng, không cộng vào Quá hạn) — chỉ hiện khi có
+  { key: 'owed', label: 'Nợ đợt', tone: 'danger', empty: 'Không có HĐ hết hạn còn nợ đợt', optional: true },
   { key: 'upcoming', label: '30 ngày tới', tone: 'neutral', empty: 'Không có đợt bắt đầu trong 30 ngày tới' },
 ]
 
 function dateLabel(view, row) {
   if (view === 'upcoming') return { text: `Bắt đầu ${formatDays(row.days, { futureLabel: 'sau' })}`, tone: 'neutral' }
   if (view === 'overdue') return { text: `${formatDays(row.days)} (hạn ${formatDate(row.due_date)})`, tone: 'danger' }
+  if (view === 'owed') return { text: `Nợ đợt ${row.dot} · HĐ hết ${formatDate(row.end_date_hd)}`, tone: 'danger' }
   return { text: `Đến hạn ${formatDate(row.due_date)} · ${formatDays(row.days).toLowerCase()}`, tone: daysTone(row.days) }
 }
 
@@ -51,7 +54,7 @@ const AttentionBoard = ({ lists, counts, loading, onOpenRow, onOpenList }) => {
       }
     >
       <div className="cov-chips" role="tablist" aria-label="Nhóm công trình cần xử lý">
-        {VIEWS.map((v) => (
+        {VIEWS.filter((v) => !v.optional || (counts?.[v.key] || 0) > 0 || view === v.key).map((v) => (
           <button
             key={v.key}
             type="button"

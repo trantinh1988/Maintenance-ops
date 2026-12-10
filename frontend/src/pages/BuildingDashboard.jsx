@@ -345,10 +345,10 @@ const BuildingDashboard = () => {
                 }
                 extra={
                   <span className="dd-legend">
-                    {['done', 'overdue', 'scheduled_late', 'in_progress', 'due', 'planned'].map((k) => (
+                    {['done', 'overdue', 'scheduled_late', 'in_progress', 'due', 'planned', ...(systems.some((s) => s.owed_rounds) ? ['owed'] : [])].map((k) => (
                       <span key={k}>
-                        <i style={{ background: toneColor({ done: 'success', overdue: 'danger', scheduled_late: 'warning', in_progress: 'info', due: 'warning', planned: 'neutral' }[k]) }} />
-                        {{ done: 'Xong', overdue: 'Quá hạn', scheduled_late: 'Lịch trễ', in_progress: 'Đang làm', due: 'Tới hạn', planned: 'Chưa tới' }[k]}
+                        <i style={{ background: toneColor({ done: 'success', overdue: 'danger', scheduled_late: 'warning', in_progress: 'info', due: 'warning', planned: 'neutral', owed: 'danger' }[k]) }} />
+                        {{ done: 'Xong', overdue: 'Quá hạn', scheduled_late: 'Lịch trễ', in_progress: 'Đang làm', due: 'Tới hạn', planned: 'Chưa tới', owed: 'Nợ (HĐ hết hạn)' }[k]}
                       </span>
                     ))}
                   </span>

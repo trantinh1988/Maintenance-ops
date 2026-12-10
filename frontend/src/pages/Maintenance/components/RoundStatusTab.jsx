@@ -27,6 +27,7 @@ import { PendingWaivers, ProposeWaiverModal, useRoundWaivers } from './RoundWaiv
  * Tab "Bảo trì tới hạn" / "Bảo trì quá hạn" — dữ liệu GET /maintenance-overview/states/
  * (services/maintenance_overview.py: Ngày bắt đầu đợt = ngày đến hạn; cùng số với Tổng quan).
  * Mỗi dòng = một công trình + hệ thống; thẻ thống kê đếm theo công trình.
+ * mode="owed": HĐ đã hết hạn còn đợt chưa làm (schedule_debts) — làm bù trên Điều phối hoặc đề xuất bỏ / gộp.
  */
 const BUCKETS = {
   due: [
@@ -43,16 +44,33 @@ const BUCKETS = {
     { key: 'between7and30', label: 'Quá 8–30 ngày', tone: 'danger', match: (r) => r.days < -7 && r.days >= -30 },
     { key: 'over30', label: 'Quá > 30 ngày', tone: 'danger', match: (r) => r.days < -30 },
   ],
+  owed: [
+    { key: 'all', label: 'Nợ đợt', tone: 'danger', icon: <ExclamationCircleOutlined />, match: () => true, hint: 'HĐ hết hạn còn đợt chưa làm' },
+    { key: 'unplanned', label: 'Chưa làm bù', tone: 'danger', icon: <UserDeleteOutlined />, match: (r) => !r.scheduled, hint: 'Điều phối làm bù hoặc đề xuất bỏ / gộp' },
+    { key: 'scheduled', label: 'Đang làm bù', tone: 'info', icon: <CalendarOutlined />, match: (r) => r.scheduled, hint: 'Đã có việc trên Điều phối' },
+    { key: 'renewed', label: 'HĐ đã gia hạn', tone: 'warning', match: (r) => r.renewed, hint: 'Có thể gộp vào đợt 1 HĐ mới' },
+    { key: 'not_renewed', label: 'HĐ chưa gia hạn', tone: 'warning', match: (r) => !r.renewed },
+  ],
 }
 
+// Nhãn trạng thái dòng (owed không nằm trong STATE_META vì STATE_META sinh phần biểu đồ Tổng quan)
+const ROW_META = { ...STATE_META, owed: { label: 'Nợ đợt', tone: 'danger' } }
+
+const BUCKET_PARAM = { due: 'due_bucket', overdue: 'overdue_bucket', owed: 'owed_bucket' }
+
 // Bộ lọc nhanh từ Tổng quan (?due_bucket= / ?overdue_bucket=)
-const URL_BUCKET = { in7: 'in7', in14: 'in14', in20: 'in20', over30: 'over30', under7: 'under7', between7and30: 'between7and30', unplanned: 'unplanned', scheduled: 'scheduled' }
+const URL_BUCKET = { in7: 'in7', in14: 'in14', in20: 'in20', over30: 'over30', under7: 'under7', between7and30: 'between7and30', unplanned: 'unplanned', scheduled: 'scheduled', renewed: 'renewed', not_renewed: 'not_renewed' }
 
 const EMPTY_FILTERS = { category: null, zone: null, building: null, system_type: null, search: '' }
 
 function roundLabel(r) {
   const of = r.total_dots ? `/${r.total_dots}` : ''
+  if (r.state === 'owed' && r.owed_dots?.length > 1) return `Đợt ${r.owed_dots.join(', ')}${of}`
   return r.dot ? `Đợt ${r.dot}${of}` : '—'
+}
+
+function contractLabel(r) {
+  return `HĐ ${formatDate(r.start_date_hd)} – ${formatDate(r.end_date_hd)}`
 }
 
 function windowLabel(r) {
@@ -61,18 +79,18 @@ function windowLabel(r) {
 
 /** Lịch trên Điều phối: chưa có / đã lên lịch ngày nào / đang làm */
 function scheduleText(r) {
-  if (!r.scheduled) return 'Chưa điều phối'
+  if (!r.scheduled) return r.state === 'owed' ? 'Chưa làm bù' : 'Chưa điều phối'
   const who = r.dot_leader ? ` · ${r.dot_leader}` : ''
   return r.started ? `Đang làm từ ${formatDate(r.task_start)}${who}` : `Lịch ${formatDate(r.task_start)}${who}`
 }
 
 const ScheduleCell = ({ row }) => {
-  if (!row.scheduled) return <Tag color="error">Chưa điều phối</Tag>
+  if (!row.scheduled) return <Tag color="error">{row.state === 'owed' ? 'Chưa làm bù' : 'Chưa điều phối'}</Tag>
   return (
     <div className="mnt-round-name">
       <span className="is-main">
         <Tag color={row.started ? 'processing' : 'blue'} style={{ marginInlineEnd: 0 }}>
-          {row.started ? 'Đang làm' : 'Đã lên lịch'} {formatDate(row.task_start)}
+          {row.state === 'owed' ? 'Làm bù' : row.started ? 'Đang làm' : 'Đã lên lịch'} {formatDate(row.task_start)}
         </Tag>
       </span>
       {row.dot_leader && <span>{row.dot_leader}</span>}
@@ -95,7 +113,7 @@ export default function RoundStatusTab({ mode }) {
   const { canCreate: canDispatch } = useModulePermission('assignments_maintenance')
   const buckets = BUCKETS[mode]
   const [bucket, setBucket] = useState(() => {
-    const fromUrl = URL_BUCKET[searchParams.get(mode === 'due' ? 'due_bucket' : 'overdue_bucket')]
+    const fromUrl = URL_BUCKET[searchParams.get(BUCKET_PARAM[mode])]
     return fromUrl && buckets.some((b) => b.key === fromUrl) ? fromUrl : buckets[0].key
   })
   const [filters, setFilters] = useState(() => ({
@@ -115,7 +133,7 @@ export default function RoundStatusTab({ mode }) {
 
   const baseRows = useMemo(() => {
     const all = roundStates?.rows || []
-    const wanted = mode === 'due' ? ['due'] : ['overdue']
+    const wanted = [mode]
     let rows = all.filter((r) => wanted.includes(r.state))
     if (filters.category) {
       const ids = new Set(getBuildingsByCategory(buildingsTree, filters.category).map((b) => b.id))
@@ -175,6 +193,8 @@ export default function RoundStatusTab({ mode }) {
   const dispatchRound = (r) => {
     const params = new URLSearchParams({ create: '1', building: String(r.building_id), system_type: String(r.system_type_id) })
     if (r.dot) params.set('dot', String(r.dot))
+    // Làm bù đợt nợ: việc gắn về đúng HĐ cũ (services/round_debts.py)
+    if (r.state === 'owed') params.set('makeup', String(r.schedule_id))
     navigate(`/assignments/add?${params.toString()}`)
   }
 
@@ -182,20 +202,21 @@ export default function RoundStatusTab({ mode }) {
     { key: 'rounds', label: 'Xem các đợt của hệ thống', icon: <EyeOutlined />, onClick: () => openRoundInPlan(r) },
     r.dot_task_id
       ? { key: 'task', label: 'Mở việc trên Điều phối', icon: <SendOutlined />, onClick: () => navigate(`/assignments/add?id=${r.dot_task_id}`) }
-      : { key: 'dispatch', label: 'Lên lịch điều phối', icon: <SendOutlined />, tone: 'warning', hidden: !canDispatch, onClick: () => dispatchRound(r) },
+      : { key: 'dispatch', label: mode === 'owed' ? 'Điều phối làm bù' : 'Lên lịch điều phối', icon: <SendOutlined />, tone: 'warning', hidden: !canDispatch, onClick: () => dispatchRound(r) },
     {
       key: 'waive',
       label: pendingWaiverKeys.has(`${r.schedule_id}-${r.dot}`) ? 'Đã đề xuất bỏ / gộp (chờ duyệt)' : 'Đề xuất bỏ / gộp đợt',
       icon: <MergeCellsOutlined />,
-      hidden: mode !== 'overdue' || r.scheduled || !r.dot || !waivers.can_propose || !waivers.ready,
+      hidden: mode === 'due' || r.scheduled || !r.dot || !waivers.can_propose || !waivers.ready,
       disabled: pendingWaiverKeys.has(`${r.schedule_id}-${r.dot}`),
       onClick: () => setWaiverRow(r),
     },
   ]
 
   const daysCell = (r) => {
-    const tone = r.state === 'overdue' ? 'danger' : r.days <= 7 ? 'danger' : r.state === 'due' ? 'warning' : 'neutral'
-    const text = r.state === 'overdue' ? formatDays(r.days) : `${formatDays(r.days)}`
+    const late = r.state === 'overdue' || r.state === 'owed'
+    const tone = late ? 'danger' : r.days <= 7 ? 'danger' : r.state === 'due' ? 'warning' : 'neutral'
+    const text = formatDays(r.days)
     return (
       <span style={{ color: toneColor(tone), fontWeight: 600 }}>
         {text}
@@ -205,6 +226,11 @@ export default function RoundStatusTab({ mode }) {
         {r.state === 'overdue' && r.missed > 1 && (
           <Tooltip title={`${r.missed} đợt đã qua ngày bắt đầu mà chưa làm`}>
             <Tag color="error" style={{ marginInlineStart: 6 }}>{r.missed} đợt chưa làm</Tag>
+          </Tooltip>
+        )}
+        {r.state === 'owed' && r.missed > 1 && (
+          <Tooltip title={`Các đợt nợ: ${(r.owed_dots || []).join(', ')}`}>
+            <Tag color="error" style={{ marginInlineStart: 6 }}>Nợ {r.missed} đợt</Tag>
           </Tooltip>
         )}
       </span>
@@ -234,9 +260,22 @@ export default function RoundStatusTab({ mode }) {
         </div>
       ),
     },
+    ...(mode === 'owed'
+      ? [{
+          title: 'Hợp đồng',
+          key: 'contract',
+          width: 210,
+          render: (_, r) => (
+            <div className="mnt-round-name">
+              <span className="is-main">{contractLabel(r)}</span>
+              <span>{r.renewed ? <Tag color="blue" style={{ marginInlineEnd: 0 }}>Đã gia hạn</Tag> : 'Chưa gia hạn'}</span>
+            </div>
+          ),
+        }]
+      : []),
     { title: 'Ngày đến hạn', key: 'window', width: 130, render: (_, r) => formatDate(r.due_date) },
     {
-      title: mode === 'overdue' ? 'Quá hạn' : 'Còn lại',
+      title: mode === 'due' ? 'Còn lại' : 'Quá hạn',
       key: 'days',
       width: 170,
       sorter: (a, b) => (a.days ?? 0) - (b.days ?? 0),
@@ -266,8 +305,9 @@ export default function RoundStatusTab({ mode }) {
       system: r.system_type_name,
       dot: roundLabel(r),
       window: formatDate(r.due_date),
-      days: r.state === 'overdue' ? `Quá ${Math.abs(r.days)} ngày` : `Còn ${r.days} ngày`,
-      state: STATE_META[r.state]?.label || r.state,
+      days: r.state === 'due' ? `Còn ${r.days} ngày` : `Quá ${Math.abs(r.days)} ngày`,
+      contract: r.state === 'owed' ? `${contractLabel(r)}${r.renewed ? ' (đã gia hạn)' : ''}` : '',
+      state: ROW_META[r.state]?.label || r.state,
       last: r.last_done_date ? formatDate(r.last_done_date) : '',
       leader: scheduleText(r),
     }))
@@ -279,13 +319,18 @@ export default function RoundStatusTab({ mode }) {
     { key: 'building', label: 'Công trình', width: 30 },
     { key: 'system', label: 'Hệ thống', width: 16 },
     { key: 'dot', label: 'Đợt', width: 10 },
+    ...(mode === 'owed' ? [{ key: 'contract', label: 'Hợp đồng', width: 30 }] : []),
     { key: 'window', label: 'Ngày đến hạn', width: 14 },
-    { key: 'days', label: mode === 'overdue' ? 'Quá hạn' : 'Còn lại', width: 14 },
+    { key: 'days', label: mode === 'due' ? 'Còn lại' : 'Quá hạn', width: 14 },
     { key: 'state', label: 'Trạng thái', width: 14 },
     { key: 'last', label: 'Làm gần nhất', width: 14 },
     { key: 'leader', label: 'Lịch / phụ trách', width: 30 },
   ]
-  const reportTitle = mode === 'overdue' ? 'DANH SÁCH BẢO TRÌ QUÁ HẠN' : 'DANH SÁCH BẢO TRÌ TỚI HẠN'
+  const reportTitle = {
+    overdue: 'DANH SÁCH BẢO TRÌ QUÁ HẠN',
+    due: 'DANH SÁCH BẢO TRÌ TỚI HẠN',
+    owed: 'DANH SÁCH HỢP ĐỒNG HẾT HẠN CÒN NỢ ĐỢT',
+  }[mode]
   const metaItems = [
     { label: 'Nhóm', value: activeBucket.label },
     { label: 'Số công trình', value: String(buildingCount) },
@@ -302,7 +347,7 @@ export default function RoundStatusTab({ mode }) {
       if (kind === 'excel') {
         await exportStyledListExcel({
           title: reportTitle,
-          filenamePrefix: mode === 'overdue' ? 'BaoTri_QuaHan' : 'BaoTri_ToiHan',
+          filenamePrefix: { overdue: 'BaoTri_QuaHan', due: 'BaoTri_ToiHan', owed: 'BaoTri_NoDot' }[mode],
           metaItems,
           columns: exportColumns,
           rows: exportRows(),
@@ -383,7 +428,7 @@ export default function RoundStatusTab({ mode }) {
 
       {filterBar}
 
-      {mode === 'overdue' && (
+      {mode !== 'due' && (
         <PendingWaivers
           waivers={waivers}
           onChanged={(approved) => {
@@ -397,7 +442,9 @@ export default function RoundStatusTab({ mode }) {
       <div className="mnt-round-rule">
         {mode === 'overdue'
           ? 'Quá hạn = đã qua Ngày bắt đầu đợt (ngày đến hạn) mà chưa làm. Ngày bắt đầu đợt = ngày làm đợt trước + chu kỳ. Đợt đã duyệt bỏ / gộp không còn tính quá hạn.'
-          : 'Tới hạn = còn ≤ 20 ngày tới Ngày bắt đầu đợt (ngày đến hạn). Ngày bắt đầu đợt = ngày làm đợt trước + chu kỳ.'}
+          : mode === 'owed'
+            ? 'Nợ đợt = hợp đồng đã hết hạn mà còn đợt thuộc thời hạn HĐ chưa làm. Theo dõi tới khi làm bù xong (Điều phối làm bù — việc gắn về đúng HĐ cũ) hoặc được duyệt bỏ / gộp. Không tính vào Quá hạn.'
+            : 'Tới hạn = còn ≤ 20 ngày tới Ngày bắt đầu đợt (ngày đến hạn). Ngày bắt đầu đợt = ngày làm đợt trước + chu kỳ.'}
       </div>
 
       {isMobile ? (
@@ -406,7 +453,7 @@ export default function RoundStatusTab({ mode }) {
         ) : (
           <div className="mnt-round-cards">
             {rows.slice((pagination.current - 1) * pagination.pageSize, pagination.current * pagination.pageSize).map((r) => (
-              <div key={`${r.schedule_id}-${r.system_type_id}`} className="mnt-round-card" style={{ '--tone': toneColor(STATE_META[r.state]?.tone) }}>
+              <div key={`${r.schedule_id}-${r.system_type_id}`} className="mnt-round-card" style={{ '--tone': toneColor(ROW_META[r.state]?.tone) }}>
                 <div className="mnt-round-card-head">
                   <strong>{r.building_name}</strong>
                   {daysCell(r)}
@@ -414,6 +461,11 @@ export default function RoundStatusTab({ mode }) {
                 <div className="mnt-round-card-sub">
                   {r.system_type_name} · {roundLabel(r)} · đến hạn {formatDate(r.due_date)}
                 </div>
+                {r.state === 'owed' && (
+                  <div className="mnt-round-card-sub">
+                    {contractLabel(r)}{r.renewed ? ' · đã gia hạn' : ''}
+                  </div>
+                )}
                 <div className="mnt-round-card-sub">
                   {r.zone_name} · {scheduleText(r)}
                 </div>
