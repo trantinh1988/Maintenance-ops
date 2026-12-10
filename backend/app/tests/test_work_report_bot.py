@@ -184,6 +184,23 @@ class WorkReportBotComposeTests(SimpleTestCase):
         self.assertIn('• CT C:', text)
         self.assertNotIn('CT D', text)  # chỉ 3 công trình
 
+    def test_telegram_table(self):
+        report = self._report()
+        report['kinds'] = ['repair', 'maintenance']
+        report['blocks']['maintenance'] = {'summary': {
+            'status': {'total': 148, 'done': 95, 'doing': 10, 'pending': 43, 'overdue': 42},
+            'on_time_rate': None, 'unit': 'công trình'}}
+        text = bot.compose(report, 'week', 'https://app.example.vn', table=True)
+        pre = text.split('<pre>')[1].split('</pre>')[0].splitlines()
+        self.assertEqual(pre[0], '         Tổng Xong Chưa  Trễ   ĐH')
+        self.assertEqual(pre[1], 'Sửa chữa    5    4    1    1  75%')
+        self.assertEqual(pre[2], 'Bảo trì   148   95   53   42    —')
+        self.assertEqual(len({len(r) for r in pre}), 1)  # thẳng cột
+        self.assertIn('Đúng hạn so với tuần trước: Sửa chữa 100% → 75%', text)
+        self.assertIn('Doanh thu sửa chữa: 1,4 tr', text)
+        self.assertIn('Bảo trì đếm công trình', text)
+        self.assertIn('Cần chú ý</b>: 5 việc', text)
+
     def test_zalo_link_has_plain_ampersand(self):
         from app.services.messaging import to_zalo_html
 
