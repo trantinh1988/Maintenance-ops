@@ -10,8 +10,9 @@ import { sessionMemberState } from '../workSchedule/board/boardModel'
 const NOON = 12 * 60
 const AFTERNOON = 13 * 60
 
-const AXIS_MIN = 6 * 60
-const AXIS_MAX = 22 * 60
+/** Trục giờ luôn đủ 24 giờ (00h – 24h, chủ app chốt 2026-12-10; trước là 06h – 22h, nới theo việc) */
+const AXIS_MIN = 0
+const AXIS_MAX = 24 * 60
 
 const toMin = (hhmm) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim())

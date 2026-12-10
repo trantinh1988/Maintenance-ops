@@ -1164,7 +1164,7 @@
   }
   .dash-tl-grid {
     --tl-name-w: 140px;
-    min-width: 620px;
+    min-width: 760px;
   }
   .dash-tl-view.ant-segmented {
     margin-left: 0;
