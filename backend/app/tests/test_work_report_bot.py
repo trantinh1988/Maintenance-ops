@@ -61,6 +61,36 @@ class WorkReportBotTests(TestCase):
         self.assertIn('Xem báo cáo đầy đủ', text)
         self.assertEqual(self.sent, [])  # không gửi thêm tin chữ
 
+    def test_zalo_receives_table_image_link(self):
+        from types import SimpleNamespace
+
+        from app.services import signed_media
+
+        sent = []
+        patches = [
+            mock.patch('app.services.messaging.channel_of', return_value='zalo'),
+            mock.patch('app.services.messaging.zalo_chat_of', return_value=SimpleNamespace(chat_id='zl-77')),
+            mock.patch('app.services.zalo_service.get_settings', return_value=SimpleNamespace()),
+            mock.patch.object(signed_media, 'public_https_base', return_value='https://sukien.example.vn'),
+            mock.patch('app.services.zalo_service.send_photo',
+                       side_effect=lambda row, chat_id, url, caption='': sent.append((chat_id, url, caption))
+                       or {'ok': True}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        if True:
+            ok, err = bot.send_report(self.admin, 'week', date(2026, 11, 30), date(2026, 12, 6), [])
+        self.assertTrue(ok, err)
+        self.assertEqual(len(sent), 1)
+        chat_id, url, caption = sent[0]
+        self.assertEqual(chat_id, 'zl-77')
+        self.assertTrue(url.startswith('https://sukien.example.vn/api/public/invite/sm/w'))
+        image = signed_media.image_for(url.rsplit('/', 1)[1][:-4])[0]  # link mở ra đúng ảnh JPEG
+        self.assertEqual(image[:2], JPEG_BYTES[:2])
+        self.assertIn('Báo cáo tuần 30/11', caption)
+        self.assertEqual(self.sent, [])  # không gửi thêm tin chữ
+
     def test_periods(self):
         # Thứ Hai 07/12/2026 → tuần 30/11 – 06/12; ngày 01/12 → tháng 11
         self.assertEqual(bot.period_for('week', date(2026, 12, 7)), (date(2026, 11, 30), date(2026, 12, 6)))
