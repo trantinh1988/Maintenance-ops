@@ -337,6 +337,43 @@ class TravelChainTests(TravelTicketTests):
         self.assertEqual({row['building_name'] for row in lead_rows},
                          {'Công ty → CT Thái Bình', 'CT Thái Bình → CT Nam Định', 'CT Nam Định → Công ty'})
 
+    def test_job_worked_without_leg_becomes_next_origin(self):
+        """Lỗi 2026-12-10: Phan Rí Cửa → (đi trong giờ, không lập chặng) Phan Thiết → Lagi; chặng cuối phải ghi
+        «Phan Thiết → Lagi», không phải «Phan Rí Cửa → Lagi»."""
+        day2 = FIRST + timedelta(days=1)
+        work_c = ConstructionWork.objects.create(
+            name='Bảo trì', building_name='CT Phan Thiết', leader=self.lead,
+            start_date=day2, end_date=day2, status='pending',
+        )
+        for person in (self.lead, self.worker):
+            ConstructionWorkDailyStaffing.objects.create(construction_work=work_c, user=person, work_date=day2)
+        task_c = StaffTask.objects.create(
+            source_type='construction', source_id=work_c.id, assignee=self.lead, role=StaffTask.ROLE_LEAD,
+            status=StaffTask.STATUS_ASSIGNED, title='Bảo trì', site_name='CT Phan Thiết',
+        )
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        self._done(self.task_a, at(FIRST, 16))
+        self._done(task_c, at(day2, 16, 30))
+        state = ot_travel.panel_state(self.lead, 'construction', self.work_b.id, now=at(day2, 16, 50))
+        self.assertEqual(state['origin'], 'CT Phan Thiết')
+
+        leg = self._arrive(self._trip(self.work_b, 'out', at(day2, 17)), at(day2, 19, 40))
+        routes = ot_travel.routes_for(list(leg.members.select_related('session', 'user')))
+        self.assertEqual(set(routes.values()), {('CT Phan Thiết', 'CT Nam Định')}, 'Cả người làm theo lưới')
+        # Chặng về sau đó vẫn từ nơi đến của chặng trước
+        self._done(self.task_b, at(day2 + timedelta(days=1), 16))
+        home = self._arrive(self._trip(self.work_b, 'back', at(day2 + timedelta(days=1), 17)),
+                            at(day2 + timedelta(days=1), 20))
+        routes = ot_travel.routes_for(list(home.members.select_related('session', 'user')))
+        self.assertEqual(set(routes.values()), {('CT Nam Định', 'Công ty')})
+
+    def test_day_job_before_leaving_office_is_not_origin(self):
+        """Đang ở công ty: việc làm trong ngày không đổi điểm xuất phát (vẫn từ Công ty)."""
+        self._done(self.task_a, at(FIRST, 16))
+        leg = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 18)), at(FIRST, 20))
+        routes = ot_travel.routes_for(list(leg.members.select_related('session', 'user')))
+        self.assertEqual(set(routes.values()), {('Công ty', 'CT Nam Định')})
+
     def test_leg_inside_business_hours_still_counts_as_arrived(self):
         self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
         leg = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 9)), at(FIRST, 11))
