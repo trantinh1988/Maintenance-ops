@@ -492,6 +492,15 @@ function DetailTabs({ data, summary, activeKey, onChange }) {
  * Báo cáo tổng hợp công việc cho lãnh đạo (`/work-report`, module `work_report`).
  * Từ trên xuống: thẻ điểm theo loại việc → Nhận xét | Việc cần chú ý → Chi tiết (tab). Xuất PDF / In / Excel.
  */
+// Báo cáo đã xem trong phiên (theo kỳ + loại việc) — quay lại trang / đổi qua lại kỳ hiện ngay, không chờ API.
+const recentReports = new Map()
+const RECENT_MAX = 6
+function rememberReport(key, value) {
+  recentReports.delete(key)
+  recentReports.set(key, value)
+  if (recentReports.size > RECENT_MAX) recentReports.delete(recentReports.keys().next().value)
+}
+
 export default function WorkReportPage() {
   const isMobile = useIsMobile()
   const { canEdit: canEditBot } = useModulePermission('work_report')
@@ -517,19 +526,27 @@ export default function WorkReportPage() {
   const to = period.end.format('YYYY-MM-DD')
   const kindsKey = kinds.join(',')
 
-  const load = useCallback(async () => {
+  // fresh = nút Làm mới: bỏ qua bản lưu tạm ở máy chủ (cache_ttl=0).
+  const load = useCallback(async (fresh = false) => {
     const req = ++reqRef.current
+    const cacheKey = `${user?.id}|${from}|${to}|${kindsKey}`
+    const seen = recentReports.get(cacheKey)
+    // Đã xem kỳ này trong phiên → hiện ngay, tải bản mới ở nền (Spin nhỏ trên nội dung)
+    if (seen && !fresh) setData(seen)
     setLoading(true)
     setError(null)
     try {
-      const res = await api.get('/work-report/', { params: { from, to, kinds: kindsKey } })
+      const res = await api.get('/work-report/', {
+        params: { from, to, kinds: kindsKey, ...(fresh ? { cache_ttl: 0 } : {}) },
+      })
+      rememberReport(cacheKey, res.data)
       if (req === reqRef.current) setData(res.data)
     } catch (e) {
       if (req === reqRef.current) setError(e?.response?.data?.detail || 'Không tải được báo cáo.')
     } finally {
       if (req === reqRef.current) setLoading(false)
     }
-  }, [from, to, kindsKey])
+  }, [from, to, kindsKey, user?.id])
 
   useEffect(() => { load() }, [load])
 
@@ -601,7 +618,7 @@ export default function WorkReportPage() {
         )}
         right={(
           <>
-            <ReloadButton onClick={load} loading={loading} />
+            <ReloadButton onClick={() => load(true)} loading={loading} />
             <ExportMenu items={exportItems} loading={exporting} disabled={!data || loading} />
             {canEditBot ? (
               <Button icon={<SendOutlined />} onClick={() => setBotOpen(true)}>

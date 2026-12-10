@@ -440,3 +440,36 @@ class WorkReportPhase2Tests(TestCase):
         data = client.get('/api/work-report/', {'kinds': 'incident'}).data
         self.assertFalse(data['can_manpower'])
         self.assertIsNone(data['manpower'])
+
+
+@override_settings(CACHES=LOCMEM)
+class WorkReportCacheTests(TestCase):
+    """Báo cáo lưu tạm theo người + tham số; ?cache_ttl=0 (nút Làm mới) dựng lại; dữ liệu đổi = khóa mới."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.admin = User.objects.create_user(
+            username='wr_cache', email='wr_cache@t.vn', password='x', full_name='WR Cache', role=UserRole.ADMIN,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_cached_until_refresh_or_data_change(self):
+        from app.services import work_report
+        from app.services.dashboard_schedule_cache import bump_dashboard_overview_cache_version
+
+        real = work_report.build_work_report
+        with mock.patch.object(work_report, 'build_work_report', side_effect=real) as built:
+            params = {'kinds': 'incident'}
+            self.assertEqual(self.client.get('/api/work-report/', params).status_code, 200)
+            self.client.get('/api/work-report/', params)
+            self.assertEqual(built.call_count, 1)
+            self.client.get('/api/work-report/', {'kinds': 'repair'})
+            self.assertEqual(built.call_count, 2)
+            self.client.get('/api/work-report/', {**params, 'cache_ttl': 0})
+            self.assertEqual(built.call_count, 3)
+            bump_dashboard_overview_cache_version()
+            self.client.get('/api/work-report/', params)
+            self.assertEqual(built.call_count, 4)
