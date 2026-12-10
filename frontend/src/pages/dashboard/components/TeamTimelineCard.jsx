@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Card, Empty, Popover, Segmented, Skeleton, Tag } from 'antd'
 import {
   CameraOutlined,
   CheckOutlined,
   ClockCircleOutlined,
+  EditOutlined,
   ExportOutlined,
   RightOutlined,
   TeamOutlined,
@@ -14,7 +15,10 @@ import { BRAND, CHART_SERIES } from '../../../theme'
 import { SHIFT_TEXT } from '../../workSchedule/board/boardModel'
 import useTeamBoardToday from '../hooks/useTeamBoardToday'
 import { useIsMobile } from '../../../hooks/useIsMobile'
-import { axisTicks, buildTimeline, fieldSign, fmtMin, NO_SIGN_AFTER_MIN, OT_BAR_TEXT, pct } from '../teamTimelineModel'
+import { axisTicks, buildTimeline, fieldSign, fmtMin, NO_SIGN_AFTER_MIN, OT_BAR_TEXT, pct, snapMin, SNAP_MIN } from '../teamTimelineModel'
+import { canEditJob, presetFromDrag } from '../timelineEditModel'
+import { useAuthStore } from '../../../store/authStore'
+import TimelineEditModal from './TimelineEditModal'
 import { otState, OT_STATE_TEXT } from '../../workSchedule/board/boardModel'
 import { leaveTotal, LEAVE_TYPE_LABEL } from '../dashboardModel'
 import { SiteList } from './TeamTodayCard'
@@ -38,7 +42,7 @@ const FieldMarks = ({ sign }) => (
 )
 
 /** Chi tiết một việc khi bấm thanh: giờ, người (ca / PT / OT), trạng thái, mở phiếu */
-const JobPopover = ({ bar, onGo }) => {
+const JobPopover = ({ bar, onGo, onEdit }) => {
   const { job } = bar
   return (
     <div className="dash-tl-pop">
@@ -48,7 +52,7 @@ const JobPopover = ({ bar, onGo }) => {
       </div>
       <div className="dash-tl-pop-line">
         <ClockCircleOutlined /> {fmtMin(bar.range[0])}–{fmtMin(bar.range[1])}
-        {bar.custom ? ' (giờ phiếu)' : bar.shift ? ` (ca ${SHIFT_TEXT[bar.shift] || bar.shift})` : ''}
+        {bar.otOnly ? ' (chỉ Tăng ca)' : bar.custom ? ' (giờ phiếu)' : bar.shift ? ` (ca ${SHIFT_TEXT[bar.shift] || bar.shift})` : ''}
       </div>
       {(() => {
         const sign = fieldSign(bar, nowMinutes())
@@ -68,6 +72,9 @@ const JobPopover = ({ bar, onGo }) => {
             {p.shift && <Tag bordered={false}>{SHIFT_TEXT[p.shift] || p.shift}</Tag>}
             {p.lead && <Tag bordered={false} color="blue">PT</Tag>}
             {p.ot?.hours > 0 && <Tag bordered={false} color="orange">OT {p.ot.hours}h</Tag>}
+            {p.ot_plan?.start && !(p.ot?.hours > 0) && (
+              <Tag bordered={false} color="orange">Tăng ca {p.ot_plan.start}{p.ot_plan.end ? `–${p.ot_plan.end}` : ''}</Tag>
+            )}
             {p.session && otState(p) !== 'approved' && (
               <Tag bordered={false} color={p.session.state === 'review' ? 'red' : 'purple'}>{OT_STATE_TEXT[p.session.state]}</Tag>
             )}
@@ -76,6 +83,11 @@ const JobPopover = ({ bar, onGo }) => {
       </ul>
       <div className="dash-tl-pop-foot">
         {job.status_label && <StatusTag status={job.status}>{job.status_label}</StatusTag>}
+        {onEdit && (
+          <Button size="small" type="link" onClick={onEdit}>
+            <EditOutlined /> Sửa ca / Tăng ca{bar.userIds?.length > 1 ? ` (${bar.userIds.length} người)` : ''}
+          </Button>
+        )}
         {job.detail_path && (
           <Button size="small" type="link" onClick={() => onGo(job.detail_path)}>
             Mở phiếu <ExportOutlined />
@@ -86,12 +98,71 @@ const JobPopover = ({ bar, onGo }) => {
   )
 }
 
+/**
+ * Kéo mép thanh (máy tính): thả = mở hộp sửa đã điền sẵn (hộp là bước xác nhận). Thanh ca → ca + Tăng ca,
+ * thanh chỉ Tăng ca / vạch Tăng ca kế hoạch → giờ Tăng ca. Hít mỗi SNAP_MIN phút.
+ */
+function useEdgeDrag(axis, onDragEnd) {
+  const lanesRef = useRef(null)
+  const [drag, setDrag] = useState(null)
+  const begin = (e, target, edge) => {
+    if (e.button !== 0 || !lanesRef.current) return
+    e.preventDefault()
+    e.stopPropagation()
+    const rect = lanesRef.current.getBoundingClientRect()
+    const toMin = (x) => snapMin(axis[0] + ((x - rect.left) / rect.width) * (axis[1] - axis[0]))
+    let range = [...target.range]
+    const move = (ev) => {
+      const m = toMin(ev.clientX)
+      range = edge === 'start'
+        ? [Math.min(m, target.range[1] - SNAP_MIN), target.range[1]]
+        : [target.range[0], Math.max(m, target.range[0] + SNAP_MIN)]
+      setDrag({ key: target.key, range })
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setDrag(null)
+      if (range[0] !== target.range[0] || range[1] !== target.range[1]) onDragEnd(target, range)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  const rangeOf = (target) => (drag?.key === target.key ? drag.range : target.range)
+  return { lanesRef, begin, rangeOf, dragging: Boolean(drag) }
+}
+
+const Handles = ({ target, left, width, begin }) => (
+  <>
+    <span
+      className="dash-tl-handle is-start"
+      style={{ left: `${left}%` }}
+      onPointerDown={(e) => begin(e, target, 'start')}
+      title="Kéo để đổi giờ bắt đầu"
+    />
+    <span
+      className="dash-tl-handle is-end"
+      style={{ left: `${left + width}%` }}
+      onPointerDown={(e) => begin(e, target, 'end')}
+      title="Kéo để đổi giờ kết thúc"
+    />
+  </>
+)
+
 /** Một dòng: tên (gộp người cùng việc) · mỗi việc một làn, thanh ghi tên công trình (giờ chỉ khi khác ca) */
-const TimelineRow = ({ row, axis, nowMin, onGo }) => {
+const TimelineRow = ({ row, axis, nowMin, onGo, canEdit, onEdit, hours }) => {
   const lanes = row.bars.slice(0, MAX_LANES)
   const extra = row.bars.length - lanes.length
+  const [openKey, setOpenKey] = useState(null)
+  const { lanesRef, begin, rangeOf, dragging } = useEdgeDrag(axis, (target, range) => {
+    if (target.otBar) {
+      onEdit({ job: target.job, userIds: [target.userId], preset: presetFromDrag('ot', range, hours) })
+    } else {
+      onEdit({ job: target.job, userIds: target.userIds, preset: presetFromDrag(target.otOnly ? 'ot' : 'day', range, hours) })
+    }
+  })
   return (
-    <div className={`dash-tl-row${row.conflict ? ' is-conflict' : ''}`}>
+    <div className={`dash-tl-row${row.conflict ? ' is-conflict' : ''}${dragging ? ' is-dragging' : ''}`}>
       <div className="dash-tl-name" title={row.names.join(', ')}>
         <span className="dash-tl-name-main">{row.label}</span>
         <span className="dash-tl-name-sub">
@@ -99,44 +170,69 @@ const TimelineRow = ({ row, axis, nowMin, onGo }) => {
           {row.sub}
         </span>
       </div>
-      <div className="dash-tl-lanes">
+      <div className="dash-tl-lanes" ref={lanesRef}>
         {lanes.map((bar) => {
-          const left = pct(bar.range[0], axis)
-          const width = Math.max(2, pct(bar.range[1], axis) - left)
+          const range = rangeOf(bar)
+          const left = pct(range[0], axis)
+          const width = Math.max(2, pct(range[1], axis) - left)
           const place = bar.job.site_name || bar.job.title
+          const editable = !bar.lead && canEdit(bar.job)
+          const moved = range !== bar.range
           return (
             <div key={bar.key} className="dash-tl-lane">
-              <Popover trigger="click" placement="bottomLeft" content={<JobPopover bar={bar} onGo={onGo} />}>
+              <Popover
+                trigger="click"
+                placement="bottomLeft"
+                open={openKey === bar.key && !dragging}
+                onOpenChange={(v) => setOpenKey(v ? bar.key : null)}
+                content={(
+                  <JobPopover
+                    bar={bar}
+                    onGo={onGo}
+                    onEdit={editable ? () => { setOpenKey(null); onEdit({ job: bar.job, userIds: bar.userIds }) } : null}
+                  />
+                )}
+              >
                 <button
                   type="button"
-                  className={`dash-tl-bar is-${bar.style}${bar.lead ? ' is-lead' : ''}`}
+                  className={`dash-tl-bar is-${bar.style}${bar.lead ? ' is-lead' : ''}${bar.otOnly ? ' is-otonly' : ''}`}
                   style={{
                     left: `${left}%`,
                     width: `${width}%`,
                     // Màu theo loại việc (phân loại, không phải trạng thái) — CHART_SERIES của theme
                     '--bar-tone': CHART_SERIES[bar.job.source] || BRAND.primary,
                   }}
-                  title={`${fmtMin(bar.range[0])}–${fmtMin(bar.range[1])} · ${place} · ${bar.job.source_label || ''}`}
+                  title={`${fmtMin(range[0])}–${fmtMin(range[1])} · ${place} · ${bar.job.source_label || ''}`}
                 >
                   {bar.lead && <span className="dash-tl-bar-pt">PT</span>}
-                  {bar.custom && <span className="dash-tl-bar-time">{hhmm(bar.range[0])}–{hhmm(bar.range[1])}</span>}
+                  {(bar.custom || moved) && <span className="dash-tl-bar-time">{hhmm(range[0])}–{hhmm(range[1])}</span>}
                   <span className="dash-tl-bar-text">{place}</span>
                   <FieldMarks sign={fieldSign(bar, nowMin)} />
                 </button>
               </Popover>
+              {editable && <Handles target={bar} left={left} width={width} begin={begin} />}
             </div>
           )
         })}
         {extra > 0 && <div className="dash-tl-lane-more">+{extra} việc khác — bấm “Mở lịch” để xem đủ</div>}
         {row.otBars.map((ot) => {
-          const left = pct(ot.range[0], axis)
+          const target = { ...ot, otBar: true }
+          const range = rangeOf(target)
+          const left = pct(range[0], axis)
+          const width = Math.max(1, pct(range[1], axis) - left)
+          const editable = canEdit(ot.job)
           return (
-            <span
-              key={ot.key}
-              className={`dash-tl-ot is-${ot.state}`}
-              style={{ left: `${left}%`, width: `${Math.max(1, pct(ot.range[1], axis) - left)}%` }}
-              title={`OT ${ot.name} · ${ot.job.source_label || ''} (${OT_BAR_TEXT[ot.state] || ''}): ${fmtMin(ot.range[0])}–${fmtMin(ot.range[1])}${ot.hours ? ` · ${ot.hours} giờ` : ''}`}
-            />
+            <span key={ot.key} className="dash-tl-ot-wrap" style={{ left: `${left}%`, width: `${width}%` }}>
+              <button
+                type="button"
+                className={`dash-tl-ot is-${ot.state}${editable ? ' is-editable' : ''}`}
+                title={`OT ${ot.name} · ${ot.job.source_label || ''} (${OT_BAR_TEXT[ot.state] || ''}): ${fmtMin(range[0])}–${fmtMin(range[1])}${ot.hours ? ` · ${ot.hours} giờ` : ''}${editable ? ' — bấm để sửa Tăng ca' : ''}`}
+                onClick={editable ? () => onEdit({ job: ot.job, userIds: [ot.userId] }) : undefined}
+              />
+              {editable && ot.state === 'planned' && (
+                <Handles target={target} left={0} width={100} begin={(e, t, edge) => begin(e, { ...t, range: ot.range }, edge)} />
+              )}
+            </span>
           )
         })}
       </div>
@@ -148,7 +244,7 @@ const TimelineRow = ({ row, axis, nowMin, onGo }) => {
  * Mobile: thay trục giờ bằng danh sách — mỗi dòng một người (gộp như timeline), dưới tên là các việc
  * (vạch màu loại việc, kiểu theo trạng thái, giờ khi khác ca); chạm việc mở cùng popover chi tiết.
  */
-const MobilePeopleList = ({ rows, nowMin, onGo }) => (
+const MobilePeopleList = ({ rows, nowMin, onGo, canEdit, onEdit }) => (
   <ul className="dash-tl-mlist">
     {rows.map((row) => (
       <li key={row.key} className={row.conflict ? 'is-conflict' : undefined}>
@@ -158,14 +254,25 @@ const MobilePeopleList = ({ rows, nowMin, onGo }) => (
         </div>
         <div className="dash-tl-mjobs">
           {row.bars.map((bar) => (
-            <Popover key={bar.key} trigger="click" placement="bottom" content={<JobPopover bar={bar} onGo={onGo} />}>
+            <Popover
+              key={bar.key}
+              trigger="click"
+              placement="bottom"
+              content={(
+                <JobPopover
+                  bar={bar}
+                  onGo={onGo}
+                  onEdit={!bar.lead && canEdit(bar.job) ? () => onEdit({ job: bar.job, userIds: bar.userIds }) : null}
+                />
+              )}
+            >
               <button
                 type="button"
                 className={`dash-tl-mjob is-${bar.style}${bar.lead ? ' is-lead' : ''}`}
                 style={{ '--bar-tone': CHART_SERIES[bar.job.source] || BRAND.primary }}
               >
                 <span className="dash-tl-mjob-time">
-                  {bar.custom ? `${hhmm(bar.range[0])}–${hhmm(bar.range[1])}` : (SHIFT_TEXT[bar.shift] || 'PT')}
+                  {bar.otOnly ? `OT ${hhmm(bar.range[0])}–${hhmm(bar.range[1])}` : bar.custom ? `${hhmm(bar.range[0])}–${hhmm(bar.range[1])}` : (SHIFT_TEXT[bar.shift] || 'PT')}
                 </span>
                 <span className="dash-tl-bar-text">{bar.job.site_name || bar.job.title}</span>
                 <FieldMarks sign={fieldSign(bar, nowMin)} />
@@ -200,7 +307,16 @@ const TeamTimelineCard = ({ hr, refreshKey, onGo }) => {
   const [view, setView] = useState('people')
   const [expanded, setExpanded] = useState(false)
   const isMobile = useIsMobile()
-  const { board, loading, error, hours } = useTeamBoardToday({ team, enabled: true, refreshKey })
+  const { board, loading, error, hours, reload } = useTeamBoardToday({ team, enabled: true, refreshKey })
+  const user = useAuthStore((s) => s.user)
+  const canEdit = useMemo(() => (job) => canEditJob(user, job), [user])
+  // Hộp sửa ca & Tăng ca: { job, userIds, preset } — mở từ popover thanh, vạch OT hoặc khi thả mép thanh
+  const [edit, setEdit] = useState(null)
+  const names = useMemo(() => {
+    const out = {}
+    ;(board?.days?.[0]?.jobs || []).forEach((j) => (j.people || []).forEach((p) => { out[p.user_id] = p.full_name }))
+    return out
+  }, [board])
   const [nowMin, setNowMin] = useState(() => dayjs().hour() * 60 + dayjs().minute())
   useEffect(() => {
     const t = window.setInterval(() => setNowMin(dayjs().hour() * 60 + dayjs().minute()), 60000)
@@ -254,7 +370,7 @@ const TeamTimelineCard = ({ hr, refreshKey, onGo }) => {
   } else if (isMobile) {
     body = (
       <>
-        <MobilePeopleList rows={shownRows} nowMin={nowMin} onGo={onGo} />
+        <MobilePeopleList rows={shownRows} nowMin={nowMin} onGo={onGo} canEdit={canEdit} onEdit={setEdit} />
         {rows.length > ROW_LIMIT && (
           <Button type="link" size="small" className="dash-tl-more" onClick={() => setExpanded((v) => !v)}>
             {expanded ? 'Thu gọn' : `Xem thêm ${rows.length - ROW_LIMIT} dòng`}
@@ -288,7 +404,18 @@ const TeamTimelineCard = ({ hr, refreshKey, onGo }) => {
               {ticks.map((m) => <span key={m} style={{ left: `${pct(m, axis)}%` }} />)}
               {showNow && <i className="dash-tl-now" style={{ left: `${pct(nowMin, axis)}%` }} />}
             </div>
-            {shownRows.map((row) => <TimelineRow key={row.key} row={row} axis={axis} nowMin={nowMin} onGo={onGo} />)}
+            {shownRows.map((row) => (
+              <TimelineRow
+                key={row.key}
+                row={row}
+                axis={axis}
+                nowMin={nowMin}
+                onGo={onGo}
+                canEdit={canEdit}
+                onEdit={setEdit}
+                hours={hours}
+              />
+            ))}
           </div>
         </div>
         {rows.length > ROW_LIMIT && (
@@ -329,6 +456,18 @@ const TeamTimelineCard = ({ hr, refreshKey, onGo }) => {
       </div>
 
       {body}
+
+      {edit && (
+        <TimelineEditModal
+          open
+          job={edit.job}
+          userIds={edit.userIds}
+          preset={edit.preset || null}
+          names={names}
+          onClose={() => setEdit(null)}
+          onSaved={reload}
+        />
+      )}
 
       <div className="dash-tl-foot">
         {idle.length > 0 ? (
