@@ -7,6 +7,8 @@ Fira Sans kèm sẵn ở `app/assets/greeting_fonts/`, cùng bộ font thiệp c
   cuối kỳ (`work_report._finish_block`): Tổng = Lên lịch + Đang làm + Đã xong + Quá hạn, rồi % Đúng hạn.
   Việc của kỳ = mới + từ trước chưa xong → dưới số Tổng ghi «gồm N từ trước» khi có.
 - Mỗi dòng có thanh tỉ lệ xanh lá (đã xong) · xanh dương (đang làm) · xám (lên lịch) · đỏ (quá hạn).
+- Dự án có thêm dòng «Tiến độ X% · KH Y%» dưới tên (chủ app chốt 2026-12-10) = % trung bình các dự án đang
+  thực hiện (`avg_percent` / `avg_planned` của khối Dự án), cam khi chậm hơn kế hoạch > 5 điểm.
 - Không chú thích / so kỳ (chủ app: chỉ cần số liệu).
 """
 import io
@@ -69,9 +71,23 @@ def table_rows(report: dict) -> list:
         rows.append({
             'kind': kind, 'name': NAMES.get(kind, kind), 'unit': UNITS.get(kind, ''),
             'rate': s.get('on_time_rate'), 'carried': int(st.get('carried') or 0),
+            'progress': _progress_text(kind, block),
             **{k: int(st.get(k) or 0) for k in ('total', 'pending', 'doing', 'done', 'overdue')},
         })
     return rows
+
+
+def _progress_text(kind, block):
+    """(chữ, chậm?) tiến độ tổng của Dự án; None khi không có dự án đang thực hiện."""
+    if kind != 'project' or block.get('avg_percent') is None:
+        return None
+    running = [r for r in block.get('rows') or [] if r.get('planned') is not None]
+    pct, plan = block['avg_percent'], block.get('avg_planned')
+    head = f"Tiến độ{' TB' if len(running) > 1 else ''} {pct}%"
+    # Cùng luật cột Tiến độ danh sách Dự án: kế hoạch chưa đủ thì không so với kế hoạch
+    if any(r.get('verdict') == 'Kế hoạch chưa đủ' for r in running):
+        return f'{head} · KH chưa đủ', True
+    return head + (f' · KH {plan}%' if plan is not None else ''), plan is not None and plan - pct > 5
 
 
 def _rate_color(rate):
@@ -112,7 +128,10 @@ def render(report: dict, title: str, subtitle: str = '') -> bytes:
     small = _font(REGULAR, 19)
     for row in rows:
         d.text((40 * s, (y + 16) * s), row['name'], font=_font(BOLD, 30), fill=INK)
-        if row['unit'] != row['name'].lower():  # «Sự cố / sự cố» thừa
+        if row['progress']:
+            text, behind = row['progress']
+            d.text((40 * s, (y + 54) * s), text, font=_font(BOLD, 20), fill=ORANGE if behind else BLUE)
+        elif row['unit'] != row['name'].lower():  # «Sự cố / sự cố» thừa
             d.text((40 * s, (y + 54) * s), row['unit'], font=_font(REGULAR, 20), fill=MUTED)
         colors = {'total': INK, 'pending': INK if row['pending'] else MUTED,
                   'doing': BLUE if row['doing'] else MUTED, 'done': GREEN if row['done'] else MUTED,
