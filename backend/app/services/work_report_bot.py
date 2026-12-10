@@ -319,6 +319,9 @@ def compose(report: dict, freq: str, base_url: str = '', table: bool = False) ->
             parts.append(f"đúng hạn {s['on_time_rate']}%" + _delta(s['on_time_rate'], p.get('on_time_rate')))
         if kind == 'repair' and block.get('revenue') and block['revenue'].get('total'):
             parts.append(f"DT {_money(block['revenue']['total'])}")
+        if kind == 'project' and block.get('avg_percent') is not None:
+            plan = block.get('avg_planned')
+            parts.append(f"tiến độ {block['avg_percent']}%" + (f' (KH {plan}%)' if plan is not None else ''))
         lines.append(f'<b>{esc(KIND_LABELS[kind])}</b>: ' + ' · '.join(parts))
     if not shown:
         lines.append('Không có loại việc nào bạn được xem.')
@@ -356,12 +359,28 @@ def _log(user, status, detail, freq, d_from, test=False):
         logger.warning('work report bot log failed', exc_info=True)
 
 
-def _caption(report, freq, d_from, d_to, base_url):
-    lines = [f'📊 <b>Báo cáo {_period_label(freq, d_from, d_to)}</b>']
-    if base_url:
-        url = f"{base_url}/work-report?from={report['from']}&to={report['to']}&kinds={','.join(report['kinds'])}"
-        lines.append(f'<a href="{html.escape(url)}">Xem báo cáo đầy đủ</a>')
-    return chr(10).join(lines)
+def report_url(report, base_url):
+    if not base_url:
+        return ''
+    return f"{base_url}/work-report?from={report['from']}&to={report['to']}&kinds={','.join(report['kinds'])}"
+
+
+def _caption(report, freq, d_from, d_to, base_url, channel='telegram'):
+    """Chú thích ảnh (chủ app chốt 2026-12-10): Telegram = tiêu đề, link đặt ở NÚT bấm dưới ảnh (`_link_button`);
+    Zalo (caption chữ thường, không có nút) = tiêu đề + «Xem báo cáo đầy đủ: <đường link>» để bấm được."""
+    title = f'Báo cáo {_period_label(freq, d_from, d_to)}'
+    url = report_url(report, base_url)
+    if channel == 'zalo':
+        return f'📊 {title}' + (f'{chr(10)}Xem báo cáo đầy đủ: {url}' if url else '')
+    return f'📊 <b>{html.escape(title)}</b>'
+
+
+def _link_button(report, base_url):
+    url = report_url(report, base_url)
+    # Telegram chỉ nhận nút link http(s) công khai (localhost / IP nội bộ bị từ chối) → chỉ gắn khi https
+    if not url.lower().startswith('https://'):
+        return None
+    return {'inline_keyboard': [[{'text': '📄 Xem báo cáo đầy đủ', 'url': url}]]}
 
 
 def _image(report, freq, d_from, d_to):
@@ -395,7 +414,7 @@ def _deliver(target, report, freq, d_from, d_to):
             from app.services import zalo_service
 
             zrow = zalo_service.get_settings()
-            text = zalo_caption(_caption(report, freq, d_from, d_to, base_url))[:1000]
+            text = zalo_caption(_caption(report, freq, d_from, d_to, base_url, channel='zalo'))[:1000]
             result = zalo_service.send_photo(zrow, chat.chat_id, url, text) if zrow else {'ok': False}
             if result.get('ok'):
                 return
@@ -403,7 +422,8 @@ def _deliver(target, report, freq, d_from, d_to):
         from app.services.telegram_service import bot_token, get_settings as tg_settings
 
         send_photo(bot_token(tg_settings()), target.telegram_chat_id, image,
-                   _caption(report, freq, d_from, d_to, base_url), filename='bao-cao.jpg')
+                   _caption(report, freq, d_from, d_to, base_url), filename='bao-cao.jpg',
+                   reply_markup=_link_button(report, base_url))
         return
     messaging.send_to(target, compose(report, freq, base_url, table=channel == messaging.CHANNEL_TELEGRAM),
                       kind='work')

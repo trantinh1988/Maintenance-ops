@@ -49,16 +49,22 @@ class WorkReportBotTests(TestCase):
     def test_telegram_receives_table_image(self):
         photos = []
         fake_photo = mock.patch('app.services.announce_share.send_photo',
-                                side_effect=lambda token, chat_id, image, text, **kw: photos.append((chat_id, image, text)))
-        with mock.patch('app.services.messaging.channel_of', return_value='telegram'), fake_photo:
+                                side_effect=lambda token, chat_id, image, text, **kw: photos.append(
+                                    (chat_id, image, text, kw.get('reply_markup'))))
+        fake_url = mock.patch.object(bot, '_base_url', return_value='https://baotri.example.vn')
+        with mock.patch('app.services.messaging.channel_of', return_value='telegram'), fake_photo, fake_url:
             ok, err = bot.send_report(self.admin, 'week', date(2026, 11, 30), date(2026, 12, 6), [])
         self.assertTrue(ok, err)
         self.assertEqual(len(photos), 1)
-        chat_id, image, text = photos[0]
+        chat_id, image, text, markup = photos[0]
         self.assertEqual(int(chat_id), 7001)
         self.assertEqual(image[:2], JPEG_BYTES[:2])
         self.assertIn('Báo cáo tuần 30/11', text)
-        self.assertIn('Xem báo cáo đầy đủ', text)
+        # Link = NÚT bấm dưới ảnh (không nằm trong chú thích)
+        self.assertNotIn('href', text)
+        button = markup['inline_keyboard'][0][0]
+        self.assertEqual(button['text'], '📄 Xem báo cáo đầy đủ')
+        self.assertTrue(button['url'].startswith('https://baotri.example.vn/work-report?from=2026-11-30&to=2026-12-06'))
         self.assertEqual(self.sent, [])  # không gửi thêm tin chữ
 
     def test_zalo_receives_table_image_link(self):
@@ -71,6 +77,7 @@ class WorkReportBotTests(TestCase):
             mock.patch('app.services.messaging.channel_of', return_value='zalo'),
             mock.patch('app.services.messaging.zalo_chat_of', return_value=SimpleNamespace(chat_id='zl-77')),
             mock.patch('app.services.zalo_service.get_settings', return_value=SimpleNamespace()),
+            mock.patch.object(bot, '_base_url', return_value='https://baotri.example.vn'),
             mock.patch.object(signed_media, 'public_https_base', return_value='https://sukien.example.vn'),
             mock.patch('app.services.zalo_service.send_photo',
                        side_effect=lambda row, chat_id, url, caption='': sent.append((chat_id, url, caption))
@@ -89,6 +96,8 @@ class WorkReportBotTests(TestCase):
         image = signed_media.image_for(url.rsplit('/', 1)[1][:-4])[0]  # link mở ra đúng ảnh JPEG
         self.assertEqual(image[:2], JPEG_BYTES[:2])
         self.assertIn('Báo cáo tuần 30/11', caption)
+        # Zalo không có nút → đường link đầy đủ trong chú thích (bấm được)
+        self.assertIn('Xem báo cáo đầy đủ: https://baotri.example.vn/work-report?from=2026-11-30&to=2026-12-06', caption)
         self.assertEqual(self.sent, [])  # không gửi thêm tin chữ
 
     def test_periods(self):
@@ -283,6 +292,16 @@ class WorkReportBotComposeTests(SimpleTestCase):
                          (42, 0, 0, 30, 12, 5))
         data = work_report_image.render(report, 'Báo cáo tháng 11/2026', '01/11/2026 – 30/11/2026')
         self.assertTrue(data.startswith(JPEG_BYTES[:2]))  # JPEG
+
+    def test_project_progress_line(self):
+        from app.services import work_report_image
+
+        report = {'kinds': ['project'], 'blocks': {'project': {
+            'summary': {'status': {'total': 1, 'doing': 1}, 'on_time_rate': None},
+            'avg_percent': 1, 'avg_planned': 9, 'rows': [{'planned': 9}]}}}
+        row = work_report_image.table_rows(report)[0]
+        self.assertEqual(row['progress'], ('Tiến độ 1% · KH 9%', True))
+        self.assertTrue(work_report_image.render(report, 'Báo cáo', '').startswith(JPEG_BYTES[:2]))
 
     def test_signed_work_report_image(self):
         from app.services import signed_media
