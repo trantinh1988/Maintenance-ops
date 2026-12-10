@@ -5,7 +5,7 @@
 import dayjs from 'dayjs'
 
 export const REPORT_KINDS = [
-  { key: 'incident', label: 'Sự cố', unit: 'việc' },
+  { key: 'incident', label: 'Sự cố', unit: 'sự cố' },
   { key: 'repair', label: 'Sửa chữa', unit: 'phiếu' },
   { key: 'maintenance', label: 'Bảo trì', unit: 'công trình' },
   { key: 'construction', label: 'Hạng mục nhỏ', unit: 'hạng mục' },
@@ -272,7 +272,7 @@ export const DETAIL_COLUMNS = {
     { key: 'step_label', label: 'Bước', width: 14 },
     { key: 'percent', label: '% thực tế', width: 10, align: 'center', format: (v) => (v == null ? 'Chưa cập nhật' : `${v}%`) },
     { key: 'planned', label: '% KH tới hôm nay', width: 12, align: 'center', format: (v) => (v == null ? '' : `${v}%`) },
-    { key: 'behind', label: 'Chậm (điểm)', width: 10, align: 'center', format: (v) => (v ? v : '') },
+    { key: 'behind', label: 'Chậm so KH (%)', width: 10, align: 'center', format: (v) => (v ? v : '') },
     { key: 'timing', label: 'Đúng hạn', width: 11 },
   ],
   project: [
@@ -363,22 +363,22 @@ export function blockFacts(kind, b) {
       return [
         ['Báo trong kỳ', s.received],
         ['Hoàn thành trong kỳ', s.done],
-        ['Thời gian xử lý trung bình (trung vị)', b.median_hours == null ? '—' : `${b.median_hours} giờ`],
+        ['Một nửa số sự cố xử lý xong trong', b.median_hours == null ? '—' : `${fmtNumber(b.median_hours)} giờ`],
         ['Đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
-        ['Đang mở (hiện tại)', a.open],
-        ['Quá hạn (hiện tại)', a.overdue],
-        ['Chưa phân công', a.unassigned],
-        ['Hệ thống lặp lại sự cố', a.repeat_pairs],
+        ['Hiện còn chưa xong (mọi thời điểm)', a.open],
+        ['Trong đó quá hạn', a.overdue],
+        ['Chưa có người phụ trách', a.unassigned],
+        ['Hệ thống hỏng lặp lại (≥ 2 lần / 90 ngày)', a.repeat_pairs],
       ]
     case 'repair': {
       const out = [
         ['Bắt đầu trong kỳ', s.received],
         ['Hoàn thành trong kỳ', s.done],
-        ['Thời gian sửa trung bình', b.avg_days == null ? '—' : `${b.avg_days} ngày`],
+        ['Thời gian sửa trung bình / phiếu', b.avg_days == null ? '—' : `${fmtNumber(b.avg_days)} ngày`],
         ['Đúng hẹn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
-        ['Đang mở (hiện tại)', a.open],
-        ['Quá hẹn (hiện tại)', a.overdue],
-        ['Xong chờ trả khách', a.not_returned],
+        ['Hiện còn chưa xong (mọi thời điểm)', a.open],
+        ['Trong đó quá hẹn trả', a.overdue],
+        ['Sửa xong, chờ trả khách', a.not_returned],
       ]
       if (b.revenue) {
         out.push(['Doanh thu ghi nhận trong kỳ', fmtVnd(b.revenue.total)])
@@ -400,8 +400,8 @@ export function blockFacts(kind, b) {
         ['Còn đợt trễ chưa làm', st.overdue],
         ...(p.upcoming ? [['Sắp tới (đợt chưa tới hạn)', `${p.upcoming} đợt · ${s.upcoming_sites ?? 0} công trình chỉ có đợt sắp tới`]] : []),
         ['Hoàn thành đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
-        ['Đợt hoàn thành thiếu biên bản', p.missing_report],
-        ['Công trình quá hạn (hiện tại)', `${c.overdue_buildings ?? 0} (${c.overdue_unplanned_buildings ?? 0} chưa điều phối)`],
+        ['Đợt đã làm chưa có biên bản', p.missing_report],
+        ['Công trình quá hạn bảo trì (hiện tại)', `${c.overdue_buildings ?? 0} (${c.overdue_unplanned_buildings ?? 0} chưa xếp lịch)`],
         [`Công trình tới hạn ≤ ${c.due_days ?? 20} ngày`, c.due_buildings],
         // HĐ đã hết hạn còn đợt chưa làm (nhóm riêng, không cộng vào quá hạn)
         ...(c.owed_buildings
@@ -413,11 +413,11 @@ export function blockFacts(kind, b) {
       const pr = b.progress || {}
       return [
         ...(b.steps || []).map((st) => [st.label, st.count]),
-        ['Đang thi công đã cập nhật %', `${pr.updated ?? 0}/${pr.tracked ?? 0}`],
-        ['% trung bình (thực tế / KH)', pr.avg_percent == null ? '—' : `${pr.avg_percent}% / ${fmtPercent(pr.avg_planned)}`],
-        [`Chậm > ${b.behind_points} điểm`, pr.behind],
+        ['Đang thi công đã báo % tiến độ', `${pr.updated ?? 0}/${pr.tracked ?? 0}`],
+        ['Tiến độ trung bình (thực tế / kế hoạch)', pr.avg_percent == null ? '—' : `${pr.avg_percent}% / ${fmtPercent(pr.avg_planned)}`],
+        [`Chậm hơn kế hoạch quá ${b.behind_points}%`, pr.behind],
         ['Quá hạn (hiện tại)', a.overdue],
-        ['Trễ bắt đầu', a.late_start],
+        ['Chưa bắt đầu dù đã tới ngày', a.late_start],
         ['Đã chuyển bảo hành', b.warranty],
       ]
     }
@@ -429,7 +429,7 @@ export function blockFacts(kind, b) {
         ['Đang thực hiện', g.in_progress],
         ['Chờ nghiệm thu', g.pending_acceptance],
         ['Đã xong', g.done],
-        ['% trung bình (thực tế / KH)', b.avg_percent == null ? '—' : `${b.avg_percent}% / ${fmtPercent(b.avg_planned)}`],
+        ['Tiến độ trung bình (thực tế / kế hoạch)', b.avg_percent == null ? '—' : `${b.avg_percent}% / ${fmtPercent(b.avg_planned)}`],
         ['Chậm / Đúng / Vượt tiến độ', `${v['Chậm'] || 0} / ${v['Đúng tiến độ'] || 0} / ${v['Vượt'] || 0}`],
         ['Kế hoạch chưa đủ', v['Kế hoạch chưa đủ'] || 0],
         ['Quá hạn kết thúc', a.overdue],
@@ -446,6 +446,12 @@ export function blockFacts(kind, b) {
  * 2–4 điểm chính rút gọn của một loại việc — cho thẻ trên trang và bảng «Điểm chính» của PDF / Excel tóm tắt.
  * tone: danger / warning khi cần chú ý (chỉ khi > 0), còn lại trung tính. Số lấy nguyên từ backend.
  */
+/** «Hiện còn N <đơn vị> chưa xong[, M <quá hạn>]» — tồn đọng mọi thời điểm, không chỉ trong kỳ. */
+function stillOpen(open, unit, overdue, overdueLabel) {
+  if (!open) return `Hiện không còn ${unit} nào chưa xong`
+  return `Hiện còn ${open} ${unit} chưa xong${overdue ? `, ${overdue} ${overdueLabel}` : ''}`
+}
+
 export function keyFacts(kind, b) {
   if (!b) return []
   const a = b.attention || {}
@@ -453,41 +459,45 @@ export function keyFacts(kind, b) {
   const add = (text, n, tone) => out.push({ text, tone: n ? tone : null })
   switch (kind) {
     case 'incident':
-      if (b.median_hours != null) add(`Xử lý trung vị ${fmtNumber(b.median_hours)} giờ`)
-      add(`Tồn hiện tại: ${a.open ?? 0} mở · ${a.overdue ?? 0} quá hạn`, a.overdue, 'danger')
-      if (a.unassigned) add(`${a.unassigned} chưa phân công`, a.unassigned, 'warning')
-      if (a.repeat_pairs) add(`${a.repeat_pairs} hệ thống lặp lại sự cố`, a.repeat_pairs, 'warning')
+      if (b.median_hours != null) add(`Một nửa số sự cố xử lý xong trong ${fmtNumber(b.median_hours)} giờ`)
+      add(stillOpen(a.open, 'sự cố', a.overdue, 'quá hạn'), a.overdue, 'danger')
+      if (a.unassigned) add(`${a.unassigned} sự cố chưa có người phụ trách`, a.unassigned, 'warning')
+      if (a.repeat_pairs) add(`${a.repeat_pairs} hệ thống hỏng lặp lại (≥ 2 lần / 90 ngày)`, a.repeat_pairs, 'warning')
       break
     case 'repair':
-      if (b.avg_days != null) add(`Sửa trung bình ${fmtNumber(b.avg_days)} ngày`)
-      add(`Tồn hiện tại: ${a.open ?? 0} mở · ${a.overdue ?? 0} quá hẹn`, a.overdue, 'danger')
-      if (a.not_returned) add(`${a.not_returned} xong chờ trả khách`, a.not_returned_overdue, 'warning')
-      if (b.revenue) add(`Doanh thu ${fmtMoneyShort(b.revenue.total)}`)
+      if (b.avg_days != null) add(`Mỗi phiếu sửa mất trung bình ${fmtNumber(b.avg_days)} ngày`)
+      add(stillOpen(a.open, 'phiếu', a.overdue, 'quá hẹn trả'), a.overdue, 'danger')
+      if (a.not_returned) add(`${a.not_returned} phiếu sửa xong, chờ trả khách`, a.not_returned_overdue, 'warning')
+      if (b.revenue) add(`Doanh thu trong kỳ ${fmtMoneyShort(b.revenue.total)}`)
       break
     case 'maintenance': {
       const p = b.period || {}
       const c = b.current || {}
-      add(`Đợt đến hạn ${p.due ?? 0} · đã làm ${p.done ?? 0} · trễ ${p.late_open ?? 0}`, p.late_open, 'danger')
-      if (p.upcoming) add(`${p.upcoming} đợt sắp tới trong kỳ`)
-      if (p.missing_report) add(`${p.missing_report} đợt thiếu biên bản`, p.missing_report, 'warning')
-      add(`Hiện tại: ${c.overdue_buildings ?? 0} CT quá hạn (${c.overdue_unplanned_buildings ?? 0} chưa điều phối)`,
+      add(`Đã làm ${p.done ?? 0}/${p.due ?? 0} đợt đến hạn${p.late_open ? `, ${p.late_open} đợt trễ chưa làm` : ''}`,
+        p.late_open, 'danger')
+      if (p.upcoming) add(`Còn ${p.upcoming} đợt chưa tới hạn trong kỳ`)
+      if (p.missing_report) add(`${p.missing_report} đợt đã làm chưa có biên bản`, p.missing_report, 'warning')
+      if (c.overdue_buildings) {
+        add(`Hiện có ${c.overdue_buildings} công trình quá hạn bảo trì`
+          + (c.overdue_unplanned_buildings ? ` (${c.overdue_unplanned_buildings} chưa xếp lịch)` : ''),
         c.overdue_buildings, 'danger')
-      if (c.owed_buildings) add(`${c.owed_buildings} CT nợ đợt (HĐ đã hết hạn)`, c.owed_buildings, 'warning')
+      }
+      if (c.owed_buildings) add(`${c.owed_buildings} công trình hết hợp đồng còn nợ đợt`, c.owed_buildings, 'warning')
       break
     }
     case 'construction': {
       const pr = b.progress || {}
-      if (pr.tracked) add(`Đang thi công ${pr.tracked} · đã nhập % ${pr.updated ?? 0}`, pr.not_updated, 'warning')
-      if (pr.avg_percent != null) add(`% trung bình ${pr.avg_percent}% / KH ${fmtPercent(pr.avg_planned)}`)
-      if (pr.behind) add(`${pr.behind} chậm > ${b.behind_points} điểm`, pr.behind, 'warning')
-      if (a.late_start) add(`${a.late_start} trễ bắt đầu`, a.late_start, 'warning')
+      if (pr.avg_percent != null) add(`Tiến độ trung bình ${pr.avg_percent}% (kế hoạch ${fmtPercent(pr.avg_planned)})`)
+      if (pr.tracked) add(`${pr.updated ?? 0}/${pr.tracked} hạng mục đang thi công đã báo % tiến độ`, pr.not_updated, 'warning')
+      if (pr.behind) add(`${pr.behind} hạng mục chậm hơn kế hoạch quá ${b.behind_points}%`, pr.behind, 'warning')
+      if (a.late_start) add(`${a.late_start} hạng mục chưa bắt đầu dù đã tới ngày`, a.late_start, 'warning')
       break
     }
     case 'project': {
       const g = b.groups || {}
       const v = b.verdicts || {}
-      add(`Đang thực hiện ${g.in_progress ?? 0} · chờ nghiệm thu ${g.pending_acceptance ?? 0}`)
-      if (b.avg_percent != null) add(`% trung bình ${b.avg_percent}% / KH ${fmtPercent(b.avg_planned)}`)
+      if (b.avg_percent != null) add(`Tiến độ trung bình ${b.avg_percent}% (kế hoạch ${fmtPercent(b.avg_planned)})`)
+      if (g.pending_acceptance) add(`${g.pending_acceptance} dự án chờ nghiệm thu`)
       if (v['Chậm']) add(`${v['Chậm']} dự án chậm tiến độ`, v['Chậm'], 'warning')
       if (a.overdue_tasks) add(`${a.overdue_tasks} dự án có công việc quá hạn`, a.overdue_tasks, 'warning')
       break

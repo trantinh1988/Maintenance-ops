@@ -27,7 +27,7 @@
 .wr-heading__sub { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--app-text-55); }
 
 /* 1. Thẻ điểm theo loại việc */
-.wr-scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.wr-scores { display: grid; grid-template-columns: repeat(var(--wr-cols, 5), minmax(0, 1fr)); gap: 12px; }
 .wr-score {
   display: flex; flex-direction: column; gap: 8px;
   text-align: left;
@@ -41,8 +41,7 @@
 .wr-score:hover, .wr-score:focus-visible { border-color: var(--app-tone-info, #1677ff); outline: none; }
 .wr-score.is-muted { cursor: default; }
 .wr-score.is-muted:hover { border-color: var(--app-border-split, #f0f0f0); }
-.wr-score__head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; color: var(--app-text-88); }
-.wr-score__unit { font-size: 12px; font-weight: 400; }
+.wr-score__head { font-weight: 600; color: var(--app-text-88); }
 .wr-score__main { display: flex; align-items: baseline; gap: 6px; }
 .wr-score__total { font-size: 28px; line-height: 1.1; font-weight: 700; color: var(--app-text-88); }
 .wr-score__caption { font-size: 12px; color: var(--app-text-45); }
@@ -116,6 +115,7 @@
 
 @media (max-width: 1100px) {
   .wr-panels { grid-template-columns: 1fr; }
+  .wr-scores { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 }
 @media (max-width: 767px) {
   .wr-scores { grid-template-columns: 1fr 1fr; gap: 8px; }
