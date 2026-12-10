@@ -371,6 +371,91 @@ class TravelChainTests(TravelTicketTests):
                          'CT Thái Bình → CT Nam Định')
         self.assertEqual(ot_travel.trip_fields(leg1, now=at(FIRST, 19, 5))['no_return'], [], 'Đã đi tiếp sang B')
 
+    # ---------------------------------------------------------------- sửa chặng chọn nhầm (Duyệt OT, 2026-12-10)
+
+    def test_fix_leg_wrong_direction_out_instead_of_back(self):
+        """Đội ở A bấm nhầm «Đi tới B» thay vì «Về công ty»: người duyệt sửa thành Về (việc A) — giờ giữ nguyên,
+        chặng đổi thành «CT Thái Bình → Công ty», nhật ký ghi trước → sau + lý do."""
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        wrong = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 17)), at(FIRST, 19))
+        minutes = wrong.members.get(user=self.lead).ot_minutes
+        self.assertEqual(ot_travel.trip_fields(wrong)['travel_route'], 'CT Thái Bình → CT Nam Định')
+
+        fixed = ot_travel.fix_leg(self.manager, wrong.id, direction='back', source_type='construction',
+                                  source_id=self.work.id, reason='Đội về công ty, bấm nhầm đi tiếp')
+        fixed.refresh_from_db()
+        self.assertEqual(fixed.ot_source, OvertimeSession.SOURCE_TRAVEL_BACK)
+        self.assertEqual((fixed.source_id, fixed.staff_task_id), (self.work.id, self.task_a.id))
+        self.assertIsNone(fixed.project_task_id)
+        self.assertEqual(ot_travel.trip_fields(fixed)['travel_route'], 'CT Thái Bình → Công ty')
+        self.assertEqual(fixed.members.get(user=self.lead).ot_minutes, minutes, 'Không đổi giờ')
+        event = fixed.events.order_by('-id').first()
+        self.assertEqual(event.kind, 'replan')
+        self.assertTrue(event.data['leg'])
+        self.assertIn('Di chuyển đi', event.data['before']['text'])
+        self.assertIn('CT Thái Bình → Công ty', event.data['after']['text'])
+        self.assertEqual(event.data['reason'], 'Đội về công ty, bấm nhầm đi tiếp')
+        # Đã về → không còn ai ở ngoài
+        self.assertFalse(ot_travel.is_outside(ot_travel.last_legs([self.lead.id])[self.lead.id]))
+
+    def test_fix_leg_wrong_job_and_next_leg_follows(self):
+        """Chặng 1 chọn nhầm việc B (đi thẳng tới A): sửa việc → chặng 1 «Công ty → CT Thái Bình»,
+        chặng sau tự đổi xuất phát theo."""
+        first = self._arrive(self._trip(self.work_b, 'out', at(EVE, 22)), at(FIRST, 6))
+        self._done(self.task_b, at(FIRST, 16))
+        back = self._trip(self.work_b, 'back', at(FIRST, 17))
+        self.assertEqual(ot_travel.trip_fields(back)['travel_route'], 'CT Nam Định → Công ty')
+
+        jobs = ot_travel.leg_jobs(first)
+        self.assertEqual(jobs[0]['key'], f'construction:{self.work_b.id}', 'Việc hiện tại đứng đầu')
+        self.assertTrue(jobs[0]['current'])
+        self.assertIn(f'construction:{self.work.id}', [job['key'] for job in jobs])
+
+        ot_travel.fix_leg(self.manager, first.id, direction='out', source_type='construction',
+                          source_id=self.work.id, reason='Đi CT Thái Bình, chọn nhầm việc')
+        first.refresh_from_db()
+        self.assertEqual(first.staff_task_id, self.task_a.id)
+        self.assertEqual(ot_travel.trip_fields(first)['travel_route'], 'Công ty → CT Thái Bình')
+        self.assertEqual(ot_travel.trip_fields(back)['travel_route'], 'CT Thái Bình → Công ty')
+
+    def test_fix_leg_rules(self):
+        trip = self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        args = dict(direction='out', source_type='construction', source_id=self.work_b.id)
+        with self.assertRaisesMessage(ot.OvertimeError, 'quyền Duyệt OT'):
+            ot_travel.fix_leg(self.lead, trip.id, reason='x', **args)
+        with self.assertRaisesMessage(ot.OvertimeError, 'lý do'):
+            ot_travel.fix_leg(self.manager, trip.id, reason='  ', **args)
+        with self.assertRaisesMessage(ot.OvertimeError, 'không đổi'):
+            ot_travel.fix_leg(self.manager, trip.id, direction='out', source_type='construction',
+                              source_id=self.work.id, reason='x')
+        with self.assertRaisesMessage(ot.OvertimeError, 'Bảng công việc'):
+            ot_travel.fix_leg(self.manager, trip.id, direction='out', source_type='construction',
+                              source_id=999999, reason='x')
+        ot.cancel_session(self.manager, trip.id, reason='Lập nhầm')
+        with self.assertRaisesMessage(ot.OvertimeError, 'đã hủy'):
+            ot_travel.fix_leg(self.manager, trip.id, reason='x', **args)
+
+    def test_fix_leg_api(self):
+        from rest_framework.test import APIClient
+
+        trip = self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        client = APIClient()
+        client.force_authenticate(self.lead)
+        self.assertEqual(client.get(f'/api/hr/overtime-review/tickets/{trip.id}/leg/').status_code, 403)
+        client.force_authenticate(self.manager)
+        data = client.get(f'/api/hr/overtime-review/tickets/{trip.id}/leg/').data
+        self.assertEqual((data['direction'], data['current'], data['route']),
+                         ('out', f'construction:{self.work.id}', 'Công ty → CT Thái Bình'))
+        response = client.post(f'/api/hr/overtime-review/tickets/{trip.id}/leg/', {
+            'direction': 'out', 'source_type': 'construction', 'source_id': self.work_b.id, 'reason': 'Chọn nhầm',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['travel_route'], 'Công ty → CT Nam Định')
+        bad = client.post(f'/api/hr/overtime-review/tickets/{trip.id}/leg/', {
+            'direction': 'out', 'source_type': 'construction', 'source_id': self.work_b.id, 'reason': 'x',
+        }, format='json')
+        self.assertEqual(bad.status_code, 400)
+
     def test_go_now_reuses_planned_ticket(self):
         planned = ot_travel.create_trip(self.manager, source_type='construction', source_id=self.work.id,
                                         direction='out', member_ids=[self.lead.id, self.worker.id],
