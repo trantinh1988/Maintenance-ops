@@ -173,16 +173,13 @@ class WorkReportBotComposeTests(SimpleTestCase):
             'attention': late, 'insights': [{'text': 'Sửa chữa: 1 việc quá hạn.'}],
         }
 
-    def test_compact_lines_and_grouped_attention(self):
+    def test_compact_lines_only_numbers(self):
         text = bot.compose(self._report(), 'week', 'https://app.example.vn')
         self.assertIn('<b>Sửa chữa</b>: 5 · xong 4 · chờ 1 · ⚠️ quá hạn 1 · đúng hạn 75% (↓25) · DT 1,4 tr', text)
         self.assertNotIn('đang làm', text)
         self.assertNotIn('Nhận xét', text)
-        self.assertIn('Cần chú ý</b>: 5 việc', text)
-        self.assertIn('• CT A: Bảo trì Đợt 3 · PCCC — Bảo trì quá hạn 98 ngày', text)
-        self.assertIn('• CT B: 2 việc bảo trì — Bảo trì quá hạn 96 ngày', text)
-        self.assertIn('• CT C:', text)
-        self.assertNotIn('CT D', text)  # chỉ 3 công trình
+        self.assertNotIn('Cần chú ý', text)  # chủ app chỉ cần số liệu
+        self.assertIn('Xem báo cáo đầy đủ', text)
 
     def test_telegram_table(self):
         report = self._report()
@@ -192,14 +189,16 @@ class WorkReportBotComposeTests(SimpleTestCase):
             'on_time_rate': None, 'unit': 'công trình'}}
         text = bot.compose(report, 'week', 'https://app.example.vn', table=True)
         pre = text.split('<pre>')[1].split('</pre>')[0].splitlines()
-        self.assertEqual(pre[0], '         Tổng Xong Chưa  Trễ   ĐH')
-        self.assertEqual(pre[1], 'Sửa chữa    5    4    1    1  75%')
-        self.assertEqual(pre[2], 'Bảo trì   148   95   53   42    —')
-        self.assertEqual(len({len(r) for r in pre}), 1)  # thẳng cột
-        self.assertIn('Đúng hạn so với tuần trước: Sửa chữa 100% → 75%', text)
-        self.assertIn('Doanh thu sửa chữa: 1,4 tr', text)
-        self.assertIn('Bảo trì đếm công trình', text)
-        self.assertIn('Cần chú ý</b>: 5 việc', text)
+        self.assertEqual(pre[0].rstrip(), '         Tổng Xong Chưa  Trễ   ĐH')
+        self.assertEqual(set(pre[1]), {'─'})
+        self.assertEqual(pre[2], 'Sửa chữa    5    4    1    1  75%')
+        self.assertEqual(pre[3], 'Bảo trì   148   95   53   42    —')
+        self.assertEqual(len({len(r) for r in pre[1:]}), 1)  # thẳng cột
+        rest = text.split('</pre>')[1]
+        self.assertNotIn('Đúng hạn', rest)
+        self.assertNotIn('Doanh thu', rest)
+        self.assertNotIn('Cần chú ý', rest)
+        self.assertIn('Xem báo cáo đầy đủ', rest)
 
     def test_zalo_link_has_plain_ampersand(self):
         from app.services.messaging import to_zalo_html
