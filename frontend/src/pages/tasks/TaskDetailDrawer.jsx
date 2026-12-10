@@ -40,7 +40,7 @@ import {
   updateStaffTaskStatus,
   uploadWorkPhoto,
 } from './api'
-import OvertimePanel, { SessionCard } from './components/OvertimePanel'
+import OvertimePanel from './components/OvertimePanel'
 import DayCalendar from './components/DayCalendar'
 import TaskStatusSection from './components/TaskStatusSection'
 import ProjectDayLog from './components/ProjectDayLog'
@@ -255,8 +255,6 @@ export default function TaskDetailDrawer({
   const [reason, setReason] = useState('')
   const [handoverNote, setHandoverNote] = useState('')
   const [viewer, setViewer] = useState(null)
-  // Phiên OT đã xong / đã hủy của phiếu (OvertimePanel tải) — hiện theo ngày đang chọn ở «Theo ngày»
-  const [otRecent, setOtRecent] = useState([])
   // Việc dài (lịch tháng): danh sách ghi chú các ngày khác hiện dần
   const [noteLimit, setNoteLimit] = useState(NOTE_PAGE)
   // Ảnh hiện trường: 'day' = ảnh ngày đang chọn · 'all' = mọi ngày theo giai đoạn
@@ -405,7 +403,6 @@ export default function TaskDetailDrawer({
   const canChangeStatus = canAct && !projectTask && (openTask || task.status === 'done')
   const canWriteNote = canAct && (openTask || canManage)
   const canUpload = canAct && (openTask || canManage)
-  const dayOtSessions = otRecent.filter((session) => String(session.work_date || '').slice(0, 10) === selectedDay)
   const canMarkDay = canAct && openTask && selectedDay <= today && (!dates.length || scheduled.has(selectedDay))
   const info = scheduleInfo(task, today)
 
@@ -794,7 +791,6 @@ export default function TaskDetailDrawer({
     </section>
   ) : null
 
-  // Việc Dự án: phần nhập theo ngày (Công việc, ảnh) lên đầu; thông tin việc / OT dồn xuống cuối (2026-12-05 tối)
   const detailInfo = (
     <>
             {executorView ? (
@@ -819,7 +815,7 @@ export default function TaskDetailDrawer({
             canAct={canAct && !executorView}
             autoTravel={autoTravel}
             onPhotosChanged={() => reloadPhotos().catch(() => {})}
-            onRecentChange={setOtRecent}
+            day={selectedDay}
           />
 
           {historyFold}
@@ -865,10 +861,11 @@ export default function TaskDetailDrawer({
               ) : null}
               <span className={`task-card__when is-${info.tone}`}>{info.label}</span>
             </div>
-            {!projectTask ? detailInfo : null}
+            {detailInfo}
           </section>
 
-          {!projectTask ? detailMore : null}
+          {/* Cùng thứ tự cho 5 loại việc (2026-12-10): thông tin / OT / nhật ký thu gọn ngay dưới đầu phiếu */}
+          {detailMore}
 
           {canChangeStatus ? (
             <TaskStatusSection
@@ -946,16 +943,6 @@ export default function TaskDetailDrawer({
               <div className="task-day__crew">
                 Người làm: {crew.length ? crew.join(', ') : <span className="task-muted">Chưa phân công theo ngày</span>}
               </div>
-
-              {/* Phiên OT của đúng ngày đang chọn (2026-11-19: trước đây mọi phiên gần đây dồn chung một chỗ) */}
-              {dayOtSessions.length ? (
-                <div className="task-ot__recent task-day__ot">
-                  <div className="task-muted">Phiên OT ngày {dayjs(selectedDay).format('DD/MM')}</div>
-                  {dayOtSessions.map((session) => (
-                    <SessionCard key={session.id} session={session} canAct={false} busy="" />
-                  ))}
-                </div>
-              ) : null}
 
               {projectTask ? (
                 <ProjectDayLog
@@ -1134,12 +1121,6 @@ export default function TaskDetailDrawer({
             </div>
           </section>
 
-          {projectTask ? (
-            <div className="task-drawer__more">
-              {detailInfo}
-              {detailMore}
-            </div>
-          ) : null}
 
         </div>
       </Drawer>

@@ -2863,12 +2863,6 @@
 .task-daystrip__legend .is-note { background: var(--app-tone-warning); }
 .task-daystrip__legend .is-photo { background: var(--app-primary); }
 
-/* Phần thông tin việc / OT dồn xuống cuối với việc Dự án */
-.task-drawer__more {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
 
 /* Các khối thu gọn của chi tiết việc (Thông tin việc · OT · Nhật ký các ngày khác · Thiết bị · Lần làm trước):
    một cột, cùng khung với .task-info để thẳng hàng (2026-12-10, áp cho 5 loại việc) */
@@ -2903,4 +2897,9 @@
 
 .task-fold__body .task-history {
   margin-bottom: 4px;
+}
+
+.task-ot__others {
+  align-self: flex-start;
+  padding-inline: 0;
 }
