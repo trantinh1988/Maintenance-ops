@@ -48,11 +48,13 @@ const { Text } = Typography
 const PROGRESS_SHOWN = 15
 const SITE_LIMIT = 15
 const PLAN_LATE_SHOWN = 10
-const BUCKET_TAG = { pending: 'warning', doing: 'processing', done: 'success', upcoming: 'default' }
+const BUCKET_TAG = { pending: 'default', doing: 'processing', done: 'success', overdue: 'error', upcoming: 'default' }
+// Không chồng nhau (chủ app chốt 2026-12-10): Tổng = Đã xong + Đang làm + Lên lịch + Quá hạn, tại cuối kỳ
 const SEGMENTS = [
-  { key: 'done', label: 'Hoàn thành', tone: 'success' },
+  { key: 'done', label: 'Đã xong', tone: 'success' },
   { key: 'doing', label: 'Đang làm', tone: 'info' },
-  { key: 'pending', label: 'Chờ thực hiện', tone: 'warning' },
+  { key: 'pending', label: 'Lên lịch', tone: 'neutral' },
+  { key: 'overdue', label: 'Quá hạn', tone: 'danger' },
 ]
 
 const fmtNum = (n) => (n == null ? 0 : Number(n).toLocaleString('vi-VN'))
@@ -93,7 +95,7 @@ function Delta({ cur, prev, goodWhenUp = null, suffix = '' }) {
 }
 
 function StatusBar({ row }) {
-  const total = (row.pending || 0) + (row.doing || 0) + (row.done || 0)
+  const total = (row.pending || 0) + (row.doing || 0) + (row.done || 0) + (row.overdue || 0)
   return (
     <>
       <div className="wr-bar" aria-hidden>
@@ -122,7 +124,6 @@ function ScoreCard({ row, block, onOpen }) {
       </div>
     )
   }
-  const overdueTone = row.overdue ? 'danger' : null
   const facts = keyFacts(row.kind, block).slice(0, 2)
   return (
     <div
@@ -145,8 +146,8 @@ function ScoreCard({ row, block, onOpen }) {
       <StatusBar row={row} />
       <div className="wr-score__kpis">
         <div>
-          <span className="wr-score__label">Quá hạn</span>
-          <strong style={overdueTone ? { color: TONE.danger.color } : undefined}>{row.overdue ?? 0}</strong>
+          <span className="wr-score__label">Tồn từ trước</span>
+          <strong>{row.carried ?? 0}</strong>
         </div>
         <div>
           <span className="wr-score__label">Đúng hạn</span>

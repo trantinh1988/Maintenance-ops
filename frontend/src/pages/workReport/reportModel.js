@@ -91,6 +91,8 @@ export function summaryRows(data) {
       doing: st.doing ?? 0,
       done: st.done ?? 0,
       overdue: st.overdue ?? 0,
+      carried: st.carried ?? 0,
+      newCount: st.new ?? 0,
       onTimeRate: s.on_time_rate,
       onTimeText: s.on_time_base ? `${s.on_time_rate}% (${s.on_time}/${s.on_time_base})` : '—',
       prev: data?.previous?.summary?.[kind] || null,
@@ -208,12 +210,13 @@ export const MANPOWER_DAYS_COLUMNS = [
 export const INSIGHT_TONE = { bad: 'danger', warn: 'warning', good: 'success', info: 'info' }
 
 export const SUMMARY_HINTS = {
-  compare: '↑ / ↓ chỉ so ở Tổng và Đúng hạn — Hoàn thành / Quá hạn đếm theo trạng thái hiện tại nên việc kỳ trước (có thêm thời gian) không so công bằng được. Kỳ đang chạy so với cùng số ngày đầu của kỳ trước.',
-  total: 'Việc trong kỳ (không tính đã hủy): Sự cố = báo hoặc hoàn thành trong kỳ · Sửa chữa = bắt đầu hoặc hoàn thành trong kỳ · Bảo trì = công trình có đợt đã đến hạn tới hôm nay (đợt chưa tới hạn tính riêng là «Sắp tới») · Hạng mục nhỏ / Dự án = thời gian thực hiện nằm trong kỳ. Các cột bên phải chia số này theo trạng thái hiện tại.',
-  pending: 'Chưa bắt đầu. Sự cố gồm cả phiếu mới ghi nhận · Dự án = Lập kế hoạch · Bảo trì = công trình còn đợt đã đến hạn chưa làm.',
-  doing: 'Đang làm. Dự án gồm Đang thực hiện + Chờ nghiệm thu · Bảo trì = công trình có đợt đang thực hiện trên Điều phối.',
-  done: 'Hoàn thành (Sửa chữa gồm cả Đã trả khách, Dự án = Đã nghiệm thu / Đã đóng, Bảo trì = công trình đã làm hết các đợt đã đến hạn).',
-  overdue: 'Trong số việc của kỳ: chưa hoàn thành mà đã quá hạn (Bảo trì: công trình còn đợt đã qua ngày đến hạn mà chưa làm).',
+  compare: '↑ / ↓ chỉ so ở Tổng và Đúng hạn. Kỳ đang chạy so với cùng số ngày đầu của kỳ trước.',
+  total: 'Việc của kỳ = việc mới trong kỳ + việc từ trước còn chưa xong lúc đầu kỳ (không tính đã hủy). Trạng thái tính tại CUỐI KỲ (kỳ đang chạy = hiện tại): Tổng = Lên lịch + Đang làm + Đã xong + Quá hạn, không chồng nhau. Bảo trì đếm công trình (đợt đến hạn tới cuối kỳ; đợt chưa tới hạn là «Sắp tới», không tính).',
+  carried: 'Việc bắt đầu / báo từ trước kỳ mà tới đầu kỳ vẫn chưa xong (đã nằm trong Tổng).',
+  pending: 'Chưa bắt đầu và chưa quá hạn. Sự cố gồm cả phiếu mới ghi nhận · Dự án = Lập kế hoạch · Bảo trì = công trình còn đợt đến hạn chưa làm.',
+  doing: 'Đang làm và chưa quá hạn. Dự án gồm Đang thực hiện + Chờ nghiệm thu · Bảo trì = công trình có đợt đang thực hiện trên Điều phối.',
+  done: 'Xong tới cuối kỳ (Sửa chữa gồm cả Đã trả khách, Dự án = Đã nghiệm thu / Đã đóng, Bảo trì = công trình đã làm hết các đợt đã đến hạn).',
+  overdue: 'Chưa xong tại cuối kỳ mà đã qua hạn — tách riêng, không nằm trong Lên lịch / Đang làm (Bảo trì: công trình còn đợt đã qua ngày đến hạn mà chưa làm).',
   onTime: 'Tỉ lệ hoàn thành đúng hạn trên số việc hoàn thành trong kỳ có hạn để so (Bảo trì: công trình đã làm hết đợt, mọi đợt trong khung đợt theo HĐ).',
 }
 
@@ -345,10 +348,11 @@ export const ATTENTION_COLUMNS = [
 
 export const SUMMARY_COLUMNS = [
   { key: 'label', label: 'Loại việc', width: 16 },
-  { key: 'total', label: 'Tổng trong kỳ', width: 11, align: 'center' },
-  { key: 'pending', label: 'Chờ thực hiện', width: 12, align: 'center' },
+  { key: 'total', label: 'Tổng', width: 9, align: 'center' },
+  { key: 'carried', label: 'Tồn từ trước', width: 11, align: 'center' },
+  { key: 'pending', label: 'Lên lịch', width: 10, align: 'center' },
   { key: 'doing', label: 'Đang làm', width: 10, align: 'center' },
-  { key: 'done', label: 'Hoàn thành', width: 11, align: 'center' },
+  { key: 'done', label: 'Đã xong', width: 10, align: 'center' },
   { key: 'overdue', label: 'Quá hạn', width: 10, align: 'center' },
   { key: 'onTimeText', label: 'Đúng hạn', width: 14, align: 'center' },
 ]
@@ -394,10 +398,11 @@ export function blockFacts(kind, b) {
       return [
         ['Công trình có đợt đã đến hạn', s.received ?? 0],
         ['Đợt đã đến hạn', `${p.due ?? 0} · đã làm ${p.done ?? 0} · trễ chưa làm ${p.late_open ?? 0}`],
-        ['Hoàn thành (làm hết đợt đã đến hạn)', st.done],
+        ['Đã xong (làm hết đợt đã đến hạn)', st.done],
         ['Đang làm (đợt đang thực hiện)', st.doing],
-        ['Chờ thực hiện', st.pending],
-        ['Còn đợt trễ chưa làm', st.overdue],
+        ['Lên lịch', st.pending],
+        ['Quá hạn (còn đợt trễ chưa làm)', st.overdue],
+        ['Tồn từ trước kỳ', st.carried],
         ...(p.upcoming ? [['Sắp tới (đợt chưa tới hạn)', `${p.upcoming} đợt · ${s.upcoming_sites ?? 0} công trình chỉ có đợt sắp tới`]] : []),
         ['Hoàn thành đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
         ['Đợt đã làm chưa có biên bản', p.missing_report],
