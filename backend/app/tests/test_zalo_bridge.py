@@ -99,6 +99,29 @@ class ZaloBridgeTests(TestCase):
                 telegram_api('', 'sendMessage', {'chat_id': 123, 'text': 'x'})
         urlopen.assert_not_called()
 
+    def test_zalo_action_notifies_telegram_user_with_real_token(self):
+        """Duyệt OT qua Zalo (token giả) mà người phụ trách dùng Telegram → gửi bằng token Telegram thật."""
+        import json
+        from app.services.telegram_service import telegram_api
+
+        TelegramSettings.objects.filter(pk=1).update(bot_token=encrypt_secret('123:realtoken'))
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch('urllib.request.urlopen',
+                   return_value=Resp(json.dumps({'ok': True, 'result': {'message_id': 9}}).encode())) as urlopen:
+            telegram_api(zalo_bridge.TOKEN, 'sendMessage', {'chat_id': 123, 'text': 'x'})
+        self.assertIn('/bot123:realtoken/', urlopen.call_args.args[0].full_url)
+        messaging.set_telegram_enabled(False)
+        with patch('urllib.request.urlopen') as urlopen, self.assertRaises(RuntimeError):
+            telegram_api(zalo_bridge.TOKEN, 'sendMessage', {'chat_id': 123, 'text': 'x'})
+        urlopen.assert_not_called()
+
     def test_recipient_resolution_uses_channel(self):
         from app.services import telegram_overtime as tgo
         from app.services.telegram_actions import _active_user

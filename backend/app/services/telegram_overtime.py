@@ -664,6 +664,16 @@ def _decision_action(token, user, chat_id, message, action, ticket_id):
         return exc.message, True
     result = '✅ Đã duyệt' if approve else '✖️ Đã từ chối'
     _edit(token, chat_id, message.get('message_id'), f'{(message.get("text") or "").strip()}\n\n{result} — {_name(user)}')
+    try:
+        _notify_decision(token, ticket, approve)
+    except Exception:
+        # Phiếu đã duyệt / từ chối xong: tin báo người phụ trách lỗi không được làm người duyệt tưởng chưa duyệt.
+        logger.warning('telegram ot decision notify failed #%s', ticket.id, exc_info=True)
+    _log(user, f'{"duyệt" if approve else "từ chối"} phiếu OT #{ticket.id}', session=ticket)
+    return 'Đã ghi nhận.', False
+
+
+def _notify_decision(token, ticket, approve):
     target, lead_chat = _chat_of(ticket.lead)
     if lead_chat:
         if approve:
@@ -680,8 +690,6 @@ def _decision_action(token, user, chat_id, message, action, ticket_id):
                 tail = ' Phiếu đã hủy, không ở lại làm ngoài giờ.'
             text = f'✖️ Quản lý từ chối OT — {ot.source_label(ticket)}.' + tail
             _send(token, lead_chat, text)
-    _log(user, f'{"duyệt" if approve else "từ chối"} phiếu OT #{ticket.id}', session=ticket)
-    return 'Đã ghi nhận.', False
 
 
 def _b2_markup(tasks):
