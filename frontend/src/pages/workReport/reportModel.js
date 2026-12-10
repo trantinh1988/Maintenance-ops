@@ -65,6 +65,14 @@ export function fmtVnd(n) {
   return `${Math.round(Number(n)).toLocaleString('vi-VN')} đ`
 }
 
+/** Tiền gọn cho thẻ: 1.250.000 → «1,3 tr», 2.400.000.000 → «2,4 tỷ» */
+export function fmtMoneyShort(n) {
+  const v = Number(n || 0)
+  if (v >= 1e9) return `${(v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tỷ`
+  if (v >= 1e6) return `${(v / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tr`
+  return `${Math.round(v).toLocaleString('vi-VN')} đ`
+}
+
 /** Bảng tóm tắt điều hành: một dòng / loại việc có trong báo cáo. */
 export function summaryRows(data) {
   const blocks = data?.blocks || {}
@@ -102,26 +110,28 @@ export function compareDelta(cur, prev, goodWhenUp = null) {
   return { diff, prev, tone, text: diff === 0 ? '=' : `${diff > 0 ? '↑' : '↓'}${Math.abs(diff)}` }
 }
 
-/** Nhãn kỳ trước: «Tháng 11/2026» / «01/07/2026 – 30/09/2026» */
+/** Nhãn kỳ trước: «Tháng 11/2026» / «01/11/2026 – 10/11/2026 (cùng 10 ngày đầu)» */
 export function previousText(data) {
   const p = data?.previous
   if (!p) return ''
-  return periodText({ start: dayjs(p.from), end: dayjs(p.to) })
+  const text = periodText({ start: dayjs(p.from), end: dayjs(p.to) })
+  return p.partial ? `${text} (cùng ${p.days} ngày đầu kỳ)` : text
 }
 
-/** Bảng Tóm tắt khi xuất: thêm cột kỳ trước cạnh Tổng / Hoàn thành / Quá hạn. */
+/**
+ * Bảng Tóm tắt khi xuất: thêm cột kỳ trước cho Tổng và Đúng hạn — hai số so được giữa hai kỳ.
+ * (Hoàn thành / Quá hạn đếm theo trạng thái HIỆN TẠI: việc kỳ trước có thêm thời gian để xong nên so sẽ lệch.)
+ */
 export function summaryExportRows(data) {
   return summaryRows(data).filter((r) => !r.noAccess).map((r) => ({
     ...r,
     prevTotal: r.prev ? r.prev.total : '—',
-    prevDone: r.prev ? r.prev.done : '—',
     prevOnTime: r.prev?.on_time_rate == null ? '—' : `${r.prev.on_time_rate}%`,
   }))
 }
 
 export const SUMMARY_COMPARE_COLUMNS = [
   { key: 'prevTotal', label: 'Tổng kỳ trước', width: 12, align: 'center' },
-  { key: 'prevDone', label: 'Hoàn thành kỳ trước', width: 13, align: 'center' },
   { key: 'prevOnTime', label: 'Đúng hạn kỳ trước', width: 13, align: 'center' },
 ]
 
@@ -198,12 +208,13 @@ export const MANPOWER_DAYS_COLUMNS = [
 export const INSIGHT_TONE = { bad: 'danger', warn: 'warning', good: 'success', info: 'info' }
 
 export const SUMMARY_HINTS = {
+  compare: '↑ / ↓ chỉ so ở Tổng và Đúng hạn — Hoàn thành / Quá hạn đếm theo trạng thái hiện tại nên việc kỳ trước (có thêm thời gian) không so công bằng được. Kỳ đang chạy so với cùng số ngày đầu của kỳ trước.',
   total: 'Việc trong kỳ (không tính đã hủy): Sự cố = báo hoặc hoàn thành trong kỳ · Sửa chữa = bắt đầu hoặc hoàn thành trong kỳ · Bảo trì = công trình có đợt đã đến hạn tới hôm nay (đợt chưa tới hạn tính riêng là «Sắp tới») · Hạng mục nhỏ / Dự án = thời gian thực hiện nằm trong kỳ. Các cột bên phải chia số này theo trạng thái hiện tại.',
   pending: 'Chưa bắt đầu. Sự cố gồm cả phiếu mới ghi nhận · Dự án = Lập kế hoạch · Bảo trì = công trình còn đợt đã đến hạn chưa làm.',
   doing: 'Đang làm. Dự án gồm Đang thực hiện + Chờ nghiệm thu · Bảo trì = công trình có đợt đang thực hiện trên Điều phối.',
   done: 'Hoàn thành (Sửa chữa gồm cả Đã trả khách, Dự án = Đã nghiệm thu / Đã đóng, Bảo trì = công trình đã làm hết các đợt đã đến hạn).',
   overdue: 'Trong số việc của kỳ: chưa hoàn thành mà đã quá hạn (Bảo trì: công trình còn đợt đã qua ngày đến hạn mà chưa làm).',
-  onTime: 'Tỉ lệ hoàn thành đúng hạn trên số việc hoàn thành trong kỳ có hạn để so.',
+  onTime: 'Tỉ lệ hoàn thành đúng hạn trên số việc hoàn thành trong kỳ có hạn để so (Bảo trì: công trình đã làm hết đợt, mọi đợt trong khung đợt theo HĐ).',
 }
 
 /** Màu cảnh báo cho số «Quá hạn» / «Chậm» */
@@ -326,9 +337,9 @@ export function progressRows(kind, rows) {
 
 export const ATTENTION_COLUMNS = [
   { key: 'kind_label', label: 'Loại', width: 13 },
+  { key: 'site', label: 'Công trình / dự án', width: 28 },
   { key: 'title', label: 'Việc', width: 22 },
-  { key: 'site', label: 'Công trình', width: 28 },
-  { key: 'reason', label: 'Vấn đề', width: 34 },
+  { key: 'reason', label: 'Vấn đề', width: 36 },
   { key: 'leader', label: 'Phụ trách', width: 18 },
 ]
 
@@ -429,4 +440,78 @@ export function blockFacts(kind, b) {
     default:
       return []
   }
+}
+
+/**
+ * 2–4 điểm chính rút gọn của một loại việc — cho thẻ trên trang và bảng «Điểm chính» của PDF / Excel tóm tắt.
+ * tone: danger / warning khi cần chú ý (chỉ khi > 0), còn lại trung tính. Số lấy nguyên từ backend.
+ */
+export function keyFacts(kind, b) {
+  if (!b) return []
+  const a = b.attention || {}
+  const out = []
+  const add = (text, n, tone) => out.push({ text, tone: n ? tone : null })
+  switch (kind) {
+    case 'incident':
+      if (b.median_hours != null) add(`Xử lý trung vị ${fmtNumber(b.median_hours)} giờ`)
+      add(`Tồn hiện tại: ${a.open ?? 0} mở · ${a.overdue ?? 0} quá hạn`, a.overdue, 'danger')
+      if (a.unassigned) add(`${a.unassigned} chưa phân công`, a.unassigned, 'warning')
+      if (a.repeat_pairs) add(`${a.repeat_pairs} hệ thống lặp lại sự cố`, a.repeat_pairs, 'warning')
+      break
+    case 'repair':
+      if (b.avg_days != null) add(`Sửa trung bình ${fmtNumber(b.avg_days)} ngày`)
+      add(`Tồn hiện tại: ${a.open ?? 0} mở · ${a.overdue ?? 0} quá hẹn`, a.overdue, 'danger')
+      if (a.not_returned) add(`${a.not_returned} xong chờ trả khách`, a.not_returned_overdue, 'warning')
+      if (b.revenue) add(`Doanh thu ${fmtMoneyShort(b.revenue.total)}`)
+      break
+    case 'maintenance': {
+      const p = b.period || {}
+      const c = b.current || {}
+      add(`Đợt đến hạn ${p.due ?? 0} · đã làm ${p.done ?? 0} · trễ ${p.late_open ?? 0}`, p.late_open, 'danger')
+      if (p.upcoming) add(`${p.upcoming} đợt sắp tới trong kỳ`)
+      if (p.missing_report) add(`${p.missing_report} đợt thiếu biên bản`, p.missing_report, 'warning')
+      add(`Hiện tại: ${c.overdue_buildings ?? 0} CT quá hạn (${c.overdue_unplanned_buildings ?? 0} chưa điều phối)`,
+        c.overdue_buildings, 'danger')
+      if (c.owed_buildings) add(`${c.owed_buildings} CT nợ đợt (HĐ đã hết hạn)`, c.owed_buildings, 'warning')
+      break
+    }
+    case 'construction': {
+      const pr = b.progress || {}
+      if (pr.tracked) add(`Đang thi công ${pr.tracked} · đã nhập % ${pr.updated ?? 0}`, pr.not_updated, 'warning')
+      if (pr.avg_percent != null) add(`% trung bình ${pr.avg_percent}% / KH ${fmtPercent(pr.avg_planned)}`)
+      if (pr.behind) add(`${pr.behind} chậm > ${b.behind_points} điểm`, pr.behind, 'warning')
+      if (a.late_start) add(`${a.late_start} trễ bắt đầu`, a.late_start, 'warning')
+      break
+    }
+    case 'project': {
+      const g = b.groups || {}
+      const v = b.verdicts || {}
+      add(`Đang thực hiện ${g.in_progress ?? 0} · chờ nghiệm thu ${g.pending_acceptance ?? 0}`)
+      if (b.avg_percent != null) add(`% trung bình ${b.avg_percent}% / KH ${fmtPercent(b.avg_planned)}`)
+      if (v['Chậm']) add(`${v['Chậm']} dự án chậm tiến độ`, v['Chậm'], 'warning')
+      if (a.overdue_tasks) add(`${a.overdue_tasks} dự án có công việc quá hạn`, a.overdue_tasks, 'warning')
+      break
+    }
+    default:
+      break
+  }
+  return out.slice(0, 4)
+}
+
+/** Bảng «Điểm chính theo loại việc» (PDF / Excel tóm tắt): một dòng / loại. */
+export function keyFactRows(data) {
+  return (data?.kinds || [])
+    .filter((k) => data.blocks?.[k])
+    .map((k) => ({ label: KIND_LABEL[k], facts: keyFacts(k, data.blocks[k]).map((f) => f.text).join(' · ') }))
+}
+
+export const KEY_FACT_COLUMNS = [
+  { key: 'label', label: 'Loại việc', width: 16 },
+  { key: 'facts', label: 'Điểm chính', width: 90 },
+]
+
+/** Số dòng cần chú ý theo loại (đã gom bảo trì theo công trình) */
+export function attentionTotals(data) {
+  const t = data?.attention_total || {}
+  return REPORT_KINDS.filter((k) => t[k.key]).map((k) => ({ key: k.key, label: k.label, count: t[k.key] }))
 }

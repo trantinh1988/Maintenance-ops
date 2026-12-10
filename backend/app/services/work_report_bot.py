@@ -277,7 +277,8 @@ def compose(report: dict, freq: str, base_url: str = '') -> str:
         lines.append('Không có loại việc nào bạn được xem.')
     attention = report.get('attention') or []
     if attention:
-        lines += ['', f'⚠️ <b>Cần chú ý</b>: {len(attention)} việc, nặng nhất:']
+        total = sum((report.get('attention_total') or {}).values()) or len(attention)
+        lines += ['', f'⚠️ <b>Cần chú ý</b>: {total} việc, nặng nhất:']
         for group in _attention_groups(attention)[:ATTENTION_SHOWN]:
             first = group[0]
             site = esc(first.get('site') or first.get('title'))
