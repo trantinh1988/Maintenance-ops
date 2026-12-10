@@ -2140,10 +2140,10 @@
 }
 
 /* ---------- Trình xem ảnh (mobile): nút × đỏ sát góc trên ảnh ---------- */
-/* Lịch tháng của việc dài (DayCalendar) — thay dải ngày + danh sách nhật ký khi > 14 ngày */
+/* Lịch của việc dài (DayCalendar, > 14 ngày) — chip tháng nhảy nhanh + lưới Tuần / Tháng (gọn lại 2026-12-10) */
 .task-cal {
   margin-bottom: 12px;
-  padding: 10px;
+  padding: 8px 10px 10px;
   border: 1px solid var(--app-border);
   border-radius: 8px;
   background: var(--app-surface);
@@ -2152,18 +2152,91 @@
 .task-cal__head {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
-.task-cal__head strong {
-  min-width: 110px;
-  text-align: center;
+.task-cal__title {
   font-size: 14px;
 }
 
-.task-cal__all {
+.task-cal__mode {
+  flex: none;
   margin-left: auto;
+}
+
+.task-cal__chips {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.task-cal__chip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 46px;
+  padding: 4px 6px;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.task-cal__chip > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.task-cal__chip:hover {
+  border-color: var(--app-primary-hover);
+}
+
+.task-cal__chip.is-current {
+  border-color: var(--app-primary);
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+}
+
+.task-cal__chip-warn {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--task-warning);
+}
+
+.task-cal__chip-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--app-border-split);
+  overflow: hidden;
+}
+
+.task-cal__chip-bar i {
+  display: block;
+  height: 100%;
+  background: var(--task-success);
+}
+
+.task-cal__body {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.task-cal__body .task-cal__grid {
+  flex: 1;
+  min-width: 0;
 }
 
 .task-cal__grid {
@@ -2185,7 +2258,7 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 38px;
+  min-height: 34px;
   padding: 2px 0;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -2195,7 +2268,16 @@
   cursor: pointer;
 }
 
-.task-cal__day:hover {
+.task-cal.is-week .task-cal__day {
+  min-height: 40px;
+}
+
+.task-cal__day:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.task-cal__day:hover:not(:disabled) {
   border-color: var(--app-primary-hover);
 }
 
@@ -2219,8 +2301,7 @@
   min-height: 5px;
 }
 
-.task-cal__marks i,
-.task-cal__legend i {
+.task-cal__marks i {
   display: inline-block;
   width: 5px;
   height: 5px;
@@ -2232,10 +2313,6 @@
 .task-cal__day.is-selected .task-cal__marks i { background: var(--app-surface); }
 
 .task-cal__foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
   margin-top: 8px;
   font-size: 12px;
   color: var(--app-text-secondary);
@@ -2246,76 +2323,23 @@
   color: var(--task-warning);
 }
 
-.task-cal__legend {
+/* Chú thích màu lịch trong dấu «?» của «Theo ngày» */
+.task-cal-legend {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
-.task-cal__legend i {
-  width: 9px;
-  height: 9px;
+.task-cal-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
   border-radius: 2px;
-  margin-left: 6px;
 }
 
-.task-cal__legend .is-done { background: var(--task-success-bg); border: 1px solid var(--task-success); }
-.task-cal__legend .is-missed { background: var(--task-warning-bg); border: 1px solid var(--task-warning); }
-.task-cal__legend .is-upcoming { border: 1px solid var(--app-border-strong); }
-.task-cal__legend .is-note-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--task-warning); }
-.task-cal__legend .is-photo-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--app-primary); }
-
-.task-cal__months {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-height: 320px;
-  overflow-y: auto;
-}
-
-.task-cal__months button {
-  display: grid;
-  grid-template-columns: 74px 80px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 7px 6px;
-  border: 0;
-  border-bottom: 1px solid var(--app-border-split);
-  background: transparent;
-  color: var(--app-text);
-  text-align: left;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.task-cal__months button:hover,
-.task-cal__months button.is-current {
-  background: var(--app-fill);
-}
-
-.task-cal__mlabel { font-weight: 600; }
-
-.task-cal__bar {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--app-fill-secondary, var(--app-border-split));
-  overflow: hidden;
-}
-
-.task-cal__bar i {
-  display: block;
-  height: 100%;
-  background: var(--task-success);
-}
-
-.task-cal__mtext { color: var(--app-text-secondary); }
-
-@media (max-width: 767px) {
-  .task-cal__months button { grid-template-columns: 64px 56px minmax(0, 1fr); gap: 8px; }
-  .task-cal__head strong { min-width: 96px; }
-}
+.task-cal-legend .is-done { background: var(--task-success-bg); border: 1px solid var(--task-success); }
+.task-cal-legend .is-missed { background: var(--task-warning-bg); border: 1px solid var(--task-warning); }
+.task-cal-legend .is-upcoming { border: 1px solid var(--app-border-strong); }
 
 /* ===== Bối cảnh hiện trường trong chi tiết việc (FieldContext.jsx) ===== */
 /* Khối thông tin của việc (TaskInfoPanel): một khung, nhóm có tiêu đề, nhãn trái — giá trị phải */
@@ -2649,9 +2673,9 @@
   padding-bottom: 8px;
 }
 
-/* Khối Ngoài giờ (OT) · Di chuyển thu gọn được (mặc định thu gọn) */
-.task-ot__toggle {
-  padding: 2px 0;
+/* Khối Ngoài giờ (OT) · Di chuyển thu gọn được (mặc định thu gọn) — khung chung .task-fold */
+.task-ot.task-fold {
+  gap: 0;
 }
 
 .task-ot__body {
@@ -2844,4 +2868,39 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Các khối thu gọn của chi tiết việc (Thông tin việc · OT · Nhật ký các ngày khác · Thiết bị · Lần làm trước):
+   một cột, cùng khung với .task-info để thẳng hàng (2026-12-10, áp cho 5 loại việc) */
+.task-folds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-fold {
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background: var(--app-fill-soft);
+  border: 1px solid var(--app-border-split);
+  padding: 0 12px;
+}
+
+.task-fold > .task-info__toggle,
+.task-info > .task-info__toggle {
+  padding: 9px 0;
+  align-items: center;
+}
+
+.task-fold:not(.is-collapsed) > :last-child:not(.task-info__toggle) {
+  margin-bottom: 10px;
+}
+
+.task-info {
+  padding: 0 12px;
+}
+
+.task-fold__body .task-history {
+  margin-bottom: 4px;
 }

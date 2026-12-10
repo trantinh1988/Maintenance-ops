@@ -697,7 +697,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
   }
 
   return (
-    <section className="task-drawer__section task-ot">
+    <section className="task-fold task-ot">
       <button
         type="button"
         className="task-info__toggle task-ot__toggle"
