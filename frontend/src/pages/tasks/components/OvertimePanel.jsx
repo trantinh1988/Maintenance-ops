@@ -396,7 +396,9 @@ function StayModal({ open, state, busy, onClose, onSubmit }) {
  * Ẩn hẳn khi máy chủ chưa bật tính năng.
  */
 // Dòng tóm tắt khi khối OT thu gọn
-function otBrief(state) {
+const sessionDay = (session) => String(session?.work_date || '').slice(0, 10)
+
+function otBrief(state, day) {
   const running = (state.open_sessions || []).length
   const planned = (state.planned || []).length
   const pending = (state.my_pending || []).length
@@ -404,11 +406,14 @@ function otBrief(state) {
   if (running) parts.push(`${running} phiên đang chạy`)
   if (pending) parts.push(`${pending} cần xác nhận giờ`)
   if (planned) parts.push(`${planned} phiếu chưa bắt đầu`)
+  const onDay = day ? (state.recent || []).filter((session) => sessionDay(session) === day).length : 0
+  if (onDay) parts.push(`${onDay} phiên ngày ${dayjs(day).format('DD/MM')}`)
   if (!parts.length && (state.recent || []).length) parts.push(`${state.recent.length} phiên gần đây`)
   return parts.length ? parts.join(' · ') : 'Chưa có phiếu'
 }
 
-export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onRecentChange, autoTravel = '' }) {
+// day = ngày đang chọn ở «Theo ngày»: phiên OT đã xong / đã hủy của ngày đó hiện đầu khối (2026-12-10, trước nằm trong khối ngày)
+export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onRecentChange, day = '', autoTravel = '' }) {
   const [state, setState] = useState(null)
   const [busy, setBusy] = useState('')
   const [picking, setPicking] = useState(false)
@@ -421,6 +426,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
   const [traveling, setTraveling] = useState(false)
   // Khối thu gọn mặc định; tự mở khi có việc cần làm ngay (đang OT / đang đi, chờ xác nhận giờ, phiếu chưa bắt đầu)
   const [expanded, setExpanded] = useState(false)
+  const [otherOpen, setOtherOpen] = useState(false)
   const autoTravelDone = useRef('')
   const fileRef = useRef(null)
   const shot = useRef(null)
@@ -706,7 +712,7 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
       >
         <span className="task-info__chevron">{expanded ? <DownOutlined /> : <RightOutlined />}</span>
         <span className="task-info__toggle-title">Ngoài giờ (OT) · Di chuyển</span>
-        {!expanded ? <span className="task-info__brief">{otBrief(state)}</span> : null}
+        {!expanded ? <span className="task-info__brief">{otBrief(state, day)}</span> : null}
       </button>
       <input
         ref={fileRef}
@@ -836,15 +842,35 @@ export default function OvertimePanel({ task, open, canAct, onPhotosChanged, onR
         </div>
       ) : null}
 
-      {/* Có onRecentChange: phiên đã xong hiện theo ngày ở khối «Theo ngày» của chi tiết việc */}
-      {!onRecentChange && (state.recent || []).length ? (
-        <div className="task-ot__recent">
-          <div className="task-muted">Các phiên gần đây</div>
-          {state.recent.map((session) => (
-            <SessionCard key={session.id} session={session} canAct={false} busy={busy} />
-          ))}
-        </div>
-      ) : null}
+      {/* Phiên đã xong / đã hủy: của ngày đang chọn trước, các ngày khác gom dưới (bấm mới hiện) */}
+      {(() => {
+        const recentList = state.recent || []
+        if (!recentList.length) return null
+        const dayList = day ? recentList.filter((session) => sessionDay(session) === day) : []
+        const otherList = day ? recentList.filter((session) => sessionDay(session) !== day) : recentList
+        return (
+          <>
+            {dayList.length ? (
+              <div className="task-ot__recent">
+                <div className="task-muted">Phiên ngày {dayjs(day).format('DD/MM')}</div>
+                {dayList.map((session) => (
+                  <SessionCard key={session.id} session={session} canAct={false} busy={busy} />
+                ))}
+              </div>
+            ) : null}
+            {otherList.length ? (
+              <div className="task-ot__recent">
+                <Button size="small" type="link" className="task-ot__others" onClick={() => setOtherOpen((v) => !v)}>
+                  {otherOpen ? 'Ẩn' : 'Xem'} {day ? 'phiên các ngày khác' : 'các phiên gần đây'} · {otherList.length}
+                </Button>
+                {otherOpen ? otherList.map((session) => (
+                  <SessionCard key={session.id} session={session} canAct={false} busy={busy} />
+                )) : null}
+              </div>
+            ) : null}
+          </>
+        )
+      })()}
 
       {!openSessions.length && !(state.recent || []).length && !(state.planned || []).length
         && !(state.my_pending || []).length && !canStart && !state.can_request && !state.can_ask ? (
