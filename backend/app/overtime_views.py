@@ -783,6 +783,7 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
     POST hr/overtime-review/<member>/approve|reject|adjust/            (ot_review.edit / hr_attendance.edit, ở service)
     POST hr/overtime-review/bulk-approve/ {ids}                        duyệt hàng loạt
     POST hr/overtime-review/tickets/<id>/approve|reject|cancel/        duyệt / từ chối / hủy cả phiếu
+    GET / POST hr/overtime-review/tickets/<id>/leg/                    sửa chặng chọn nhầm (phiếu di chuyển)
     GET  hr/overtime-review/photos/<photo>/?variant=thumb|full         chỉ ảnh Bắt đầu / Kết thúc OT
     GET / PUT hr/overtime-review/settings/                              Cài đặt OT (OvertimeSettingsMixin)
     """
@@ -966,6 +967,39 @@ class OvertimeReviewViewSet(OvertimeSettingsMixin, viewsets.ViewSet):
             except Exception:
                 logger.warning('telegram ot cancel notice failed', exc_info=True)
         session = OvertimeSession.objects.select_related('lead').get(pk=session.pk)
+        return Response(serialize_session(session, viewer=request.user))
+
+    @action(detail=False, methods=['get', 'post'], url_path=r'tickets/(?P<session_id>[0-9]+)/leg')
+    def ticket_leg(self, request, session_id=None):
+        """Sửa chặng chọn nhầm của phiếu di chuyển (ot_travel.fix_leg) — chỉ người duyệt OT.
+        GET = chiều hiện tại + việc chọn được (ot_travel.leg_jobs); POST {direction: out|back, source_type, source_id,
+        reason} = đổi chiều và / hoặc việc (công trình đến), không đổi giờ / người / duyệt."""
+        from app.services import ot_travel
+
+        if not ot.can_review(request.user):
+            return _bad('Cần quyền Duyệt OT để sửa chặng.', status.HTTP_403_FORBIDDEN)
+        if request.method.lower() == 'get':
+            session = OvertimeSession.objects.select_related('lead', 'staff_task', 'project_task').filter(
+                pk=_int(session_id), ot_source__in=ot.TRAVEL_SOURCES).first()
+            if session is None:
+                return _bad('Không tìm thấy phiếu di chuyển.', status.HTTP_404_NOT_FOUND)
+            return Response({
+                'direction': 'out' if session.ot_source == ot_travel.OUT else 'back',
+                'current': f'{session.source_type}:{session.source_id}',
+                'route': ot_travel.trip_fields(session).get('travel_route') or '',
+                'jobs': ot_travel.leg_jobs(session),
+            })
+        try:
+            ot_travel.fix_leg(
+                request.user, _int(session_id),
+                direction=request.data.get('direction'),
+                source_type=request.data.get('source_type'),
+                source_id=request.data.get('source_id'),
+                reason=request.data.get('reason') or '',
+            )
+        except StaffTaskError as exc:
+            return _bad(exc.message)
+        session = OvertimeSession.objects.select_related('lead').get(pk=_int(session_id))
         return Response(serialize_session(session, viewer=request.user))
 
     @action(detail=False, methods=['post'], url_path=r'tickets/(?P<session_id>[0-9]+)/adjust')

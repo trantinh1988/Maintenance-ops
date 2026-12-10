@@ -1,5 +1,5 @@
 import { Alert, Button, Collapse, Dropdown, Popconfirm } from 'antd'
-import { CheckOutlined, CloseOutlined, DeleteOutlined, EditOutlined, MoreOutlined } from '@ant-design/icons'
+import { CheckOutlined, CloseOutlined, DeleteOutlined, EditOutlined, MoreOutlined, SwapOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import DetailPanel from '../../../../components/workQueue/DetailPanel'
 import { StatusTag } from '../../../../components/ui'
@@ -31,7 +31,12 @@ const EVENT_DETAIL = {
   confirm: (data) => (data?.auto ? 'Tự đồng ý (quá hạn xác nhận)' : ''),
   cancel: (data) => data?.reason || '',
   approve: (data) => [data?.approve ? 'Duyệt phiếu' : 'Từ chối phiếu', data?.note || ''].filter(Boolean).join(' · '),
+  // Sửa chặng chọn nhầm (phiếu di chuyển): trước → sau + lý do
+  replan: (data) => (data?.leg ? `Sửa chặng: ${data?.before?.text || ''} ⇒ ${data?.after?.text || ''} · ${data?.reason || ''}` : ''),
 }
+
+const legItem = (ticket, actions) => (ticket.is_travel
+  ? { key: 'leg', icon: <SwapOutlined />, label: 'Sửa chặng…', onClick: () => actions.fixLeg(ticket) } : null)
 
 /** Một dòng «cần làm gì» theo tình huống của phiếu (thay các khối hướng dẫn dài của trang cũ). */
 function Guidance({ ticket }) {
@@ -120,7 +125,10 @@ function Footer({ ticket, canReview, busy, actions }) {
   if (!canReview || ticket.status === 'cancelled') return null
   if (ticket.bucket === 'done') {
     // Đã duyệt / từ chối xong: chỉ còn Hủy phiếu (lập nhầm). Giờ đã duyệt bị gỡ khỏi Bảng OT — hộp thoại báo trước.
-    const menu = [{ key: 'cancel', icon: <DeleteOutlined />, danger: true, label: 'Hủy phiếu…', onClick: () => actions.cancel(ticket) }]
+    const menu = [
+      legItem(ticket, actions),
+      { key: 'cancel', icon: <DeleteOutlined />, danger: true, label: 'Hủy phiếu…', onClick: () => actions.cancel(ticket) },
+    ].filter(Boolean)
     return (
       <Dropdown menu={{ items: menu }} trigger={['click']} placement="topRight">
         <Button icon={<MoreOutlined />} aria-label="Thao tác khác" className="otr-foot-more" disabled={Boolean(busy)} />
@@ -143,6 +151,7 @@ function Footer({ ticket, canReview, busy, actions }) {
   const menu = [
     isClosed(ticket) && ticket.pending_count && primary?.key !== 'adjustTicket'
       ? { key: 'adjust', icon: <EditOutlined />, label: 'Ghi giờ cả phiếu', onClick: () => actions.adjustTicket(ticket) } : null,
+    legItem(ticket, actions),
     { key: 'cancel', icon: <DeleteOutlined />, danger: true, label: 'Hủy phiếu…', onClick: () => actions.cancel(ticket) },
   ].filter(Boolean)
   return (
@@ -189,7 +198,14 @@ export default function TicketDetail({ ticket, open, inline, onClose, canReview,
         <div className="otr-muted">
           {ticket.is_travel ? '🚐 ' : ''}{ticket.ot_source_label} · Phụ trách: {ticket.lead_name || '—'} · {ticket.channel === 'web' ? 'nhập trên web' : 'qua Telegram'}
         </div>
-        {ticket.travel_route ? <div className="otr-muted">Chặng: <b>{ticket.travel_route}</b></div> : null}
+        {ticket.travel_route ? (
+          <div className="otr-muted">
+            Chặng: <b>{ticket.travel_route}</b>
+            {canReview && ticket.status !== 'cancelled' ? (
+              <Button type="link" size="small" icon={<SwapOutlined />} onClick={() => actions.fixLeg(ticket)}>Sửa chặng</Button>
+            ) : null}
+          </div>
+        ) : null}
         {ticket.reason ? <div className="otr-muted">Lý do: {ticket.reason}</div> : null}
         {wait?.hint ? <div className="otr-muted">{wait.hint}</div> : null}
       </section>

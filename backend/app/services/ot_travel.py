@@ -26,7 +26,7 @@ Luật:
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.db import transaction
 from django.db.models import Q
@@ -509,6 +509,137 @@ def trip_fields(session, members=None, now=None):
     return {'travel_route': '; '.join(texts), 'no_return': no_return}
 
 
+# ---------------------------------------------------------------- sửa chặng chọn nhầm (trang Duyệt OT)
+
+LEG_WINDOW_DAYS = 7     # việc chọn được khi sửa chặng: thời gian việc cách ngày của phiếu ≤ 7 ngày (hoặc đang mở)
+LEG_JOBS_LIMIT = 30
+
+
+def _job_label(task):
+    return ot.source_label(task)
+
+
+def _leg_text(session, members=None):
+    """«Di chuyển đi · Bảo trì — CT A · Công ty → CT A» — ghi vào nhật ký trước / sau khi sửa chặng."""
+    route = trip_fields(session, members).get('travel_route') or ''
+    parts = [session.get_ot_source_display(), ot.source_label(session), route]
+    return ' · '.join(part for part in parts if part)
+
+
+def leg_jobs(session):
+    """Việc chọn được khi sửa chặng của phiếu di chuyển: việc mà người phụ trách hoặc người trong phiếu phụ trách /
+    được giao, đang mở hoặc có thời gian (bắt đầu → hạn / hoàn thành) cách ngày của phiếu ≤ LEG_WINDOW_DAYS ngày;
+    việc hiện tại luôn có, đứng đầu. Mỗi việc (loại + id) một dòng, gần ngày của phiếu trước."""
+    people = [session.lead, *[m.user for m in session.members.select_related('user')]]
+    subjects = set()
+    for person in people:
+        if person is not None:
+            subjects |= task_subject_ids(person)
+    day = session.work_date
+    tz = timezone.get_current_timezone()
+    lo = timezone.make_aware(datetime.combine(day - timedelta(days=LEG_WINDOW_DAYS), time.min), tz)
+    hi = timezone.make_aware(datetime.combine(day + timedelta(days=LEG_WINDOW_DAYS + 1), time.min), tz)
+    near = (Q(start_at__lt=hi) & (Q(due_at__gte=lo) | Q(completed_at__gte=lo))) | Q(completed_at__gte=lo, completed_at__lt=hi)
+    rows = list(StaffTask.objects.filter(assignee_id__in=subjects).filter(
+        near | Q(status__in=StaffTask.OPEN_STATUSES),
+    ).exclude(status=StaffTask.STATUS_CANCELLED).select_related('assignee').order_by('-id')[:300])
+
+    def distance(task):
+        start = ot._local(task.start_at).date() if task.start_at else None
+        end = ot._local(task.completed_at or task.due_at).date() if (task.completed_at or task.due_at) else None
+        if start and end and start <= day <= end:
+            return 0
+        anchor = [d for d in (start, end) if d]
+        return min(abs((d - day).days) for d in anchor) if anchor else 999
+
+    current = (session.source_type, session.source_id)
+    rows.sort(key=lambda task: ((task.source_type, task.source_id) != current, distance(task), -task.id))
+    if session.staff_task is not None and not any((t.source_type, t.source_id) == current for t in rows):
+        rows.insert(0, session.staff_task)
+    seen, out = set(), []
+    for task in rows:
+        key = (task.source_type, task.source_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            'key': f'{task.source_type}:{task.source_id}',
+            'source_type': task.source_type,
+            'source_id': task.source_id,
+            'label': _job_label(task),
+            'status_label': task.get_status_display(),
+            'lead_name': _name(task.assignee) if task.assignee_id else '',
+            'current': key == current,
+        })
+        if len(out) >= LEG_JOBS_LIMIT:
+            break
+    return out
+
+
+def _job_task(session, source_type, source_id):
+    """StaffTask gắn phiếu khi đổi sang việc khác: của chính người phụ trách phiếu (nếu họ cũng phụ trách việc đó),
+    không thì người phụ trách của việc (đang mở trước, rồi mới nhất)."""
+    qs = StaffTask.objects.filter(source_type=source_type, source_id=source_id).exclude(
+        status=StaffTask.STATUS_CANCELLED).select_related('assignee')
+    if session.lead_id:
+        own = qs.filter(assignee_id__in=task_subject_ids(session.lead))
+        task = own.filter(status__in=StaffTask.OPEN_STATUSES).order_by('-id').first() or own.order_by('-id').first()
+        if task is not None:
+            return task
+    return qs.filter(status__in=StaffTask.OPEN_STATUSES).order_by('-id').first() or qs.order_by('-id').first()
+
+
+def fix_leg(actor, session_id, *, direction, source_type, source_id, reason, now=None):
+    """Sửa chặng chọn nhầm (người dùng yêu cầu 2026-12-10): người duyệt OT đổi chiều (Đi tới ↔ Về công ty) và / hoặc
+    việc (công trình đến) của một phiếu di chuyển. Không đổi giờ, người, trạng thái duyệt — giờ di chuyển không phụ
+    thuộc chiều / công trình (hệ số 1). Điểm xuất phát «A → …» vẫn suy từ chặng liền trước của từng người (routes_for)
+    nên chặng sau tự đổi theo; xuất phát sai thì sửa chặng trước. Lý do bắt buộc, ghi nhật ký trước → sau."""
+    now = now or timezone.now()
+    if not ot.can_review(actor):
+        raise ot.OvertimeError('Cần quyền Duyệt OT để sửa chặng.')
+    reason = (reason or '').strip()
+    if not reason:
+        raise ot.OvertimeError('Nhập lý do sửa chặng.')
+    new_source = direction_of(direction)
+    source_type = (source_type or '').strip()
+    try:
+        source_id = int(source_id)
+    except (TypeError, ValueError):
+        raise ot.OvertimeError('Chọn việc của chặng.') from None
+    if source_type not in dict(StaffTask.SOURCE_CHOICES):
+        raise ot.OvertimeError('Loại việc không hợp lệ.')
+    with transaction.atomic():
+        session = OvertimeSession.objects.select_for_update().select_related(
+            'lead', 'staff_task', 'project_task').filter(pk=session_id, ot_source__in=ot.TRAVEL_SOURCES).first()
+        if session is None:
+            raise ot.OvertimeError('Không tìm thấy phiếu di chuyển.')
+        if session.status == OvertimeSession.STATUS_CANCELLED:
+            raise ot.OvertimeError('Phiếu đã hủy — không sửa chặng được.')
+        ot.ensure_month_open(session)
+        same_job = (source_type, source_id) == (session.source_type, session.source_id)
+        if same_job and new_source == session.ot_source:
+            raise ot.OvertimeError('Chặng không đổi — chọn chiều hoặc việc khác.')
+        task = session.staff_task if same_job else _job_task(session, source_type, source_id)
+        if task is None:
+            raise ot.OvertimeError('Không tìm thấy việc này trên Bảng công việc.')
+        members = list(session.members.select_related('user'))
+        before = {'direction': session.ot_source, 'text': _leg_text(session, members)}
+        session.ot_source = new_source
+        fields = ['ot_source', 'updated_at']
+        if not same_job:
+            session.source_type, session.source_id, session.staff_task = source_type, source_id, task
+            session.project_task = None
+            fields += ['source_type', 'source_id', 'staff_task', 'project_task']
+            if task.assignee_id and session.lead_id not in task_subject_ids(task.assignee):
+                session.lead = task.assignee
+                fields.append('lead')
+        session.save(update_fields=fields)
+        after = {'direction': session.ot_source, 'text': _leg_text(session, members)}
+        ot._event(session, OvertimeSessionEvent.KIND_REPLAN, actor=actor, at=now, leg=True,
+                  before=before, after=after, reason=reason[:500])
+    return session
+
+
 def next_options(user, source_type, source_id, now=None):
     """Sau khi Xác nhận hoàn thành (web): đội còn ở công trình của việc này → gợi ý Về công ty / Đi tiếp việc khác.
     Chỉ cho người phụ trách việc (đang mở hoặc vừa xong hôm nay) thuộc danh sách được ghi OT."""
@@ -593,6 +724,6 @@ __all__ = [
     'BACK', 'DIRECTION_LABELS', 'DIRECTION_TARGET', 'OFFICE', 'OUT', 'at_job', 'can_plan', 'candidates',
     'create_trip', 'default_members', 'direction_of', 'done_today', 'due_reminders', 'is_outside', 'last_legs',
     'lead_task', 'next_options', 'open_jobs', 'origin_of', 'panel_state', 'place_of', 'route_text', 'routes_for',
-    'set_members', 'trip_fields',
+    'fix_leg', 'leg_jobs', 'set_members', 'trip_fields',
     'source_lead', 'trips', 'usable_task',
 ]

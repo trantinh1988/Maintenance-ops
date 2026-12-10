@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Form, Input, Modal, message } from 'antd'
+import { Alert, Form, Input, Modal, Radio, Select, Spin, message } from 'antd'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
 import { DateTimeField } from '../../../components/ui'
@@ -13,8 +13,9 @@ const REJECT_TICKET_HINT = {
 }
 
 /**
- * Thao tác của trang Duyệt OT + 3 hộp thoại (Từ chối · Chỉnh giờ · Hủy phiếu). API giữ nguyên như trang cũ:
+ * Thao tác của trang Duyệt OT + 4 hộp thoại (Từ chối · Chỉnh giờ · Hủy phiếu · Sửa chặng). API:
  *   tickets/<id>/approve|reject|adjust|cancel/ · <member>/approve|reject|adjust/ · bulk-approve/ {ids}
+ *   tickets/<id>/leg/ (GET việc chọn được · POST {direction, source_type, source_id, reason}) — phiếu di chuyển
  * onDone(ticketId) chạy sau mỗi lần lưu thành công (trang tải lại + mở phiếu kế tiếp nếu cần).
  */
 export default function useReviewActions({ onDone }) {
@@ -22,9 +23,12 @@ export default function useReviewActions({ onDone }) {
   const [rejecting, setRejecting] = useState(null)   // { ticket, member? }
   const [adjusting, setAdjusting] = useState(null)   // { ticket, member? }
   const [cancelling, setCancelling] = useState(null) // ticket
+  const [legFix, setLegFix] = useState(null)         // { ticket, loading, options }
   const [rejectForm] = Form.useForm()
   const [adjustForm] = Form.useForm()
   const [cancelForm] = Form.useForm()
+  const [legForm] = Form.useForm()
+  const legDirection = Form.useWatch('direction', legForm)
 
   const run = async (key, request, success, ticketId) => {
     setBusy(key)
@@ -91,6 +95,16 @@ export default function useReviewActions({ onDone }) {
       fillAdjust(ticket.started_at || ticket.planned_start, ticket.ended_at || ticket.planned_end)
     },
     cancel: (ticket) => { cancelForm.resetFields(); setCancelling(ticket) },
+    fixLeg: async (ticket) => {
+      setLegFix({ ticket, loading: true, options: null })
+      try {
+        const { data } = await api.get(`/hr/overtime-review/tickets/${ticket.id}/leg/`)
+        setLegFix({ ticket, loading: false, options: data })
+      } catch (err) {
+        message.error(errorText(err, 'Không tải được việc để sửa chặng'))
+        setLegFix(null)
+      }
+    },
   }
 
   const submitReject = async () => {
@@ -118,6 +132,19 @@ export default function useReviewActions({ onDone }) {
     if (await run('cancel', () => api.post(`/hr/overtime-review/tickets/${ticket.id}/cancel/`, { reason }), 'Đã hủy phiếu OT', ticket.id)) {
       setCancelling(null)
     }
+  }
+
+  const submitLeg = async () => {
+    const values = await legForm.validateFields()
+    const job = legFix.options.jobs.find((row) => row.key === values.job)
+    const { ticket } = legFix
+    const ok = await run('leg', () => api.post(`/hr/overtime-review/tickets/${ticket.id}/leg/`, {
+      direction: values.direction,
+      source_type: job.source_type,
+      source_id: job.source_id,
+      reason: values.reason,
+    }), 'Đã sửa chặng', ticket.id)
+    if (ok) setLegFix(null)
   }
 
   const cancelStarted = cancelling && cancelling.status !== 'planned'
@@ -172,6 +199,55 @@ export default function useReviewActions({ onDone }) {
             <Input.TextArea rows={2} maxLength={255} placeholder="Ví dụ: xin nhầm việc, trùng phiếu, không cần ở lại" />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title={legFix ? `Sửa chặng — ${legFix.ticket.label} · ${dayText(legFix.ticket.work_date)}` : 'Sửa chặng'}
+        open={Boolean(legFix)}
+        onCancel={() => setLegFix(null)}
+        onOk={submitLeg}
+        okText="Lưu chặng"
+        okButtonProps={{ disabled: !legFix?.options }}
+        cancelText="Đóng"
+        confirmLoading={busy === 'leg'}
+        destroyOnClose
+      >
+        {legFix?.loading ? <Spin style={{ display: 'block', margin: '24px auto' }} /> : null}
+        {legFix?.options ? (
+          <>
+            <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              message={`Chặng hiện tại: ${legFix.options.route || legFix.ticket.ot_source_label}`}
+              description="Dùng khi người phụ trách bấm nhầm chiều (Đi tới ↔ Về công ty) hoặc chọn nhầm việc / công trình đến. Giờ, người đi và trạng thái duyệt giữ nguyên. Điểm xuất phát lấy theo chặng liền trước của từng người — xuất phát sai thì sửa chặng trước đó." />
+            <Form form={legForm} layout="vertical" preserve={false}
+              initialValues={{ direction: legFix.options.direction, job: legFix.options.current, reason: '' }}>
+              <Form.Item name="direction" label="Chiều di chuyển" rules={[{ required: true, message: 'Chọn chiều' }]}>
+                <Radio.Group optionType="button" buttonStyle="solid" options={[
+                  { value: 'out', label: 'Đi tới công trình' },
+                  { value: 'back', label: 'Về công ty' },
+                ]} />
+              </Form.Item>
+              <Form.Item
+                name="job"
+                label={legDirection === 'back' ? 'Việc cuối trước khi về' : 'Việc / công trình đến'}
+                tooltip="Việc của người phụ trách và người trong phiếu, đang mở hoặc có thời gian gần ngày của phiếu (±7 ngày)."
+                rules={[{ required: true, message: 'Chọn việc' }]}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="search"
+                  options={legFix.options.jobs.map((row) => ({
+                    value: row.key,
+                    search: `${row.label} ${row.lead_name}`,
+                    label: `${row.label} · ${row.status_label}${row.lead_name ? ` · PT: ${row.lead_name}` : ''}${row.current ? ' (đang chọn)' : ''}`,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item name="reason" label="Lý do sửa" rules={[{ required: true, whitespace: true, message: 'Nhập lý do sửa chặng' }]}>
+                <Input.TextArea rows={2} maxLength={500} placeholder="Ví dụ: đội về công ty, bấm nhầm «Đi tiếp»" />
+              </Form.Item>
+            </Form>
+          </>
+        ) : null}
       </Modal>
 
       <Modal
