@@ -36,6 +36,11 @@ GĐ2 (2026-12-09):
   nhất, cùng nguồn Thống kê KPI (`StaffAssignmentStatsService`, `staff_kpi.apportion_days`).
 - Nhận xét tự động (`_insights`): câu viết theo luật cố định từ đúng các số trên báo cáo, không dùng AI.
 
+Rà soát 2026-12-10: kỳ đang chạy so với CÙNG SỐ NGÀY đầu của kỳ trước (`previous_range(..., today)`, `previous.partial`);
+đúng hạn Bảo trì bỏ công trình chỉ có đợt đã duyệt bỏ / gộp khỏi mẫu số; % KH trung bình Hạng mục nhỏ chỉ trên hạng mục
+đã nhập %; Việc cần chú ý gom Bảo trì theo công trình + mỗi loại giữ ≥ 2 dòng (`_attention`), `attention_total` = số
+theo loại trước khi cắt.
+
 Mỗi khối chỉ có khi người xem có quyền Xem module nguồn, dữ liệu lọc theo phạm vi như trang nguồn.
 `rows` = danh sách đầy đủ cho Excel (≤ ROW_LIMIT), `attention` = việc cần chú ý (≤ ATTENTION_LIMIT).
 """
@@ -492,7 +497,7 @@ def _maintenance_block(d_from, d_to, today) -> dict:
             continue
         seen.add(key)
         late_items.append({
-            'kind': 'maintenance', 'id': r.get('dot_task_id'),
+            'kind': 'maintenance', 'id': r.get('dot_task_id'), 'building_id': r.get('building_id'),
             'path': None if r.get('dot_task_id') else '/assignments/add?need=overdue',
             'title': f"Đợt {r.get('dot') or '?'} · {r.get('system_type_name') or ''}".strip(' ·'),
             'site': r.get('building_name') or '',
@@ -506,7 +511,7 @@ def _maintenance_block(d_from, d_to, today) -> dict:
     for r in debts:
         late = -(r.get('days') or 0)
         late_items.append({
-            'kind': 'maintenance', 'id': r.get('dot_task_id'),
+            'kind': 'maintenance', 'id': r.get('dot_task_id'), 'building_id': r.get('building_id'),
             'path': None if r.get('dot_task_id') else '/maintenance/projects?tab=owed',
             'title': f"Đợt {', '.join(str(x) for x in r.get('owed_dots') or [])} · {r.get('system_type_name') or ''}".strip(' ·'),
             'site': r.get('building_name') or '',
@@ -517,11 +522,13 @@ def _maintenance_block(d_from, d_to, today) -> dict:
         })
     site_done = [x for x in sites if x['bucket'] == 'done']
     site_due = [x for x in sites if x['bucket'] != 'upcoming']
+    # Mẫu số đúng hạn = công trình đã xong có ÍT NHẤT một đợt làm thật (chỉ đợt đã duyệt bỏ / gộp thì không so được)
+    site_timed = [x for x in site_done if x['timing'] in ('Đúng hạn', 'Trễ')]
     return {
         'summary': _summary(
             len(site_due), len(site_done), sum(1 for x in site_due if x['bucket'] != 'done'),
             sum(1 for x in sites if x['late_open']),
-            sum(1 for x in site_done if x['timing'] == 'Đúng hạn'), len(site_done), unit='công trình',
+            sum(1 for x in site_timed if x['timing'] == 'Đúng hạn'), len(site_timed), unit='công trình',
             upcoming_sites=len(sites) - len(site_due)),
         'period': dict(period, buildings=len(buildings), report_rate=_rate(done - period['missing_report'], done)),
         'current': dict({k: compliance.get(k, 0) for k in (
@@ -669,9 +676,10 @@ def _construction_block(user, d_from, d_to, today) -> dict:
                 progress['updated'] += 1
                 pct_sum += prog['percent']
                 pct_n += 1
-            if prog['planned'] is not None:
-                planned_sum += prog['planned']
-                planned_n += 1
+                # KH trung bình trên CÙNG tập hạng mục đã nhập % — hai số mới so được với nhau
+                if prog['planned'] is not None:
+                    planned_sum += prog['planned']
+                    planned_n += 1
             if prog['behind']:
                 progress['behind'] += 1
         open_ = status in ('pending', 'in_progress')
@@ -847,19 +855,65 @@ def _project_block(user, d_from, d_to, today) -> dict:
 # Tổng hợp
 # ---------------------------------------------------------------------------
 
-def _attention(blocks: Dict[str, dict]) -> List[dict]:
-    items = []
-    for block in blocks.values():
-        if block:
-            items.extend(block.pop('_late', []) or [])
-    items.sort(key=lambda x: (-x['severity'], -(x.get('late_days') or 0)))
+ATTENTION_PER_KIND = 2  # mỗi loại việc có vấn đề được giữ ít nhất 2 dòng trong danh sách
+
+
+def _attention_key(it: dict):
+    return (-it['severity'], -(it.get('late_days') or 0))
+
+
+def _group_maintenance_late(items: List[dict]) -> List[dict]:
+    """Bảo trì: một công trình nhiều hệ thống / đợt quá hạn = một dòng (trước đó chiếm hết 10 dòng)."""
+    groups: Dict[str, List[dict]] = {}
+    order = []
+    for it in sorted(items, key=_attention_key):
+        key = it.get('site') or it.get('title') or ''
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(it)
     out = []
-    for it in items[:ATTENTION_LIMIT]:
+    for key in order:
+        group = groups[key]
+        first = dict(group[0])
+        if len(group) > 1:
+            first['title'] = f'{len(group)} hệ thống / đợt'
+            first['reason'] = f"{first['reason']} (lâu nhất) · {len(group)} mục"
+            first['count'] = len(group)
+            # Nhiều mục → mở Tổng hợp công trình (mọi việc bảo trì của công trình)
+            first['id'] = None
+            first['path'] = (f"/buildings/{first['building_id']}/activity?kind=maintenance"
+                             if first.get('building_id') else '/assignments/add?need=overdue')
+        out.append(first)
+    return out
+
+
+def _attention(blocks: Dict[str, dict]):
+    """Việc cần chú ý (≤ ATTENTION_LIMIT): nặng nhất trước, nhưng mỗi loại có vấn đề giữ ≥ ATTENTION_PER_KIND dòng
+    để Bảo trì (hàng trăm ngày quá hạn) không đẩy mất Sự cố / Dự án. Trả (danh sách, tổng theo loại)."""
+    by_kind: Dict[str, List[dict]] = {}
+    for kind, block in blocks.items():
+        if not block:
+            continue
+        items = block.pop('_late', []) or []
+        if kind == 'maintenance':
+            items = _group_maintenance_late(items)
+        if items:
+            by_kind[kind] = sorted(items, key=_attention_key)
+    totals = {k: len(v) for k, v in by_kind.items()}
+    picked = []
+    for items in by_kind.values():
+        picked.extend(items[:ATTENTION_PER_KIND])
+    rest = sorted((it for items in by_kind.values() for it in items[ATTENTION_PER_KIND:]), key=_attention_key)
+    picked = sorted(picked, key=_attention_key)[:ATTENTION_LIMIT]
+    picked.extend(rest[:max(0, ATTENTION_LIMIT - len(picked))])
+    out = []
+    for it in sorted(picked, key=_attention_key):
         it = dict(it)
         it.pop('late_days', None)
         it['kind_label'] = KIND_LABELS[it['kind']]
         out.append(it)
-    return out
+    return out, totals
 
 
 def _finish_block(block: dict) -> None:
@@ -892,15 +946,27 @@ def _add_months(d: date, months: int) -> date:
     return date(idx // 12, idx % 12 + 1, 1)
 
 
-def previous_range(d_from: date, d_to: date):
-    """Kỳ trước cùng độ dài: trọn tháng (tháng / quý / năm) → lùi đúng số tháng; còn lại → lùi số ngày."""
+def previous_range(d_from: date, d_to: date, today: Optional[date] = None):
+    """Kỳ trước cùng độ dài: trọn tháng (tháng / quý / năm) → lùi đúng số tháng; còn lại → lùi số ngày.
+
+    Kỳ đang chạy (`today` nằm trong kỳ, chưa tới ngày cuối) → kỳ trước cắt còn CÙNG SỐ NGÀY đã qua
+    (01–10/12 so với 01–10/11), không thì 10 ngày bị so với cả tháng và mọi ↑ / ↓ đều sai (2026-12-10).
+    """
     if d_from.day == 1 and (d_to + timedelta(days=1)).day == 1:
         months = (d_to.year - d_from.year) * 12 + d_to.month - d_from.month + 1
-        start = _add_months(d_from, -months)
-        return start, d_from - timedelta(days=1)
-    length = (d_to - d_from).days + 1
-    end = d_from - timedelta(days=1)
-    return end - timedelta(days=length - 1), end
+        start, end = _add_months(d_from, -months), d_from - timedelta(days=1)
+    else:
+        length = (d_to - d_from).days + 1
+        end = d_from - timedelta(days=1)
+        start = end - timedelta(days=length - 1)
+    if today is not None and d_from <= today < d_to:
+        end = min(end, start + (today - d_from))
+    return start, end
+
+
+def is_partial_period(d_from: date, d_to: date, today: date) -> bool:
+    """Kỳ chưa kết thúc (hôm nay nằm trong kỳ, trước ngày cuối)."""
+    return d_from <= today < d_to
 
 
 def _build_blocks(user, kinds, allowed, can_revenue, d_from, d_to, today, now) -> Dict[str, Optional[dict]]:
@@ -941,11 +1007,14 @@ def _compare_summary(block: Optional[dict]) -> Optional[dict]:
 
 
 def _previous_report(user, kinds, allowed, can_revenue, d_from, d_to, today, now) -> dict:
-    p_from, p_to = previous_range(d_from, d_to)
+    p_from, p_to = previous_range(d_from, d_to, today)
     blocks = _build_blocks(user, kinds, allowed, can_revenue, p_from, p_to, today, now)
     return {
         'from': p_from.isoformat(),
         'to': p_to.isoformat(),
+        # Kỳ đang chạy → so cùng số ngày đã qua (FE ghi «cùng N ngày đầu»)
+        'partial': is_partial_period(d_from, d_to, today),
+        'days': (p_to - p_from).days + 1,
         'summary': {k: _compare_summary(b) for k, b in blocks.items()},
         '_blocks': blocks,
     }
@@ -1268,7 +1337,7 @@ def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
     allowed = {k: can_view_kind(user, k) for k in KINDS}
     can_revenue = user_has_module_action(user, 'repairs_revenue', 'view')
     blocks = _build_blocks(user, kinds, allowed, can_revenue, d_from, d_to, today, now)
-    attention = _attention(blocks)
+    attention, attention_total = _attention(blocks)
     previous = None
     if compare:
         previous = _previous_report(user, kinds, allowed, can_revenue, d_from, d_to, today, now)
@@ -1291,6 +1360,7 @@ def build_work_report(user, *, d_from: date, d_to: date, kinds: Iterable[str],
         'labels': KIND_LABELS,
         'blocks': blocks,
         'attention': attention,
+        'attention_total': attention_total,
         'previous': previous,
         'plan': plan,
         'manpower': manpower,

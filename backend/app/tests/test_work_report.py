@@ -276,6 +276,25 @@ class WorkReportTests(TestCase):
         self.assertEqual(block['summary']['upcoming_sites'], 1)
         self.assertEqual((block['period']['due'], block['period']['upcoming']), (2, 2))
 
+    def test_maintenance_on_time_ignores_waived_only_sites(self):
+        """Công trình chỉ có đợt đã duyệt bỏ / gộp không nằm trong mẫu số đúng hạn."""
+        d0 = self.first
+        other = Building.objects.create(organization=self.building.organization, name='CT Bỏ đợt',
+                                        code='WR-B4', building_type='building')
+
+        def batch(i, building, name, status, waived=False):
+            return {'id': i, 'schedule_id': i, 'building_id': building.id, 'building_name': name,
+                    'system_type_id': self.system.id, 'system_type_name': 'Camera WR', 'so_thu_tu_dot': 1,
+                    'chu_ky_thang': 3, 'ngay_bat_dau': d0.isoformat(), 'trang_thai': status, 'waived': waived,
+                    'ngay_thuc_hien': d0.isoformat() if status == 'done' else None,
+                    'start_date_hd': d0.isoformat(), 'end_date_hd': (d0 + timedelta(days=360)).isoformat()}
+
+        batches = [batch(1, self.building, 'CT Báo cáo', 'done'), batch(2, other, 'CT Bỏ đợt', 'planned', True)]
+        with mock.patch('app.services.maintenance_overview.load_batches', return_value=batches):
+            s = self._get(kinds='maintenance').data['blocks']['maintenance']['summary']
+        self.assertEqual(s['done'], 2)
+        self.assertEqual((s['on_time'], s['on_time_base'], s['on_time_rate']), (1, 1, 100))
+
 
 @override_settings(CACHES=LOCMEM)
 class WorkReportPhase2Tests(TestCase):
@@ -320,6 +339,30 @@ class WorkReportPhase2Tests(TestCase):
         self.assertEqual(previous_range(date(2026, 1, 1), date(2026, 12, 31)), (date(2025, 1, 1), date(2025, 12, 31)))
         self.assertEqual(previous_range(date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 2, 1), date(2026, 2, 28)))
         self.assertEqual(previous_range(date(2026, 12, 7), date(2026, 12, 13)), (date(2026, 11, 30), date(2026, 12, 6)))
+        # Kỳ đang chạy → kỳ trước cùng số ngày đã qua
+        self.assertEqual(previous_range(date(2026, 12, 1), date(2026, 12, 31), date(2026, 12, 10)),
+                         (date(2026, 11, 1), date(2026, 11, 10)))
+        self.assertEqual(previous_range(date(2026, 3, 1), date(2026, 3, 31), date(2026, 3, 30)),
+                         (date(2026, 2, 1), date(2026, 2, 28)))
+        # Kỳ đã qua / hôm nay là ngày cuối → giữ nguyên
+        self.assertEqual(previous_range(date(2026, 12, 1), date(2026, 12, 31), date(2026, 12, 31)),
+                         (date(2026, 11, 1), date(2026, 11, 30)))
+
+    def test_attention_groups_maintenance_and_keeps_other_kinds(self):
+        from app.services.work_report import ATTENTION_LIMIT, _attention
+
+        late = [{'kind': 'maintenance', 'id': i, 'building_id': i // 3 + 1, 'path': None, 'title': f'Đợt 1 · HT{i}',
+                 'site': f'CT{i // 3}', 'reason': 'Bảo trì quá hạn 300 ngày', 'leader': '', 'severity': 1,
+                 'late_days': 300 - i} for i in range(30)]
+        inc = [{'kind': 'incident', 'id': 99, 'title': 'SC-1', 'site': 'X', 'reason': 'Quá hạn xử lý 5 giờ',
+                'leader': '', 'severity': 1, 'late_days': 0.2}]
+        items, totals = _attention({'maintenance': {'_late': late}, 'incident': {'_late': inc}})
+        self.assertEqual(totals, {'maintenance': 10, 'incident': 1})
+        self.assertLessEqual(len(items), ATTENTION_LIMIT)
+        self.assertTrue(any(a['kind'] == 'incident' for a in items))
+        first = next(a for a in items if a['kind'] == 'maintenance')
+        self.assertEqual(first['count'], 3)
+        self.assertEqual(first['path'], '/buildings/1/activity?kind=maintenance')
 
     def _incident(self, reported, status='resolved'):
         inc = Incident.objects.create(building=self.building, system_type=self.system, title=f'SC-WR2-{Incident.objects.count() + 1}',
