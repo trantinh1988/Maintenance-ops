@@ -21,8 +21,10 @@ import {
   CameraOutlined,
   CheckCircleFilled,
   DeleteOutlined,
+  DownOutlined,
   DownloadOutlined,
   ExportOutlined,
+  RightOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../hooks/useIsMobile'
@@ -71,6 +73,7 @@ import {
 } from './taskModel'
 
 const NOTE_PAGE = 5
+const NOTE_AUTOSAVE_MS = 1500
 const PHOTO_BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
 const errorText = (err, fallback) => err?.response?.data?.detail || fallback
 
@@ -262,11 +265,21 @@ export default function TaskDetailDrawer({
   const [phaseMore, setPhaseMore] = useState({})
   const [dayTasks, setDayTasks] = useState([])
   const [dayLogReload, setDayLogReload] = useState(0)
+  // Ghi chú ngày tự lưu (như thẻ Công việc dự án): {ngày: 'saving' | 'saved HH:mm' | 'error'}
+  const [noteState, setNoteState] = useState({})
+  // Nhật ký các ngày khác: thu gọn mặc định như Thông tin việc / OT
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const noteTimers = useRef({})
+  const draftsRef = useRef({})
+  const savedNotesRef = useRef({})
+  const notesTouched = useRef(false)
   const viewerGen = useRef(0)
   const viewerRef = useRef(null)
   const uploadChain = useRef(Promise.resolve())
   const pendingUploads = useRef(0)
   viewerRef.current = viewer
+  draftsRef.current = drafts
+  savedNotesRef.current = savedNotes
 
   const taskId = task?.id
   const sourceType = task?.source_type
@@ -281,7 +294,13 @@ export default function TaskDetailDrawer({
     setReason('')
     setHandoverNote('')
     setNoteLimit(NOTE_PAGE)
+    setNoteState({})
+    setHistoryOpen(false)
+    Object.values(noteTimers.current).forEach(clearTimeout)
+    noteTimers.current = {}
   }, [taskId])
+
+  useEffect(() => () => Object.values(noteTimers.current).forEach(clearTimeout), [])
 
   useEffect(() => {
     if (startDay) setSelectedDay(startDay)
@@ -414,18 +433,34 @@ export default function TaskDetailDrawer({
     .reverse()
   const historyShown = longJob ? history.slice(0, noteLimit) : history
 
-  const requestClose = () => {
-    if (!dirtyDays.length) {
-      onClose()
+  // Đóng: lưu nốt ghi chú đang gõ dở; lưu không được mới hỏi bỏ thay đổi
+  const finishClose = () => {
+    if (notesTouched.current) {
+      notesTouched.current = false
+      onChanged()
+    }
+    onClose()
+  }
+
+  const requestClose = async () => {
+    Object.values(noteTimers.current).forEach(clearTimeout)
+    noteTimers.current = {}
+    const failed = []
+    for (const day of dirtyDays) {
+      // eslint-disable-next-line no-await-in-loop
+      if (!(await persistNote(day, drafts[day]))) failed.push(day)
+    }
+    if (!failed.length) {
+      finishClose()
       return
     }
     Modal.confirm({
-      title: 'Ghi chú chưa lưu',
-      content: `Bạn có ghi chú chưa lưu (${dirtyDays.map((day) => dayjs(day).format('DD/MM')).join(', ')}). Đóng sẽ bỏ các thay đổi này.`,
+      title: 'Ghi chú chưa lưu được',
+      content: `Không lưu được ghi chú ngày ${failed.map((day) => dayjs(day).format('DD/MM')).join(', ')}. Đóng sẽ bỏ các thay đổi này.`,
       okText: 'Bỏ thay đổi',
       okButtonProps: { danger: true },
       cancelText: 'Ở lại',
-      onOk: onClose,
+      onOk: finishClose,
     })
   }
 
@@ -433,34 +468,62 @@ export default function TaskDetailDrawer({
     setPhotos(await fetchWorkPhotos(task.source_type, task.source_id))
   }
 
+  // Lưu ghi chú một ngày. Trả true / false (không ném lỗi). Gõ tiếp trong lúc lưu thì giữ bản đang gõ.
   const persistNote = async (day, body) => {
-    const saved = await saveDailyNote({ sourceType: task.source_type, sourceId: task.source_id, workDate: day, body })
-    setSavedNotes((current) => ({ ...current, [day]: saved?.body || '' }))
-    setDrafts((current) => {
-      const next = { ...current }
-      delete next[day]
-      return next
-    })
+    setNoteState((cur) => ({ ...cur, [day]: 'saving' }))
+    try {
+      const saved = await saveDailyNote({ sourceType: task.source_type, sourceId: task.source_id, workDate: day, body })
+      const kept = saved?.body ?? body ?? ''
+      setSavedNotes((current) => ({ ...current, [day]: kept }))
+      setDrafts((current) => {
+        if (current[day] !== body) return current
+        const next = { ...current }
+        delete next[day]
+        return next
+      })
+      setNoteState((cur) => ({ ...cur, [day]: `saved ${dayjs().format('HH:mm')}` }))
+      notesTouched.current = true
+      return true
+    } catch (err) {
+      setNoteState((cur) => ({ ...cur, [day]: 'error' }))
+      message.error(errorText(err, 'Không lưu được ghi chú'))
+      return false
+    }
   }
 
-  const saveNote = async () => {
-    if (!canWriteNote || saving) return
-    setSaving('note')
-    try {
-      await persistNote(selectedDay, note)
-      message.success('Đã lưu ghi chú ngày này')
-      onChanged()
-    } catch (err) {
-      message.error(errorText(err, 'Không lưu được ghi chú'))
-    } finally {
-      setSaving('')
-    }
+  // Ghi chú tự lưu sau NOTE_AUTOSAVE_MS ngừng gõ; rời ô = lưu ngay (cùng cách thẻ Công việc dự án)
+  const flushNote = (day) => {
+    clearTimeout(noteTimers.current[day])
+    delete noteTimers.current[day]
+    const cur = draftsRef.current
+    if (!Object.prototype.hasOwnProperty.call(cur, day)) return
+    if (cur[day] === (savedNotesRef.current[day] || '')) return
+    persistNote(day, cur[day])
+  }
+
+  const typeNote = (day, value) => {
+    setDrafts((current) => ({ ...current, [day]: value }))
+    draftsRef.current = { ...draftsRef.current, [day]: value }
+    clearTimeout(noteTimers.current[day])
+    noteTimers.current[day] = setTimeout(() => flushNote(day), NOTE_AUTOSAVE_MS)
+  }
+
+  const noteHint = () => {
+    const state = noteState[selectedDay]
+    if (state === 'saving') return 'Đang lưu…'
+    if (state === 'error') return 'Chưa lưu được — bấm ra ngoài để thử lại'
+    if (noteDirty) return 'Đang gõ…'
+    if (state?.startsWith('saved')) return `Đã lưu ${state.slice(6)}`
+    return ''
   }
 
   const applyDayMark = async (done) => {
     setSaving('day')
     try {
-      if (noteDirty) await persistNote(selectedDay, note)
+      if (noteDirty) {
+        clearTimeout(noteTimers.current[selectedDay])
+        await persistNote(selectedDay, note)
+      }
       const saved = await markWorkDay({
         sourceType: task.source_type,
         sourceId: task.source_id,
@@ -689,10 +752,51 @@ export default function TaskDetailDrawer({
 
   const selectedLabel = dayjs(selectedDay).format('DD/MM/YYYY')
 
+  // Nhật ký các ngày khác: đứng ngay dưới «Ngoài giờ (OT)», cùng khung thu gọn (5 loại việc, 2026-12-10)
+  const historyFold = history.length ? (
+    <section className={`task-fold${historyOpen ? '' : ' is-collapsed'}`}>
+      <button
+        type="button"
+        className="task-info__toggle"
+        aria-expanded={historyOpen}
+        onClick={() => setHistoryOpen((value) => !value)}
+      >
+        <span className="task-info__chevron">{historyOpen ? <DownOutlined /> : <RightOutlined />}</span>
+        <span className="task-info__toggle-title">{longJob ? 'Ghi chú các ngày khác' : 'Nhật ký các ngày khác'}</span>
+        <span className="task-info__brief">
+          {historyOpen ? 'Thu gọn' : `${history.length} ngày${history[0] ? ` · gần nhất ${dayjs(history[0]).format('DD/MM')}` : ''}`}
+        </span>
+      </button>
+      {historyOpen ? (
+        <div className="task-fold__body">
+          <ol className="task-history">
+            {historyShown.map((day) => (
+              <li key={day}>
+                <button type="button" onClick={() => setSelectedDay(day)}>
+                  <span className="task-history__day">
+                    {WEEKDAYS[dayjs(day).day()]} {dayjs(day).format('DD/MM/YYYY')}
+                    {doneDays[day] ? <Tag color="success">Đã làm</Tag> : null}
+                    {photoDays[day] ? <Tag icon={<CameraOutlined />}>{photosByDay[day].length}</Tag> : null}
+                  </span>
+                  {noteDays[day] ? <span className="task-history__note">{noteDays[day]}</span> : null}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {history.length > historyShown.length ? (
+            <Button type="link" size="small" onClick={() => setNoteLimit((n) => n + NOTE_PAGE * 2)}>
+              Xem thêm {Math.min(NOTE_PAGE * 2, history.length - historyShown.length)} ghi chú
+              {' '}(còn {history.length - historyShown.length})
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  ) : null
+
   // Việc Dự án: phần nhập theo ngày (Công việc, ảnh) lên đầu; thông tin việc / OT dồn xuống cuối (2026-12-05 tối)
   const detailInfo = (
     <>
-            <TaskInfoPanel task={task} timeText={rangeText(task)} />
             {executorView ? (
               <Alert type="info" showIcon message="Bạn là người thực hiện ngày này. Người phụ trách cập nhật trạng thái, ghi chú và ảnh." />
             ) : null}
@@ -705,9 +809,10 @@ export default function TaskDetailDrawer({
             ) : null}
     </>
   )
+  // Các khối thu gọn xếp thẳng một cột, cùng khung: Thông tin việc · OT · Nhật ký · Thiết bị · Lần làm trước
   const detailMore = (
-    <>
-
+    <div className="task-folds">
+          <TaskInfoPanel task={task} timeText={rangeText(task)} />
           <OvertimePanel
             task={task}
             open={open}
@@ -717,9 +822,11 @@ export default function TaskDetailDrawer({
             onRecentChange={setOtRecent}
           />
 
+          {historyFold}
+
           <EquipmentSection task={task} />
           <PreviousJobsSection task={task} />
-    </>
+    </div>
   )
 
   return (
@@ -788,6 +895,14 @@ export default function TaskDetailDrawer({
                     <span><CheckCircleFilled className="is-done" /> Đã làm</span>
                     <span><i className="is-note" /> Có ghi chú</span>
                     <span><i className="is-photo" /> Có ảnh</span>
+                    {longJob ? (
+                      <>
+                        <span className="task-cal-legend"><i className="is-done" /> Ô xanh: đã làm (đã đánh dấu hoặc có ảnh)</span>
+                        <span className="task-cal-legend"><i className="is-missed" /> Ô cam: có lịch, đã qua mà chưa cập nhật</span>
+                        <span className="task-cal-legend"><i className="is-upcoming" /> Ô viền: có lịch sắp tới</span>
+                        <span>Chip tháng: thanh xanh = phần ngày đã làm, chấm cam = có ngày chưa cập nhật. «Tuần» / «Tháng» đổi cách xem.</span>
+                      </>
+                    ) : null}
                     {canAct && openTask ? <span>Chỉ đánh dấu «Đã làm» được hôm nay và các ngày đã qua.</span> : null}
                   </div>
                 )}
@@ -880,28 +995,22 @@ export default function TaskDetailDrawer({
                 ) : null
               ) : canWriteNote ? (
                 <div className="task-day__note">
-                  {projectTask ? <div className="task-muted">Ghi chú chung công trình (thời tiết, an toàn, ý kiến chủ đầu tư…)</div> : null}
+                  {/* Cùng cỡ + tự lưu như ô ghi chú của thẻ Công việc dự án (5 loại việc giống nhau, 2026-12-10) */}
                   <Input.TextArea
                     value={note}
-                    autoSize={{ minRows: projectTask ? 2 : 3, maxRows: 8 }}
+                    autoSize={{ minRows: 1, maxRows: 6 }}
                     maxLength={2000}
-                    placeholder={projectTask ? 'Ghi chú chung của công trình ngày này…' : 'Hôm nay đã làm gì, còn vướng gì…'}
-                    onChange={(event) => {
-                      const value = event.target.value
-                      setDrafts((current) => ({ ...current, [selectedDay]: value }))
-                    }}
+                    placeholder="Ghi chú: làm được gì, còn vướng gì… (tự lưu)"
+                    onChange={(event) => typeNote(selectedDay, event.target.value)}
+                    onBlur={() => flushNote(selectedDay)}
                   />
-                  <div className="task-day__note-actions">
-                    {noteDirty ? <span className="task-muted">Chưa lưu</span> : null}
-                    <Button
-                      type={noteDirty ? 'primary' : 'default'}
-                      loading={saving === 'note'}
-                      disabled={!noteDirty || Boolean(saving)}
-                      onClick={saveNote}
-                    >
-                      Lưu ghi chú
-                    </Button>
-                  </div>
+                  {noteHint() ? (
+                    <div className="task-day__note-actions">
+                      <span className={`task-muted task-pdl__saved${noteState[selectedDay] === 'error' ? ' is-error' : ''}`}>
+                        {noteHint()}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <div className="task-day__note-text">
@@ -929,8 +1038,8 @@ export default function TaskDetailDrawer({
                     {projectCards ? 'Ảnh chung công trình' : 'Ảnh hiện trường'}{' '}
                     <HintIcon
                       text={[
-                        projectCards ? 'Ảnh không gắn Công việc nào. Ảnh của từng Công việc nằm trong thẻ Công việc ở trên.' : null,
-                        canUpload ? `Ảnh thêm mới được ghi vào ngày ${dayjs(selectedDay).format('DD/MM/YYYY')}.` : null,
+                        projectCards ? 'Ảnh không gắn Công việc nào (vd. gửi qua Telegram). Thêm ảnh bằng nút «Ảnh» trên thẻ Công việc ở trên.' : null,
+                        canUpload && !projectCards ? `Ảnh thêm mới được ghi vào ngày ${dayjs(selectedDay).format('DD/MM/YYYY')}.` : null,
                       ].filter(Boolean).join(' ') || 'Ảnh hiện trường của việc theo từng ngày.'}
                     />
                   </span>
@@ -948,19 +1057,16 @@ export default function TaskDetailDrawer({
                     <span className="task-muted">{dayPhotos.length}</span>
                   )}
                 </div>
-                {canUpload ? (
+                {/* Dự án có thẻ Công việc: ảnh thêm bằng nút «Ảnh» trên từng thẻ (bỏ nút «Thêm ảnh chung» trùng, 2026-12-10) */}
+                {canUpload && !projectCards ? (
                   <div className="task-day__upload">
-                    {projectCards ? null : (
-                      <>
-                        <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} className="task-day__phase" />
-                        <Input
-                          value={caption}
-                          onChange={(event) => setCaption(event.target.value)}
-                          placeholder="Chú thích (không bắt buộc)"
-                          maxLength={300}
-                        />
-                      </>
-                    )}
+                    <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} className="task-day__phase" />
+                    <Input
+                      value={caption}
+                      onChange={(event) => setCaption(event.target.value)}
+                      placeholder="Chú thích (không bắt buộc)"
+                      maxLength={300}
+                    />
                     <Upload
                       accept="image/jpeg,image/png,image/webp"
                       multiple
@@ -968,7 +1074,7 @@ export default function TaskDetailDrawer({
                       beforeUpload={beforeUpload}
                     >
                       <Button type="primary" ghost icon={<CameraOutlined />} loading={uploading > 0}>
-                        {uploading > 0 ? `Đang tải ${uploading} ảnh` : projectCards ? 'Thêm ảnh chung' : 'Thêm ảnh'}
+                        {uploading > 0 ? `Đang tải ${uploading} ảnh` : 'Thêm ảnh'}
                       </Button>
                     </Upload>
                   </div>
@@ -1021,7 +1127,7 @@ export default function TaskDetailDrawer({
                   </div>
                 ) : (
                   projectCards ? (
-                    <div className="task-muted">Chưa có ảnh chung.</div>
+                    <div className="task-muted">Không có ảnh chung ngày này.</div>
                   ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ảnh ngày này" />
                 )}
               </div>
@@ -1035,33 +1141,6 @@ export default function TaskDetailDrawer({
             </div>
           ) : null}
 
-          {history.length ? (
-            <section className="task-drawer__section">
-              <div className="task-drawer__label">
-                {longJob ? `Ghi chú các ngày khác · ${history.length}` : 'Nhật ký các ngày khác'}
-              </div>
-              <ol className="task-history">
-                {historyShown.map((day) => (
-                  <li key={day}>
-                    <button type="button" onClick={() => setSelectedDay(day)}>
-                      <span className="task-history__day">
-                        {WEEKDAYS[dayjs(day).day()]} {dayjs(day).format('DD/MM/YYYY')}
-                        {doneDays[day] ? <Tag color="success">Đã làm</Tag> : null}
-                        {photoDays[day] ? <Tag icon={<CameraOutlined />}>{photosByDay[day].length}</Tag> : null}
-                      </span>
-                      {noteDays[day] ? <span className="task-history__note">{noteDays[day]}</span> : null}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              {history.length > historyShown.length ? (
-                <Button type="link" size="small" onClick={() => setNoteLimit((n) => n + NOTE_PAGE * 2)}>
-                  Xem thêm {Math.min(NOTE_PAGE * 2, history.length - historyShown.length)} ghi chú
-                  {' '}(còn {history.length - historyShown.length})
-                </Button>
-              ) : null}
-            </section>
-          ) : null}
         </div>
       </Drawer>
       {completeModal}

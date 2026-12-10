@@ -229,13 +229,18 @@ function LazySection({ task, part, icon, title, children }) {
   useEffect(() => { setOpen(false) }, [taskKey])
   const { data, loading, error, reload } = useContextPart(task, part, open)
   return (
-    <section className="task-drawer__section">
-      <div className="task-drawer__label task-context__label">
-        <span>{icon} {title}</span>
-        <Button size="small" type="link" onClick={() => setOpen((value) => !value)}>
-          {open ? 'Thu gọn' : 'Xem'}
-        </Button>
-      </div>
+    // Cùng khung thu gọn với Thông tin việc / OT / Nhật ký (2026-12-10)
+    <section className={`task-fold${open ? '' : ' is-collapsed'}`}>
+      <button
+        type="button"
+        className="task-info__toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="task-info__chevron">{open ? <DownOutlined /> : <RightOutlined />}</span>
+        <span className="task-info__toggle-title">{icon} {title}</span>
+        <span className="task-info__brief">{open ? 'Thu gọn' : 'Bấm để xem'}</span>
+      </button>
       {open ? (
         loading ? <Skeleton active paragraph={{ rows: 3 }} title={false} />
           : error ? (
