@@ -238,9 +238,51 @@ def _attention_groups(attention):
     return [groups[k] for k in order]
 
 
-def compose(report: dict, freq: str, base_url: str = '') -> str:
+# Bảng chữ đều cột cho Telegram (<pre>): tên loại 8 ký tự + 5 cột số rộng 4 → 33 ký tự, vừa màn hình điện thoại.
+TABLE_NAMES = {'incident': 'Sự cố', 'repair': 'Sửa chữa', 'maintenance': 'Bảo trì',
+               'construction': 'HM nhỏ', 'project': 'Dự án'}
+TABLE_COLS = ('Tổng', 'Xong', 'Chưa', 'Trễ', 'ĐH')
+
+
+def _table_lines(report: dict, freq: str) -> list:
+    """Phần tóm tắt dạng bảng (dòng = loại việc, cột = Tổng · Xong · Chưa xong · Quá hạn · Đúng hạn)."""
+    esc = lambda s: html.escape(str(s or ''), quote=False)  # noqa: E731
+    prev = ((report.get('previous') or {}).get('summary')) or {}
+    rows = [f"{'':<8}" + ''.join(f' {c:>4}' for c in TABLE_COLS)]
+    notes, revenue = [], None
+    for kind in report['kinds']:
+        block = report['blocks'].get(kind)
+        if not block:
+            continue
+        s = block['summary']
+        st = s['status']
+        rate = s.get('on_time_rate')
+        cells = (st['total'], st['done'], (st['doing'] or 0) + (st['pending'] or 0), st['overdue'],
+                 '—' if rate is None else f'{rate}%')
+        rows.append(f"{TABLE_NAMES[kind]:<8}" + ''.join(f' {str(c):>4}' for c in cells))
+        p_rate = (prev.get(kind) or {}).get('on_time_rate')
+        if rate is not None and p_rate is not None and rate != p_rate:
+            notes.append(f"{TABLE_NAMES[kind]} {p_rate}% → {rate}%")
+        if kind == 'repair' and block.get('revenue') and block['revenue'].get('total'):
+            revenue = block['revenue']['total']
+    if len(rows) == 1:
+        return ['Không có loại việc nào bạn được xem.']
+    out = ['<pre>' + esc(chr(10).join(rows)) + '</pre>',
+           '<i>Chưa = đang làm + chờ · Trễ = quá hạn · ĐH = đúng hạn'
+           + (' · Bảo trì đếm công trình' if 'maintenance' in report['kinds'] and report['blocks'].get('maintenance') else '')
+           + '</i>']
+    if notes:
+        out.append(f"Đúng hạn so với {FREQ_LABELS[freq]} trước: " + ' · '.join(esc(n) for n in notes))
+    if revenue:
+        out.append(f'Doanh thu sửa chữa: {_money(revenue)}')
+    return out
+
+
+def compose(report: dict, freq: str, base_url: str = '', table: bool = False) -> str:
     """Tin HTML gọn (Telegram; Zalo tự đổi qua messaging.to_zalo_html). Chủ app chốt 2026-12-10: chỉ tóm tắt
-    mỗi loại + ≤ 3 công trình cần chú ý nặng nhất + link; bỏ Nhận xét, ↑/↓ chỉ cho tỉ lệ đúng hạn."""
+    mỗi loại + ≤ 3 công trình cần chú ý nặng nhất + link; bỏ Nhận xét, ↑/↓ chỉ cho tỉ lệ đúng hạn.
+    table=True (người nhận Telegram, chủ app chốt 2026-12-10): phần tóm tắt là bảng chữ đều cột <pre>;
+    Zalo không có chữ đều cột nên giữ mỗi loại một dòng."""
     from app.services.work_report import KIND_LABELS
 
     esc = lambda s: html.escape(str(s or ''), quote=False)  # noqa: E731
@@ -252,7 +294,10 @@ def compose(report: dict, freq: str, base_url: str = '') -> str:
         head += f' <i>(so với {FREQ_LABELS[freq]} trước)</i>'
     lines = [head]
     shown = 0
-    for kind in report['kinds']:
+    if table:
+        lines += _table_lines(report, freq)
+        shown = -1  # bảng tự báo khi không có loại nào
+    for kind in ([] if table else report['kinds']):
         block = report['blocks'].get(kind)
         if not block:
             continue
@@ -333,7 +378,9 @@ def send_report(user, freq, d_from, d_to, kinds, *, test=False, today=None, now=
         _log(user, 'skipped', 'Báo cáo tổng hợp: chưa liên kết Telegram / Zalo', freq, d_from, test)
         return False, 'Chưa liên kết Telegram / Zalo.'
     report = build_for(user, freq, d_from, d_to, kinds, today=today, now=now)
-    text = compose(report, freq, _base_url())
+    from app.services.messaging import CHANNEL_TELEGRAM, channel_of
+
+    text = compose(report, freq, _base_url(), table=channel_of(target) == CHANNEL_TELEGRAM)
     label = f'Báo cáo tổng hợp {_period_label(freq, d_from, d_to)}'
     try:
         send_to(target, text, kind='work')
