@@ -21,6 +21,9 @@
   font-weight: 600;
 }
 
+/* Kỳ chọn nhanh (Hôm nay · Tuần này · Tháng này · Năm nay) */
+.wr-quick { display: flex; overflow-x: auto; }
+
 /* Tiêu đề kỳ báo cáo */
 .wr-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
 .wr-heading__title { font-size: 17px; font-weight: 700; color: var(--app-text-88); }

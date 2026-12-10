@@ -11,9 +11,11 @@ import { REPORT_KINDS } from './reportModel'
 
 /**
  * Cài đặt tự gửi báo cáo tổng hợp qua bot Telegram / Zalo (backend services/work_report_bot.py).
- * Tuần = tuần trước (T2 → CN), tháng = tháng trước. Mỗi người nhận một báo cáo theo quyền của chính họ.
+ * Ngày = hôm nay tính tới lúc gửi (gồm việc từ trước chưa xong), tuần = tuần trước (T2 → CN), tháng = tháng trước.
+ * Mỗi người nhận một báo cáo theo quyền của chính họ.
  */
 const fmtNext = (iso) => (iso ? dayjs(iso).format('HH:mm, dd DD/MM/YYYY') : null)
+const TEST_LABEL = { day: 'hôm nay', week: 'tuần trước', month: 'tháng trước' }
 
 const AutoSendDrawer = ({ open, onClose, isMobile }) => {
   const [form] = Form.useForm()
@@ -34,6 +36,7 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
         form.setFieldsValue({
           ...s,
           send_time: dayjs(s.send_time, 'HH:mm'),
+          daily_time: dayjs(s.daily_time || '17:30', 'HH:mm'),
           kinds: s.kinds?.length ? s.kinds : REPORT_KINDS.map((k) => k.key),
         })
       })
@@ -41,6 +44,7 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
       .finally(() => setLoading(false))
   }, [open, form])
 
+  const daily = Form.useWatch('daily_enabled', form)
   const weekly = Form.useWatch('weekly_enabled', form)
   const monthly = Form.useWatch('monthly_enabled', form)
   const recipientIds = Form.useWatch('recipient_ids', form) || []
@@ -57,6 +61,7 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
         ...values,
         kinds,
         send_time: values.send_time ? values.send_time.format('HH:mm') : '07:30',
+        daily_time: values.daily_time ? values.daily_time.format('HH:mm') : '17:30',
       })
       setData((d) => ({ ...d, settings: res.data.settings }))
       message.success('Đã lưu cài đặt gửi tự động')
@@ -71,7 +76,7 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
     setTesting(true)
     try {
       await api.post('/work-report/bot/test/', { frequency })
-      message.success(`Đã gửi báo cáo ${frequency === 'week' ? 'tuần trước' : 'tháng trước'} cho bạn`)
+      message.success(`Đã gửi báo cáo ${TEST_LABEL[frequency]} cho bạn`)
     } catch (err) {
       message.error(err?.response?.data?.detail || 'Không gửi được')
     } finally {
@@ -82,6 +87,7 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
   const settings = data?.settings
   const weekdays = data?.weekdays || []
   const nextLines = [
+    settings?.next_day && `Báo cáo ngày: ${fmtNext(settings.next_day)}`,
     settings?.next_week && `Báo cáo tuần: ${fmtNext(settings.next_week)}`,
     settings?.next_month && `Báo cáo tháng: ${fmtNext(settings.next_month)}`,
   ].filter(Boolean)
@@ -100,6 +106,7 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
           <Dropdown
             menu={{
               items: [
+                { key: 'day', label: 'Báo cáo hôm nay' },
                 { key: 'week', label: 'Báo cáo tuần trước' },
                 { key: 'month', label: 'Báo cáo tháng trước' },
               ],
@@ -117,8 +124,19 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
         <Form form={form} layout="vertical" requiredMark={false}>
           <FormSection
             title="Lịch gửi"
-            tooltip="Tuần = Thứ Hai → Chủ nhật tuần trước; tháng = tháng trước. Máy chủ tắt đúng ngày gửi thì gửi bù trong 2 ngày sau."
+            tooltip="Ngày = việc tính tới lúc gửi trong ngày (gồm việc từ trước chưa xong), gửi mỗi ngày theo giờ riêng. Tuần = Thứ Hai → Chủ nhật tuần trước; tháng = tháng trước, gửi lúc «Giờ gửi tuần / tháng» — máy chủ tắt đúng ngày gửi thì gửi bù trong 2 ngày sau."
           >
+            <div className="wr-bot-row">
+              <Form.Item name="daily_enabled" valuePropName="checked" label="Báo cáo ngày">
+                <Switch />
+              </Form.Item>
+              <Form.Item name="daily_time" label="Giờ gửi">
+                <TimePicker disabled={!daily} format="HH:mm" minuteStep={5} allowClear={false} inputReadOnly={isMobile} />
+              </Form.Item>
+              <Form.Item name="daily_skip_sunday" valuePropName="checked" label=" ">
+                <Checkbox disabled={!daily}>Bỏ Chủ nhật</Checkbox>
+              </Form.Item>
+            </div>
             <div className="wr-bot-row">
               <Form.Item name="weekly_enabled" valuePropName="checked" label="Báo cáo tuần">
                 <Switch />
@@ -139,11 +157,11 @@ const AutoSendDrawer = ({ open, onClose, isMobile }) => {
                 <InputNumber disabled={!monthly} min={1} max={28} addonBefore="Ngày" style={{ width: 130 }} />
               </Form.Item>
             </div>
-            <Form.Item name="send_time" label="Giờ gửi">
+            <Form.Item name="send_time" label="Giờ gửi tuần / tháng">
               <TimePicker format="HH:mm" minuteStep={5} allowClear={false} inputReadOnly={isMobile} />
             </Form.Item>
           </FormSection>
-          <FormSection title="Nội dung" tooltip="Tin gọn: mỗi loại việc một dòng số tóm tắt (đúng hạn so kỳ trước), 3 công trình cần chú ý nhất và link mở báo cáo đầy đủ.">
+          <FormSection title="Nội dung" tooltip="Ảnh bảng số liệu: mỗi loại việc một dòng Tổng · Lên lịch · Đang làm · Đã xong · Quá hạn · Đúng hạn, kèm link mở báo cáo đầy đủ.">
             <Form.Item
               name="kinds"
               label="Loại việc"

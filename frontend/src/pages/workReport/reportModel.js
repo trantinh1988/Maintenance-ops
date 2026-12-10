@@ -29,6 +29,25 @@ export function extraPresets(today = dayjs()) {
   ]
 }
 
+/** Kỳ chọn nhanh trên đầu trang (chủ app chốt 2026-12-10: thêm «Hôm nay» — việc tính tới lúc xem). */
+export function quickPeriods(today = dayjs()) {
+  const t = today.startOf('day')
+  const day = t.day() === 0 ? 7 : t.day()
+  const weekStart = t.subtract(day - 1, 'day')
+  return [
+    { key: 'today', label: 'Hôm nay', start: t, end: t },
+    { key: 'week', label: 'Tuần này', start: weekStart, end: weekStart.add(6, 'day') },
+    { key: 'month', label: 'Tháng này', start: t.startOf('month'), end: t.endOf('month').startOf('day') },
+    { key: 'year', label: 'Năm nay', start: t.startOf('year'), end: t.endOf('year').startOf('day') },
+  ]
+}
+
+export function quickKeyOf(period, today = dayjs()) {
+  if (!period) return null
+  const hit = quickPeriods(today).find((q) => dayjs(period.start).isSame(q.start, 'day') && dayjs(period.end).isSame(q.end, 'day'))
+  return hit ? hit.key : null
+}
+
 export function defaultPeriod(today = dayjs()) {
   const t = today.startOf('day')
   return { start: t.startOf('month'), end: t.endOf('month').startOf('day') }
@@ -38,7 +57,7 @@ export function periodText(period) {
   if (!period) return ''
   const s = dayjs(period.start)
   const e = dayjs(period.end)
-  if (s.isSame(e, 'day')) return s.format('DD/MM/YYYY')
+  if (s.isSame(e, 'day')) return s.isSame(dayjs(), 'day') ? `hôm nay ${s.format('DD/MM/YYYY')}` : s.format('DD/MM/YYYY')
   if (s.date() === 1 && s.isSame(e, 'month') && e.isSame(e.endOf('month'), 'day')) return `Tháng ${s.format('MM/YYYY')}`
   return `${s.format('DD/MM/YYYY')} – ${e.format('DD/MM/YYYY')}`
 }
@@ -349,7 +368,7 @@ export const ATTENTION_COLUMNS = [
 export const SUMMARY_COLUMNS = [
   { key: 'label', label: 'Loại việc', width: 16 },
   { key: 'total', label: 'Tổng', width: 9, align: 'center' },
-  { key: 'carried', label: 'Tồn từ trước', width: 11, align: 'center' },
+  { key: 'carried', label: 'Từ trước', width: 10, align: 'center' },
   { key: 'pending', label: 'Lên lịch', width: 10, align: 'center' },
   { key: 'doing', label: 'Đang làm', width: 10, align: 'center' },
   { key: 'done', label: 'Đã xong', width: 10, align: 'center' },
@@ -378,7 +397,7 @@ export function blockFacts(kind, b) {
       const out = [
         ['Bắt đầu trong kỳ', s.received],
         ['Hoàn thành trong kỳ', s.done],
-        ['Thời gian sửa trung bình / phiếu', b.avg_days == null ? '—' : `${fmtNumber(b.avg_days)} ngày`],
+        ['Một nửa số phiếu sửa xong trong', b.median_days == null ? '—' : fmtDuration(b.median_days)],
         ['Đúng hẹn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
         ['Hiện còn chưa xong (mọi thời điểm)', a.open],
         ['Trong đó quá hẹn trả', a.overdue],
@@ -402,7 +421,7 @@ export function blockFacts(kind, b) {
         ['Đang làm (đợt đang thực hiện)', st.doing],
         ['Lên lịch', st.pending],
         ['Quá hạn (còn đợt trễ chưa làm)', st.overdue],
-        ['Tồn từ trước kỳ', st.carried],
+        ['Từ trước kỳ (chưa xong lúc đầu kỳ)', st.carried],
         ...(p.upcoming ? [['Sắp tới (đợt chưa tới hạn)', `${p.upcoming} đợt · ${s.upcoming_sites ?? 0} công trình chỉ có đợt sắp tới`]] : []),
         ['Hoàn thành đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
         ['Đợt đã làm chưa có biên bản', p.missing_report],
@@ -451,6 +470,12 @@ export function blockFacts(kind, b) {
  * 2–4 điểm chính rút gọn của một loại việc — cho thẻ trên trang và bảng «Điểm chính» của PDF / Excel tóm tắt.
  * tone: danger / warning khi cần chú ý (chỉ khi > 0), còn lại trung tính. Số lấy nguyên từ backend.
  */
+/** Số ngày → «10 giờ» khi < 1 ngày, «2,5 ngày» khi từ 1 ngày. */
+export function fmtDuration(days) {
+  if (days == null) return '—'
+  return days < 1 ? `${fmtNumber(Math.max(1, Math.round(days * 24)))} giờ` : `${fmtNumber(days)} ngày`
+}
+
 /** «Hiện còn N <đơn vị> chưa xong[, M <quá hạn>]» — tồn đọng mọi thời điểm, không chỉ trong kỳ. */
 function stillOpen(open, unit, overdue, overdueLabel) {
   if (!open) return `Hiện không còn ${unit} nào chưa xong`
@@ -470,7 +495,7 @@ export function keyFacts(kind, b) {
       if (a.repeat_pairs) add(`${a.repeat_pairs} hệ thống hỏng lặp lại (≥ 2 lần / 90 ngày)`, a.repeat_pairs, 'warning')
       break
     case 'repair':
-      if (b.avg_days != null) add(`Mỗi phiếu sửa mất trung bình ${fmtNumber(b.avg_days)} ngày`)
+      if (b.median_days != null) add(`Một nửa số phiếu sửa xong trong ${fmtDuration(b.median_days)}`)
       add(stillOpen(a.open, 'phiếu', a.overdue, 'quá hẹn trả'), a.overdue, 'danger')
       if (a.not_returned) add(`${a.not_returned} phiếu sửa xong, chờ trả khách`, a.not_returned_overdue, 'warning')
       if (b.revenue) add(`Doanh thu trong kỳ ${fmtMoneyShort(b.revenue.total)}`)

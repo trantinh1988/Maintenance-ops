@@ -119,7 +119,7 @@ export async function printWorkReport({ data, period, userName, mode = 'print' }
     extraHtml: parts.join(''),
     landscape: false,
     mode,
-    footnote: 'Việc của kỳ = mới trong kỳ + tồn từ trước chưa xong; trạng thái tính tại cuối kỳ, Tổng = Lên lịch + Đang làm + Đã xong + Quá hạn. '
+    footnote: 'Việc của kỳ = mới trong kỳ + việc từ trước chưa xong; trạng thái tính tại cuối kỳ, Tổng = Lên lịch + Đang làm + Đã xong + Quá hạn. '
       + 'Đúng hạn = trên số việc hoàn thành trong kỳ có hạn để so. '
       + 'Kỳ trước = kỳ liền trước cùng độ dài (kỳ đang chạy: cùng số ngày đầu kỳ). Danh sách từng việc: xem file Excel.',
   })
