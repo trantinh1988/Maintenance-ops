@@ -150,7 +150,7 @@ from .work_schedule_staff_stats_views import (
     StaffAssignmentStatsView,
     StaffAssignmentStatsDetailsView,
 )
-from .work_schedule_board_views import WorkScheduleBoardView
+from .work_schedule_board_views import WorkScheduleBoardView, WorkScheduleDayEditView
 from .round_waiver_views import RoundWaiverDetailView, RoundWaiverListView, RoundWaiverReviewView
 from .work_plan_views import (
     WorkPlanDaysView, WorkPlanDelayView, WorkPlanExtendView, WorkPlanHolidaysView, WorkPlanInfoView,
@@ -371,6 +371,7 @@ urlpatterns = [
     path('work-schedule/settings/', WorkScheduleSettingsView.as_view(), name='work-schedule-settings'),
     path('work-schedule/project-entries/', WorkScheduleProjectEntriesView.as_view(), name='work-schedule-project-entries'),
     path('work-schedule/board/', WorkScheduleBoardView.as_view(), name='work-schedule-board'),
+    path('work-schedule/board/day-edit/', WorkScheduleDayEditView.as_view(), name='work-schedule-day-edit'),
     path(
         'work-schedule/staff-assignment-stats/',
         StaffAssignmentStatsView.as_view(),

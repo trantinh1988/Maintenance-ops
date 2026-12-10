@@ -54,3 +54,37 @@ class WorkScheduleBoardView(APIView):
             logger.exception('[WorkScheduleBoardView.get]')
             return Response({'detail': 'Không tạo được Lịch công tác'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         return Response(data)
+
+
+class WorkScheduleDayEditView(APIView):
+    """Sửa ca + Tăng ca hôm nay từ thẻ «Đội kỹ thuật hôm nay» (services/timeline_edit.py).
+
+    GET  ?kind=&ids=1,2       → các phiếu của việc + ca / ô Tăng ca hôm nay từng người, quyền sửa
+    POST {kind, record_id, people: [{user_id, shift?, ot?: {start, end} | null}]}
+    Xem = Lịch công tác; ghi = Sửa lưới của phiếu (kiểm trong service).
+    """
+
+    permission_classes = [CanViewWorkSchedule]
+
+    def get(self, request):
+        from app.services import timeline_edit
+
+        ids = _id_list(request.query_params.get('ids'))
+        if not ids:
+            return Response({'detail': 'Thiếu phiếu.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            return Response(timeline_edit.state(request.user, request.query_params.get('kind'), ids))
+        except timeline_edit.EditError as exc:
+            return Response({'detail': exc.message}, status=exc.status)
+
+    def post(self, request):
+        from app.services import timeline_edit
+
+        data = request.data
+        try:
+            result = timeline_edit.apply(
+                request.user, data.get('kind'), data.get('record_id'), data.get('people') or [],
+            )
+        except timeline_edit.EditError as exc:
+            return Response({'detail': exc.message}, status=exc.status)
+        return Response(result)

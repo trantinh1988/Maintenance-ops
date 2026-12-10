@@ -165,6 +165,50 @@ def _load_windows(rows: list[dict]) -> dict:
     return out
 
 
+def _load_plan_cells(date_from: date, date_to: date) -> list:
+    from app.models import OvertimePlanCell
+    from app.services import ot_plan
+
+    if not ot_plan.table_ready():
+        return []
+    return list(OvertimePlanCell.objects.filter(work_date__gte=date_from, work_date__lte=date_to).values(
+        'source_type', 'source_id', 'project_task_id', 'user_id', 'work_date', 'planned_start', 'planned_end',
+    ))
+
+
+def _attach_plan_cells(cells, rows, jobs, job_for, to_canon, user_map) -> None:
+    """Gắn ô Tăng ca vào việc của ngày: người đã có trên việc → `ot_plan`; chưa có → thêm `ot_only`.
+    Việc chưa có trong ngày (cả đội chỉ làm ngoài giờ) dựng từ một dòng bất kỳ của phiếu (thường người phụ trách)."""
+    template: dict = {}
+    for row in rows:
+        template.setdefault(_row_key(row), row)
+        if row.get('source') == 'project' and row.get('project_id') is not None:
+            template.setdefault(('project_of', row['project_id']), row)
+    for cell in cells:
+        kind, sid = cell['source_type'], cell['source_id']
+        if kind == 'project':
+            row = template.get(('project', cell['project_task_id'])) or template.get(('project_of', sid))
+        else:
+            row = template.get((kind, sid))
+        if row is None:
+            continue
+        iso = cell['work_date'].isoformat()
+        job = job_for(iso, row)
+        uid = to_canon.get(cell['user_id'], cell['user_id'])
+        entry = job['people'].get(uid)
+        if entry is None:
+            entry = {**_person(user_map.get(uid), uid), 'lead': False, 'worker': True, 'shift': None, 'ot': None,
+                     'ot_only': True}
+            job['people'][uid] = entry
+        start = cell['planned_start'].strftime('%H:%M') if cell['planned_start'] else None
+        end = cell['planned_end'].strftime('%H:%M') if cell['planned_end'] else None
+        prev = entry.get('ot_plan')
+        entry['ot_plan'] = {
+            'start': min(filter(None, [start, prev and prev['start']]), default=None),
+            'end': max(filter(None, [end, prev and prev['end']]), default=None),
+        }
+
+
 def _person(user, uid: int) -> dict:
     return {
         'user_id': uid,
@@ -239,8 +283,10 @@ def build_board(
         )
     ) if team == TEAM_TECH else []
 
+    plan_cells = _load_plan_cells(date_from, date_to) if team == TEAM_TECH else []
     raw_ids = sorted(
         {r['user_id'] for r in rows if r.get('user_id')} | {r['employee_id'] for r in ot_records}
+        | {c['user_id'] for c in plan_cells}
     )
     user_map, to_canon, linked = StaffAssignmentStatsService._canonical_user_map(raw_ids)
     for row in rows:
@@ -350,6 +396,11 @@ def build_board(
         for (iso, k), job in list(jobs.items()):
             if k == key:
                 add_person(job, row, iso, with_shift=False)
+
+    # Ô Tăng ca (OvertimePlanCell): người chỉ làm ngoài giờ (không có ca trên lưới) vẫn hiện trên việc —
+    # `ot_only` (không vẽ thanh giờ hành chính), mọi người có ô thì kèm `ot_plan` {start, end} (thẻ Đội kỹ thuật hôm nay)
+    if plan_cells:
+        _attach_plan_cells(plan_cells, rows, jobs, job_for, to_canon, user_map)
 
     # Dự án: trạng thái theo dự án (không theo Công việc đầu tiên), tiêu đề = mã, hệ thống —
     # cùng luật Dashboard / Bảng công việc (services/project_day_display.py)
@@ -509,7 +560,7 @@ def build_board(
                 people_info[p['user_id']] = {k: p[k] for k in ('user_id', 'full_name', 'employee_code', 'team')}
                 cell = person_days[p['user_id']].setdefault(iso, {'shift': None, 'jobs': 0, 'lead_only': True, 'ot_hours': 0.0})
                 cell['jobs'] += 1
-                if p['worker'] or p['shift']:
+                if (p['worker'] or p['shift']) and not p.get('ot_only'):
                     cell['lead_only'] = False
                     cell['shift'] = _merge_shift(cell['shift'], p['shift'] or SHIFT_FULL)
                 if p['ot']:

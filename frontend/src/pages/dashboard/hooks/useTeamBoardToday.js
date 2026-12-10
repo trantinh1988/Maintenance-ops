@@ -83,5 +83,6 @@ export default function useTeamBoardToday({ team, enabled, refreshKey }) {
   const board = boards[team] || null
   // Khung ca hôm nay theo Cài đặt OT (backend `day_hours`, T7 khung riêng); chưa có thì giờ của /work-schedule/settings/
   const dayHours = board?.day_hours?.[dayjs().format('YYYY-MM-DD')] || null
-  return { board, loading: loading && !board, error: board ? null : error, hours: dayHours || hours }
+  const reload = useCallback(() => load({ silent: true }), [load])
+  return { board, loading: loading && !board, error: board ? null : error, hours: dayHours || hours, reload }
 }

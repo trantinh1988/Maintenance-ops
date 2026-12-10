@@ -1001,12 +1001,100 @@
   color: var(--bar-tone);
 }
 
+/* Vạch OT: khung bấm cao 10px (vạch 3px ở đáy) — bấm mở hộp sửa Tăng ca, vạch kế hoạch kéo được mép */
+.dash-tl-ot-wrap {
+  position: absolute;
+  bottom: 0;
+  z-index: 2;
+  height: 10px;
+}
+
 .dash-tl-ot {
   position: absolute;
+  left: 0;
+  right: 0;
   bottom: 2px;
   height: 3px;
+  padding: 0;
+  border: 0;
   border-radius: 2px;
   background: var(--app-warning);
+  cursor: default;
+}
+
+.dash-tl-ot.is-editable {
+  cursor: pointer;
+}
+
+.dash-tl-ot.is-editable::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0 -2px;
+}
+
+/* Chỉ Tăng ca (không có ca trên lưới): thanh viền cam nét đứt */
+.dash-tl-bar.is-otonly {
+  border: 1px dashed var(--app-warning);
+  border-left: 3px solid var(--app-warning);
+  background: color-mix(in srgb, var(--app-warning) 10%, var(--app-surface));
+}
+
+/* Tay kéo mép thanh (máy tính) — hiện khi rê chuột vào làn */
+.dash-tl-handle {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+  width: 10px;
+  height: 100%;
+  margin-left: -5px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.dash-tl-handle::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--app-text-45);
+  opacity: 0;
+}
+
+.dash-tl-lane:hover .dash-tl-handle::after,
+.dash-tl-ot-wrap:hover .dash-tl-handle::after,
+.dash-tl-row.is-dragging .dash-tl-handle::after {
+  opacity: 1;
+}
+
+.dash-tl-row.is-dragging,
+.dash-tl-row.is-dragging * {
+  cursor: ew-resize !important;
+  user-select: none;
+}
+
+/* Hộp Sửa ca & Tăng ca hôm nay */
+.dash-tle {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dash-tle-who {
+  font-size: 13px;
+}
+
+.dash-tle-label {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.dash-tle-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
 }
 
 /* Phiếu OT chưa thành giờ đã duyệt: chưa bắt đầu / chờ duyệt = nét đứt, đang OT = đặc */

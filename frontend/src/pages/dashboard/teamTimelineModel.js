@@ -83,6 +83,8 @@ function otRange(ot, hours) {
   const s = toMin(ot.start)
   const e = toMin(ot.end)
   if (s != null && e != null && e > s) return [s, e]
+  if (s != null && e != null && e < s) return [s, 24 * 60] // qua nửa đêm: vẽ tới 24h
+  if (s != null && e == null && !(Number(ot.hours) > 0)) return [s, Math.min(24 * 60, s + 60)] // chưa có giờ xong
   const h = Number(ot.hours) || 0
   if (h <= 0) return null
   const start = dayEnd(hours)
@@ -183,8 +185,10 @@ export function buildTimeline(board, hours, nowMin = nowMinutesLocal()) {
   // Gộp người cùng việc + cùng ca + cùng vai trò (khác OT vẫn gộp, OT hiện theo dòng)
   const groups = new Map()
   byPerson.forEach(({ person, items }) => {
-    const sig = items
-      .map(({ job, p }) => `${job.key}|${p.shift || '-'}|${p.lead && !p.worker ? 'pt' : 'w'}`)
+    // Người có ≥ 2 việc trong ngày = dòng riêng (kéo / sửa từng người); 1 việc thì gộp người cùng việc + ca
+    // (chủ app chốt 2026-12-10: dòng gộp sửa = đổi cho cả nhóm)
+    const sig = items.length >= 2 ? `p:${person.user_id}` : items
+      .map(({ job, p }) => `${job.key}|${p.ot_only ? 'ot' : (p.shift || '-')}|${p.lead && !p.worker ? 'pt' : 'w'}`)
       .sort()
       .join(';')
     if (!groups.has(sig)) groups.set(sig, { people: [], items, members: [] })
@@ -197,7 +201,20 @@ export function buildTimeline(board, hours, nowMin = nowMinutesLocal()) {
   let axisMax = AXIS_MAX
   const rows = []
   groups.forEach((g, sig) => {
+    const userIds = g.people.map((p) => p.user_id)
     const bars = g.items.map(({ job, p }) => {
+      if (p.ot_only) {
+        // Chỉ làm ngoài giờ (ô Tăng ca, không có ca trên lưới): thanh = giờ Tăng ca, không vẽ ca hành chính
+        const ot = otBarsFor(job, p, hours, iso, nowMin)[0]
+        const range = ot?.range || otRange(p.ot_plan, hours)
+        if (!range) return null
+        axisMin = Math.min(axisMin, range[0])
+        axisMax = Math.max(axisMax, range[1])
+        return {
+          key: `${job.key}:ot-only`, job, range, custom: true, style: barStyle(job.status),
+          lead: false, shift: null, otOnly: true, otState: ot?.state || 'planned', userIds,
+        }
+      }
       const range = jobRange(job, p, hours)
       axisMin = Math.min(axisMin, range[0])
       axisMax = Math.max(axisMax, range[1])
@@ -211,22 +228,24 @@ export function buildTimeline(board, hours, nowMin = nowMinutesLocal()) {
         style: barStyle(job.status),
         lead: Boolean(p.lead && !p.worker && !p.shift),
         shift: p.shift,
+        userIds,
       }
-    }).sort((a, b) => a.range[0] - b.range[0])
+    }).filter(Boolean).sort((a, b) => a.range[0] - b.range[0])
 
     const otBars = []
     g.members.forEach(({ person, items }) => {
       items.forEach(({ job, p }) => {
+        if (p.ot_only) return // đã là thanh chính của dòng
         otBarsFor(job, p, hours, iso, nowMin).forEach((ot, i) => {
           axisMin = Math.min(axisMin, ot.range[0])
           axisMax = Math.max(axisMax, ot.range[1])
-          otBars.push({ ...ot, key: `${job.key}:${person.user_id}:ot${i}`, name: person.full_name, job })
+          otBars.push({ ...ot, key: `${job.key}:${person.user_id}:ot${i}`, name: person.full_name, job, userId: person.user_id })
         })
       })
     })
 
     // Trùng giờ: hai việc khác nhau của cùng dòng chồng lên nhau (vai trò PT không tính)
-    const work = bars.filter((b) => !b.lead)
+    const work = bars.filter((b) => !b.lead && !b.otOnly)
     const conflict = work.some((a, i) => work.slice(i + 1).some((b) => a.job.key !== b.job.key && overlaps(a.range, b.range)))
 
     const names = g.people.map((p) => p.full_name).sort((a, b) => a.localeCompare(b, 'vi'))
@@ -234,7 +253,10 @@ export function buildTimeline(board, hours, nowMin = nowMinutesLocal()) {
       key: sig,
       names,
       label: names.length === 1 ? names[0] : `${names[0]}, ${names.slice(1).map(shortName).join(', ')}`,
-      sub: bars.length === 1 ? (bars[0].job.source_label || '') : `${bars.length} việc`,
+      sub: bars.length === 1
+        ? [bars[0].job.source_label, bars[0].otOnly ? 'chỉ Tăng ca' : null].filter(Boolean).join(' · ')
+        : `${bars.length} việc`,
+      userIds,
       bars,
       otBars,
       conflict,
@@ -293,4 +315,33 @@ export function fieldSign(bar, nowMin) {
     dayDone,
     noSign: !bar?.lead && bar?.style === 'todo' && !photos && !dayDone && nowMin >= bar.range[0] + NO_SIGN_AFTER_MIN,
   }
+}
+
+/** Bước hít khi kéo (phút) */
+export const SNAP_MIN = 15
+export const snapMin = (min) => Math.min(24 * 60, Math.max(0, Math.round(min / SNAP_MIN) * SNAP_MIN))
+
+/** Phần một khoảng nằm trong khung tối thiểu chừng này phút mới tính là làm ca đó */
+const SHIFT_MIN_OVERLAP = 30
+
+const overlapLen = (a, b) => Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]))
+
+/**
+ * Khoảng giờ kéo trên thanh → ca trên lưới + Tăng ca (chủ app chốt 2026-12-10):
+ *  - trong giờ hành chính → ca S / C / N (phủ ≥ 30 phút của buổi);
+ *  - ngoài giờ → ô Tăng ca (một khoảng / người / việc / ngày: ưu tiên phần sau giờ ra, không có thì phần trước giờ vào);
+ *  - không phủ buổi nào → «chỉ Tăng ca», Tăng ca = cả khoảng.
+ * → { shift: 'full'|'am'|'pm'|null, ot: [a, b] | null, dropped: [a, b] | null (phần ngoài giờ bị bỏ) }
+ */
+export function planFromRange([a, b], hours) {
+  const am = shiftWindow('am', hours)
+  const pm = shiftWindow('pm', hours)
+  const full = shiftWindow('full', hours)
+  const inAm = overlapLen([a, b], am) >= SHIFT_MIN_OVERLAP
+  const inPm = overlapLen([a, b], pm) >= SHIFT_MIN_OVERLAP
+  const shift = inAm && inPm ? 'full' : inAm ? 'am' : inPm ? 'pm' : null
+  if (!shift) return { shift: null, ot: b > a ? [a, b] : null, dropped: null }
+  const before = a < full[0] ? [a, full[0]] : null
+  const after = b > full[1] ? [full[1], b] : null
+  return { shift, ot: after || before, dropped: after && before ? before : null }
 }
