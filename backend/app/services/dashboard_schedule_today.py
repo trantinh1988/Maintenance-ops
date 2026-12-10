@@ -6,7 +6,7 @@ Tránh pattern FE cũ: nhiều trang /personnel/tasks/?full=1 + expand client.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from django.db.models import Q
@@ -26,6 +26,26 @@ from app.models import (
 
 MAX_ITEMS = 100
 SKIP_STATUSES = frozenset({'paused', 'cancelled', 'deleted', 'inactive'})
+
+
+def _day_bounds(day: date):
+    """(đầu ngày, đầu ngày hôm sau) theo giờ địa phương.
+
+    Lọc cột datetime bằng mốc giờ thay vì `__date`: `__date` cần bảng múi giờ của
+    MySQL (CONVERT_TZ trả NULL khi thiếu → lịch hôm nay trống).
+    """
+    tz = timezone.get_current_timezone()
+    start = timezone.make_aware(datetime.combine(day, time.min), tz)
+    end = timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min), tz)
+    return start, end
+
+
+def _active_on_day_q(start_field: str, end_field: str, day: date) -> Q:
+    """Việc chạm ngày `day`: không có giờ kết thúc = bắt đầu trong ngày; có = bắt đầu ≤ ngày ≤ kết thúc."""
+    lo, hi = _day_bounds(day)
+    return Q(**{f'{end_field}__isnull': True, f'{start_field}__gte': lo, f'{start_field}__lt': hi}) | Q(
+        **{f'{end_field}__isnull': False, f'{start_field}__lt': hi, f'{end_field}__gte': lo}
+    )
 
 
 def _to_local_date(value) -> Optional[date]:
@@ -145,14 +165,7 @@ def _collect_personnel_items(day: date) -> List[dict]:
             execution_date__isnull=False,
         )
         .exclude(status__in=SKIP_STATUSES)
-        .filter(
-            Q(end_date__isnull=True, execution_date__date=day)
-            | Q(
-                end_date__isnull=False,
-                execution_date__date__lte=day,
-                end_date__date__gte=day,
-            )
-        )
+        .filter(_active_on_day_q('execution_date', 'end_date', day))
         .select_related('building', 'system_type', 'leader', 'incident')
         .order_by('-execution_date')[:500]
     )
@@ -260,14 +273,7 @@ def _collect_incident_ticket_items(day: date) -> List[dict]:
     qs = (
         Incident.objects.filter(execution_start__isnull=False)
         .exclude(status__in=['closed', 'cancelled'])
-        .filter(
-            Q(execution_end__isnull=True, execution_start__date=day)
-            | Q(
-                execution_end__isnull=False,
-                execution_start__date__lte=day,
-                execution_end__date__gte=day,
-            )
-        )
+        .filter(_active_on_day_q('execution_start', 'execution_end', day))
         .select_related('building', 'system_type', 'leader')
         .order_by('-execution_start')[:500]
     )
