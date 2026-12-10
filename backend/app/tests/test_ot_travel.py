@@ -447,6 +447,9 @@ class TravelChainTests(TravelTicketTests):
         self.assertEqual(jobs[0]['key'], f'construction:{self.work_b.id}', 'Việc hiện tại đứng đầu')
         self.assertTrue(jobs[0]['current'])
         self.assertIn(f'construction:{self.work.id}', [job['key'] for job in jobs])
+        by_key = {job['key']: job for job in jobs}
+        self.assertTrue(by_key[f'construction:{self.work.id}']['suggest_out'], 'Từ công ty: gợi ý công trình kế tiếp A')
+        self.assertFalse(by_key[f'construction:{self.work_b.id}']['suggest_out'], 'B có lịch sau A')
 
         ot_travel.fix_leg(self.manager, first.id, direction='out', source_type='construction',
                           source_id=self.work.id, reason='Đi CT Thái Bình, chọn nhầm việc')
@@ -454,6 +457,28 @@ class TravelChainTests(TravelTicketTests):
         self.assertEqual(first.staff_task_id, self.task_a.id)
         self.assertEqual(ot_travel.trip_fields(first)['travel_route'], 'Công ty → CT Thái Bình')
         self.assertEqual(ot_travel.trip_fields(back)['travel_route'], 'CT Thái Bình → Công ty')
+
+    def test_leg_jobs_one_row_per_site_and_adjacent_suggestions(self):
+        """Người dùng chốt 2026-12-10: mỗi công trình một dòng (bảo trì nhiều hệ thống / nhiều người không lặp);
+        ở A chỉ gợi ý B (lịch liền kề), Về công ty gợi ý nơi đang đứng."""
+        twin = StaffTask.objects.create(
+            source_type='construction', source_id=self.work.id, assignee=self.worker, role=StaffTask.ROLE_WORKER,
+            status=StaffTask.STATUS_ASSIGNED, title=self.task_a.title, site_name=self.task_a.site_name,
+        )
+        self.assertTrue(twin.pk)
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        self._done(self.task_a, at(FIRST, 16))
+        leg = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 17)), at(FIRST, 19))
+        jobs = ot_travel.leg_jobs(leg)
+        keys = [job['key'] for job in jobs]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(sum(1 for job in jobs if 'CT Thái Bình' in job['label']), 1, 'Một dòng / công trình')
+        by_key = {job['key']: job for job in jobs}
+        a, b = by_key[f'construction:{self.work.id}'], by_key[f'construction:{self.work_b.id}']
+        self.assertTrue(b['current'] and b['suggest_out'], 'Ở A → chỉ gợi ý B')
+        self.assertFalse(a['suggest_out'], 'Không đi tới nơi đang đứng')
+        self.assertTrue(a['suggest_back'], 'Về công ty từ A')
+        self.assertFalse(b['suggest_back'])
 
     def test_fix_leg_rules(self):
         trip = self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))

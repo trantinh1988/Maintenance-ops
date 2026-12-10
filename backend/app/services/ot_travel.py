@@ -54,6 +54,7 @@ OFFICE = 'Công ty'
 STALE_DAYS = 7          # chặng đi quá số ngày này mà chưa có chặng về = coi như đã về
 LOOKBACK_DAYS = 60      # chỉ đọc chặng trong khoảng này (giới hạn truy vấn)
 DATE_MIN = datetime.min.date()
+DATE_MAX = datetime.max.date()
 REUSE_HOURS = 12        # bấm đi ngay: phiếu lập trước cùng chiều có giờ dự kiến trong ±12 giờ = dùng phiếu đó
 
 
@@ -656,11 +657,24 @@ def _leg_text(session, members=None):
     return ' · '.join(part for part in parts if part)
 
 
+def _site_key(task):
+    return ' '.join(((task.site_name or task.title or '') or '').lower().split())
+
+
 def leg_jobs(session):
-    """Việc chọn được khi sửa chặng của phiếu di chuyển: việc mà người phụ trách hoặc người trong phiếu phụ trách /
-    được giao, đang mở hoặc có thời gian (bắt đầu → hạn / hoàn thành) cách ngày của phiếu ≤ LEG_WINDOW_DAYS ngày;
-    việc hiện tại luôn có, đứng đầu. Mỗi việc (loại + id) một dòng, gần ngày của phiếu trước."""
-    people = [session.lead, *[m.user for m in session.members.select_related('user')]]
+    """Việc chọn được khi sửa chặng của phiếu di chuyển (người dùng chốt 2026-12-10 — danh sách cũ quá dài, trùng).
+
+    Mỗi công trình MỘT dòng (cùng loại việc + cùng tên công trình gộp lại: bảo trì nhiều hệ thống, nhiều người trong
+    phiếu cùng phụ trách…). Nguồn: việc mà người phụ trách hoặc người trong phiếu phụ trách / được giao, đang mở hoặc có
+    thời gian cách ngày của phiếu ≤ LEG_WINDOW_DAYS ngày. Mỗi dòng có cờ gợi ý theo lịch trình liền kề:
+    - `suggest_out` (Đi tới): công trình KẾ TIẾP trên lưới phân công của người đi — ngày có lịch sớm nhất từ ngày của
+      phiếu, không phải nơi đang đứng (xuất phát của chặng), chưa xong trước giờ khởi hành. Công ty → A chỉ thấy A,
+      ở A → chỉ thấy B…
+    - `suggest_back` (Về công ty): công trình đang đứng (xuất phát của chặng).
+    Giao diện mặc định chỉ hiện việc gợi ý + việc đang chọn, «Hiện mọi công trình» khi lịch trình đã đổi. Việc hiện tại
+    luôn có, đứng đầu."""
+    members = list(session.members.select_related('user', 'session', 'session__staff_task'))
+    people = [session.lead, *[m.user for m in members]]
     subjects = set()
     for person in people:
         if person is not None:
@@ -672,7 +686,24 @@ def leg_jobs(session):
     near = (Q(start_at__lt=hi) & (Q(due_at__gte=lo) | Q(completed_at__gte=lo))) | Q(completed_at__gte=lo, completed_at__lt=hi)
     rows = list(StaffTask.objects.filter(assignee_id__in=subjects).filter(
         near | Q(status__in=StaffTask.OPEN_STATUSES),
-    ).exclude(status=StaffTask.STATUS_CANCELLED).select_related('assignee').order_by('-id')[:300])
+    ).exclude(status=StaffTask.STATUS_CANCELLED).select_related('assignee').order_by('-id')[:500])
+    current = (session.source_type, session.source_id)
+    if session.staff_task is not None and not any((t.source_type, t.source_id) == current for t in rows):
+        rows.insert(0, session.staff_task)
+
+    # Nơi đang đứng khi khởi hành (xuất phát của chặng) và giờ khởi hành
+    origins = set()
+    if members:
+        for origin, _target in routes_for(members).values():
+            if origin and origin != OFFICE:
+                origins.add(' '.join(origin.lower().split()))
+    depart = min((_leg_time(m) for m in members), default=None) or session.started_at or session.planned_start
+    # Ngày có lịch của người đi trên lưới (từ ngày của phiếu)
+    grid = _grid_jobs(subjects, day, day + timedelta(days=LEG_WINDOW_DAYS))
+    plan_days = {}
+    for jobs in grid.values():
+        for key, days in jobs.items():
+            plan_days.setdefault(key, set()).update(days)
 
     def distance(task):
         start = ot._local(task.start_at).date() if task.start_at else None
@@ -682,16 +713,43 @@ def leg_jobs(session):
         anchor = [d for d in (start, end) if d]
         return min(abs((d - day).days) for d in anchor) if anchor else 999
 
-    current = (session.source_type, session.source_id)
-    rows.sort(key=lambda task: ((task.source_type, task.source_id) != current, distance(task), -task.id))
-    if session.staff_task is not None and not any((t.source_type, t.source_id) == current for t in rows):
-        rows.insert(0, session.staff_task)
-    seen, out = set(), []
+    groups = {}
     for task in rows:
-        key = (task.source_type, task.source_id)
-        if key in seen:
-            continue
-        seen.add(key)
+        gkey = (task.source_type, _site_key(task) or f'#{task.source_id}')
+        groups.setdefault(gkey, []).append(task)
+
+    open_statuses = set(StaffTask.OPEN_STATUSES)
+    items = []
+    for (kind, site), tasks in groups.items():
+        keys = {(t.source_type, t.source_id) for t in tasks}
+        is_current = current in keys
+
+        def pick(task):
+            return ((task.source_type, task.source_id) != current, task.status not in open_statuses,
+                    task.assignee_id not in subjects, -task.id)
+
+        rep = min(tasks, key=pick)
+        days = set().union(*(plan_days.get(key, set()) for key in keys))
+        next_day = min(days) if days else None
+        done_before = depart is not None and all(
+            t.status not in open_statuses and t.completed_at and t.completed_at <= depart for t in tasks)
+        items.append({
+            'rep': rep, 'site': site, 'current': is_current, 'next_day': next_day,
+            'here': site in origins, 'done_before': done_before,
+            'count': len(keys), 'distance': min(distance(t) for t in tasks),
+        })
+
+    upcoming = [it for it in items if it['next_day'] and not it['here'] and not it['done_before']]
+    first_day = min((it['next_day'] for it in upcoming), default=None)
+    for it in items:
+        it['suggest_out'] = bool(first_day and it in upcoming and it['next_day'] == first_day)
+        it['suggest_back'] = it['here']
+
+    items.sort(key=lambda it: (not it['current'], not (it['suggest_out'] or it['suggest_back']),
+                               it['next_day'] or DATE_MAX, it['distance'], -it['rep'].id))
+    out = []
+    for it in items[:LEG_JOBS_LIMIT]:
+        task = it['rep']
         out.append({
             'key': f'{task.source_type}:{task.source_id}',
             'source_type': task.source_type,
@@ -699,10 +757,12 @@ def leg_jobs(session):
             'label': _job_label(task),
             'status_label': task.get_status_display(),
             'lead_name': _name(task.assignee) if task.assignee_id else '',
-            'current': key == current,
+            'current': it['current'],
+            'count': it['count'],
+            'plan_day': it['next_day'].isoformat() if it['next_day'] else None,
+            'suggest_out': it['suggest_out'],
+            'suggest_back': it['suggest_back'],
         })
-        if len(out) >= LEG_JOBS_LIMIT:
-            break
     return out
 
 
