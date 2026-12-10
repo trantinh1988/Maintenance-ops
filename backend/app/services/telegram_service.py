@@ -208,6 +208,11 @@ def telegram_api(token, method, payload=None, timeout=20):
     from app.services import zalo_bridge
     if zalo_bridge.handles(payload):
         return zalo_bridge.call(method, payload)
+    if token == zalo_bridge.TOKEN:
+        # Lượt bấm đến từ Zalo (token giả) mà tin gửi tới người nhận Telegram (vd. duyệt OT qua Zalo → báo
+        # người phụ trách dùng Telegram): dùng token Telegram thật nếu kênh Telegram đang bật.
+        from app.services.messaging import bot_token_for
+        token = bot_token_for((payload or {}).get('chat_id'))
     if token == zalo_bridge.TOKEN or not token:
         raise RuntimeError('Bot Telegram chưa có token')
     url = f'https://api.telegram.org/bot{token}/{method}'
