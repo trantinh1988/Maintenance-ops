@@ -283,27 +283,72 @@ def _site_names(keys):
     return names
 
 
+def _office_window(prev, depart):
+    """Khung tìm việc đã làm khi người đó đang được tính «ở công ty» (chưa có chặng / chặng cuối là về): chỉ trong
+    ngày khởi hành. Trả (mốc bắt đầu, ngày lưới được tính).
+
+    Lưới ngày khởi hành chỉ là bằng chứng khi khởi hành từ đầu giờ hành chính của ngày làm việc trở đi (đi trước giờ
+    vào ca = đi thẳng từ công ty / nhà) và chưa có chặng về công ty trong ngày đó (về rồi mới đi = từ Công ty)."""
+    local = timezone.localtime
+    depart_local = local(depart)
+    day = depart_local.date()
+    start = depart_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    if prev is not None:
+        arrived = _arrived(prev)
+        if local(arrived).date() == day:
+            return max(start, arrived), set()
+    try:
+        from app.services import ot_calc, ot_policy
+
+        policy = ot_policy.policy_for(day)
+        holidays = set(ot_policy.holidays_between(day, day))
+        if ot_calc.day_type(day, policy, holidays) != ot_calc.NORMAL:
+            return start, set()
+        windows = ot_calc.business_windows(day, policy)
+    except Exception:
+        windows = []
+    if not windows or depart_local.hour * 60 + depart_local.minute < windows[0][0]:
+        return start, set()
+    return start, {day}
+
+
 def _worked_after(items):
-    """Việc người đó LÀM sau khi đến nơi của chặng đi trước mà không lập chặng di chuyển (vd. đi trong giờ hành chính
-    Phan Rí Cửa → Phan Thiết, rồi tối Phan Thiết → Lagi — người dùng báo 2026-12-10). member_rows = [(member, chặng
-    trước)]; items = [(khóa, người, chặng trước, giờ khởi hành, việc đến hoặc None)]; trả {khóa: (nguồn, id)} của việc
+    """Việc người đó LÀM sau chặng trước mà không lập chặng di chuyển (đi trong giờ hành chính — người dùng báo
+    2026-12-10: Phan Rí Cửa → Phan Thiết rồi tối Phan Thiết → Lagi; Công ty → A trong giờ rồi tối A → B).
+    items = [(khóa, người, chặng trước hoặc None, giờ khởi hành, việc đến hoặc None)]; trả {khóa: (nguồn, id)} của việc
     làm gần nhất trước giờ khởi hành, khác việc của chặng trước và việc đến.
 
-    Việc làm = có tên trên lưới phân công từ ngày sau ngày đến nơi của chặng trước tới ngày khởi hành, hoặc phiếu người đó
-    phụ trách đã Hoàn thành trong khoảng (chặng trước, khởi hành] mà ngày hoàn thành người đó có tên trên lưới của việc
-    (bấm Hoàn thành từ xa không tính). Cùng ngày: việc xong muộn nhất đứng trước."""
-    rows = [row for row in items if row[1] is not None and is_outside(row[2])]
+    Đang ở ngoài (chặng trước là chặng đi): có tên trên lưới từ ngày sau ngày đến nơi tới ngày khởi hành. Đang ở công
+    ty: chỉ lưới của ngày khởi hành (`_office_window`). Cả hai: hoặc phiếu người đó phụ trách đã Hoàn thành trong khoảng
+    (mốc bắt đầu, khởi hành] mà ngày hoàn thành người đó có tên trên lưới của việc (bấm Hoàn thành từ xa không tính).
+    Cùng ngày: việc xong muộn nhất đứng trước."""
+    local = timezone.localtime
+    rows = []
+    for rid, person, prev, depart, target in items:
+        if person is None or depart is None:
+            continue
+        if is_outside(prev):
+            start_day = local(_arrived(prev)).date()
+            days = None  # mọi ngày trong (start_day, ngày khởi hành]
+            start = _leg_time(prev)
+            skip = {_job_of(prev), target}
+            lo = start_day
+        else:
+            start, days = _office_window(prev, depart)
+            skip = {target}
+            lo = local(depart).date()
+            start_day = None
+        rows.append((rid, person, depart, start, start_day, days, skip, lo))
     if not rows:
         return {}
-    local = timezone.localtime
-    users = {person.id for _, person, _, _, _ in rows}
-    day_from = min(local(_arrived(prev)).date() for _, _, prev, _, _ in rows)
-    day_to = max(local(depart).date() for _, _, _, depart, _ in rows)
+    users = {row[1].id for row in rows}
+    day_from = min(row[7] for row in rows)
+    day_to = max(local(row[2]).date() for row in rows)
     grid = _grid_jobs(users, day_from, day_to) if day_from <= day_to else {}
-    since = min(_leg_time(prev) for _, _, prev, _, _ in rows)
-    until = max(depart for _, _, _, depart, _ in rows)
+    since = min(row[3] for row in rows)
+    until = max(row[2] for row in rows)
     done = {}
-    subjects = {person.id: set(task_subject_ids(person)) for _, person, _, _, _ in rows}
+    subjects = {row[1].id: set(task_subject_ids(row[1])) for row in rows}
     all_subjects = set().union(*subjects.values()) if subjects else set()
     for task in StaffTask.objects.filter(
             assignee_id__in=all_subjects, status=StaffTask.STATUS_DONE,
@@ -311,13 +356,14 @@ def _worked_after(items):
             'assignee_id', 'source_type', 'source_id', 'completed_at'):
         done.setdefault(task.assignee_id, []).append(task)
     out = {}
-    for rid, person, prev, depart, target in rows:
-        start = _leg_time(prev)
-        start_day, depart_day = local(_arrived(prev)).date(), local(depart).date()
-        skip = {_job_of(prev), target}
+    for rid, person, depart, start, start_day, days, skip, _lo in rows:
+        depart_day = local(depart).date()
         scores = {}
-        for key, days in (grid.get(person.id) or {}).items():
-            inside = [d for d in days if start_day < d <= depart_day]
+        for key, worked_days in (grid.get(person.id) or {}).items():
+            if days is None:
+                inside = [d for d in worked_days if start_day < d <= depart_day]
+            else:
+                inside = [d for d in worked_days if d in days]
             if inside and key not in skip:
                 scores[key] = max(scores.get(key, (DATE_MIN, None)), (max(inside), None), key=_rank)
         for assignee_id in subjects.get(person.id, ()):
@@ -342,8 +388,9 @@ def _rank(score):
 
 def routes_for(members):
     """{member.id: (từ, đến)}: đến = nơi của việc (chặng đi) / Công ty (chặng về); từ = nơi đến của chặng đi liền
-    trước của chính người đó (chưa có chặng về), không có = Công ty. Đang ở ngoài mà sau chặng trước đã làm việc ở
-    công trình khác (không lập chặng — `_worked_after`) thì từ = công trình đó."""
+    trước của chính người đó (chưa có chặng về), không có = Công ty. Sau chặng trước đã làm việc ở công trình khác mà
+    không lập chặng (đi trong giờ hành chính — `_worked_after`; đang ở công ty thì chỉ xét ngày khởi hành) thì từ =
+    công trình đó."""
     members = [m for m in members if m.session.ot_source in ot.TRAVEL_SOURCES]
     if not members:
         return {}
@@ -404,11 +451,11 @@ def origin_of(lead, now=None):
     now = now or timezone.now()
     pk = ot._person_id(lead)
     leg = last_legs([pk], now).get(pk)
-    if not is_outside(leg):
-        return OFFICE
     person = User.objects.filter(pk=pk).first()
     worked = _worked_after([(pk, person, leg, now, None)]).get(pk)
-    return (_site_names({worked}).get(worked) if worked else None) or place_of(leg.session)
+    if worked:
+        return _site_names({worked}).get(worked) or (place_of(leg.session) if is_outside(leg) else OFFICE)
+    return place_of(leg.session) if is_outside(leg) else OFFICE
 
 
 def default_members(source_type, source_id, direction, lead, *, project_task=None, people=None, now=None):

@@ -367,10 +367,25 @@ class TravelChainTests(TravelTicketTests):
         routes = ot_travel.routes_for(list(home.members.select_related('session', 'user')))
         self.assertEqual(set(routes.values()), {('CT Nam Định', 'Công ty')})
 
-    def test_day_job_before_leaving_office_is_not_origin(self):
-        """Đang ở công ty: việc làm trong ngày không đổi điểm xuất phát (vẫn từ Công ty)."""
-        self._done(self.task_a, at(FIRST, 16))
+    def test_day_job_from_office_becomes_origin(self):
+        """Người dùng báo 2026-12-10: Công ty → A trong giờ hành chính (không lập chặng), tối A → B phải ghi «A → B»,
+        không phải «Công ty → B»."""
+        self.assertEqual(ot_travel.origin_of(self.lead, at(FIRST, 17, 30)), 'CT Thái Bình')
         leg = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 18)), at(FIRST, 20))
+        routes = ot_travel.routes_for(list(leg.members.select_related('session', 'user')))
+        self.assertEqual(set(routes.values()), {('CT Thái Bình', 'CT Nam Định')})
+
+    def test_office_origin_kept_before_work_hours_or_after_return(self):
+        """Đi trước giờ vào ca (đi thẳng từ công ty / nhà) hoặc đã về công ty trong ngày → vẫn từ Công ty."""
+        early = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 6)), at(FIRST, 7))
+        routes = ot_travel.routes_for(list(early.members.select_related('session', 'user')))
+        self.assertEqual(set(routes.values()), {('Công ty', 'CT Nam Định')})
+
+    def test_office_origin_after_return_same_day(self):
+        self._arrive(self._trip(self.work, 'out', at(EVE, 22)), at(FIRST, 6))
+        self._done(self.task_a, at(FIRST, 16))
+        self._arrive(self._trip(self.work, 'back', at(FIRST, 17)), at(FIRST, 19))
+        leg = self._arrive(self._trip(self.work_b, 'out', at(FIRST, 20)), at(FIRST, 22))
         routes = ot_travel.routes_for(list(leg.members.select_related('session', 'user')))
         self.assertEqual(set(routes.values()), {('Công ty', 'CT Nam Định')})
 
