@@ -8,9 +8,9 @@ Luật (một nguồn):
   Mỗi người nhận một báo cáo dựng theo quyền của chính họ (`build_work_report(user)` — khối không có quyền bị bỏ,
   doanh thu chỉ khi có `repairs_revenue`). Kênh = kênh bot của người đó hoặc hồ sơ / tài khoản liên kết
   (`invite_telegram.chat_user` → `messaging.send_to`).
-- Tin = chữ ngắn (không file; chủ app chốt bản gọn 2026-12-10): một dòng / loại việc (Tổng · xong · đang làm /
-  chờ chỉ khi > 0 · quá hạn · đúng hạn + ↑/↓ so kỳ trước; Sửa chữa thêm doanh thu gọn), số việc cần chú ý + ≤ 3
-  công trình nặng nhất (gom theo loại + công trình), link mở đúng kỳ trên trang /work-report. Không có Nhận xét.
+- Tin = chỉ số liệu (không file; chủ app chốt 2026-12-10): Telegram = bảng chữ đều cột <pre> (dòng = loại việc,
+  cột Tổng · Xong · Chưa · Trễ · ĐH); Zalo (không có chữ đều cột) = một dòng / loại việc; cuối tin link mở đúng kỳ
+  trên trang /work-report. Không có Nhận xét, việc cần chú ý, chú thích.
 - Chạy trong `telegram_tick` (`run_due`): đúng ngày + đã qua giờ gửi → gửi; chống gửi trùng bằng
   TelegramMessageLog(source_type `work_report_week|month`, work_date = ngày đầu kỳ, user = người nhận, đã gửi).
   Máy chủ tắt đúng ngày gửi → gửi bù trong `CATCH_UP_DAYS` ngày sau. Lỗi gửi thử lại tối đa `MAX_FAILS` lần / kỳ.
@@ -33,7 +33,6 @@ WEEKDAY_LABELS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sá
 MAX_RECIPIENTS = 30
 CATCH_UP_DAYS = 2
 MAX_FAILS = 3
-ATTENTION_SHOWN = 3
 LOCK_KEY = 'work_report_bot:run'
 
 
@@ -226,30 +225,19 @@ def _money(n) -> str:
     return f'{text} {unit}'
 
 
-def _attention_groups(attention):
-    """Gom việc cần chú ý theo loại + công trình (một công trình nhiều đợt bảo trì = một dòng), giữ thứ tự nặng nhất."""
-    groups, order = {}, []
-    for item in attention:
-        key = (item.get('kind'), item.get('site') or f"#{item.get('title')}")
-        if key not in groups:
-            groups[key] = []
-            order.append(key)
-        groups[key].append(item)
-    return [groups[k] for k in order]
-
-
 # Bảng chữ đều cột cho Telegram (<pre>): tên loại 8 ký tự + 5 cột số rộng 4 → 33 ký tự, vừa màn hình điện thoại.
 TABLE_NAMES = {'incident': 'Sự cố', 'repair': 'Sửa chữa', 'maintenance': 'Bảo trì',
                'construction': 'HM nhỏ', 'project': 'Dự án'}
 TABLE_COLS = ('Tổng', 'Xong', 'Chưa', 'Trễ', 'ĐH')
+TABLE_COPY_PAD = 4
 
 
 def _table_lines(report: dict, freq: str) -> list:
-    """Phần tóm tắt dạng bảng (dòng = loại việc, cột = Tổng · Xong · Chưa xong · Quá hạn · Đúng hạn)."""
+    """Bảng số liệu (dòng = loại việc, cột = Tổng · Xong · Chưa xong · Quá hạn · Đúng hạn). Chủ app chốt 2026-12-10:
+    chỉ bảng, không chú thích / so kỳ / doanh thu."""
     esc = lambda s: html.escape(str(s or ''), quote=False)  # noqa: E731
-    prev = ((report.get('previous') or {}).get('summary')) or {}
-    rows = [f"{'':<8}" + ''.join(f' {c:>4}' for c in TABLE_COLS)]
-    notes, revenue = [], None
+    head = f"{'':<8}" + ''.join(f' {c:>4}' for c in TABLE_COLS)
+    rows = []
     for kind in report['kinds']:
         block = report['blocks'].get(kind)
         if not block:
@@ -260,27 +248,16 @@ def _table_lines(report: dict, freq: str) -> list:
         cells = (st['total'], st['done'], (st['doing'] or 0) + (st['pending'] or 0), st['overdue'],
                  '—' if rate is None else f'{rate}%')
         rows.append(f"{TABLE_NAMES[kind]:<8}" + ''.join(f' {str(c):>4}' for c in cells))
-        p_rate = (prev.get(kind) or {}).get('on_time_rate')
-        if rate is not None and p_rate is not None and rate != p_rate:
-            notes.append(f"{TABLE_NAMES[kind]} {p_rate}% → {rate}%")
-        if kind == 'repair' and block.get('revenue') and block['revenue'].get('total'):
-            revenue = block['revenue']['total']
-    if len(rows) == 1:
+    if not rows:
         return ['Không có loại việc nào bạn được xem.']
-    out = ['<pre>' + esc(chr(10).join(rows)) + '</pre>',
-           '<i>Chưa = đang làm + chờ · Trễ = quá hạn · ĐH = đúng hạn'
-           + (' · Bảo trì đếm công trình' if 'maintenance' in report['kinds'] and report['blocks'].get('maintenance') else '')
-           + '</i>']
-    if notes:
-        out.append(f"Đúng hạn so với {FREQ_LABELS[freq]} trước: " + ' · '.join(esc(n) for n in notes))
-    if revenue:
-        out.append(f'Doanh thu sửa chữa: {_money(revenue)}')
-    return out
+    # Dòng tiêu đề thêm khoảng trắng cuối: nút «Sao chép» của Telegram nằm góc trên-phải khung, không che cột ĐH.
+    table = [head + ' ' * TABLE_COPY_PAD, '─' * len(head), *rows]
+    return ['<pre>' + esc(chr(10).join(table)) + '</pre>']
 
 
 def compose(report: dict, freq: str, base_url: str = '', table: bool = False) -> str:
-    """Tin HTML gọn (Telegram; Zalo tự đổi qua messaging.to_zalo_html). Chủ app chốt 2026-12-10: chỉ tóm tắt
-    mỗi loại + ≤ 3 công trình cần chú ý nặng nhất + link; bỏ Nhận xét, ↑/↓ chỉ cho tỉ lệ đúng hạn.
+    """Tin HTML gọn (Telegram; Zalo tự đổi qua messaging.to_zalo_html). Chủ app chốt 2026-12-10: chỉ số liệu
+    mỗi loại + link «Xem báo cáo đầy đủ» (bỏ Nhận xét, việc cần chú ý, chú thích).
     table=True (người nhận Telegram, chủ app chốt 2026-12-10): phần tóm tắt là bảng chữ đều cột <pre>;
     Zalo không có chữ đều cột nên giữ mỗi loại một dòng."""
     from app.services.work_report import KIND_LABELS
@@ -290,7 +267,7 @@ def compose(report: dict, freq: str, base_url: str = '', table: bool = False) ->
     d_to = date.fromisoformat(report['to'])
     prev = ((report.get('previous') or {}).get('summary')) or {}
     head = f'📊 <b>Báo cáo {_period_label(freq, d_from, d_to)}</b>'
-    if report.get('previous'):
+    if report.get('previous') and not table:  # bảng Telegram không có số so kỳ trước
         head += f' <i>(so với {FREQ_LABELS[freq]} trước)</i>'
     lines = [head]
     shown = 0
@@ -320,20 +297,6 @@ def compose(report: dict, freq: str, base_url: str = '', table: bool = False) ->
         lines.append(f'<b>{esc(KIND_LABELS[kind])}</b>: ' + ' · '.join(parts))
     if not shown:
         lines.append('Không có loại việc nào bạn được xem.')
-    attention = report.get('attention') or []
-    if attention:
-        total = sum((report.get('attention_total') or {}).values()) or len(attention)
-        lines += ['', f'⚠️ <b>Cần chú ý</b>: {total} việc, nặng nhất:']
-        for group in _attention_groups(attention)[:ATTENTION_SHOWN]:
-            first = group[0]
-            site = esc(first.get('site') or first.get('title'))
-            if len(group) > 1:
-                what = f"{len(group)} việc {esc(first['kind_label']).lower()}"
-            elif first.get('site'):
-                what = f"{esc(first['kind_label'])} {esc(first['title'])}"
-            else:
-                what = esc(first['kind_label'])
-            lines.append(f"• {site}: {what} — {esc(first.get('reason'))}")
     if base_url:
         url = f"{base_url}/work-report?from={report['from']}&to={report['to']}&kinds={','.join(report['kinds'])}"
         lines += ['', f'<a href="{html.escape(url)}">Xem báo cáo đầy đủ</a>']
