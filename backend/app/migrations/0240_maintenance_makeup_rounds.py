@@ -8,7 +8,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('app', '0236_greeting_repeat_yearly'),
+        ('app', '0239_work_report_bot_settings'),
     ]
 
     operations = [

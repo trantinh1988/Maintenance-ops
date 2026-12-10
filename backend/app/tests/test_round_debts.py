@@ -249,3 +249,12 @@ class MakeupApiTests(TestCase):
         with self.assertRaises(WaiverError):
             propose(self.admin, self.old.id, dot, 'merge', 'Khách đồng ý gộp vào đợt sau')
         self.assertEqual(propose(self.admin, self.old.id, dot, 'skip', 'Khách đồng ý bỏ, trừ khi quyết toán').kind, 'skip')
+
+    def test_work_report_lists_debt(self):
+        from app.services.work_report import _maintenance_block
+
+        self._bump()
+        block = _maintenance_block(self.today - timedelta(days=30), self.today, self.today)
+        self.assertEqual(block['current']['owed_buildings'], 1)
+        reasons = [x['reason'] for x in block['_late'] if x['site'] == self.building.name]
+        self.assertTrue(any(r.startswith('Nợ đợt — HĐ hết hạn') for r in reasons), reasons)

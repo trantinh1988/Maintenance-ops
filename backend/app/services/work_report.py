@@ -143,6 +143,12 @@ def _local_date(value) -> Optional[date]:
     return value
 
 
+def _dmy(value) -> str:
+    """'2026-11-30' → '30/11/2026' (chuỗi trong câu báo cáo)."""
+    s = str(value or '')[:10]
+    return f'{s[8:10]}/{s[5:7]}/{s[:4]}' if len(s) == 10 else s
+
+
 def _iso(value) -> Optional[str]:
     if value is None:
         return None
@@ -495,6 +501,20 @@ def _maintenance_block(d_from, d_to, today) -> dict:
             'leader': r.get('dot_leader') or '',
             'severity': 1, 'late_days': -(r.get('days') or 0),
         })
+    # Nợ đợt: HĐ đã hết hạn còn đợt chưa làm (nhóm riêng, không nằm trong quá hạn — maintenance_overview.schedule_debts)
+    debts = mo.schedule_debts(batches, today)
+    for r in debts:
+        late = -(r.get('days') or 0)
+        late_items.append({
+            'kind': 'maintenance', 'id': r.get('dot_task_id'),
+            'path': None if r.get('dot_task_id') else '/maintenance/projects?tab=owed',
+            'title': f"Đợt {', '.join(str(x) for x in r.get('owed_dots') or [])} · {r.get('system_type_name') or ''}".strip(' ·'),
+            'site': r.get('building_name') or '',
+            'reason': f"Nợ đợt — HĐ hết hạn {_dmy(r.get('end_date_hd'))}, quá {late} ngày"
+                      + (' · đang làm bù' if r.get('scheduled') else ' · chưa làm bù'),
+            'leader': r.get('dot_leader') or '',
+            'severity': 1, 'late_days': late,
+        })
     site_done = [x for x in sites if x['bucket'] == 'done']
     site_due = [x for x in sites if x['bucket'] != 'upcoming']
     return {
@@ -504,9 +524,9 @@ def _maintenance_block(d_from, d_to, today) -> dict:
             sum(1 for x in site_done if x['timing'] == 'Đúng hạn'), len(site_done), unit='công trình',
             upcoming_sites=len(sites) - len(site_due)),
         'period': dict(period, buildings=len(buildings), report_rate=_rate(done - period['missing_report'], done)),
-        'current': {k: compliance.get(k, 0) for k in (
+        'current': dict({k: compliance.get(k, 0) for k in (
             'overdue_buildings', 'overdue_unplanned_buildings', 'due_buildings', 'in_progress_buildings',
-            'tracked_buildings', 'due_days')},
+            'tracked_buildings', 'due_days')}, **mo.debt_summary(debts)),
         'rows': sites,
         'round_rows': rows,
         '_late': late_items,
