@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Form, Input, Modal, Radio, Select, Spin, message } from 'antd'
+import { Alert, Checkbox, Form, Input, Modal, Radio, Select, Spin, message } from 'antd'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
 import { DateTimeField } from '../../../components/ui'
@@ -29,6 +29,12 @@ export default function useReviewActions({ onDone }) {
   const [cancelForm] = Form.useForm()
   const [legForm] = Form.useForm()
   const legDirection = Form.useWatch('direction', legForm)
+  const legJob = Form.useWatch('job', legForm)
+  const [legAll, setLegAll] = useState(false)
+  // Sửa chặng: mặc định chỉ việc gợi ý theo lịch trình liền kề (đi tới = công trình kế tiếp, về = nơi đang đứng)
+  const legFlag = (legDirection || legFix?.options?.direction) === 'back' ? 'suggest_back' : 'suggest_out'
+  const legJobs = legFix?.options?.jobs || []
+  const legShown = legAll ? legJobs : legJobs.filter((row) => row.current || row[legFlag] || row.key === legJob)
 
   const run = async (key, request, success, ticketId) => {
     setBusy(key)
@@ -96,6 +102,7 @@ export default function useReviewActions({ onDone }) {
     },
     cancel: (ticket) => { cancelForm.resetFields(); setCancelling(ticket) },
     fixLeg: async (ticket) => {
+      setLegAll(false)
       setLegFix({ ticket, loading: true, options: null })
       try {
         const { data } = await api.get(`/hr/overtime-review/tickets/${ticket.id}/leg/`)
@@ -221,7 +228,11 @@ export default function useReviewActions({ onDone }) {
             <Form form={legForm} layout="vertical" preserve={false}
               initialValues={{ direction: legFix.options.direction, job: legFix.options.current, reason: '' }}>
               <Form.Item name="direction" label="Chiều di chuyển" rules={[{ required: true, message: 'Chọn chiều' }]}>
-                <Radio.Group optionType="button" buttonStyle="solid" options={[
+                <Radio.Group optionType="button" buttonStyle="solid" onChange={(event) => {
+                  const flag = event.target.value === 'back' ? 'suggest_back' : 'suggest_out'
+                  const hit = legJobs.find((row) => row[flag])
+                  if (hit) legForm.setFieldValue('job', hit.key)
+                }} options={[
                   { value: 'out', label: 'Đi tới công trình' },
                   { value: 'back', label: 'Về công ty' },
                 ]} />
@@ -229,19 +240,29 @@ export default function useReviewActions({ onDone }) {
               <Form.Item
                 name="job"
                 label={legDirection === 'back' ? 'Việc cuối trước khi về' : 'Việc / công trình đến'}
-                tooltip="Việc của người phụ trách và người trong phiếu, đang mở hoặc có thời gian gần ngày của phiếu (±7 ngày)."
+                tooltip="Mỗi công trình một dòng. Mặc định chỉ hiện theo lịch trình liền kề: Đi tới = công trình kế tiếp trên lưới phân công của người đi (từ công ty chỉ thấy A, ở A chỉ thấy B…); Về công ty = công trình đang đứng. Lịch trình đã đổi thì bật «Hiện mọi công trình»."
                 rules={[{ required: true, message: 'Chọn việc' }]}
+                extra={!legAll && legShown.every((row) => row.current) ? 'Không có công trình nào theo lịch trình liền kề — bật «Hiện mọi công trình» để chọn.' : null}
               >
                 <Select
                   showSearch
                   optionFilterProp="search"
-                  options={legFix.options.jobs.map((row) => ({
+                  options={legShown.map((row) => ({
                     value: row.key,
                     search: `${row.label} ${row.lead_name}`,
-                    label: `${row.label} · ${row.status_label}${row.lead_name ? ` · PT: ${row.lead_name}` : ''}${row.current ? ' (đang chọn)' : ''}`,
+                    label: [
+                      row.label,
+                      row.status_label,
+                      row.plan_day ? `lịch ${dayjs(row.plan_day).format('DD/MM')}` : '',
+                      row.count > 1 ? `${row.count} việc` : '',
+                      row.current ? '(đang chọn)' : '',
+                    ].filter(Boolean).join(' · '),
                   }))}
                 />
               </Form.Item>
+              <Checkbox checked={legAll} onChange={(event) => setLegAll(event.target.checked)} style={{ margin: '-8px 0 16px' }}>
+                Hiện mọi công trình (lịch trình đã thay đổi)
+              </Checkbox>
               <Form.Item name="reason" label="Lý do sửa" rules={[{ required: true, whitespace: true, message: 'Nhập lý do sửa chặng' }]}>
                 <Input.TextArea rows={2} maxLength={500} placeholder="Ví dụ: đội về công ty, bấm nhầm «Đi tiếp»" />
               </Form.Item>
