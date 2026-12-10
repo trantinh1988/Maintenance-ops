@@ -113,11 +113,13 @@ class WorkReportTests(TestCase):
         self.assertEqual(s['on_time_rate'], 50)
         self.assertEqual(s['open'], 2)      # tồn đọng hiện tại, mọi thời điểm
         self.assertEqual(s['overdue'], 2)
-        self.assertEqual(len(block['rows']), 3)
+        # Phạm vi = mới trong kỳ + tồn từ trước chưa xong (chủ app chốt 2026-12-10) → có cả sự cố 40 ngày trước
+        self.assertEqual(len(block['rows']), 4)
         self.assertEqual(block['top_sites'][0]['name'], 'CT Báo cáo')
-        # Bảng Tóm tắt: trạng thái của việc trong kỳ, tên giống trang
+        # Tổng = Lên lịch + Đang làm + Đã xong + Quá hạn (Quá hạn tách riêng)
         st = s['status']
-        self.assertEqual((st['total'], st['pending'], st['doing'], st['done'], st['overdue']), (3, 1, 0, 2, 1))
+        self.assertEqual((st['total'], st['pending'], st['doing'], st['done'], st['overdue']), (4, 0, 0, 2, 2))
+        self.assertEqual((st['carried'], st['new']), (1, 3))
 
     # --- Sửa chữa ----------------------------------------------------------
 
@@ -224,13 +226,14 @@ class WorkReportTests(TestCase):
         self.assertEqual(block['summary']['unit'], 'công trình')
         self.assertEqual(block['summary']['received'], 1)
         self.assertEqual(block['summary']['done'], 0)
-        self.assertEqual(block['summary']['status']['pending'], 1)
+        late = d0 < self.today
+        self.assertEqual(block['summary']['status']['pending'], 0 if late else 1)  # quá hạn tách riêng
         self.assertEqual(block['summary']['status']['doing'], 0)
         self.assertEqual(block['period']['total'], 2)
         self.assertEqual(block['period']['missing_report'], 1)
         self.assertEqual(len(block['rows']), 1)
         site = block['rows'][0]
-        self.assertEqual((site['site'], site['progress'], site['status']), ('CT Báo cáo', '1/2', 'Chờ thực hiện'))
+        self.assertEqual((site['site'], site['progress'], site['status']), ('CT Báo cáo', '1/2', 'Quá hạn' if late else 'Lên lịch'))
         self.assertEqual(site['systems'], 'Camera WR, Báo cháy')
         self.assertEqual(len(block['round_rows']), 2)
         self.assertEqual(block['round_rows'][1]['status'], 'Chờ thực hiện')
@@ -266,7 +269,7 @@ class WorkReportTests(TestCase):
             res = self._get(kinds='maintenance', to=(later + timedelta(days=1)).isoformat())
         block = res.data['blocks']['maintenance']
         sites = {r['site']: r for r in block['rows']}
-        self.assertEqual((sites['CT Báo cáo']['status'], sites['CT Báo cáo']['progress']), ('Hoàn thành', '1/1'))
+        self.assertEqual((sites['CT Báo cáo']['status'], sites['CT Báo cáo']['progress']), ('Đã xong', '1/1'))
         self.assertEqual(sites['CT Báo cáo']['upcoming'], 1)
         self.assertEqual(sites['CT Sắp tới']['bucket'], 'upcoming')
         self.assertEqual(sites['CT Đang làm']['status'], 'Đang làm')
@@ -473,3 +476,65 @@ class WorkReportCacheTests(TestCase):
             bump_dashboard_overview_cache_version()
             self.client.get('/api/work-report/', params)
             self.assertEqual(built.call_count, 4)
+
+
+@override_settings(CACHES=LOCMEM)
+class WorkReportScopeTests(TestCase):
+    """Phạm vi = mới + tồn từ trước; trạng thái tại cuối kỳ (chủ app chốt 2026-12-10)."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.admin = User.objects.create_user(
+            username='wr_scope', email='wr_scope@t.vn', password='x', full_name='WR Scope', role=UserRole.ADMIN,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+        # Kỳ = tháng trước trọn vẹn (đã qua) → trạng thái tính tại hết ngày cuối tháng đó
+        first_this = timezone.localdate().replace(day=1)
+        self.p_to = first_this - timedelta(days=1)
+        self.p_from = self.p_to.replace(day=1)
+
+    def _get(self, kinds):
+        return self.client.get('/api/work-report/', {
+            'from': self.p_from.isoformat(), 'to': self.p_to.isoformat(), 'kinds': kinds, 'compare': 0,
+        }).data['blocks'][kinds]
+
+    def test_project_accepted_after_period_counts_overdue_at_period_end(self):
+        Project.objects.create(code='SC-1', name='Nghiệm thu trong kỳ, trễ', status='closed',
+                               start_date=self.p_from - timedelta(days=60), planned_end_date=self.p_from + timedelta(days=5),
+                               acceptance_date=self.p_from + timedelta(days=7))
+        Project.objects.create(code='SC-2', name='Nghiệm thu sau kỳ', status='closed',
+                               start_date=self.p_from - timedelta(days=60), planned_end_date=self.p_to - timedelta(days=1),
+                               acceptance_date=self.p_to + timedelta(days=1))
+        Project.objects.create(code='SC-3', name='Xong trước kỳ', status='closed',
+                               start_date=self.p_from - timedelta(days=90), planned_end_date=self.p_from - timedelta(days=20),
+                               acceptance_date=self.p_from - timedelta(days=10))
+        Project.objects.create(code='SC-4', name='Bắt đầu sau kỳ', status='in_progress',
+                               start_date=self.p_to + timedelta(days=3), planned_end_date=self.p_to + timedelta(days=90))
+        Project.objects.create(code='SC-5', name='Lập kế hoạch đã trễ', status='planning',
+                               start_date=self.p_from - timedelta(days=40), planned_end_date=self.p_from - timedelta(days=5))
+        block = self._get('project')
+        codes = sorted(r['code'] for r in block['rows'])
+        self.assertEqual(codes, ['SC-1', 'SC-2', 'SC-5'])
+        st = block['summary']['status']
+        self.assertEqual((st['total'], st['pending'], st['doing'], st['done'], st['overdue']), (3, 0, 0, 1, 2))
+        self.assertEqual(st['carried'], 3)
+        row = next(r for r in block['rows'] if r['code'] == 'SC-2')
+        self.assertEqual((row['bucket'], row['overdue'], row['timing']), ('doing', True, 'Quá hạn'))
+
+    def test_construction_carried_backlog_and_end_state(self):
+        def cw(name, status, start, end):
+            return ConstructionWork.objects.create(
+                name=name, building_name='CT', status=status,
+                start_date=timezone.make_aware(datetime.combine(start, time(8))),
+                end_date=timezone.make_aware(datetime.combine(end, time(17))))
+
+        cw('Tồn chưa bắt đầu', 'pending', self.p_from - timedelta(days=20), self.p_from - timedelta(days=10))
+        cw('Lên lịch trong kỳ', 'pending', self.p_to, self.p_to + timedelta(days=5))
+        cw('Xong trước kỳ', 'completed', self.p_from - timedelta(days=20), self.p_from - timedelta(days=15))
+        cw('Hủy', 'cancelled', self.p_from, self.p_from + timedelta(days=2))
+        block = self._get('construction')
+        st = block['summary']['status']
+        self.assertEqual((st['total'], st['pending'], st['overdue'], st['carried']), (2, 1, 1, 1))

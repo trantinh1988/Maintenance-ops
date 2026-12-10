@@ -225,10 +225,11 @@ def _money(n) -> str:
     return f'{text} {unit}'
 
 
-# Bảng chữ đều cột cho Telegram (<pre>): tên loại 8 ký tự + 5 cột số rộng 4 → 33 ký tự, vừa màn hình điện thoại.
+# Bảng chữ đều cột <pre> — chỉ dùng khi không dựng được ảnh bảng (services/work_report_image.py). Tên loại 8 ký tự
+# + 6 cột số rộng 4 → 38 ký tự. Cột không chồng nhau, tại cuối kỳ: Tổng = Lịch + Làm + Xong + Trễ (quá hạn).
 TABLE_NAMES = {'incident': 'Sự cố', 'repair': 'Sửa chữa', 'maintenance': 'Bảo trì',
                'construction': 'HM nhỏ', 'project': 'Dự án'}
-TABLE_COLS = ('Tổng', 'Xong', 'Chưa', 'Trễ', 'ĐH')
+TABLE_COLS = ('Tổng', 'Lịch', 'Làm', 'Xong', 'Trễ', 'ĐH')
 TABLE_COPY_PAD = 4
 
 
@@ -245,7 +246,7 @@ def _table_lines(report: dict, freq: str) -> list:
         s = block['summary']
         st = s['status']
         rate = s.get('on_time_rate')
-        cells = (st['total'], st['done'], (st['doing'] or 0) + (st['pending'] or 0), st['overdue'],
+        cells = (st['total'], st['pending'], st['doing'], st['done'], st['overdue'],
                  '—' if rate is None else f'{rate}%')
         rows.append(f"{TABLE_NAMES[kind]:<8}" + ''.join(f' {str(c):>4}' for c in cells))
     if not rows:
@@ -280,14 +281,15 @@ def compose(report: dict, freq: str, base_url: str = '', table: bool = False) ->
             continue
         shown += 1
         s = block['summary']
-        st = s['status']
+        st = s['status']  # tại cuối kỳ, không chồng nhau: tổng = xong + đang làm + lên lịch + quá hạn
         p = prev.get(kind) or {}
         unit = ' CT' if kind == 'maintenance' else ''
-        parts = [f"{st['total']}{unit}", f"xong {st['done']}"]
+        parts = [f"{st['total']}{unit}" + (f" (gồm {st['carried']} tồn)" if st.get('carried') else ''),
+                 f"xong {st['done']}"]
         if st['doing']:
             parts.append(f"đang làm {st['doing']}")
         if st['pending']:
-            parts.append(f"chờ {st['pending']}")
+            parts.append(f"lên lịch {st['pending']}")
         if st['overdue']:
             parts.append(f"⚠️ quá hạn {st['overdue']}")
         if s.get('on_time_rate') is not None:
@@ -331,22 +333,67 @@ def _log(user, status, detail, freq, d_from, test=False):
         logger.warning('work report bot log failed', exc_info=True)
 
 
+def _caption(report, freq, d_from, d_to, base_url):
+    lines = [f'📊 <b>Báo cáo {_period_label(freq, d_from, d_to)}</b>']
+    if base_url:
+        url = f"{base_url}/work-report?from={report['from']}&to={report['to']}&kinds={','.join(report['kinds'])}"
+        lines.append(f'<a href="{html.escape(url)}">Xem báo cáo đầy đủ</a>')
+    return chr(10).join(lines)
+
+
+def _image(report, freq, d_from, d_to):
+    from app.services import work_report_image
+
+    try:
+        label = _period_label(freq, d_from, d_to)
+        return work_report_image.render(report, f'Báo cáo {label}', f'{d_from:%d/%m/%Y} – {d_to:%d/%m/%Y}')
+    except Exception:
+        logger.warning('work report image failed', exc_info=True)
+        return b''
+
+
+def _deliver(target, report, freq, d_from, d_to):
+    """Gửi ảnh bảng số liệu + chú thích (tiêu đề, link) theo kênh của người nhận (chủ app chốt 2026-12-10: bảng
+    dạng ảnh cho rõ). Không dựng / gửi được ảnh → tin chữ (`compose`). Lỗi → exception."""
+    from app.services import messaging, signed_media
+    from app.services.announce_share import send_photo, zalo_caption
+
+    base_url = _base_url()
+    image = _image(report, freq, d_from, d_to)
+    channel = messaging.channel_of(target)
+    if image and channel == messaging.CHANNEL_ZALO:
+        url = signed_media.work_report_url(image)
+        chat = messaging.zalo_chat_of(target) if url else None
+        if url and chat is not None:
+            from app.services import zalo_service
+
+            zrow = zalo_service.get_settings()
+            text = zalo_caption(_caption(report, freq, d_from, d_to, base_url))[:1000]
+            result = zalo_service.send_photo(zrow, chat.chat_id, url, text) if zrow else {'ok': False}
+            if result.get('ok'):
+                return
+    elif image and channel == messaging.CHANNEL_TELEGRAM and target.telegram_chat_id:
+        from app.services.telegram_service import bot_token, get_settings as tg_settings
+
+        send_photo(bot_token(tg_settings()), target.telegram_chat_id, image,
+                   _caption(report, freq, d_from, d_to, base_url), filename='bao-cao.jpg')
+        return
+    messaging.send_to(target, compose(report, freq, base_url, table=channel == messaging.CHANNEL_TELEGRAM),
+                      kind='work')
+
+
 def send_report(user, freq, d_from, d_to, kinds, *, test=False, today=None, now=None):
     """Dựng + gửi báo cáo cho một tài khoản. Trả (ok, lỗi)."""
     from app.services.invite_telegram import chat_user
-    from app.services.messaging import send_to
 
     target = chat_user(user)
     if target is None:
         _log(user, 'skipped', 'Báo cáo tổng hợp: chưa liên kết Telegram / Zalo', freq, d_from, test)
         return False, 'Chưa liên kết Telegram / Zalo.'
     report = build_for(user, freq, d_from, d_to, kinds, today=today, now=now)
-    from app.services.messaging import CHANNEL_TELEGRAM, channel_of
-
-    text = compose(report, freq, _base_url(), table=channel_of(target) == CHANNEL_TELEGRAM)
     label = f'Báo cáo tổng hợp {_period_label(freq, d_from, d_to)}'
     try:
-        send_to(target, text, kind='work')
+        _deliver(target, report, freq, d_from, d_to)
     except Exception as exc:
         _log(user, 'failed', f'{label}: {exc}', freq, d_from, test)
         return False, str(exc)

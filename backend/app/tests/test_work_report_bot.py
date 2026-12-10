@@ -11,6 +11,7 @@ from app.constants import UserRole
 from app.models import Building, Incident, Organization, Role, SystemType, TelegramMessageLog, User
 from app.services import work_report_bot as bot
 
+JPEG_BYTES = bytes([0xFF, 0xD8]) + b'jpeg'
 LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'wr-bot-tests'}}
 
 
@@ -27,6 +28,10 @@ class WorkReportBotTests(TestCase):
             mock.patch('app.services.invite_telegram.can_deliver', return_value=True),
             mock.patch('app.services.messaging.send_to',
                        side_effect=lambda user, text, **kw: self.sent.append((user.pk, text))),
+            # Telegram nhận bảng dạng ảnh (sendPhoto) — không gọi mạng thật
+            mock.patch('app.services.announce_share.send_photo',
+                       side_effect=lambda token, chat_id, image, text, **kw: self.sent.append(
+                           (User.objects.get(telegram_chat_id=chat_id).pk, text))),
         ]
         for p in patches:
             p.start()
@@ -40,6 +45,21 @@ class WorkReportBotTests(TestCase):
         self.system = SystemType.objects.create(code='wrb-cam', name='Camera WRB')
         self.client = APIClient()
         self.client.force_authenticate(self.admin)
+
+    def test_telegram_receives_table_image(self):
+        photos = []
+        fake_photo = mock.patch('app.services.announce_share.send_photo',
+                                side_effect=lambda token, chat_id, image, text, **kw: photos.append((chat_id, image, text)))
+        with mock.patch('app.services.messaging.channel_of', return_value='telegram'), fake_photo:
+            ok, err = bot.send_report(self.admin, 'week', date(2026, 11, 30), date(2026, 12, 6), [])
+        self.assertTrue(ok, err)
+        self.assertEqual(len(photos), 1)
+        chat_id, image, text = photos[0]
+        self.assertEqual(int(chat_id), 7001)
+        self.assertEqual(image[:2], JPEG_BYTES[:2])
+        self.assertIn('Báo cáo tuần 30/11', text)
+        self.assertIn('Xem báo cáo đầy đủ', text)
+        self.assertEqual(self.sent, [])  # không gửi thêm tin chữ
 
     def test_periods(self):
         # Thứ Hai 07/12/2026 → tuần 30/11 – 06/12; ngày 01/12 → tháng 11
@@ -103,7 +123,7 @@ class WorkReportBotTests(TestCase):
         uid, text = self.sent[0]
         self.assertEqual(uid, self.admin.id)
         self.assertIn('tuần 30/11 – 06/12/2026', text)
-        self.assertIn('<b>Sự cố</b>: 1 · xong 0 · chờ 1', text)
+        self.assertIn('<b>Sự cố</b>: 1 · xong 0 · ⚠️ quá hạn 1', text)  # quá hạn tách riêng khỏi lên lịch / đang làm
         self.assertNotIn('Nhận xét', text)
         self.assertTrue(TelegramMessageLog.objects.filter(
             user=self.admin, source_type='work_report_week', work_date=date(2026, 11, 30), status='sent').exists())
@@ -164,7 +184,7 @@ class WorkReportBotComposeTests(SimpleTestCase):
             {'kind': 'repair', 'kind_label': 'Sửa chữa', 'title': 'SC-1', 'site': 'CT C', 'reason': 'Quá hẹn trả 2 ngày'},
             {'kind': 'repair', 'kind_label': 'Sửa chữa', 'title': 'SC-2', 'site': 'CT D', 'reason': 'Quá hẹn trả 1 ngày'},
         ]
-        status = {'total': 5, 'done': 4, 'doing': 0, 'pending': 1, 'overdue': 1}
+        status = {'total': 5, 'done': 4, 'doing': 0, 'pending': 0, 'overdue': 1, 'carried': 0}
         return {
             'from': '2026-11-30', 'to': '2026-12-06', 'kinds': ['repair'],
             'blocks': {'repair': {'summary': {'status': status, 'on_time_rate': 75, 'unit': 'việc'},
@@ -175,7 +195,7 @@ class WorkReportBotComposeTests(SimpleTestCase):
 
     def test_compact_lines_only_numbers(self):
         text = bot.compose(self._report(), 'week', 'https://app.example.vn')
-        self.assertIn('<b>Sửa chữa</b>: 5 · xong 4 · chờ 1 · ⚠️ quá hạn 1 · đúng hạn 75% (↓25) · DT 1,4 tr', text)
+        self.assertIn('<b>Sửa chữa</b>: 5 · xong 4 · ⚠️ quá hạn 1 · đúng hạn 75% (↓25) · DT 1,4 tr', text)
         self.assertNotIn('đang làm', text)
         self.assertNotIn('Nhận xét', text)
         self.assertNotIn('Cần chú ý', text)  # chủ app chỉ cần số liệu
@@ -185,20 +205,43 @@ class WorkReportBotComposeTests(SimpleTestCase):
         report = self._report()
         report['kinds'] = ['repair', 'maintenance']
         report['blocks']['maintenance'] = {'summary': {
-            'status': {'total': 148, 'done': 95, 'doing': 10, 'pending': 43, 'overdue': 42},
+            'status': {'total': 148, 'done': 95, 'doing': 10, 'pending': 1, 'overdue': 42, 'carried': 30},
             'on_time_rate': None, 'unit': 'công trình'}}
         text = bot.compose(report, 'week', 'https://app.example.vn', table=True)
         pre = text.split('<pre>')[1].split('</pre>')[0].splitlines()
-        self.assertEqual(pre[0].rstrip(), '         Tổng Xong Chưa  Trễ   ĐH')
+        self.assertEqual(pre[0].rstrip(), '         Tổng Lịch  Làm Xong  Trễ   ĐH')
         self.assertEqual(set(pre[1]), {'─'})
-        self.assertEqual(pre[2], 'Sửa chữa    5    4    1    1  75%')
-        self.assertEqual(pre[3], 'Bảo trì   148   95   53   42    —')
+        self.assertEqual(pre[2], 'Sửa chữa    5    0    0    4    1  75%')
+        self.assertEqual(pre[3], 'Bảo trì   148    1   10   95   42    —')
         self.assertEqual(len({len(r) for r in pre[1:]}), 1)  # thẳng cột
         rest = text.split('</pre>')[1]
         self.assertNotIn('Đúng hạn', rest)
         self.assertNotIn('Doanh thu', rest)
         self.assertNotIn('Cần chú ý', rest)
         self.assertIn('Xem báo cáo đầy đủ', rest)
+
+    def test_image_rows_use_end_of_period_status(self):
+        from app.services import work_report_image
+
+        report = self._report()
+        report['kinds'] = ['maintenance']
+        report['blocks'] = {'maintenance': {'summary': {
+            'status': {'total': 42, 'done': 30, 'doing': 0, 'pending': 0, 'overdue': 12, 'carried': 5}, 'on_time_rate': 27}}}
+        row = work_report_image.table_rows(report)[0]
+        self.assertEqual((row['total'], row['pending'], row['doing'], row['done'], row['overdue'], row['carried']),
+                         (42, 0, 0, 30, 12, 5))
+        data = work_report_image.render(report, 'Báo cáo tháng 11/2026', '01/11/2026 – 30/11/2026')
+        self.assertTrue(data.startswith(JPEG_BYTES[:2]))  # JPEG
+
+    def test_signed_work_report_image(self):
+        from app.services import signed_media
+
+        with mock.patch.object(signed_media, 'public_https_base', return_value='https://sukien.example.vn'):
+            url = signed_media.work_report_url(JPEG_BYTES)
+        self.assertTrue(url.startswith('https://sukien.example.vn/api/public/invite/sm/w'))
+        token = url.rsplit('/', 1)[1][:-4]
+        self.assertEqual(signed_media.image_for(token)[0], JPEG_BYTES)
+        self.assertIsNone(signed_media.image_for(token[:-1] + ('A' if token[-1] != 'A' else 'B')))
 
     def test_zalo_link_has_plain_ampersand(self):
         from app.services.messaging import to_zalo_html

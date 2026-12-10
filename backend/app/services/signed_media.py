@@ -13,7 +13,8 @@ của thông báo không có link công khai (link /tb/<mã> là bản khách h�
 - Loại: `a` = ảnh poster bản nhân viên của thông báo (Announcement.image_staff); `g` = ảnh thiệp chúc mừng
   đã gửi (GreetingCard.image, hạn = lúc gửi + `GRACE_DAYS`); `d` = ảnh một trang PDF tài liệu Tài nguyên cho câu trả lời
   của bot tra tài liệu (services/bot_doc_search.py; id = tài liệu × 10000 + trang, phiên bản = file + trang, hạn
-  `bot_doc_search.PAGE_LINK_DAYS` ngày).
+  `bot_doc_search.PAGE_LINK_DAYS` ngày); `w` = ảnh bảng số liệu Báo cáo tổng hợp gửi qua bot (services/work_report_image.py;
+  ảnh không lưu CSDL — nằm trong cache `WORK_REPORT_CACHE` theo id ngẫu nhiên, hạn `WORK_REPORT_DAYS` ngày).
 - Tên miền sự kiện phải là https (Zalo không tải link http) — không thì `photo_url` trả '' và bot gửi chữ.
 """
 import base64
@@ -28,7 +29,10 @@ from django.utils import timezone
 KIND_ANNOUNCEMENT = 'a'
 KIND_GREETING = 'g'
 KIND_DOC_PAGE = 'd'
-KINDS = (KIND_ANNOUNCEMENT, KIND_GREETING, KIND_DOC_PAGE)
+KIND_WORK_REPORT = 'w'
+KINDS = (KIND_ANNOUNCEMENT, KIND_GREETING, KIND_DOC_PAGE, KIND_WORK_REPORT)
+WORK_REPORT_CACHE = 'signed_media:wr:{}'
+WORK_REPORT_DAYS = 7
 DOC_PAGE_FACTOR = 10000
 GRACE_DAYS = 30
 MIN_DAYS = 3
@@ -142,6 +146,37 @@ def doc_page_url(file_id, page, now=None):
     return f'{base}/api/public/invite/sm/{token}.jpg'
 
 
+def work_report_url(image: bytes, now=None):
+    """Link ảnh bảng Báo cáo tổng hợp cho Zalo ('' = không lưu được / tên miền sự kiện không phải https)."""
+    import secrets
+
+    from django.core.cache import cache
+
+    base = public_https_base()
+    if not base or not image:
+        return ''
+    obj_id = secrets.randbelow(9_000_000_000) + 1_000_000_000
+    version = hashlib.sha256(image).hexdigest()[:12]
+    try:
+        cache.set(WORK_REPORT_CACHE.format(obj_id), {'v': version, 'data': bytes(image)},
+                  timeout=WORK_REPORT_DAYS * 86400)
+    except Exception:
+        return ''
+    now = now or timezone.now()
+    token = make_token(KIND_WORK_REPORT, obj_id, version, now + timedelta(days=WORK_REPORT_DAYS))
+    return f'{base}/api/public/invite/sm/{token}.jpg'
+
+
+def _work_report_entry(obj_id):
+    from django.core.cache import cache
+
+    try:
+        entry = cache.get(WORK_REPORT_CACHE.format(obj_id))
+    except Exception:
+        return None
+    return entry if isinstance(entry, dict) else None
+
+
 def image_for(token):
     """(bytes, version, content_type) của ảnh theo token, hoặc None."""
     from app.models import Announcement, GreetingCard
@@ -154,6 +189,8 @@ def image_for(token):
         if kind == KIND_DOC_PAGE:
             from app.services import bot_doc_search
             return bot_doc_search.page_version(*divmod(obj_id, DOC_PAGE_FACTOR))
+        if kind == KIND_WORK_REPORT:
+            return (_work_report_entry(obj_id) or {}).get('v')
         return None
 
     parsed = parse_token(token, version_of)
@@ -177,4 +214,9 @@ def image_for(token):
         if not data:
             return None
         return data, bot_doc_search.page_version(file_id, page), 'image/jpeg'
+    if kind == KIND_WORK_REPORT:
+        entry = _work_report_entry(obj_id)
+        if not entry or not entry.get('data'):
+            return None
+        return entry['data'], entry['v'], 'image/jpeg'
     return None
