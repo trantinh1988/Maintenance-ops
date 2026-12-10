@@ -136,6 +136,27 @@ class WorkReportBotTests(TestCase):
         self.assertTrue(saved['work_report']['edit'])
         self.assertFalse(apply_permission_defaults('hr', {'work_report': {'view': True}})['work_report']['edit'])
 
+    def test_run_due_daily_today_once(self):
+        row = bot.get_settings()
+        bot.apply(row, {'daily_enabled': True, 'daily_time': '17:30', 'recipient_ids': [self.admin.id]}, self.admin)
+        self.assertEqual(bot.period_for('day', date(2026, 12, 9)), (date(2026, 12, 9), date(2026, 12, 9)))
+        wed, sunday = date(2026, 12, 9), date(2026, 12, 13)
+        self.assertFalse(bot.send_day(row, 'day', sunday))  # mặc định bỏ Chủ nhật
+        self.assertEqual(bot.run_due(now=_at(wed, 17, 0)), {})  # chưa tới giờ
+        res = bot.run_due(now=_at(wed, 17, 31))
+        self.assertEqual(res, {'sent': 1, 'failed': 0})
+        self.assertIn('ngày 09/12/2026', self.sent[0][1])
+        self.assertTrue(TelegramMessageLog.objects.filter(
+            user=self.admin, source_type='work_report_day', work_date=wed, status='sent').exists())
+        bot.run_due(now=_at(wed, 20, 0))  # cùng ngày → không gửi lại
+        self.assertEqual(len(self.sent), 1)
+        # Không gửi bù báo cáo ngày hôm qua vào sáng hôm sau
+        self.assertEqual(bot.run_due(now=_at(date(2026, 12, 10), 8, 0)), {})
+        # API: Gửi thử «Hôm nay»
+        res = self.client.post('/api/work-report/bot/test/', {'frequency': 'day'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(self.client.get('/api/work-report/bot/').data['settings']['daily_time'], '17:30')
+
     def test_run_due_weekly_once_per_period(self):
         row = bot.get_settings()
         bot.apply(row, {'weekly_enabled': True, 'weekly_weekday': 0, 'send_time': '07:30',

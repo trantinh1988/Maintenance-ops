@@ -5987,6 +5987,8 @@ class WorkReportBotSettings(models.Model):
 
     Báo cáo tuần (tuần trước, gửi vào `weekly_weekday` 0 = Thứ Hai) và / hoặc báo cáo tháng (tháng trước,
     gửi ngày `monthly_day`) lúc `send_time`, cho các tài khoản `recipient_ids` (phải có quyền Xem Báo cáo tổng hợp).
+    Báo cáo ngày (chủ app chốt 2026-12-10): mọi ngày lúc `daily_time` (trừ Chủ nhật khi `daily_skip_sunday`),
+    kỳ = hôm nay — việc tính tới thời điểm gửi.
     `kinds` trống = mọi loại việc. Bảng riêng — worker đọc qua `tables_ready()`."""
 
     weekly_enabled = models.BooleanField(default=False)
@@ -5994,6 +5996,9 @@ class WorkReportBotSettings(models.Model):
     monthly_enabled = models.BooleanField(default=False)
     monthly_day = models.PositiveSmallIntegerField(default=1)
     send_time = models.TimeField(default='07:30:00')
+    daily_enabled = models.BooleanField(default=False)
+    daily_time = models.TimeField(default='17:30:00')
+    daily_skip_sunday = models.BooleanField(default=True)
     kinds = models.JSONField(default=list, blank=True)
     recipient_ids = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)

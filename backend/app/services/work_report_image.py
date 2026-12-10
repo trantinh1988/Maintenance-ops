@@ -5,7 +5,7 @@ Fira Sans kèm sẵn ở `app/assets/greeting_fonts/`, cùng bộ font thiệp c
 
 - Dòng = loại việc (đơn vị nhỏ dưới tên khi khác tên: phiếu / công trình / hạng mục), cột KHÔNG chồng nhau, tại
   cuối kỳ (`work_report._finish_block`): Tổng = Lên lịch + Đang làm + Đã xong + Quá hạn, rồi % Đúng hạn.
-  Việc của kỳ = mới + tồn từ trước chưa xong → dưới số Tổng ghi «gồm N tồn» khi có.
+  Việc của kỳ = mới + từ trước chưa xong → dưới số Tổng ghi «gồm N từ trước» khi có.
 - Mỗi dòng có thanh tỉ lệ xanh lá (đã xong) · xanh dương (đang làm) · xám (lên lịch) · đỏ (quá hạn).
 - Không chú thích / so kỳ (chủ app: chỉ cần số liệu).
 """
@@ -122,7 +122,7 @@ def render(report: dict, title: str, subtitle: str = '') -> bytes:
             text = ('—' if value is None else f'{value}%') if key == 'rate' else str(value)
             d.text((col_right(i), (y + 12) * s), text, font=num_font, fill=colors[key], anchor='ra')
         if row['carried']:
-            d.text((col_right(0), (y + 52) * s), f"gồm {row['carried']} tồn", font=small, fill=MUTED, anchor='ra')
+            d.text((col_right(0), (y + 52) * s), f"gồm {row['carried']} từ trước", font=small, fill=MUTED, anchor='ra')
         # Thanh tỉ lệ đã xong / đang làm / lên lịch / quá hạn
         x0, x1 = (NAME_W + 30) * s, col_right(len(COLS) - 2)
         by0, by1 = (y + 80) * s, (y + 92) * s

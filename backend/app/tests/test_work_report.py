@@ -538,3 +538,55 @@ class WorkReportScopeTests(TestCase):
         block = self._get('construction')
         st = block['summary']['status']
         self.assertEqual((st['total'], st['pending'], st['overdue'], st['carried']), (2, 1, 1, 1))
+
+
+@override_settings(CACHES=LOCMEM)
+class ProjectWorkDoneTests(TestCase):
+    """Dự án «xong» theo ngày THI CÔNG XONG, không theo ngày nghiệm thu (chủ app chốt 2026-12-10)."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.admin = User.objects.create_user(
+            username='wr_done', email='wr_done@t.vn', password='x', full_name='WR Done', role=UserRole.ADMIN,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_task_completed_date_stamped_at_100(self):
+        from app.models import ProjectTask
+
+        p = Project.objects.create(code='WD-0', name='DA', status='in_progress', start_date=timezone.localdate())
+        t = ProjectTask.objects.create(project=p, name='CV', progress_percent=40)
+        self.assertIsNone(t.completed_date)
+        t.progress_percent = 100
+        t.save()
+        t.refresh_from_db()
+        self.assertEqual(t.completed_date, timezone.localdate())
+        t.progress_percent = 60
+        t.save()
+        t.refresh_from_db()
+        self.assertIsNone(t.completed_date)
+
+    def test_done_on_work_finish_not_acceptance(self):
+        from app.models import ProjectTask
+        from app.services.work_report import project_work_done_dates
+
+        first_this = timezone.localdate().replace(day=1)
+        p_to = first_this - timedelta(days=1)
+        p_from = p_to.replace(day=1)
+        p = Project.objects.create(code='WD-1', name='Thi công xong cuối kỳ', status='closed',
+                                   start_date=p_from - timedelta(days=60), planned_end_date=p_to - timedelta(days=1),
+                                   acceptance_date=p_to + timedelta(days=1))
+        t = ProjectTask.objects.create(project=p, name='CV', progress_percent=100)
+        ProjectTask.objects.filter(pk=t.pk).update(completed_date=p_to - timedelta(days=1))
+        Project.objects.filter(pk=p.pk).update(overall_progress=100)
+        p.refresh_from_db()
+        self.assertEqual(project_work_done_dates([p]), {p.id: p_to - timedelta(days=1)})
+        block = self.client.get('/api/work-report/', {
+            'from': p_from.isoformat(), 'to': p_to.isoformat(), 'kinds': 'project', 'compare': 0,
+        }).data['blocks']['project']
+        st = block['summary']['status']
+        self.assertEqual((st['done'], st['overdue']), (1, 0))
+        self.assertEqual(block['summary']['on_time_rate'], 100)

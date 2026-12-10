@@ -839,6 +839,72 @@ def _project_verdict(p, plan_incomplete: bool) -> str:
     return 'Đúng tiến độ'
 
 
+def project_work_done_dates(projects) -> Dict[int, date]:
+    """Ngày THI CÔNG XONG của dự án (chủ app chốt 2026-12-10 — Dự án «xong» theo ngày này, nghiệm thu là thủ tục
+    sau). Chỉ dự án đã 100% hoặc đã nghiệm thu / đóng:
+    1. mọi Công việc lá có «Ngày hoàn thành» (`ProjectTask.completed_date`, tự ghi khi đạt 100% —
+       signals_project_log) → ngày lớn nhất;
+    2. không đủ (dữ liệu cũ) → ngày làm cuối cùng có dấu hiện trường / sửa Công việc, KHÔNG SAU ngày nghiệm thu
+       (ảnh + ghi chú / Đã làm theo `work_date`, ActivityLog sửa Công việc theo giờ ghi);
+    3. không có → Ngày nghiệm thu / Ngày kết thúc thực tế.
+    """
+    from app.models import ActivityLog, ProjectTask, WorkDailyNote, WorkPhoto
+
+    done = [p for p in projects if p.status in ('accepted', 'closed') or int(p.overall_progress or 0) >= 100]
+    if not done:
+        return {}
+    ids = [p.id for p in done]
+    rows = list(ProjectTask.objects.filter(project_id__in=ids).values(
+        'id', 'project_id', 'parent_task_id', 'completed_date'))
+    parents = {r['parent_task_id'] for r in rows if r['parent_task_id']}
+    leaves = defaultdict(list)
+    task_project = {}
+    for r in rows:
+        task_project[r['id']] = r['project_id']
+        if r['id'] not in parents:
+            leaves[r['project_id']].append(r['completed_date'])
+    out: Dict[int, date] = {}
+    need = {}
+    for p in done:
+        dates = leaves.get(p.id) or []
+        if dates and all(dates):
+            out[p.id] = max(dates)
+            continue
+        limit = p.acceptance_date or p.actual_end_date or timezone.localdate()
+        need[p.id] = limit
+    if need:
+        last: Dict[int, date] = {}
+
+        def push(pid, at):
+            d = _local_date(at)
+            if d is None or pid not in need or d > need[pid]:
+                return
+            if last.get(pid) is None or d > last[pid]:
+                last[pid] = d
+
+        # Ảnh / nhật ký ngày tính theo NGÀY LÀM (work_date) — đội hay ghi bù «Đã làm» mấy ngày sau
+        for ph in WorkPhoto.objects.filter(source_type='project', source_id__in=list(need),
+                                           deleted_at__isnull=True).values('source_id', 'work_date', 'created_at'):
+            push(ph['source_id'], ph['work_date'] or ph['created_at'])
+        for n in WorkDailyNote.objects.filter(source_type='project', source_id__in=list(need)).values(
+                'source_id', 'body', 'work_date', 'done_at'):
+            if (n['body'] or '').strip() or n['done_at']:
+                push(n['source_id'], n['work_date'])
+        task_ids = [t for t, pid in task_project.items() if pid in need]
+        if task_ids:
+            for log in ActivityLog.objects.filter(
+                module='projects', object_id__in=[str(i) for i in task_ids], user__isnull=False,
+                action__in=('create', 'update'), description__startswith='Cập nhật công việc',
+            ).values('object_id', 'timestamp'):
+                try:
+                    push(task_project.get(int(log['object_id'])), log['timestamp'])
+                except (TypeError, ValueError):
+                    continue
+        for pid, limit in need.items():
+            out[pid] = last.get(pid) or limit
+    return out
+
+
 def _project_block(user, d_from, d_to, today) -> dict:
     from app.models import Project
     from app.services.construction_overview_kpi import filter_projects_due
@@ -857,6 +923,9 @@ def _project_block(user, d_from, d_to, today) -> dict:
                 | Q(acceptance_date__isnull=True, actual_end_date__gte=d_from))
     )
     items = list(period.select_related('project_manager').order_by('start_date', 'code'))
+    done_on = project_work_done_dates(items)
+    # Thi công xong trước kỳ (nghiệm thu muộn hơn) → không thuộc kỳ
+    items = [p for p in items if not (done_on.get(p.id) and done_on[p.id] < d_from)]
     signals = project_list_signals([p.id for p in items], today=today)
     groups = {'planning': 0, 'in_progress': 0, 'pending_acceptance': 0, 'done': 0, 'cancelled': 0}
     verdicts = defaultdict(int)
@@ -864,19 +933,19 @@ def _project_block(user, d_from, d_to, today) -> dict:
     rows, late_items = [], []
     for p in items:
         sig = signals.get(p.id) or {}
-        is_done = p.status in done_statuses
-        acc = (p.acceptance_date or p.actual_end_date) if is_done else None
+        is_done = p.id in done_on
+        acc = done_on.get(p.id)
         begin = p.start_date or _local_date(p.created_at)
         bucket, overdue = _as_of(cutoff, _day_start(acc) if acc else None, PROJECT_BUCKET.get(p.status, 'pending'),
                                  bool(begin and _day_start(begin) < cutoff), _date_end(p.planned_end_date))
-        group = 'done' if bucket == 'done' else (p.status if not is_done else 'in_progress')
+        group = 'done' if bucket == 'done' else (p.status if p.status not in done_statuses else 'in_progress')
         if group in groups:
             groups[group] += 1
         if _in(p.start_date or _local_date(p.created_at), d_from, d_to):
             received += 1
-        accepted_on = p.acceptance_date or p.actual_end_date
+        accepted_on = acc  # ngày thi công xong (không phải ngày nghiệm thu)
         timing = ''
-        if p.status in ('accepted', 'closed') and _in(accepted_on, d_from, d_to):
+        if acc and _in(accepted_on, d_from, d_to):
             done += 1
             if p.planned_end_date:
                 on_time_base += 1
@@ -917,6 +986,7 @@ def _project_block(user, d_from, d_to, today) -> dict:
             'start_date': _iso(p.start_date),
             'planned_end_date': _iso(p.planned_end_date),
             'acceptance_date': _iso(p.acceptance_date),
+            'work_done_date': _iso(done_on.get(p.id)),
             'days_left': days_left if active else None,
             'percent': int(p.overall_progress or 0),
             'planned': int(p.planned_progress or 0) if p.status in ('in_progress', 'pending_acceptance') else None,

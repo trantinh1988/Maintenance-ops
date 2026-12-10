@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Card, Empty, Progress, Spin, Table, Tabs, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Empty, Progress, Segmented, Spin, Table, Tabs, Tag, Typography } from 'antd'
 import { SendOutlined } from '@ant-design/icons'
 import { Link, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
@@ -38,6 +38,8 @@ import {
   planRows,
   previousText,
   progressRows,
+  quickKeyOf,
+  quickPeriods,
   summaryRows,
 } from './reportModel'
 import { exportWorkReportExcel, printWorkReport } from './reportExport'
@@ -146,7 +148,7 @@ function ScoreCard({ row, block, onOpen }) {
       <StatusBar row={row} />
       <div className="wr-score__kpis">
         <div>
-          <span className="wr-score__label">Tồn từ trước</span>
+          <span className="wr-score__label">Từ trước</span>
           <strong>{row.carried ?? 0}</strong>
         </div>
         <div>
@@ -629,6 +631,20 @@ export default function WorkReportPage() {
           </>
         )}
       />
+      <div className="wr-quick">
+        <Segmented
+          size={isMobile ? 'small' : 'middle'}
+          value={quickKeyOf(period) || '__custom'}
+          onChange={(key) => {
+            const q = quickPeriods().find((x) => x.key === key)
+            if (q) setPeriod(q)
+          }}
+          options={[
+            ...quickPeriods().map((q) => ({ value: q.key, label: q.label })),
+            ...(quickKeyOf(period) ? [] : [{ value: '__custom', label: 'Tùy chọn', disabled: true }]),
+          ]}
+        />
+      </div>
       <FilterBar
         isMobile={isMobile}
         period={{ value: period, onChange: setPeriod, extraPresets: presets, allowClear: false }}
@@ -642,7 +658,10 @@ export default function WorkReportPage() {
         {data && (
           <div className="wr-body">
             <div className="wr-heading">
-              <div className="wr-heading__title">Báo cáo {periodText(period).replace(/^Tháng/, 'tháng')}</div>
+              <div className="wr-heading__title">
+                Báo cáo {periodText(period).replace(/^Tháng/, 'tháng')}
+                {quickKeyOf(period) === 'today' ? ` · tính đến ${dayjs(data.generated_at).format('HH:mm')}` : ''}
+              </div>
               <div className="wr-heading__sub">
                 {data.previous ? <>So với {previousText(data)}</> : 'Không so kỳ trước'}
                 <HintIcon text={`${SUMMARY_HINTS.total} ${SUMMARY_HINTS.compare}`} />

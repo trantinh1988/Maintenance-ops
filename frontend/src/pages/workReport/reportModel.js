@@ -29,6 +29,25 @@ export function extraPresets(today = dayjs()) {
   ]
 }
 
+/** Kỳ chọn nhanh trên đầu trang (chủ app chốt 2026-12-10: thêm «Hôm nay» — việc tính tới lúc xem). */
+export function quickPeriods(today = dayjs()) {
+  const t = today.startOf('day')
+  const day = t.day() === 0 ? 7 : t.day()
+  const weekStart = t.subtract(day - 1, 'day')
+  return [
+    { key: 'today', label: 'Hôm nay', start: t, end: t },
+    { key: 'week', label: 'Tuần này', start: weekStart, end: weekStart.add(6, 'day') },
+    { key: 'month', label: 'Tháng này', start: t.startOf('month'), end: t.endOf('month').startOf('day') },
+    { key: 'year', label: 'Năm nay', start: t.startOf('year'), end: t.endOf('year').startOf('day') },
+  ]
+}
+
+export function quickKeyOf(period, today = dayjs()) {
+  if (!period) return null
+  const hit = quickPeriods(today).find((q) => dayjs(period.start).isSame(q.start, 'day') && dayjs(period.end).isSame(q.end, 'day'))
+  return hit ? hit.key : null
+}
+
 export function defaultPeriod(today = dayjs()) {
   const t = today.startOf('day')
   return { start: t.startOf('month'), end: t.endOf('month').startOf('day') }
@@ -38,7 +57,7 @@ export function periodText(period) {
   if (!period) return ''
   const s = dayjs(period.start)
   const e = dayjs(period.end)
-  if (s.isSame(e, 'day')) return s.format('DD/MM/YYYY')
+  if (s.isSame(e, 'day')) return s.isSame(dayjs(), 'day') ? `hôm nay ${s.format('DD/MM/YYYY')}` : s.format('DD/MM/YYYY')
   if (s.date() === 1 && s.isSame(e, 'month') && e.isSame(e.endOf('month'), 'day')) return `Tháng ${s.format('MM/YYYY')}`
   return `${s.format('DD/MM/YYYY')} – ${e.format('DD/MM/YYYY')}`
 }
@@ -349,7 +368,7 @@ export const ATTENTION_COLUMNS = [
 export const SUMMARY_COLUMNS = [
   { key: 'label', label: 'Loại việc', width: 16 },
   { key: 'total', label: 'Tổng', width: 9, align: 'center' },
-  { key: 'carried', label: 'Tồn từ trước', width: 11, align: 'center' },
+  { key: 'carried', label: 'Từ trước', width: 10, align: 'center' },
   { key: 'pending', label: 'Lên lịch', width: 10, align: 'center' },
   { key: 'doing', label: 'Đang làm', width: 10, align: 'center' },
   { key: 'done', label: 'Đã xong', width: 10, align: 'center' },
@@ -402,7 +421,7 @@ export function blockFacts(kind, b) {
         ['Đang làm (đợt đang thực hiện)', st.doing],
         ['Lên lịch', st.pending],
         ['Quá hạn (còn đợt trễ chưa làm)', st.overdue],
-        ['Tồn từ trước kỳ', st.carried],
+        ['Từ trước kỳ (chưa xong lúc đầu kỳ)', st.carried],
         ...(p.upcoming ? [['Sắp tới (đợt chưa tới hạn)', `${p.upcoming} đợt · ${s.upcoming_sites ?? 0} công trình chỉ có đợt sắp tới`]] : []),
         ['Hoàn thành đúng hạn', s.on_time_base ? `${s.on_time_rate}%` : '—'],
         ['Đợt đã làm chưa có biên bản', p.missing_report],

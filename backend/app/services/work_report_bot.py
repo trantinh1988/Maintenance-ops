@@ -26,9 +26,9 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-FREQUENCIES = ('week', 'month')
-FREQ_LABELS = {'week': 'tuần', 'month': 'tháng'}
-SOURCE_TYPES = {'week': 'work_report_week', 'month': 'work_report_month'}
+FREQUENCIES = ('day', 'week', 'month')
+FREQ_LABELS = {'day': 'ngày', 'week': 'tuần', 'month': 'tháng'}
+SOURCE_TYPES = {'day': 'work_report_day', 'week': 'work_report_week', 'month': 'work_report_month'}
 WEEKDAY_LABELS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật']
 MAX_RECIPIENTS = 30
 CATCH_UP_DAYS = 2
@@ -63,7 +63,9 @@ def get_settings():
 # ---------------------------------------------------------------- kỳ báo cáo
 
 def period_for(freq, day: date):
-    """Kỳ báo cáo gửi vào ngày `day`: tuần trước (T2 → CN) hoặc tháng trước."""
+    """Kỳ báo cáo gửi vào ngày `day`: hôm nay (báo cáo ngày), tuần trước (T2 → CN) hoặc tháng trước."""
+    if freq == 'day':
+        return day, day
     if freq == 'week':
         monday = day - timedelta(days=day.weekday())
         start = monday - timedelta(days=7)
@@ -74,25 +76,31 @@ def period_for(freq, day: date):
 
 
 def send_day(row, freq, day: date) -> bool:
+    if freq == 'day':
+        return row.daily_enabled and not (row.daily_skip_sunday and day.weekday() == 6)
     if freq == 'week':
         return row.weekly_enabled and day.weekday() == row.weekly_weekday
     return row.monthly_enabled and day.day == row.monthly_day
 
 
-def _moment(row, day: date):
-    return timezone.make_aware(datetime.combine(day, row.send_time))
+def _moment(row, day: date, freq: str = 'week'):
+    return timezone.make_aware(datetime.combine(day, row.daily_time if freq == 'day' else row.send_time))
+
+
+def _enabled(row, freq) -> bool:
+    return {'day': row.daily_enabled, 'week': row.weekly_enabled, 'month': row.monthly_enabled}[freq]
 
 
 def next_run(row, freq, now=None):
     """Lần gửi kế tiếp (datetime có múi giờ) hoặc None khi tắt."""
     now = now or timezone.now()
-    if not (row.weekly_enabled if freq == 'week' else row.monthly_enabled):
+    if not _enabled(row, freq):
         return None
     day = timezone.localdate(now)
     for offset in range(0, 62):
         d = day + timedelta(days=offset)
-        if send_day(row, freq, d) and _moment(row, d) > now:
-            return _moment(row, d)
+        if send_day(row, freq, d) and _moment(row, d, freq) > now:
+            return _moment(row, d, freq)
     return None
 
 
@@ -131,6 +139,10 @@ def serialize(row, now=None):
         'monthly_enabled': row.monthly_enabled,
         'monthly_day': row.monthly_day,
         'send_time': row.send_time.strftime('%H:%M'),
+        'daily_enabled': row.daily_enabled,
+        'daily_time': row.daily_time.strftime('%H:%M'),
+        'daily_skip_sunday': row.daily_skip_sunday,
+        'next_day': timezone.localtime(nxt['day']).isoformat() if nxt['day'] else None,
         'kinds': list(row.kinds or []),
         'recipient_ids': list(row.recipient_ids or []),
         'next_week': timezone.localtime(nxt['week']).isoformat() if nxt['week'] else None,
@@ -167,6 +179,15 @@ def apply(row, data, user):
             row.send_time = datetime.strptime(str(data['send_time'])[:5], '%H:%M').time()
         except ValueError:
             raise BotSettingsError('Giờ gửi không hợp lệ (HH:mm).')
+    if 'daily_enabled' in data:
+        row.daily_enabled = bool(data['daily_enabled'])
+    if 'daily_skip_sunday' in data:
+        row.daily_skip_sunday = bool(data['daily_skip_sunday'])
+    if 'daily_time' in data:
+        try:
+            row.daily_time = datetime.strptime(str(data['daily_time'])[:5], '%H:%M').time()
+        except ValueError:
+            raise BotSettingsError('Giờ gửi báo cáo ngày không hợp lệ (HH:mm).')
     if 'kinds' in data:
         kinds = data['kinds'] or []
         if not isinstance(kinds, list) or any(k not in KINDS for k in kinds):
@@ -185,7 +206,7 @@ def apply(row, data, user):
         if bad:
             raise BotSettingsError('Chưa có quyền Xem Báo cáo tổng hợp: ' + ', '.join(bad[:5]) + '.')
         row.recipient_ids = [i for i in dict.fromkeys(ids) if i in users]
-    if (row.weekly_enabled or row.monthly_enabled) and not row.recipient_ids:
+    if (row.daily_enabled or row.weekly_enabled or row.monthly_enabled) and not row.recipient_ids:
         raise BotSettingsError('Chọn ít nhất một người nhận trước khi bật gửi tự động.')
     row.updated_by = user if getattr(user, 'pk', None) else None
     row.save()
@@ -207,6 +228,8 @@ def _delta(cur, prev, *, suffix='') -> str:
 
 
 def _period_label(freq, d_from, d_to):
+    if freq == 'day':
+        return f'ngày {d_from:%d/%m/%Y}'
     if freq == 'month':
         return f'tháng {d_from.month:02d}/{d_from.year}'
     return f'tuần {d_from:%d/%m} – {d_to:%d/%m/%Y}'
@@ -284,7 +307,7 @@ def compose(report: dict, freq: str, base_url: str = '', table: bool = False) ->
         st = s['status']  # tại cuối kỳ, không chồng nhau: tổng = xong + đang làm + lên lịch + quá hạn
         p = prev.get(kind) or {}
         unit = ' CT' if kind == 'maintenance' else ''
-        parts = [f"{st['total']}{unit}" + (f" (gồm {st['carried']} tồn)" if st.get('carried') else ''),
+        parts = [f"{st['total']}{unit}" + (f" (gồm {st['carried']} từ trước)" if st.get('carried') else ''),
                  f"xong {st['done']}"]
         if st['doing']:
             parts.append(f"đang làm {st['doing']}")
@@ -346,7 +369,11 @@ def _image(report, freq, d_from, d_to):
 
     try:
         label = _period_label(freq, d_from, d_to)
-        return work_report_image.render(report, f'Báo cáo {label}', f'{d_from:%d/%m/%Y} – {d_to:%d/%m/%Y}')
+        if d_from == d_to:  # báo cáo ngày: việc tính tới lúc gửi
+            subtitle = f'Tính đến {timezone.localtime():%H:%M} · gồm việc từ trước chưa xong'
+        else:
+            subtitle = f'{d_from:%d/%m/%Y} – {d_to:%d/%m/%Y}'
+        return work_report_image.render(report, f'Báo cáo {label}', subtitle)
     except Exception:
         logger.warning('work report image failed', exc_info=True)
         return b''
@@ -426,7 +453,7 @@ def run_due(now=None):
     from app.services.invite_telegram import can_deliver
 
     row = get_settings()
-    if row is None or not (row.weekly_enabled or row.monthly_enabled) or not row.recipient_ids:
+    if row is None or not (row.daily_enabled or row.weekly_enabled or row.monthly_enabled) or not row.recipient_ids:
         return {}
     if not can_deliver():
         return {'off': True}
@@ -434,9 +461,10 @@ def run_due(now=None):
     today = timezone.localdate(now)
     jobs = []
     for freq in FREQUENCIES:
-        for back in range(0, CATCH_UP_DAYS + 1):
+        # Báo cáo ngày chỉ gửi trong ngày đó (không gửi bù «hôm qua» vào hôm sau)
+        for back in range(0, (0 if freq == 'day' else CATCH_UP_DAYS) + 1):
             day = today - timedelta(days=back)
-            if send_day(row, freq, day) and now >= _moment(row, day):
+            if send_day(row, freq, day) and now >= _moment(row, day, freq):
                 d_from, d_to = period_for(freq, day)
                 jobs.append((freq, d_from, d_to))
                 break
