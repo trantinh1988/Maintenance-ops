@@ -217,6 +217,7 @@ QUẢN LÝ
     Chấm công                                      /hr/attendance
     Duyệt OT                                       /hr/ot-review
     Cài đặt OT                                     /hr/ot-settings
+    Công tác phí                                   /hr/travel-allowance
     KPI *ẩn, chờ phát triển*                       /hr/kpi
   Vật tư                                           /materials
   Tài nguyên
@@ -371,6 +372,8 @@ Nhóm menu dành cho quản trị và vai trò được cấp (mặc định `ad
 **Duyệt OT** (`/hr/ot-review`, quyền `ot_review` Xem · Duyệt — vai trò cũ theo quyền Chấm công): chọn tháng; lọc Quản lý xem lại / Xin OT chờ duyệt / Chưa duyệt / Tất cả; mỗi dòng có ảnh Bắt đầu / Kết thúc, nhật ký, Duyệt phiếu / Từ chối / Chỉnh giờ (bắt buộc lý do); **chọn nhiều → Duyệt đã chọn** (dòng không duyệt được báo lý do).
 
 **Cài đặt OT** (`/hr/ot-settings`): thẻ **Bật ghi nhận OT & phạm vi áp dụng** (bật / tắt, loại ngày được bắt đầu OT, người phụ trách áp dụng, nhắc trong phiên); giờ hành chính T2–T6 / T7, nghỉ trưa, giờ đêm, nhắc việc, ngưỡng và mức tối thiểu tính giờ, duyệt, kiểm soát; hệ số lương (quyền «Sửa hệ số lương» riêng, mặc định Nhân sự); lịch ngày lễ dùng chung với Chấm công (sao chép từ năm trước). Mỗi lần lưu là một bản có «Áp dụng từ ngày» — phiếu OT tính theo bản hiệu lực ở ngày bắt đầu; có lịch sử thay đổi. Giờ hành chính ở đây là nguồn duy nhất cho Lịch công tác.
+
+**Công tác phí** (`/hr/travel-allowance`, quyền `travel_allowance` Xem · Sửa km · Sửa cài đặt; mặc định admin, manager, hr): 3 tab. **Phiếu công tác** = mẫu «Phiếu công tác tuần» theo tuần / tháng, Kỹ thuật / Đội ngoài: mỗi ngày dựng lộ trình từ Lịch công tác (Cty → công trình theo thứ tự ca → Cty), ra km, tiền xăng, PC công trình, PC cơm trưa, công tác tỉnh, giờ ngoài giờ NT / CN; chặng chưa có km báo «Thiếu km»; ✎ sửa km một ngày (bắt buộc lý do, vd. trưa về công ty rồi chiều đi lại); Xuất Excel / PDF / In. **Bảng km công trình** = cách đi (Xe máy TP.HCM / Xe máy ngoài TP.HCM / Công tác tỉnh) + km một chiều từ công ty, km giữa hai công trình (nhập một lần, dùng lại). **Cài đặt công tác phí** = mức tiền theo bản «Áp dụng từ» (PC công trình buổi / ngày, cơm trưa + km tối thiểu, km / lít + giá xăng, công tác tỉnh / ngày, Chủ nhật), có lịch sử.
 
 **Chấm công** (`/hr/attendance`): chọn tháng một lần cho cả trang; thẻ số liệu (NV chấm công, ngày công chuẩn, tổng công, ngày nghỉ phép, đơn chờ duyệt, giờ OT, nghỉ việc trong tháng) bấm để mở tab.
 

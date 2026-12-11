@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, Button, DatePicker, Empty, Form, InputNumber, Input, Modal, Segmented, Spin, Table, Tooltip, message } from 'antd'
+import { EditOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
+import api, { getApiErrorMessage } from '../../../utils/api'
+import { ExportMenu, PageToolbar, ReloadButton, StatCards } from '../../../components/ui'
+import {
+  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText,
+} from './travelModel'
+import { exportTravelExcel, printTravel } from './travelExport'
+
+/** Ô của phiếu tuần (bảng xoay: dòng = mục, cột = ngày). */
+function SheetCell({ rowKey, day, canEdit, onEditKm }) {
+  if (rowKey === 'morning' || rowKey === 'afternoon') {
+    const names = day[rowKey]
+    const morningLeave = ['LEAVE', 'MORNING', 'COMP', 'COMP_MORNING']
+    const afternoonLeave = ['LEAVE', 'AFTERNOON', 'COMP', 'COMP_AFTERNOON']
+    const leaveHere = (rowKey === 'morning' ? morningLeave : afternoonLeave).includes(day.leave_type)
+    return (
+      <div>
+        {names.map((n) => <div key={n}>{n}</div>)}
+        {!names.length && leaveHere && <span className="ta-muted-warn">{leaveLabel(day.leave_type)}</span>}
+        {rowKey === 'afternoon' && day.ot_only.length > 0 && (
+          <div className="ta-muted">Tăng ca: {day.ot_only.join(', ')}</div>
+        )}
+      </div>
+    )
+  }
+  if (rowKey === 'km') {
+    if (day.province) {
+      return <div className="ta-muted">{day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'}<div>Không tính km</div></div>
+    }
+    const hasTrip = day.legs.length > 0 || day.override
+    if (!hasTrip) return null
+    const edit = canEdit && (
+      <Tooltip title="Sửa km ngày này">
+        <Button size="small" type="text" icon={<EditOutlined />} onClick={() => onEditKm(day)} aria-label="Sửa km ngày" />
+      </Tooltip>
+    )
+    if (day.km == null) {
+      return (
+        <div>
+          <span className="ta-tag-warn">Thiếu km</span>{edit}
+          <div className="ta-muted-warn">{missingText(day)}</div>
+        </div>
+      )
+    }
+    return (
+      <Tooltip title={routeText(day)}>
+        <div>
+          <b>{fmtNum(day.km)}</b>{day.override && ' ✎'}{edit}
+          <div className={day.override ? 'ta-note-edit' : 'ta-muted'}>
+            {day.override ? `Đã sửa: ${day.override.note}` : kmNote(day)}
+          </div>
+        </div>
+      </Tooltip>
+    )
+  }
+  const value = {
+    fuel: day.fuel, site_pc: day.site_pc, lunch: day.lunch, province: day.province_amount,
+  }[rowKey]
+  if (rowKey === 'ot_weekday' || rowKey === 'ot_rest') {
+    return day[rowKey] ? `${fmtNum(day[rowKey])} giờ` : null
+  }
+  return value ? fmtNum(value) : null
+}
+
+function WeekSheet({ person, canEdit, onEditKm }) {
+  const columns = [
+    { title: '', dataIndex: 'label', fixed: 'left', width: 120, render: (v) => <b>{v}</b> },
+    ...person.days.map((d) => ({
+      title: dayLabel(d.date),
+      key: d.date,
+      width: 150,
+      className: d.weekday === 6 ? 'ta-sunday' : undefined,
+      render: (_, row) => <SheetCell rowKey={row.key} day={d} canEdit={canEdit} onEditKm={(day) => onEditKm(person, day)} />,
+    })),
+    { title: 'Tổng cộng', key: 'total', width: 120, align: 'right', render: (_, row) => (row.total ? <b>{row.total(person.totals)}</b> : null) },
+  ]
+  return (
+    <Table
+      size="small"
+      className="ta-sheet"
+      rowKey="key"
+      pagination={false}
+      bordered
+      scroll={{ x: 'max-content' }}
+      columns={columns}
+      dataSource={SHEET_ROWS}
+      rowClassName={(r) => (r.key === 'km' ? 'ta-row-km' : '')}
+    />
+  )
+}
+
+function OverrideModal({ target, onClose, onSaved }) {
+  const [form] = Form.useForm()
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (target) {
+      form.setFieldsValue({ km: target.day.override?.km ?? target.day.km_auto ?? null, note: target.day.override?.note || '' })
+    }
+  }, [target, form])
+  if (!target) return null
+  const { person, day } = target
+
+  const save = async () => {
+    const values = await form.validateFields()
+    setSaving(true)
+    try {
+      await api.post('/travel-allowance/overrides/', { user_id: person.user_id, date: day.date, ...values })
+      message.success('Đã sửa km')
+      onSaved()
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Không lưu được'))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const remove = async () => {
+    setSaving(true)
+    try {
+      await api.delete('/travel-allowance/overrides/', { params: { user_id: person.user_id, date: day.date } })
+      message.success('Đã dùng lại km tự tính')
+      onSaved()
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Không xóa được'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      title={`Sửa km ngày · ${dayLabel(day.date)}/${dayjs(day.date).year()} · ${person.full_name}`}
+      onCancel={onClose}
+      footer={[
+        day.override && <Button key="rm" danger onClick={remove} loading={saving}>Dùng km tự tính</Button>,
+        <Button key="c" onClick={onClose}>Hủy</Button>,
+        <Button key="s" type="primary" onClick={save} loading={saving}>Lưu</Button>,
+      ]}
+    >
+      <p className="ta-muted">Lộ trình tự tính: {routeText(day) || '—'}{day.km_auto != null ? ` = ${fmtKm(day.km_auto)}` : ''}</p>
+      <Form form={form} layout="vertical">
+        <Form.Item name="km" label="Km dùng cho ngày này" rules={[{ required: true, message: 'Nhập km' }]}>
+          <InputNumber min={0} max={2000} step={1} addonAfter="km" style={{ width: 200 }} />
+        </Form.Item>
+        <Form.Item
+          name="note"
+          label="Lý do"
+          tooltip="Vd. trưa về công ty rồi chiều đi lại (2 lượt)"
+          rules={[{ required: true, whitespace: true, message: 'Ghi lý do sửa km' }]}
+        >
+          <Input maxLength={255} />
+        </Form.Item>
+      </Form>
+    </Modal>
+  )
+}
+
+export default function SheetTab({ canEdit, onOpenKm }) {
+  const [mode, setMode] = useState('week')
+  const [anchor, setAnchor] = useState(dayjs())
+  const [team, setTeam] = useState('tech')
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [expanded, setExpanded] = useState([])
+  const [editing, setEditing] = useState(null)
+  const [from, to] = periodRange(mode, anchor)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await api.get('/travel-allowance/sheet/', {
+        params: { from: from.format('YYYY-MM-DD'), to: to.format('YYYY-MM-DD'), team },
+      })
+      setData(res.data)
+      setExpanded((prev) => (prev.length ? prev : res.data.people.slice(0, 1).map((p) => p.user_id)))
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Không tải được phiếu công tác'))
+    } finally {
+      setLoading(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from.valueOf(), to.valueOf(), team])
+
+  useEffect(() => { load() }, [load])
+
+  const s = data?.summary
+  const stats = useMemo(() => (s ? [
+    { key: 'km', label: 'Tổng km', value: fmtNum(s.km), suffix: ' km', hint: `${s.people} nhân viên có lịch` },
+    { key: 'fuel', label: 'Tiền xăng', value: fmtMoney(s.fuel), hint: 'Km ÷ km/lít × giá xăng (Cài đặt)' },
+    { key: 'pc', label: 'PC công trình', value: fmtMoney(s.site_pc) },
+    { key: 'lunch', label: 'PC cơm trưa', value: fmtMoney(s.lunch) },
+    { key: 'prov', label: 'Công tác tỉnh', value: fmtMoney(s.province), hint: `${s.province_days} ngày` },
+    {
+      key: 'miss', label: 'Ngày thiếu km', value: s.missing_days, suffix: ' ngày',
+      tone: s.missing_days ? 'warning' : 'neutral', hint: 'Chặng chưa có km không cộng vào tổng',
+    },
+  ] : []), [s])
+
+  const missingPairs = data?.missing_pairs || []
+  const missingSites = data?.missing_sites || []
+
+  const columns = [
+    {
+      title: 'Nhân viên', dataIndex: 'full_name', fixed: 'left', width: 200,
+      render: (v, p) => <div><b>{v}</b><div className="ta-muted">{p.employee_code || ''}</div></div>,
+    },
+    { title: 'Km', align: 'right', width: 90, render: (_, p) => <b>{fmtNum(p.totals.km)}</b> },
+    { title: 'Tiền xăng', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.fuel) },
+    { title: 'PC công trình', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.site_pc) },
+    { title: 'PC cơm trưa', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.lunch) },
+    { title: 'CT tỉnh', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.province) },
+    { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday ? `${fmtNum(p.totals.ot_weekday)} giờ` : '') },
+    { title: 'Ngoài giờ CN', align: 'right', width: 100, render: (_, p) => (p.totals.ot_rest ? `${fmtNum(p.totals.ot_rest)} giờ` : '') },
+    {
+      title: 'Tình trạng', width: 130,
+      render: (_, p) => (p.totals.missing_days
+        ? <span className="ta-tag-warn">Thiếu km {p.totals.missing_days} ngày</span>
+        : <span className="ta-tag-ok">Đủ km</span>),
+    },
+  ]
+
+  const periodLabel = mode === 'week'
+    ? `${from.format('DD/MM')} – ${to.format('DD/MM/YYYY')}`
+    : to.format('MM/YYYY')
+
+  return (
+    <div className="ta-tab">
+      <PageToolbar
+        left={(
+          <>
+            <Segmented value={mode} onChange={setMode} options={[{ value: 'week', label: 'Tuần' }, { value: 'month', label: 'Tháng' }]} />
+            <DatePicker
+              picker={mode}
+              value={anchor}
+              allowClear={false}
+              onChange={(v) => setAnchor(v || dayjs())}
+              format={() => periodLabel}
+              style={{ width: 170 }}
+            />
+            <Segmented value={team} onChange={setTeam} options={[{ value: 'tech', label: 'Kỹ thuật' }, { value: 'external', label: 'Đội ngoài' }]} />
+          </>
+        )}
+        right={(
+          <>
+            <ReloadButton onClick={load} loading={loading} />
+            <ExportMenu
+              disabled={!data?.people?.length}
+              items={[
+                { key: 'excel', label: 'Excel', onClick: () => exportTravelExcel(data) },
+                { key: 'pdf', label: 'PDF', onClick: () => printTravel(data, 'pdf') },
+                { key: 'print', label: 'In phiếu', onClick: () => printTravel(data, 'print') },
+              ]}
+            />
+          </>
+        )}
+      />
+
+      <StatCards items={stats} loading={loading && !data} />
+
+      {(missingPairs.length > 0 || missingSites.length > 0) && (
+        <Alert
+          type="warning"
+          showIcon
+          className="ta-alert"
+          message={`Còn ${missingPairs.length + missingSites.length} chặng / công trình chưa có km`}
+          description={(
+            <div>
+              {missingSites.slice(0, 5).map((m) => (
+                <div key={m.key}>
+                  <b>{m.name}</b>{m.site_id ? ' — chưa có km từ công ty' : ' — chưa gắn công trình trong danh mục'} ({m.people.join(', ')})
+                </div>
+              ))}
+              {missingPairs.slice(0, 5).map((m) => (
+                <div key={`${m.site_a_id}-${m.site_b_id}`}>
+                  Chặng <b>{m.a_name} ↔ {m.b_name}</b> ({m.people.join(', ')})
+                </div>
+              ))}
+              <div className="ta-muted">Nhập một lần, các tuần sau tự dùng lại.</div>
+            </div>
+          )}
+          action={<Button onClick={onOpenKm}>Mở bảng km</Button>}
+        />
+      )}
+
+      <Spin spinning={loading}>
+        {data && !data.people.length ? (
+          <Empty description="Không có ai đi công trình trong kỳ này" />
+        ) : (
+          <Table
+            size="middle"
+            rowKey="user_id"
+            pagination={false}
+            columns={columns}
+            dataSource={data?.people || []}
+            scroll={{ x: 'max-content' }}
+            expandable={{
+              expandedRowKeys: expanded,
+              onExpandedRowsChange: (keys) => setExpanded(keys),
+              expandedRowRender: (p) => (
+                <div className="ta-sheet-wrap">
+                  <div className="ta-sheet-title">
+                    <b>Phiếu công tác · {p.full_name} · {periodLabel}</b>
+                    <span className="ta-muted">Lộ trình mỗi ngày dựng từ Lịch công tác: Cty → công trình theo thứ tự ca → Cty. Rê chuột vào ô km để xem chặng.</span>
+                  </div>
+                  <WeekSheet person={p} canEdit={canEdit} onEditKm={(person, day) => setEditing({ person, day })} />
+                </div>
+              ),
+            }}
+          />
+        )}
+      </Spin>
+
+      <OverrideModal target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />
+    </div>
+  )
+}

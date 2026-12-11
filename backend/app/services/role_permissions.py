@@ -36,6 +36,8 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'announcements',
     # Báo cáo tổng hợp cho lãnh đạo (2026-12-09): mặc định admin, manager
     'work_report',
+    # Công tác phí (2026-12-11): admin, manager, hr
+    'travel_allowance',
 })
 
 # Quyền chỉ dùng qua bot nhắn tin, không phải quyền vào web: không tính khi xét kỹ thuật viên có vào web không
@@ -84,6 +86,8 @@ MODULE_ACTIONS = {
     'ot_review': ['view', 'edit'],
     # Bảng OT (tách khỏi Chấm công 2026-11-07): edit = chỉnh tay dòng OT / bỏ khóa
     'ot_board': ['view', 'edit'],
+    # Công tác phí (2026-12-11): edit = km công trình / cặp / sửa km ngày; edit_rate = Cài đặt công tác phí
+    'travel_allowance': ['view', 'edit', 'edit_rate'],
     'hr_kpi': ['view', 'create', 'edit', 'delete'],
     'materials': ['view', 'create', 'edit', 'delete'],
     # Sự kiện & Thiệp mời: Sửa = sửa thiệp, thêm khách, check-in (gửi thiệp ở GĐ2)
@@ -212,6 +216,7 @@ def hr_permissions():
     perms['ot_settings'] = {'view': True, 'edit': False, 'edit_pay': True}
     perms['ot_review'] = {'view': True, 'edit': True}
     perms['ot_board'] = {'view': True, 'edit': True}
+    perms['travel_allowance'] = {'view': True, 'edit': True, 'edit_rate': True}
     perms['tasks'] = {'view': True, 'view_all': True, 'edit': False, 'delete': False}
     perms['web_push'] = {'view': True}
     perms['hr_kpi'] = {
@@ -262,6 +267,8 @@ EVENTS_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr'})
 BOT_DOC_SEARCH_DEFAULT_ROLES = frozenset({'admin', 'manager', 'project_manager', 'technician'})
 # Báo cáo tổng hợp cho lãnh đạo (2026-12-09, người dùng chốt): admin, manager.
 WORK_REPORT_DEFAULT_ROLES = frozenset({'admin', 'manager'})
+# Công tác phí (2026-12-11): admin, manager, hr (kế toán / nhân sự)
+TRAVEL_ALLOWANCE_DEFAULT_ROLES = frozenset({'admin', 'manager', 'hr'})
 OT_SETTINGS_DEFAULTS = {
     'admin': {'view': True, 'edit': True, 'edit_pay': True},
     'manager': {'view': True, 'edit': True, 'edit_pay': False},
@@ -320,6 +327,9 @@ def apply_permission_defaults(role_code, perms):
     work_report = perms.get('work_report') if isinstance(perms, dict) else None
     if isinstance(work_report, dict) and 'edit' not in work_report:
         work_report['edit'] = bool(work_report.get('view')) and role_code in WORK_REPORT_DEFAULT_ROLES
+    if isinstance(perms, dict) and perms and 'travel_allowance' not in perms:
+        allowed = role_code in TRAVEL_ALLOWANCE_DEFAULT_ROLES
+        perms['travel_allowance'] = {action: allowed for action in MODULE_ACTIONS['travel_allowance']}
     return perms
 
 

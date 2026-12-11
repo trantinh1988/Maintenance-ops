@@ -6041,3 +6041,81 @@ class WorkReportBotSettings(models.Model):
 
     class Meta:
         db_table = 'work_report_bot_settings'
+
+
+# ── Công tác phí (2026-12-11, services/travel_allowance.py) ──
+# Bảng riêng — không thêm cột vào buildings / users (worker nền đọc các bảng đó). Đọc qua `tables_ready()`.
+
+
+class TravelAllowanceRate(models.Model):
+    """Mức công tác phí theo phiên bản (bản có `effective_from` lớn nhất ≤ ngày công tác được dùng)."""
+
+    effective_from = models.DateField(unique=True, db_index=True)
+    site_half_amount = models.PositiveIntegerField(default=20000, help_text='PC công trình TP.HCM một buổi (đ)')
+    site_full_amount = models.PositiveIntegerField(default=40000, help_text='PC công trình TP.HCM cả ngày (đ)')
+    lunch_min_km = models.DecimalField(max_digits=6, decimal_places=1, default=25)
+    lunch_amount = models.PositiveIntegerField(default=30000)
+    km_per_liter = models.DecimalField(max_digits=5, decimal_places=1, default=45)
+    fuel_price = models.PositiveIntegerField(default=0, help_text='Giá xăng đ / lít')
+    province_per_day = models.PositiveIntegerField(default=120000)
+    province_sunday_rest = models.BooleanField(default=True, help_text='Chủ nhật nghỉ lại ở tỉnh vẫn tính')
+    sunday_city_normal = models.BooleanField(default=True, help_text='Chủ nhật đi công trình TP.HCM tính như ngày thường')
+    note = models.CharField(max_length=255, blank=True, default='')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'travel_allowance_rates'
+        ordering = ['-effective_from']
+
+
+class TravelSiteProfile(models.Model):
+    """Cách đi + km một chiều từ công ty tới công trình."""
+
+    MODE_CITY = 'city'
+    MODE_NEAR = 'near'
+    MODE_PROVINCE = 'province'
+    MODE_CHOICES = [
+        (MODE_CITY, 'Xe máy · TP.HCM'),
+        (MODE_NEAR, 'Xe máy · ngoài TP.HCM'),
+        (MODE_PROVINCE, 'Công tác tỉnh'),
+    ]
+
+    building = models.OneToOneField(Building, on_delete=models.CASCADE, related_name='travel_profile')
+    mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_CITY)
+    km_from_company = models.DecimalField(max_digits=6, decimal_places=1, null=True, blank=True)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'travel_site_profiles'
+
+
+class TravelSiteDistance(models.Model):
+    """Km giữa hai công trình (nhập tay một lần, dùng lại). Luôn lưu site_a_id < site_b_id."""
+
+    site_a = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='+')
+    site_b = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='+')
+    km = models.DecimalField(max_digits=6, decimal_places=1)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'travel_site_distances'
+        constraints = [models.UniqueConstraint(fields=['site_a', 'site_b'], name='travel_distance_unique_pair')]
+
+
+class TravelDayOverride(models.Model):
+    """Sửa km của một người trong một ngày (vd. trưa về công ty rồi chiều đi lại), bắt buộc lý do."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    work_date = models.DateField()
+    km = models.DecimalField(max_digits=6, decimal_places=1)
+    note = models.CharField(max_length=255)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'travel_day_overrides'
+        constraints = [models.UniqueConstraint(fields=['user', 'work_date'], name='travel_override_unique_day')]

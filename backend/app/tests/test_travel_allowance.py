@@ -1,0 +1,172 @@
+"""Công tác phí (services/travel_allowance.py, travel_allowance_views.py)."""
+from datetime import date, datetime, time, timedelta
+
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from app.constants import UserRole
+from app.models import Building, ConstructionWork, Organization, TravelAllowanceRate, User
+from app.services import travel_allowance as ta
+from app.services.construction_work_daily_staffing import bulk_set_work_daily_staffing
+
+LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'travel-tests'}}
+MON = date(2026, 12, 7)  # Thứ Hai
+SUN = MON + timedelta(days=6)
+
+
+def aware(d, h):
+    return timezone.make_aware(datetime.combine(d, time(h, 0)))
+
+
+@override_settings(CACHES=LOCMEM)
+class TravelAllowanceTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(username='ta_admin', email='ta_admin@test.com', password='x',
+                                              full_name='TA Admin', role=UserRole.ADMIN)
+        self.client.force_authenticate(self.admin)
+        self.tech = User.objects.create_user(
+            username='ta_tech', email='ta_tech@test.com', password='x', full_name='Trần Văn Hùng',
+            role=UserRole.TECHNICIAN, employee_code='TA1', department='Kỹ thuật',
+        )
+        self.org = Organization.objects.create(name='Org', code='TAORG')
+        self.coop = self.site('Co.opmart Bình Chánh', 'city', 12)
+        self.mobi = self.site('Mobifone Quận 9', 'city', 15)
+        self.bat = self.site('Nhà máy BAT', 'city', 45)
+        self.cantho = self.site('Vincom Cần Thơ', 'province', None)
+        self.lotte = self.site('Lotte Mart Quận 7', 'city', 10)
+        ta.save_distance(self.coop.id, self.mobi.id, 28)
+        TravelAllowanceRate.objects.create(effective_from=date(2026, 1, 1), fuel_price=20000)
+
+    def site(self, name, mode, km):
+        b = Building.objects.create(organization=self.org, name=name, code=f'TA-{name[:6]}-{Building.objects.count()}', building_type='site')
+        ta.save_profile(b, mode=mode, km_from_company=km)
+        return b
+
+    def work(self, site, days):
+        """days = [(date, shift)]"""
+        start, end = min(d for d, _ in days), max(d for d, _ in days)
+        w = ConstructionWork.objects.create(
+            name=f'TA-{site.name}-{start}', building_name=site.name, status='in_progress',
+            leader=self.tech, start_date=aware(start, 8), end_date=aware(end, 17),
+        )
+        bulk_set_work_daily_staffing(w, days=[
+            {'work_date': d.isoformat(), 'assignments': [{'user_id': self.tech.id, 'shift': shift}]}
+            for d, shift in days
+        ])
+        return w
+
+    def sheet(self):
+        res = self.client.get('/api/travel-allowance/sheet/', {'from': MON.isoformat(), 'to': SUN.isoformat()})
+        self.assertEqual(res.status_code, 200, res.data)
+        person = next(p for p in res.data['people'] if p['user_id'] == self.tech.id)
+        return res.data, {r['date']: r for r in person['days']}, person
+
+    def test_route_km_allowances_and_fuel(self):
+        self.work(self.coop, [(MON, 'am')])
+        self.work(self.mobi, [(MON, 'pm')])
+        self.work(self.bat, [(MON + timedelta(days=1), 'full')])
+        self.work(self.coop, [(MON + timedelta(days=2), 'am')])
+        data, days, person = self.sheet()
+
+        mon = days[MON.isoformat()]
+        self.assertEqual(mon['km'], 55.0)  # 12 + 28 + 15
+        self.assertEqual([leg['km'] for leg in mon['legs']], [12.0, 28.0, 15.0])
+        self.assertEqual(mon['site_pc'], 40000)
+        self.assertEqual(mon['lunch'], 0)  # công trình gần, dưới 25 km
+
+        tue = days[(MON + timedelta(days=1)).isoformat()]
+        self.assertEqual(tue['km'], 90.0)
+        self.assertEqual(tue['site_pc'], 40000)
+        self.assertEqual(tue['lunch'], 30000)  # cả ngày, ≥ 25 km
+        self.assertEqual(tue['fuel'], 40000)  # 90 ÷ 45 × 20.000
+
+        wed = days[(MON + timedelta(days=2)).isoformat()]
+        self.assertEqual(wed['km'], 24.0)
+        self.assertEqual(wed['site_pc'], 20000)
+        self.assertEqual(person['totals']['km'], 169.0)
+        self.assertEqual(person['totals']['site_pc'], 100000)
+
+    def test_half_day_far_site_has_no_lunch(self):
+        self.work(self.bat, [(MON, 'am')])
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['lunch'], 0)
+        self.assertEqual(days[MON.isoformat()]['site_pc'], 20000)
+
+    def test_missing_pair_and_override(self):
+        self.work(self.mobi, [(MON, 'am')])
+        self.work(self.lotte, [(MON, 'pm')])
+        data, days, person = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertIsNone(mon['km'])
+        self.assertEqual(mon['missing'][0]['type'], 'pair')
+        self.assertEqual(person['totals']['missing_days'], 1)
+        self.assertEqual(len(data['missing_pairs']), 1)
+        self.assertEqual(mon['site_pc'], 40000)  # phụ cấp vẫn tính khi thiếu km
+
+        res = self.client.post('/api/travel-allowance/overrides/',
+                               {'user_id': self.tech.id, 'date': MON.isoformat(), 'km': 50, 'note': ''})
+        self.assertEqual(res.status_code, 400)  # bắt buộc lý do
+        res = self.client.post('/api/travel-allowance/overrides/', {
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'km': 50, 'note': 'Trưa về công ty',
+        })
+        self.assertEqual(res.status_code, 200, res.data)
+        _, days, person = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['km'], 50.0)
+        self.assertEqual(person['totals']['missing_days'], 0)
+
+        res = self.client.post('/api/travel-allowance/distances/',
+                               {'site_a_id': self.lotte.id, 'site_b_id': self.mobi.id, 'km': 20})
+        self.assertEqual(res.status_code, 200, res.data)
+        self.client.delete(f'/api/travel-allowance/overrides/?user_id={self.tech.id}&date={MON.isoformat()}')
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['km'], 45.0)  # 15 + 20 + 10
+
+    def test_province_days_and_sunday_rest(self):
+        sat = MON + timedelta(days=5)
+        self.work(self.cantho, [(sat, 'full')])
+        self.work(self.cantho, [(SUN + timedelta(days=1), 'full')])
+        _, days, person = self.sheet()
+        self.assertTrue(days[sat.isoformat()]['province'])
+        self.assertEqual(days[sat.isoformat()]['province_amount'], 120000)
+        self.assertIsNone(days[sat.isoformat()]['km'])
+        self.assertEqual(days[sat.isoformat()]['site_pc'], 0)
+        self.assertTrue(days[SUN.isoformat()]['province_rest'])  # CN nghỉ lại ở tỉnh
+        self.assertEqual(person['totals']['province'], 240000)
+
+    def test_sunday_city_follows_setting(self):
+        self.work(self.bat, [(SUN, 'full')])
+        _, days, _ = self.sheet()
+        self.assertEqual(days[SUN.isoformat()]['site_pc'], 40000)
+        self.assertEqual(days[SUN.isoformat()]['lunch'], 30000)
+        TravelAllowanceRate.objects.update(sunday_city_normal=False)
+        _, days, _ = self.sheet()
+        self.assertEqual(days[SUN.isoformat()]['site_pc'], 0)
+        self.assertEqual(days[SUN.isoformat()]['km'], 90.0)
+
+    def test_rate_versions(self):
+        today = timezone.localdate()
+        res = self.client.post('/api/travel-allowance/rates/',
+                               {'effective_from': (today - timedelta(days=3)).isoformat(), 'fuel_price': 21000})
+        self.assertEqual(res.status_code, 400)  # chỉ từ hôm nay trở đi
+        res = self.client.post('/api/travel-allowance/rates/', {
+            'effective_from': (today + timedelta(days=5)).isoformat(), 'fuel_price': 21000,
+            'site_half_amount': 20000, 'site_full_amount': 40000, 'lunch_min_km': 25, 'lunch_amount': 30000,
+            'km_per_liter': 45, 'province_per_day': 120000, 'province_sunday_rest': True,
+            'sunday_city_normal': True,
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(ta.rate_for(today).fuel_price, 20000)
+        self.assertEqual(ta.rate_for(today + timedelta(days=5)).fuel_price, 21000)
+        res = self.client.get('/api/travel-allowance/rates/')
+        self.assertEqual(len(res.data['versions']), 2)
+        res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={date(2026, 1, 1).isoformat()}')
+        self.assertEqual(res.status_code, 400)  # bản đã áp dụng không xóa
+
+    def test_permission(self):
+        office = User.objects.create_user(username='ta_office', email='ta_office@test.com', password='x',
+                                          full_name='Office', role=UserRole.OFFICE)
+        self.client.force_authenticate(office)
+        res = self.client.get('/api/travel-allowance/sheet/', {'from': MON.isoformat(), 'to': SUN.isoformat()})
+        self.assertEqual(res.status_code, 403)
