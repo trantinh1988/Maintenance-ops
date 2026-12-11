@@ -5,7 +5,7 @@ import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { ExportMenu, PageToolbar, ReloadButton, StatCards } from '../../../components/ui'
 import {
-  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText,
+  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText, fmtHours, fuelHint
 } from './travelModel'
 import { exportTravelExcel, printTravel } from './travelExport'
 
@@ -62,16 +62,23 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
   if (rowKey === 'travel') {
     if (!day.travel_equiv) return null
     return (
-      <Tooltip title={`Di chuyển thực tế ${fmtNum(day.travel_hours)} giờ × 1 ÷ hệ số ngày thường = ${fmtNum(day.travel_equiv)} giờ (như Bảng OT)`}>
+      <Tooltip title={`Di chuyển thực tế ${fmtHours(day.travel_hours)} × 1 ÷ hệ số ngày thường = ${fmtHours(day.travel_equiv)} (như Bảng OT)`}>
         <div>
-          <b>{fmtNum(day.travel_equiv)} giờ</b>
-          <div className="ta-muted">thực tế {fmtNum(day.travel_hours)} giờ</div>
+          <b>{fmtHours(day.travel_equiv)}</b>
+          <div className="ta-muted">thực tế {fmtHours(day.travel_hours)}</div>
         </div>
       </Tooltip>
     )
   }
   if (rowKey === 'ot_weekday' || rowKey === 'ot_rest') {
-    return day[rowKey] ? `${fmtNum(day[rowKey])} giờ` : null
+    return day[rowKey] ? fmtHours(day[rowKey]) : null
+  }
+  if (rowKey === 'fuel' && day.fuel) {
+    return (
+      <Tooltip title={fuelHint(day)}>
+        <span>{fmtNum(day.fuel)}</span>
+      </Tooltip>
+    )
   }
   return value ? fmtNum(value) : null
 }
@@ -223,9 +230,9 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     { title: 'PC công trình', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.site_pc) },
     { title: 'PC cơm trưa', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.lunch) },
     { title: 'CT tỉnh', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.province) },
-    { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday ? `${fmtNum(p.totals.ot_weekday)} giờ` : '') },
-    { title: 'Ngoài giờ CN', align: 'right', width: 100, render: (_, p) => (p.totals.ot_rest ? `${fmtNum(p.totals.ot_rest)} giờ` : '') },
-    { title: 'Di chuyển (quy đổi)', align: 'right', width: 110, render: (_, p) => (p.totals.travel_equiv ? `${fmtNum(p.totals.travel_equiv)} giờ` : '') },
+    { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday ? fmtHours(p.totals.ot_weekday) : '') },
+    { title: 'Ngoài giờ CN', align: 'right', width: 100, render: (_, p) => (p.totals.ot_rest ? fmtHours(p.totals.ot_rest) : '') },
+    { title: 'Di chuyển (quy đổi)', align: 'right', width: 110, render: (_, p) => (p.totals.travel_equiv ? fmtHours(p.totals.travel_equiv) : '') },
     {
       title: 'Tình trạng', width: 130,
       render: (_, p) => (p.totals.missing_days
@@ -250,6 +257,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
               allowClear={false}
               onChange={(v) => setAnchor(v || dayjs())}
               format={() => periodLabel}
+              showWeek={false}
               style={{ width: 170 }}
             />
             <Segmented value={team} onChange={setTeam} options={[{ value: 'tech', label: 'Kỹ thuật' }, { value: 'external', label: 'Đội ngoài' }]} />

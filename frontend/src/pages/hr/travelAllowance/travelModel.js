@@ -12,6 +12,12 @@ const WEEKDAY = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 
 export const fmtMoney = (v) => `${Math.round(Number(v) || 0).toLocaleString('vi-VN')}đ`
 export const fmtNum = (v) => (v == null ? '' : Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 1 }))
+// Diễn giải tiền xăng của một ngày (giá theo bản Cài đặt công tác phí của ngày đó)
+export function fuelHint(day) {
+  if (!day.fuel_price) return ''
+  const from = day.rate_from ? ` (bản áp dụng từ ${day.rate_from.split('-').reverse().slice(0, 2).join('/')})` : ''
+  return `${fmtNum(day.km)} km ÷ ${fmtNum(day.km_per_liter)} km/lít × ${Number(day.fuel_price).toLocaleString('vi-VN')}đ/lít${from}`
+}
 export const fmtKm = (v) => (v == null ? '—' : `${fmtNum(v)} km`)
 export const fmtHours = (v) => (v ? `${Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} giờ` : '')
 export const dayLabel = (iso) => `${WEEKDAY[(dayjs(iso).day() + 6) % 7]} ${dayjs(iso).format('DD/MM')}`

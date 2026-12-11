@@ -195,6 +195,7 @@ class TravelAllowanceTests(TestCase):
         tue = days[(MON + timedelta(days=1)).isoformat()]
         self.assertEqual(tue['fuel'], 0)
         self.assertTrue(tue['no_fuel_price'])
+        self.assertEqual(tue['fuel_price'], 0)
         self.assertGreater(data['summary']['no_fuel_days'], 0)
 
     def test_permission(self):

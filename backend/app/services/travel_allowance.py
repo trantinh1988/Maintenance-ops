@@ -464,6 +464,9 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             if row['km'] is not None and rate.km_per_liter:
                 row['fuel'] = _money(Decimal(str(row['km'])) / rate.km_per_liter * rate.fuel_price)
             row['no_fuel_price'] = bool(row['km']) and not rate.fuel_price
+            row['fuel_price'] = rate.fuel_price
+            row['km_per_liter'] = float(rate.km_per_liter)
+            row['rate_from'] = rate.effective_from.isoformat() if rate.effective_from else None
             if row['no_fuel_price']:
                 totals['no_fuel_days'] += 1
             if row['missing']:
