@@ -498,12 +498,19 @@ function siteSystemLine(jobs) {
     })
   }
   let maintenance = false
+  // Dự án: tên Công việc (cùng thẻ việc / Lịch công tác), không ghi hệ thống của dự án
+  const projectTasks = []
   jobs.forEach(({ task }) => {
     if (task.source_type === 'maintenance') maintenance = true
-    else add(task.system_name)
+    else if (task.source_type === 'project') {
+      (task.project_task_names || []).forEach((name) => {
+        if (name && !projectTasks.includes(name)) projectTasks.push(name)
+      })
+    } else add(task.system_name)
   })
   if (maintenance) add('Bảo trì')
-  return names.join(', ')
+  return [names.join(', '), projectTasks.length ? `Công việc: ${projectTasks.join('; ')}` : '']
+    .filter(Boolean).join(' · ')
 }
 
 /**
