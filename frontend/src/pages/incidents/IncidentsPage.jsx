@@ -71,7 +71,6 @@ import { useWorkQueue } from '../../components/workQueue/useWorkQueue'
 import PageHeader from '../../components/workQueue/PageHeader'
 import KpiFilterCards from '../../components/workQueue/KpiFilterCards'
 import SummaryList from '../../components/workQueue/SummaryList'
-import LeadSuggestionBar from '../../components/workQueue/LeadSuggestionBar'
 import ViewSwitch from '../../components/workQueue/ViewSwitch'
 import StepQueue from '../../components/workQueue/StepQueue'
 import {
@@ -663,15 +662,13 @@ const IncidentsPage = () => {
     form.resetFields()
   }
 
-  // Thanh gợi ý giao việc: người phụ trách điền sẵn khi mở form từ gợi ý; đổi suggestKey = tải lại gợi ý
-  const [presetLeaderId, setPresetLeaderId] = useState(null)
-  const [suggestKey, setSuggestKey] = useState(0)
+  // Đóng form → tải lại bảng nhóm sự cố lặp lại (RepeatGroupsPanel)
+  const [reloadKey, setReloadKey] = useState(0)
 
   const closeForm = () => {
     setFormOpen(false)
-    setPresetLeaderId(null)
     setCreatePrefill(null)
-    setSuggestKey((k) => k + 1)
+    setReloadKey((k) => k + 1)
     resetFormState()
   }
 
@@ -1353,7 +1350,7 @@ const IncidentsPage = () => {
       canCreate={canCreate}
       onCreateRoot={handleCreateRoot}
       onOpenIncident={(id) => handleViewDetail(id)}
-      reloadKey={suggestKey}
+      reloadKey={reloadKey}
     />
   ) : null
 
@@ -1549,19 +1546,6 @@ const IncidentsPage = () => {
 
       <SummaryList items={summaryItems} activeKey={incidentKpiKey(filters)} onSelect={handleSelectKpi} />
 
-
-      {/* Gợi ý giao việc: sự cố chưa có người + người nên giao (services/lead_suggest) */}
-      <LeadSuggestionBar
-        kind="incident"
-        enabled={canEdit}
-        refreshKey={suggestKey}
-        onOpen={(id) => handleViewDetail({ id })}
-        onAssign={(id, leaderId) => {
-          setPresetLeaderId(leaderId)
-          handleEdit({ id })
-        }}
-      />
-
       <ViewSwitch
         value={incidentView}
         onChange={setIncidentView}
@@ -1606,7 +1590,6 @@ const IncidentsPage = () => {
         saveAssign={saveIncidentAssign}
         saveComplete={saveIncidentComplete}
         onSaved={handleIncidentSaved}
-        presetLeaderId={presetLeaderId}
         prefill={createPrefill}
       />
 
