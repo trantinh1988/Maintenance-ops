@@ -9,7 +9,8 @@ Một ngày của một người:
 - **Lộ trình** Cty → công trình theo thứ tự ca (S → N → C → chỉ Tăng ca) → Cty; hai việc liền nhau cùng công trình
   gộp một điểm. Km = km Cty → đầu + Σ km cặp liền nhau (`TravelSiteDistance`, nhập tay) + km cuối → Cty. Một công
   trình = km × 2. Thiếu km công trình / cặp → ngày «thiếu km» (không cộng vào tổng, liệt kê chặng thiếu).
-  Trưa về công ty rồi chiều đi lại = 2 lượt: lịch không biết → người duyệt sửa km ngày (`TravelDayOverride`, lý do).
+  Trưa về công ty rồi chiều đi lại = 2 lượt: lịch không biết → người duyệt sửa km ngày (`TravelDayOverride`, lý do);
+  sửa ngày cũng chọn được «Công tác tỉnh» (mode province: phụ cấp tỉnh, không km / PC / cơm).
 - **Công tác tỉnh**: có điểm dừng ở công trình «Công tác tỉnh» → cả ngày 120k (theo bản cài đặt), không km, không
   PC công trình, không cơm. Chủ nhật không có việc nằm giữa hai ngày công tác tỉnh (T7 và T2) = nghỉ lại ở tỉnh →
   vẫn tính khi bật `province_sunday_rest`.
@@ -218,17 +219,26 @@ def save_distance(site_a_id, site_b_id, km, user=None):
     return row
 
 
-def save_override(user_id, work_date, km, note, by=None):
+def save_override(user_id, work_date, km, note, by=None, mode='km'):
+    """Sửa ngày: `mode` km (nhập km) hoặc province (Công tác tỉnh: phụ cấp tỉnh, không km / PC / cơm)."""
     from app.models import TravelDayOverride
 
     note = str(note or '').strip()
     if not note:
-        raise ValueError('Ghi lý do sửa km')
-    value = Decimal(str(km).replace(',', '.')).quantize(Decimal('0.1'))
-    if value < 0 or value > 2000:
-        raise ValueError('Km không hợp lệ')
+        raise ValueError('Ghi lý do sửa')
+    mode = mode or TravelDayOverride.MODE_KM
+    if mode not in (TravelDayOverride.MODE_KM, TravelDayOverride.MODE_PROVINCE):
+        raise ValueError('Cách sửa không hợp lệ')
+    value = None
+    if mode == TravelDayOverride.MODE_KM:
+        if km in (None, ''):
+            raise ValueError('Nhập km')
+        value = Decimal(str(km).replace(',', '.')).quantize(Decimal('0.1'))
+        if value < 0 or value > 2000:
+            raise ValueError('Km không hợp lệ')
     row, _ = TravelDayOverride.objects.update_or_create(
-        user_id=user_id, work_date=work_date, defaults={'km': value, 'note': note[:255], 'updated_by': by},
+        user_id=user_id, work_date=work_date,
+        defaults={'mode': mode, 'km': value, 'note': note[:255], 'updated_by': by},
     )
     return row
 
@@ -455,8 +465,15 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                     row['province'] = row['province_rest'] = True
                     row['province_amount'] = rate.province_per_day
             ov = overrides.get((uid, iso))
-            if ov is not None and not row['province']:
-                row['override'] = {'km': _km(ov.km), 'note': ov.note}
+            if ov is not None and ov.mode == 'province':
+                # Người duyệt đánh dấu Công tác tỉnh: phụ cấp tỉnh, bỏ km / PC công trình / cơm trưa.
+                row.update({
+                    'override': {'mode': 'province', 'km': None, 'note': ov.note},
+                    'province': True, 'province_rest': False, 'province_amount': rate.province_per_day,
+                    'km': None, 'missing': [], 'site_pc': 0, 'lunch': 0,
+                })
+            elif ov is not None and not row['province']:
+                row['override'] = {'mode': 'km', 'km': _km(ov.km), 'note': ov.note}
                 row['km'] = _km(ov.km)
                 row['missing'] = []
             if row['km'] is not None and rate.km_per_liter:

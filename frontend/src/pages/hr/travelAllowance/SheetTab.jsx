@@ -27,16 +27,24 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
     )
   }
   if (rowKey === 'km') {
-    if (day.province) {
-      return <div className="ta-muted">{day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'}<div>Không tính km</div></div>
-    }
-    const hasTrip = day.legs.length > 0 || day.override
-    if (!hasTrip) return null
     const edit = canEdit && (
       <Tooltip title="Sửa km ngày này">
         <Button size="small" type="text" icon={<EditOutlined />} onClick={() => onEditKm(day)} aria-label="Sửa km ngày" />
       </Tooltip>
     )
+    if (day.override?.mode === 'province') {
+      return (
+        <div>
+          <b>Công tác tỉnh</b> ✎{edit}
+          <div className="ta-note-edit">Đã sửa: {day.override.note}</div>
+        </div>
+      )
+    }
+    if (day.province) {
+      return <div className="ta-muted">{day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'}<div>Không tính km</div></div>
+    }
+    const hasTrip = day.legs.length > 0 || day.override
+    if (!hasTrip) return null
     if (day.km == null) {
       return (
         <div>
@@ -115,9 +123,14 @@ function OverrideModal({ target, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (target) {
-      form.setFieldsValue({ km: target.day.override?.km ?? target.day.km_auto ?? null, note: target.day.override?.note || '' })
+      form.setFieldsValue({
+        mode: target.day.override?.mode || 'km',
+        km: target.day.override?.km ?? target.day.km_auto ?? null,
+        note: target.day.override?.note || '',
+      })
     }
   }, [target, form])
+  const mode = Form.useWatch('mode', form) || 'km'
   if (!target) return null
   const { person, day } = target
 
@@ -125,8 +138,10 @@ function OverrideModal({ target, onClose, onSaved }) {
     const values = await form.validateFields()
     setSaving(true)
     try {
-      await api.post('/travel-allowance/overrides/', { user_id: person.user_id, date: day.date, ...values })
-      message.success('Đã sửa km')
+      const payload = { user_id: person.user_id, date: day.date, ...values }
+      if (values.mode === 'province') payload.km = null
+      await api.post('/travel-allowance/overrides/', payload)
+      message.success(values.mode === 'province' ? 'Đã đánh dấu Công tác tỉnh' : 'Đã sửa km')
       onSaved()
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Không lưu được'))
@@ -138,7 +153,7 @@ function OverrideModal({ target, onClose, onSaved }) {
     setSaving(true)
     try {
       await api.delete('/travel-allowance/overrides/', { params: { user_id: person.user_id, date: day.date } })
-      message.success('Đã dùng lại km tự tính')
+      message.success('Đã bỏ phần sửa, dùng lại cách tự tính')
       onSaved()
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Không xóa được'))
@@ -150,24 +165,33 @@ function OverrideModal({ target, onClose, onSaved }) {
   return (
     <Modal
       open
-      title={`Sửa km ngày · ${dayLabel(day.date)}/${dayjs(day.date).year()} · ${person.full_name}`}
+      title={`Sửa ngày · ${dayLabel(day.date)}/${dayjs(day.date).year()} · ${person.full_name}`}
       onCancel={onClose}
       footer={[
-        day.override && <Button key="rm" danger onClick={remove} loading={saving}>Dùng km tự tính</Button>,
+        day.override && <Button key="rm" danger onClick={remove} loading={saving}>Bỏ sửa, dùng tự tính</Button>,
         <Button key="c" onClick={onClose}>Hủy</Button>,
         <Button key="s" type="primary" onClick={save} loading={saving}>Lưu</Button>,
       ]}
     >
       <p className="ta-muted">Lộ trình tự tính: {routeText(day) || '—'}{day.km_auto != null ? ` = ${fmtKm(day.km_auto)}` : ''}</p>
       <Form form={form} layout="vertical">
-        <Form.Item name="km" label="Km dùng cho ngày này" rules={[{ required: true, message: 'Nhập km' }]}>
-          <InputNumber min={0} max={2000} step={1} addonAfter="km" style={{ width: 200 }} />
+        <Form.Item name="mode" label="Ngày này tính theo">
+          <Segmented options={[{ value: 'km', label: 'Nhập km' }, { value: 'province', label: 'Công tác tỉnh' }]} />
         </Form.Item>
+        {mode === 'km' ? (
+          <Form.Item name="km" label="Km dùng cho ngày này" rules={[{ required: true, message: 'Nhập km' }]}>
+            <InputNumber min={0} max={2000} step={1} addonAfter="km" style={{ width: 200 }} />
+          </Form.Item>
+        ) : (
+          <p className="ta-muted">
+            Tính phụ cấp công tác tỉnh theo ngày, không tính km, tiền xăng, phụ cấp công trình và cơm trưa.
+          </p>
+        )}
         <Form.Item
           name="note"
           label="Lý do"
-          tooltip="Vd. trưa về công ty rồi chiều đi lại (2 lượt)"
-          rules={[{ required: true, whitespace: true, message: 'Ghi lý do sửa km' }]}
+          tooltip={mode === 'km' ? 'Vd. trưa về công ty rồi chiều đi lại (2 lượt)' : 'Vd. đi công trình ở tỉnh, nghỉ lại'}
+          rules={[{ required: true, whitespace: true, message: 'Ghi lý do sửa' }]}
         >
           <Input maxLength={255} />
         </Form.Item>

@@ -73,7 +73,7 @@ export function cellText(rowKey, day) {
       return [base || leave, ot].filter(Boolean).join(' · ')
     }
     case 'km':
-      if (day.province) return day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'
+      if (day.province) return day.override?.mode === 'province' ? 'Công tác tỉnh (sửa)' : (day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh')
       if (day.km != null) return `${fmtNum(day.km)}${day.override ? ' (sửa)' : ''}`
       return day.missing.length ? 'Thiếu km' : ''
     case 'fuel': return day.fuel ? fmtNum(day.fuel) : (day.no_fuel_price ? 'Chưa có giá xăng' : '')

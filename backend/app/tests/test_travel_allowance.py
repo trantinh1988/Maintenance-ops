@@ -145,6 +145,28 @@ class TravelAllowanceTests(TestCase):
         _, days, _ = self.sheet()
         self.assertEqual(days[MON.isoformat()]['km'], 45.0)  # 15 + 20 + 10
 
+    def test_override_marks_province(self):
+        self.work(self.mobi, [(MON, 'full')])
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['site_pc'], 40000)
+        res = self.client.post('/api/travel-allowance/overrides/', {
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'mode': 'province', 'note': 'Đi Bình Thuận',
+        })
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertIsNone(res.data['km'])
+        _, days, person = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertTrue(mon['province'])
+        self.assertEqual(mon['override']['mode'], 'province')
+        self.assertIsNone(mon['km'])
+        self.assertEqual((mon['site_pc'], mon['lunch'], mon['fuel']), (0, 0, 0))
+        self.assertEqual(mon['province_amount'], 120000)
+        self.assertEqual(person['totals']['missing_days'], 0)
+        res = self.client.post('/api/travel-allowance/overrides/', {
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'mode': 'km', 'note': 'x',
+        })
+        self.assertEqual(res.status_code, 400)  # chế độ km phải nhập km
+
     def test_province_days_and_sunday_rest(self):
         sat = MON + timedelta(days=5)
         self.work(self.cantho, [(sat, 'full')])

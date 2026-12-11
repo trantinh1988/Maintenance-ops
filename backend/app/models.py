@@ -6107,11 +6107,17 @@ class TravelSiteDistance(models.Model):
 
 
 class TravelDayOverride(models.Model):
-    """Sửa km của một người trong một ngày (vd. trưa về công ty rồi chiều đi lại), bắt buộc lý do."""
+    """Sửa một ngày của một người, bắt buộc lý do: nhập km (vd. trưa về công ty rồi chiều đi lại)
+    hoặc đánh dấu Công tác tỉnh (công trình chưa đặt cách đi / thật sự đi tỉnh)."""
+
+    MODE_KM = 'km'
+    MODE_PROVINCE = 'province'
+    MODE_CHOICES = [(MODE_KM, 'Nhập km'), (MODE_PROVINCE, 'Công tác tỉnh')]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
     work_date = models.DateField()
-    km = models.DecimalField(max_digits=6, decimal_places=1)
+    mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_KM)
+    km = models.DecimalField(max_digits=6, decimal_places=1, null=True, blank=True)
     note = models.CharField(max_length=255)
     updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     updated_at = models.DateTimeField(auto_now=True)
