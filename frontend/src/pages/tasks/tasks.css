@@ -2903,3 +2903,11 @@
   align-self: flex-start;
   padding-inline: 0;
 }
+
+/* Ảnh thiết bị trong khối Thiết bị (EquipmentPhotoStrip) — ô ảnh dùng class .eq-thumb của trang Thiết bị */
+.task-context__equip-photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.task-context__equip-photos .eq-thumb {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; padding: 0;
+  border: 1px solid var(--app-border-split); border-radius: 6px; background: var(--app-fill); cursor: zoom-in;
+}
+.task-context__equip-photos .eq-thumb img { width: 100%; height: 100%; object-fit: cover; }

@@ -44,6 +44,7 @@ _MEDIA_DIRS = {
     'personnel': 'assignments_maintenance',
     'repairs': 'repairs',
     'construction_work_files': 'assignments_construction',
+    'equipment_photos': 'equipment',
     'backups': 'system_backup',
 }
 
@@ -168,7 +169,7 @@ MODULE_SPECS = [
         'key': 'buildings', 'label': 'Công trình bảo trì', 'section': _ASSETS,
         'tables': ['organizations', 'buildings', 'building_system_types', 'system_types'],
     },
-    {'key': 'equipment', 'label': 'Thiết bị bảo trì', 'section': _ASSETS, 'tables': ['equipment']},
+    {'key': 'equipment', 'label': 'Thiết bị bảo trì', 'section': _ASSETS, 'tables': ['equipment', 'equipment_photos']},
     {
         'key': 'maintenance_warranty', 'label': 'Công trình bảo hành', 'section': _ASSETS,
         'tables': ['warranty_projects'],

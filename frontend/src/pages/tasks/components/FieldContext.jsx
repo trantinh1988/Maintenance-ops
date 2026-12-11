@@ -13,6 +13,7 @@ import {
 } from '@ant-design/icons'
 import StatusTag from '../../../components/ui/StatusTag'
 import { EQUIPMENT_STATUS_LABELS, getEquipmentStatusTone } from '../../equipment/equipmentReportData'
+import { EquipmentPhotoViewer, EquipmentThumb } from '../../equipment/components/EquipmentPhotoParts'
 import { sourcePagePath } from '../../../utils/workLinks'
 import { sourceMeta } from '../constants'
 import { fetchTaskContext } from '../api'
@@ -178,6 +179,28 @@ export function TaskInfoPanel({ task, timeText }) {
   )
 }
 
+/** Ảnh thiết bị (tối đa 5) — bấm mở ảnh lớn, vuốt qua các ảnh. */
+function EquipmentPhotoStrip({ equipmentId, photos }) {
+  const [viewer, setViewer] = useState(null)
+  return (
+    <div className="task-context__equip-photos">
+      {photos.map((p, i) => (
+        <EquipmentThumb
+          key={p.id}
+          equipmentId={equipmentId}
+          photoId={p.id}
+          size={56}
+          title={p.kind_label}
+          onClick={() => setViewer(i)}
+        />
+      ))}
+      {viewer !== null && (
+        <EquipmentPhotoViewer equipmentId={equipmentId} photos={photos} index={viewer} onClose={() => setViewer(null)} />
+      )}
+    </div>
+  )
+}
+
 function EquipmentList({ data }) {
   const items = data.items || []
   if (!items.length) {
@@ -214,6 +237,9 @@ function EquipmentList({ data }) {
               ) : null}
             </div>
             {detail ? <div className="task-muted">{detail}</div> : null}
+            {item.id && item.photos?.length ? (
+              <EquipmentPhotoStrip equipmentId={item.id} photos={item.photos} />
+            ) : null}
           </li>
           )
         })}

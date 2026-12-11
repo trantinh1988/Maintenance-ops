@@ -3176,6 +3176,92 @@ class EquipmentViewSet(viewsets.ModelViewSet):
             for row in result
         ])
 
+    # ─── Ảnh thiết bị (services/equipment_photos.py; tối đa 5 ảnh / thiết bị) ───
+    # Xem = mọi người đăng nhập (như danh sách); ghi kiểm trong action theo ma trận module `equipment`.
+    module_action_map = {'photos': 'view', 'photo_detail': 'view', 'photo_file': 'view'}
+
+    def _photo_rights(self, user):
+        return (
+            user_has_module_action(user, 'equipment', 'edit'),
+            user_has_module_action(user, 'equipment', 'delete'),
+        )
+
+    def _photo_payload(self, request, photo):
+        from app.services import equipment_photos
+        has_edit, has_delete = self._photo_rights(request.user)
+        return equipment_photos.serialize(
+            photo, can_delete=equipment_photos.can_delete(
+                request.user, photo, has_delete=has_delete, has_edit=has_edit,
+            ),
+        )
+
+    @action(detail=True, methods=['get', 'post'], url_path='photos')
+    def photos(self, request, pk=None):
+        """GET = ảnh của thiết bị; POST {phase|kind, file} = thêm ảnh (cần Sửa Thiết bị, tối đa 5)."""
+        from app.services import equipment_photos
+        from app.services.staff_task_service import StaffTaskError
+        equipment = self.get_object()
+        if request.method == 'POST':
+            if not self._photo_rights(request.user)[0]:
+                return Response({'detail': 'Bạn không có quyền thêm ảnh thiết bị.'}, status=http_status.HTTP_403_FORBIDDEN)
+            uploaded = request.FILES.get('file')
+            if uploaded is None:
+                return Response({'detail': 'Chọn một ảnh.'}, status=http_status.HTTP_400_BAD_REQUEST)
+            try:
+                photo = equipment_photos.add_photo(
+                    request.user, equipment.pk,
+                    kind=request.data.get('kind') or request.data.get('phase'),
+                    uploaded=uploaded,
+                )
+            except StaffTaskError as exc:
+                return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+            return Response(self._photo_payload(request, photo), status=http_status.HTTP_201_CREATED)
+        return Response([self._photo_payload(request, p) for p in equipment_photos.list_photos(equipment.pk)])
+
+    @action(detail=True, methods=['patch', 'delete'], url_path=r'photos/(?P<photo_id>[0-9]+)')
+    def photo_detail(self, request, pk=None, photo_id=None):
+        """PATCH {kind} = đổi nhãn ảnh (Sửa); DELETE = xóa (Xóa Thiết bị, hoặc người tải lên trong 24 giờ)."""
+        from app.services import equipment_photos
+        from app.services.staff_task_service import StaffTaskError
+        equipment = self.get_object()
+        photo = equipment_photos.list_photos(equipment.pk).filter(pk=photo_id).first()
+        if photo is None:
+            return Response({'detail': 'Không có ảnh.'}, status=http_status.HTTP_404_NOT_FOUND)
+        has_edit, has_delete = self._photo_rights(request.user)
+        if request.method == 'PATCH':
+            if not has_edit:
+                return Response({'detail': 'Bạn không có quyền sửa ảnh thiết bị.'}, status=http_status.HTTP_403_FORBIDDEN)
+            try:
+                equipment_photos.set_kind(photo, request.data.get('kind'))
+            except StaffTaskError as exc:
+                return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+            return Response(self._photo_payload(request, photo))
+        if not equipment_photos.can_delete(request.user, photo, has_delete=has_delete, has_edit=has_edit):
+            return Response(
+                {'detail': 'Chỉ người có quyền Xóa thiết bị, hoặc người tải ảnh lên (trong 24 giờ) mới xóa được.'},
+                status=http_status.HTTP_403_FORBIDDEN,
+            )
+        equipment_photos.delete_photo(photo)
+        return Response(status=http_status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['get'], url_path=r'photos/(?P<photo_id>[0-9]+)/file')
+    def photo_file(self, request, pk=None, photo_id=None):
+        from django.http import FileResponse
+        from app.services import equipment_photos
+        photo = equipment_photos.list_photos(pk).filter(pk=photo_id).first()
+        image = None
+        if photo is not None:
+            image = photo.thumb if request.query_params.get('variant') == 'thumb' and photo.thumb else photo.file
+        try:
+            path = image.path if image else None
+        except Exception:
+            path = None
+        if not path or not os.path.isfile(path):
+            raise Http404('Không có ảnh')
+        response = FileResponse(open(path, 'rb'), content_type='image/jpeg')
+        response['Cache-Control'] = 'private, max-age=3600'
+        return response
+
 
 class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
     queryset = MaintenanceSchedule.objects.select_related(

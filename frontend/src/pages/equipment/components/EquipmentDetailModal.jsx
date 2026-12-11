@@ -3,6 +3,8 @@ import { DeleteOutlined, EditOutlined, EnvironmentOutlined, HomeOutlined, RightO
 import { useNavigate } from 'react-router-dom'
 import { FormDrawerFooter, StatusTag } from '../../../components/ui'
 import { equipmentSpecText, getEquipmentStatusLabel, getEquipmentStatusTone } from '../equipmentReportData'
+import { MAX_EQUIPMENT_PHOTOS } from '../equipmentPhotos'
+import EquipmentPhotos, { useEquipmentPhotos } from './EquipmentPhotos'
 
 const { Text } = Typography
 
@@ -12,6 +14,11 @@ const Fact = ({ label, value, wide = false }) => (
     <span className="eq-detail-fact__value">{value || <Text type="secondary">—</Text>}</span>
   </div>
 )
+
+function DetailPhotos({ equipmentId, canUpload, onChanged }) {
+  const photos = useEquipmentPhotos(equipmentId)
+  return <EquipmentPhotos equipmentId={equipmentId} photos={photos} canUpload={canUpload} onChanged={onChanged} />
+}
 
 /**
  * Drawer chỉ xem — Chi tiết thiết bị: tên + tình trạng, vị trí, thông số, ghi chú.
@@ -25,6 +32,7 @@ export default function EquipmentDetailModal({
   onDelete,
   canEdit = false,
   canDelete = false,
+  onPhotosChanged,
 }) {
   const navigate = useNavigate()
   const status = equipment?.status || 'active'
@@ -81,6 +89,16 @@ export default function EquipmentDetailModal({
               <span className="eq-detail__qty">× {Number(equipment.quantity || 1).toLocaleString('vi-VN')}</span>
             </div>
           </header>
+
+          {(canEdit || equipment.photo_count > 0) && (
+            <section className="eq-detail__photos">
+              <div className="eq-detail__section-title">
+                Ảnh thiết bị
+                <Text type="secondary"> · tối đa {MAX_EQUIPMENT_PHOTOS} ảnh</Text>
+              </div>
+              <DetailPhotos equipmentId={equipment.id} canUpload={canEdit} onChanged={onPhotosChanged} />
+            </section>
+          )}
 
           <section className="eq-detail__place">
             <div className="eq-detail__place-row">

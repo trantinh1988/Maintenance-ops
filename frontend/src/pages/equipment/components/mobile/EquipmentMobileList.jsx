@@ -4,6 +4,7 @@ import { StatusTag } from '../../../../components/ui'
 import { TONE } from '../../../../theme'
 import { equipmentSpecText, getEquipmentStatusLabel, getEquipmentStatusTone } from '../../equipmentReportData'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
+import { EquipmentThumb } from '../EquipmentPhotoParts'
 
 const EquipmentMobileList = ({
   items = [],
@@ -72,6 +73,9 @@ const EquipmentMobileList = ({
                   }}
                 />
               )}
+              {record.cover_photo_id ? (
+                <EquipmentThumb equipmentId={record.id} photoId={record.cover_photo_id} size={48} className="eq-m-thumb" />
+              ) : null}
               <div className="mnt-m-card-main">
                 <div className="mnt-m-card-header">
                   <span className="mnt-m-card-title">{record.name || '—'}</span>
