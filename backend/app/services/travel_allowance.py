@@ -24,8 +24,9 @@ Một ngày của một người:
   OvertimeRecord), ghi dòng riêng theo giờ QUY ĐỔI về hệ số ngày thường như Bảng OT
   (`overtime_board.travel_equivalent`: giờ × 1 ÷ hệ số ngày thường, 6h → 4h khi hệ số 1,5), kèm giờ thực tế.
 
-Cài đặt theo phiên bản (`TravelAllowanceRate`): bản có `effective_from` lớn nhất ≤ ngày; chỉ lưu bản từ hôm nay
-trở đi (lần đầu tùy ý), lưu trùng ngày = sửa, chỉ xóa bản chưa tới ngày áp dụng. Ngày trước bản đầu tiên dùng bản đầu tiên; không có bản nào → `DEFAULTS`.
+Cài đặt theo phiên bản (`TravelAllowanceRate`): bản có `effective_from` lớn nhất ≤ ngày; ngày áp dụng chọn tùy ý,
+kể cả ngày đã qua (người dùng chốt 2026-12-12: giá xăng nhập trễ áp lùi), lưu trùng ngày = sửa, xóa được mọi bản
+nhưng phải còn ít nhất một bản. Ngày trước bản đầu tiên dùng bản đầu tiên; không có bản nào → `DEFAULTS`.
 Giá xăng của ngày = 0 mà có km → ngày gắn `no_fuel_price`, tổng `no_fuel_days` (giao diện báo «Chưa có giá xăng»).
 """
 from __future__ import annotations
@@ -154,9 +155,6 @@ def save_rate(user, effective_from, data):
     if not isinstance(effective_from, date):
         raise ValueError('Chọn ngày áp dụng')
     values = _clean_rate(data)
-    has_any = TravelAllowanceRate.objects.exists()
-    if has_any and effective_from < timezone.localdate():
-        raise ValueError('Chỉ lưu được bản áp dụng từ hôm nay trở đi')
     with transaction.atomic():
         row = TravelAllowanceRate.objects.filter(effective_from=effective_from).first()
         row = row or TravelAllowanceRate(effective_from=effective_from, created_by=user)
@@ -170,8 +168,8 @@ def save_rate(user, effective_from, data):
 def delete_rate(effective_from):
     from app.models import TravelAllowanceRate
 
-    if effective_from <= timezone.localdate():
-        raise ValueError('Chỉ xóa được bản chưa tới ngày áp dụng')
+    if TravelAllowanceRate.objects.count() <= 1:
+        raise ValueError('Phải giữ ít nhất một bản cài đặt')
     deleted, _ = TravelAllowanceRate.objects.filter(effective_from=effective_from).delete()
     if not deleted:
         raise ValueError('Không tìm thấy bản này')

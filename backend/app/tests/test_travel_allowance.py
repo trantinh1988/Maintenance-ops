@@ -169,9 +169,6 @@ class TravelAllowanceTests(TestCase):
 
     def test_rate_versions(self):
         today = timezone.localdate()
-        res = self.client.post('/api/travel-allowance/rates/',
-                               {'effective_from': (today - timedelta(days=3)).isoformat(), 'fuel_price': 21000})
-        self.assertEqual(res.status_code, 400)  # chỉ từ hôm nay trở đi
         res = self.client.post('/api/travel-allowance/rates/', {
             'effective_from': (today + timedelta(days=5)).isoformat(), 'fuel_price': 21000,
             'site_half_amount': 20000, 'site_full_amount': 40000, 'lunch_min_km': 25, 'lunch_amount': 30000,
@@ -183,8 +180,20 @@ class TravelAllowanceTests(TestCase):
         self.assertEqual(ta.rate_for(today + timedelta(days=5)).fuel_price, 21000)
         res = self.client.get('/api/travel-allowance/rates/')
         self.assertEqual(len(res.data['versions']), 2)
-        res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={date(2026, 1, 1).isoformat()}')
-        self.assertEqual(res.status_code, 400)  # bản đã áp dụng không xóa
+        # Áp dụng lùi (người dùng chốt 2026-12-12): giá nhập trễ áp cho các ngày đã qua
+        res = self.client.post('/api/travel-allowance/rates/', {
+            'effective_from': (today - timedelta(days=3)).isoformat(), 'fuel_price': 18731,
+            'site_half_amount': 20000, 'site_full_amount': 40000, 'lunch_min_km': 25, 'lunch_amount': 30000,
+            'km_per_liter': 45, 'province_per_day': 120000, 'province_sunday_rest': True,
+            'sunday_city_normal': True,
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(ta.rate_for(today - timedelta(days=2)).fuel_price, 18731)
+        res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={(today - timedelta(days=3)).isoformat()}')
+        self.assertEqual(res.status_code, 204)
+        TravelAllowanceRate.objects.exclude(effective_from=today + timedelta(days=5)).delete()
+        res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={(today + timedelta(days=5)).isoformat()}')
+        self.assertEqual(res.status_code, 400)  # phải giữ ít nhất một bản
 
     def test_first_version_covers_earlier_days_and_flags_missing_price(self):
         rows = ta.load_rates()
