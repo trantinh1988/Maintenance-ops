@@ -31,7 +31,7 @@ export default function TravelAllowancePage() {
         activeKey={tab}
         onChange={setTab}
         items={[
-          { key: 'sheet', label: 'Phiếu công tác', children: <SheetTab canEdit={canEdit} onOpenKm={() => setTab('km')} /> },
+          { key: 'sheet', label: 'Phiếu công tác', children: <SheetTab canEdit={canEdit} onOpenKm={() => setTab('km')} onOpenSettings={() => setTab('settings')} /> },
           { key: 'km', label: 'Bảng km công trình', children: <KmTab canEdit={canEdit} /> },
           { key: 'settings', label: 'Cài đặt công tác phí', children: <SettingsTab canEdit={canEditRate} /> },
         ]}

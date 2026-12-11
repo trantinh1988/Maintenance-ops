@@ -44,6 +44,7 @@ export const SHEET_ROWS = [
   { key: 'fuel', label: 'Tiền xăng', total: (t) => fmtMoney(t.fuel) },
   { key: 'ot_weekday', label: 'Ngoài giờ NT', total: (t) => fmtHours(t.ot_weekday) },
   { key: 'ot_rest', label: 'Ngoài giờ CN', total: (t) => fmtHours(t.ot_rest) },
+  { key: 'travel', label: 'Di chuyển (quy đổi)', total: (t) => fmtHours(t.travel_equiv) },
   { key: 'site_pc', label: 'PC công trình', total: (t) => fmtMoney(t.site_pc) },
   { key: 'lunch', label: 'PC cơm trưa', total: (t) => fmtMoney(t.lunch) },
   { key: 'province', label: 'CT tỉnh', total: (t) => fmtMoney(t.province) },
@@ -69,9 +70,10 @@ export function cellText(rowKey, day) {
       if (day.province) return day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'
       if (day.km != null) return `${fmtNum(day.km)}${day.override ? ' (sửa)' : ''}`
       return day.missing.length ? 'Thiếu km' : ''
-    case 'fuel': return day.fuel ? fmtNum(day.fuel) : ''
+    case 'fuel': return day.fuel ? fmtNum(day.fuel) : (day.no_fuel_price ? 'Chưa có giá xăng' : '')
     case 'ot_weekday': return fmtHours(day.ot_weekday)
     case 'ot_rest': return fmtHours(day.ot_rest)
+    case 'travel': return day.travel_equiv ? `${fmtHours(day.travel_equiv)} (thực tế ${fmtHours(day.travel_hours)})` : ''
     case 'site_pc': return day.site_pc ? fmtNum(day.site_pc) : ''
     case 'lunch': return day.lunch ? fmtNum(day.lunch) : ''
     case 'province': return day.province_amount ? fmtNum(day.province_amount) : ''

@@ -59,6 +59,17 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
   const value = {
     fuel: day.fuel, site_pc: day.site_pc, lunch: day.lunch, province: day.province_amount,
   }[rowKey]
+  if (rowKey === 'travel') {
+    if (!day.travel_equiv) return null
+    return (
+      <Tooltip title={`Di chuyển thực tế ${fmtNum(day.travel_hours)} giờ × 1 ÷ hệ số ngày thường = ${fmtNum(day.travel_equiv)} giờ (như Bảng OT)`}>
+        <div>
+          <b>{fmtNum(day.travel_equiv)} giờ</b>
+          <div className="ta-muted">thực tế {fmtNum(day.travel_hours)} giờ</div>
+        </div>
+      </Tooltip>
+    )
+  }
   if (rowKey === 'ot_weekday' || rowKey === 'ot_rest') {
     return day[rowKey] ? `${fmtNum(day[rowKey])} giờ` : null
   }
@@ -158,7 +169,7 @@ function OverrideModal({ target, onClose, onSaved }) {
   )
 }
 
-export default function SheetTab({ canEdit, onOpenKm }) {
+export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
   const [mode, setMode] = useState('week')
   const [anchor, setAnchor] = useState(dayjs())
   const [team, setTeam] = useState('tech')
@@ -214,6 +225,7 @@ export default function SheetTab({ canEdit, onOpenKm }) {
     { title: 'CT tỉnh', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.province) },
     { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday ? `${fmtNum(p.totals.ot_weekday)} giờ` : '') },
     { title: 'Ngoài giờ CN', align: 'right', width: 100, render: (_, p) => (p.totals.ot_rest ? `${fmtNum(p.totals.ot_rest)} giờ` : '') },
+    { title: 'Di chuyển (quy đổi)', align: 'right', width: 110, render: (_, p) => (p.totals.travel_equiv ? `${fmtNum(p.totals.travel_equiv)} giờ` : '') },
     {
       title: 'Tình trạng', width: 130,
       render: (_, p) => (p.totals.missing_days
@@ -259,6 +271,17 @@ export default function SheetTab({ canEdit, onOpenKm }) {
       />
 
       <StatCards items={stats} loading={loading && !data} />
+
+      {data?.summary?.no_fuel_days > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          className="ta-alert"
+          message={`${data.summary.no_fuel_days} ngày có km nhưng chưa có giá xăng — tiền xăng ngày đó = 0`}
+          description="Nhập giá xăng ở Cài đặt công tác phí. Bản cài đặt đầu tiên áp dụng cho cả các ngày trước ngày áp dụng của nó."
+          action={<Button onClick={onOpenSettings}>Mở cài đặt</Button>}
+        />
+      )}
 
       {(missingPairs.length > 0 || missingSites.length > 0) && (
         <Alert
