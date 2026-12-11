@@ -308,3 +308,16 @@ class MakeupApiTests(TestCase):
         res = self._create(1, makeup=False)
         self.assertIn(res.status_code, (200, 201), res.data)
         self.assertFalse(MaintenanceMakeupRound.objects.filter(task_id=res.data['id']).exists())
+
+    def test_history_puts_makeup_in_old_contract(self):
+        """Lịch sử bảo trì: việc làm bù thuộc kỳ HĐ cũ, tính Trễ theo khung đợt của HĐ cũ."""
+        dot = max(self._debt()['owed_dots'])
+        res = self._create(dot)
+        self.assertIn(res.status_code, (200, 201), res.data)
+        hist = self.client.get('/api/maintenance/history/', {'building_id': self.building.id, 'page_size': 50})
+        self.assertEqual(hist.status_code, 200, hist.data)
+        rows = hist.data.get('results', hist.data)
+        row = next(r for r in rows if r['id'] == res.data['id'])
+        self.assertTrue(row['makeup'])
+        self.assertEqual(str(row['contract_start'])[:10], self.old.last_maintenance_date.isoformat())
+        self.assertEqual(row['trang_thai'], 'late')

@@ -11209,7 +11209,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             # Lọc trang_thai (late/early/on_time): bulk lookup thay Subquery correlated.
             # Subquery + count() trên toàn bộ PersonnelTask gây treo worker → 504 toàn hệ thống.
             # Đúng hạn / trễ / sớm: so ngày làm với khung đợt chuẩn của hợp đồng (services/maintenance_overview)
-            from app.services.maintenance_overview import contract_index, round_timing, round_window
+            from app.services.maintenance_overview import contract_index, round_timing, round_window, task_contract
             windows_index = contract_index()
             if trang_thai:
                 task_rows = list(queryset.values_list(
@@ -11217,7 +11217,9 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                 ))
                 matching_ids = []
                 for task_id, building_id, system_type_id, so_thu_tu_dot, execution_date in task_rows:
-                    window = round_window(windows_index, building_id, system_type_id, so_thu_tu_dot, execution_date)
+                    window = round_window(
+                        windows_index, building_id, system_type_id, so_thu_tu_dot, execution_date, task_id,
+                    )
                     if round_timing(window, execution_date)[0] == trang_thai:
                         matching_ids.append(task_id)
                 queryset = queryset.filter(id__in=matching_ids)
@@ -11276,10 +11278,13 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                     })
                 
                 window = round_window(
-                    windows_index, task.building_id, task.system_type_id, task.so_thu_tu_dot, task.execution_date
+                    windows_index, task.building_id, task.system_type_id, task.so_thu_tu_dot, task.execution_date,
+                    task.id,
                 )
                 trang_thai_calc, thoi_gian_tre = round_timing(window, task.execution_date)
                 ngay_du_kien = window[0] if window else None
+                # Việc làm bù đợt nợ: thuộc kỳ HĐ cũ (FE lọc theo kỳ này thay vì ngày làm)
+                makeup_contract = task_contract(windows_index, task.id)
 
                 data.append({
                     'id': task.id,
@@ -11291,6 +11296,9 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                     'han_dot_den': window[1] if window else None,
                     'thoi_gian_tre': thoi_gian_tre,
                     'trang_thai': trang_thai_calc,
+                    'makeup': bool(makeup_contract),
+                    'contract_start': makeup_contract[0] if makeup_contract else None,
+                    'contract_end': makeup_contract[1] if makeup_contract else None,
                     'status': task.status,
                     'zone_id': zone_id_resp,
                     'zone_name': zone_name,
