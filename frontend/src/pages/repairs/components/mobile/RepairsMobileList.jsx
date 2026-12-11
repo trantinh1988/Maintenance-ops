@@ -5,8 +5,9 @@ import MaintenanceMobileCard from '../../../Maintenance/components/mobile/Mainte
 import { colorRepairStatus, labelRepairStatus } from '../../../../constants/incidentRepairLabels'
 import { TONE } from '../../../../theme'
 import { workStatusColor } from '../../../../constants/statusTones'
-import { describeRepairDue, isChargeableRepair } from '../../utils'
+import { describeRepairDue } from '../../utils'
 import { RepairPeopleCell } from '../RepairPeopleCell'
+import RepairChargeTag from '../RepairChargeTag'
 
 const RepairsMobileList = ({
   items = [],
@@ -30,7 +31,6 @@ const RepairsMobileList = ({
         return (
           <MaintenanceMobileCard
             key={record.id}
-            className={isChargeableRepair(record) ? 'task-card-chargeable' : ''}
             borderColor={due?.tone === 'danger' ? TONE.danger.color : workStatusColor(status)}
             onClick={() => onOpen?.(record)}
             actions={
@@ -66,6 +66,7 @@ const RepairsMobileList = ({
               </Tag>
             </div>
             <div className="mnt-m-card-subtitle">
+              <RepairChargeTag record={record} className="repairs-charge-tag" />
               <HomeOutlined /> {record.building_name || record.equipment?.building_name || '—'}
             </div>
             <div className="mnt-m-card-meta">

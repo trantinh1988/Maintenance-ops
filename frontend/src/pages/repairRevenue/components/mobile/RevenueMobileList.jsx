@@ -3,7 +3,7 @@ import { CalendarOutlined, HomeOutlined, ToolOutlined } from '@ant-design/icons'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { TONE } from '../../../../theme'
 import { formatReturnDate, formatVnd, getRevenueDate, getRevenueTitle } from '../../utils'
-import { isChargeableRepair } from '../../../repairs/utils'
+import RepairChargeTag from '../../../repairs/components/RepairChargeTag'
 
 const RevenueMobileList = ({ items = [], totalCost = 0, onOpen }) => {
   if (!items.length) {
@@ -19,7 +19,6 @@ const RevenueMobileList = ({ items = [], totalCost = 0, onOpen }) => {
       {items.map((record) => (
         <MaintenanceMobileCard
           key={record.id}
-          className={isChargeableRepair(record) ? 'task-card-chargeable' : ''}
           borderColor={TONE.success.color}
           onClick={() => onOpen?.(record)}
         >
@@ -28,6 +27,7 @@ const RevenueMobileList = ({ items = [], totalCost = 0, onOpen }) => {
             <strong className="revenue-cost-cell">{formatVnd(record.actual_cost)}</strong>
           </div>
           <div className="mnt-m-card-subtitle">
+            <RepairChargeTag record={record} className="repairs-charge-tag" />
             <HomeOutlined /> {record.building_name || '—'}
           </div>
           <div className="mnt-m-card-meta">
