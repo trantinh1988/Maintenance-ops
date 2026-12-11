@@ -25,7 +25,8 @@ Một ngày của một người:
   (`overtime_board.travel_equivalent`: giờ × 1 ÷ hệ số ngày thường, 6h → 4h khi hệ số 1,5), kèm giờ thực tế.
 
 Cài đặt theo phiên bản (`TravelAllowanceRate`): bản có `effective_from` lớn nhất ≤ ngày; chỉ lưu bản từ hôm nay
-trở đi (lần đầu tùy ý), lưu trùng ngày = sửa, chỉ xóa bản chưa tới ngày áp dụng. Không có bản nào → `DEFAULTS`.
+trở đi (lần đầu tùy ý), lưu trùng ngày = sửa, chỉ xóa bản chưa tới ngày áp dụng. Ngày trước bản đầu tiên dùng bản đầu tiên; không có bản nào → `DEFAULTS`.
+Giá xăng của ngày = 0 mà có km → ngày gắn `no_fuel_price`, tổng `no_fuel_days` (giao diện báo «Chưa có giá xăng»).
 """
 from __future__ import annotations
 
@@ -110,7 +111,9 @@ def rate_for(day, rows=None) -> Rate:
     for row in rows:  # mới nhất trước
         if row.effective_from <= day:
             return _rate_from(row)
-    return _rate_from(None)
+    # Ngày trước bản đầu tiên: dùng bản đầu tiên (người dùng báo 2026-12-11 — lưu cài đặt lần đầu ngày 11/12
+    # thì các ngày 07–10/12 rơi về DEFAULTS giá xăng 0, tiền xăng trống). Chưa có bản nào → DEFAULTS.
+    return _rate_from(rows[-1] if rows else None)
 
 
 def rate_payload(row) -> dict:
@@ -408,7 +411,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     for uid, person in people.items():
         rows = []
         plans = {iso: plan(day_by_iso[iso], uid) for iso in day_by_iso}
-        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'ot_weekday', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days')}
+        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'ot_weekday', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days', 'no_fuel_days')}
         cur = date_from
         while cur <= date_to:
             iso = cur.isoformat()
@@ -460,6 +463,9 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                 row['missing'] = []
             if row['km'] is not None and rate.km_per_liter:
                 row['fuel'] = _money(Decimal(str(row['km'])) / rate.km_per_liter * rate.fuel_price)
+            row['no_fuel_price'] = bool(row['km']) and not rate.fuel_price
+            if row['no_fuel_price']:
+                totals['no_fuel_days'] += 1
             if row['missing']:
                 totals['missing_days'] += 1
             totals['km'] += row['km'] or 0
@@ -491,7 +497,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     out_people.sort(key=lambda p: (p['employee_code'] or '~', p['full_name']))
 
     summary = {k: sum(p['totals'][k] for p in out_people)
-               for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'amount', 'missing_days')}
+               for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'amount', 'missing_days', 'no_fuel_days')}
     summary['km'] = round(summary['km'], 1)
     summary['people'] = len(out_people)
     summary['province_days'] = sum(1 for p in out_people for r in p['days'] if r['province'])

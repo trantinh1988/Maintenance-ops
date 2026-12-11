@@ -169,7 +169,7 @@ function OverrideModal({ target, onClose, onSaved }) {
   )
 }
 
-export default function SheetTab({ canEdit, onOpenKm }) {
+export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
   const [mode, setMode] = useState('week')
   const [anchor, setAnchor] = useState(dayjs())
   const [team, setTeam] = useState('tech')
@@ -271,6 +271,17 @@ export default function SheetTab({ canEdit, onOpenKm }) {
       />
 
       <StatCards items={stats} loading={loading && !data} />
+
+      {data?.summary?.no_fuel_days > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          className="ta-alert"
+          message={`${data.summary.no_fuel_days} ngày có km nhưng chưa có giá xăng — tiền xăng ngày đó = 0`}
+          description="Nhập giá xăng ở Cài đặt công tác phí. Bản cài đặt đầu tiên áp dụng cho cả các ngày trước ngày áp dụng của nó."
+          action={<Button onClick={onOpenSettings}>Mở cài đặt</Button>}
+        />
+      )}
 
       {(missingPairs.length > 0 || missingSites.length > 0) && (
         <Alert

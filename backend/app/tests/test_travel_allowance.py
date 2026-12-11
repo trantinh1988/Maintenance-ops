@@ -186,6 +186,17 @@ class TravelAllowanceTests(TestCase):
         res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={date(2026, 1, 1).isoformat()}')
         self.assertEqual(res.status_code, 400)  # bản đã áp dụng không xóa
 
+    def test_first_version_covers_earlier_days_and_flags_missing_price(self):
+        rows = ta.load_rates()
+        self.assertEqual(ta.rate_for(date(2025, 6, 1), rows).fuel_price, 20000)  # trước bản đầu tiên
+        TravelAllowanceRate.objects.update(fuel_price=0)
+        self.work(self.bat, [(MON + timedelta(days=1), 'full')])
+        data, days, _ = self.sheet()
+        tue = days[(MON + timedelta(days=1)).isoformat()]
+        self.assertEqual(tue['fuel'], 0)
+        self.assertTrue(tue['no_fuel_price'])
+        self.assertGreater(data['summary']['no_fuel_days'], 0)
+
     def test_permission(self):
         office = User.objects.create_user(username='ta_office', email='ta_office@test.com', password='x',
                                           full_name='Office', role=UserRole.OFFICE)

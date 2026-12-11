@@ -70,7 +70,7 @@ export function cellText(rowKey, day) {
       if (day.province) return day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'
       if (day.km != null) return `${fmtNum(day.km)}${day.override ? ' (sửa)' : ''}`
       return day.missing.length ? 'Thiếu km' : ''
-    case 'fuel': return day.fuel ? fmtNum(day.fuel) : ''
+    case 'fuel': return day.fuel ? fmtNum(day.fuel) : (day.no_fuel_price ? 'Chưa có giá xăng' : '')
     case 'ot_weekday': return fmtHours(day.ot_weekday)
     case 'ot_rest': return fmtHours(day.ot_rest)
     case 'travel': return day.travel_equiv ? `${fmtHours(day.travel_equiv)} (thực tế ${fmtHours(day.travel_hours)})` : ''
