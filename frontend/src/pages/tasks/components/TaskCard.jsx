@@ -16,6 +16,7 @@ import {
   scheduleInfo,
   scheduledOn,
   todayKey,
+  systemLine,
 } from '../taskModel'
 
 /**
@@ -102,7 +103,7 @@ export default function TaskCard({
       <div className="task-card__title">{task.title || source.label}</div>
       <div className="task-card__site">
         {task.site_name || 'Chưa có công trình'}
-        {task.system_name ? <span> · {task.system_name}</span> : null}
+        {systemLine(task) ? <span> · {systemLine(task)}</span> : null}
         {task.zone_name ? <span className="task-card__zone"> · {task.zone_name}</span> : null}
       </div>
       {task.ot ? (

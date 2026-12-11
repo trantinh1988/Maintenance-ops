@@ -35,6 +35,7 @@ from app.services.staff_task_service import (
     source_path,
     assignment_staff,
     executors_for_tasks,
+    project_task_names_for_tasks,
     system_names_for_tasks,
     sync_open_sources,
     task_subject_ids,
@@ -100,7 +101,7 @@ def _error(exc):
     return Response({'detail': exc.message}, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, note_dates=None, last_note=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name='', viewer_role='lead', ot_dates=None):
+def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, note_dates=None, last_note=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name='', viewer_role='lead', ot_dates=None, project_task_names=None):
     assignee = task.assignee
     recipient = task.handed_over_to
     return {
@@ -121,6 +122,8 @@ def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=Non
         'title': task.title,
         'site_name': task.site_name,
         'system_name': system_name or '',
+        # Dự án: Công việc trên lưới ngày gần nhất — hiện dưới công trình thay tên hệ thống
+        'project_task_names': project_task_names or [],
         'summary': task.summary,
         'start_at': task.start_at.isoformat() if task.start_at else None,
         'due_at': task.due_at.isoformat() if task.due_at else None,
@@ -261,6 +264,7 @@ def _attach_photo_meta(tasks, executor_dates=None, viewer_ids=None):
         Project.objects.filter(pk__in=project_ids).values_list('id', 'status')
     ) if project_ids else {}
     systems = system_names_for_tasks(tasks)
+    project_task_names = project_task_names_for_tasks(tasks, viewer_ids)
     ot_plan = _ot_plan_dates(pairs)
     viewer_ids = set(viewer_ids or ())
     payload = []
@@ -293,6 +297,7 @@ def _attach_photo_meta(tasks, executor_dates=None, viewer_ids=None):
             last_note=last_notes.get(key),
             viewer_role=viewer_role,
             ot_dates=ot_dates,
+            project_task_names=project_task_names.get((task.source_type, task.source_id, viewer_role)),
         ))
     _attach_ot_badges(payload, pairs)
     _attach_field_extras(payload, tasks)

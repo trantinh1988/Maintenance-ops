@@ -16,6 +16,15 @@ import { StatusTag } from '../../../components/ui'
 import { getScheduleTaskStatusDisplay, WORK_TYPE_LABELS } from '../utils/statusLabels'
 import { formatNameWithShift } from '../../assignments/staffingUtils'
 import { dotsLabel, systemsLabel } from '../../workSchedule/utils/scheduleDisplayHelpers'
+
+/** Dòng phụ dưới công trình: Dự án = «mã · Công việc: …» (cùng Lịch công tác), loại khác = đợt · hệ thống. */
+function scheduleSubLine(item) {
+  if (item.work_type === 'project') {
+    const names = (item.task_names || []).filter(Boolean)
+    return [item.project_code, names.length ? `Công việc: ${names.join('; ')}` : null].filter(Boolean).join(' · ')
+  }
+  return [dotsLabel(item), systemsLabel(item)].filter(Boolean).join(' · ')
+}
 import {
   STATUS_BUCKETS,
   scheduleConflicts,
@@ -153,7 +162,7 @@ const ScheduleTodayCard = ({ items = [], loading, onItemClick, onSeeAll }) => {
                 {visible.map((item) => {
                   const status = getScheduleTaskStatusDisplay(item.work_type, item.status)
                   const time = scheduleTimeRange(item)
-                  const sub = [dotsLabel(item), systemsLabel(item)].filter(Boolean).join(' · ')
+                  const sub = scheduleSubLine(item)
                   const names = peopleText(item)
                   const b = statusBucket(item)
                   return (

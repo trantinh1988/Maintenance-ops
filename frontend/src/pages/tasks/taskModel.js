@@ -245,6 +245,15 @@ export function scheduleInfo(task, today = todayKey()) {
   return { label: 'Chưa xếp ngày', tone: 'neutral' }
 }
 
+/** Dòng phụ dưới công trình: Dự án = «Công việc: …» (như Lịch công tác), loại khác = hệ thống. */
+export function systemLine(task) {
+  if (task?.source_type === 'project') {
+    const names = (task.project_task_names || []).filter(Boolean)
+    return names.length ? `Công việc: ${names.join('; ')}` : ''
+  }
+  return task?.system_name || ''
+}
+
 export function matchesQuery(task, query) {
   const needle = (query || '').trim().toLocaleLowerCase('vi')
   if (!needle) return true
@@ -252,6 +261,7 @@ export function matchesQuery(task, query) {
     task.title,
     task.site_name,
     task.system_name,
+    ...(task.project_task_names || []),
     task.assignee_name,
     task.handed_over_to_name,
     task.summary,

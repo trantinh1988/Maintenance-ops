@@ -426,6 +426,49 @@ def system_names_for_tasks(tasks):
     return labels
 
 
+def project_task_names_for_tasks(tasks, viewer_ids=None, today=None):
+    """Tên Công việc dự án hiện dưới công trình trên thẻ việc Dự án (thay tên hệ thống — cùng Lịch công tác).
+
+    Công việc có người trên lưới vào ngày gần hôm nay nhất: hôm nay → ngày sắp tới gần nhất → ngày đã qua
+    gần nhất. Việc xem với vai trò người thực hiện chỉ lấy Công việc có tên người đó (`viewer_ids`).
+    Trả {(project, project_id, viewer_role): [tên, …]}.
+    """
+    project_ids = {task.source_id for task in tasks if task.source_type == StaffTask.SOURCE_PROJECT}
+    if not project_ids:
+        return {}
+    today = today or timezone.localdate()
+    viewer_ids = set(viewer_ids or ())
+    rows = {}
+    for project_id, task_id, name, user_id, work_date in ProjectTaskDailyStaffing.objects.filter(
+        task__project_id__in=project_ids,
+    ).values_list('task__project_id', 'task_id', 'task__name', 'user_id', 'work_date'):
+        rows.setdefault(project_id, []).append((task_id, (name or '').strip(), user_id, work_date))
+
+    def pick(items):
+        if not items:
+            return []
+        days = {item[3] for item in items}
+        future = [day for day in days if day >= today]
+        target = min(future) if future else max(days)
+        names = []
+        seen = set()
+        for task_id, name, _user, work_date in sorted(items, key=lambda item: item[0]):
+            if work_date != target or not name or task_id in seen:
+                continue
+            seen.add(task_id)
+            names.append(name)
+        return names
+
+    out = {}
+    for project_id, items in rows.items():
+        out[(StaffTask.SOURCE_PROJECT, project_id, 'lead')] = pick(items)
+        if viewer_ids:
+            out[(StaffTask.SOURCE_PROJECT, project_id, 'executor')] = pick(
+                [item for item in items if item[2] in viewer_ids]
+            )
+    return out
+
+
 def _latest_status_map(slots):
     """Trạng thái mới nhất của từng người trên từng phiếu."""
     keys = {(slot['source_type'], slot['source_id'], slot['user_id']) for slot in slots}
