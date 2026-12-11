@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import api from '../../utils/api'
 import { parsePaginatedList } from '../../utils/incidentRepairQuery'
 import { labelRepairStatus } from '../../constants/incidentRepairLabels'
-import { describeRepairDue, getRepairTitle, isChargeableRepair } from './utils'
+import { describeRepairDue, getRepairTitle, repairChargeFlag } from './utils'
 
 export const REPAIR_QUEUE_LABELS = { waiting: 'Chờ sửa / chờ trả khách' }
 
@@ -54,14 +54,8 @@ export function toRepairQueueItem(record, { canEdit, onStart, onComplete, onRetu
   const flags = []
   if (isNotReturned(record)) flags.push({ text: 'Chờ trả khách', tone: 'warning' })
   if (group !== 'done' && !repairHasPeople(record)) flags.push({ text: 'Chưa giao người', tone: 'warning' })
-  if (isChargeableRepair(record)) {
-    const noCost = !(Number(record.actual_cost) > 0)
-    flags.push(
-      ['completed', 'returned'].includes(record.status) && noCost
-        ? { text: 'Thu phí · chưa nhập giá', tone: 'warning' }
-        : { text: 'Thu phí', tone: 'accent' },
-    )
-  }
+  const charge = repairChargeFlag(record)
+  if (charge) flags.push(charge)
 
   // Nút chính = repairFlow (một nguồn với Drawer / khung chi tiết)
   const actions = []

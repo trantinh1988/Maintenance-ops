@@ -38,31 +38,13 @@
   padding-bottom: 10px;
 }
 
-/* Phiếu có thu phí — nền ấm nhẹ, dùng chung tab Sửa chữa và Doanh thu */
-.repairs-page-table .ant-table-tbody > tr.task-row-chargeable > td,
-.revenue-table .ant-table-tbody > tr.task-row-chargeable > td,
-.repairs-page-table .ant-table-tbody > tr.task-row-chargeable > .ant-table-cell-row-hover,
-.revenue-table .ant-table-tbody > tr.task-row-chargeable > .ant-table-cell-row-hover {
-  background: var(--c-bg-fff8e8);
-}
-
-.repairs-page-table .ant-table-tbody > tr.task-row-chargeable:hover > td,
-.revenue-table .ant-table-tbody > tr.task-row-chargeable:hover > td,
-.repairs-page-table .ant-table-tbody > tr.task-row-chargeable:hover > .ant-table-cell-row-hover,
-.revenue-table .ant-table-tbody > tr.task-row-chargeable:hover > .ant-table-cell-row-hover {
-  background: var(--c-bg-fff1cc);
-}
-
-.repairs-page-table .ant-table-tbody > tr.task-row-chargeable > td:first-child,
-.revenue-table .ant-table-tbody > tr.task-row-chargeable > td:first-child {
-  box-shadow: inset 3px 0 0 #d48806;
-}
-
-.mnt-m-card.task-card-chargeable {
-  background: var(--c-bg-fff8e8);
-  border-top-color: var(--c-bd-ffe7ba);
-  border-right-color: var(--c-bd-ffe7ba);
-  border-bottom-color: var(--c-bd-ffe7ba);
+/* Nhãn «Thu phí» trên dòng / thẻ (Danh sách, Doanh thu) — thay nền vàng cũ của dòng */
+.repairs-charge-tag.ant-tag {
+  margin-inline-end: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
+  vertical-align: 1px;
 }
 
 .repairs-title-cell {

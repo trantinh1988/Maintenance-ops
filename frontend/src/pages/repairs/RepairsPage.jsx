@@ -79,6 +79,7 @@ import {
 } from './utils'
 import { formatVndCompact } from '../repairRevenue/utils'
 import { RepairPeopleCell } from './components/RepairPeopleCell'
+import RepairChargeTag from './components/RepairChargeTag'
 import './repairs.css'
 import '../Maintenance/maintenance.css'
 
@@ -630,6 +631,7 @@ const RepairsPage = () => {
             {codeLine(record) ? getRepairPlainTitle(record) : getRepairTitle(record)}
           </span>
           <span className="repairs-title-sub">
+            <RepairChargeTag record={record} className="repairs-charge-tag" />
             {[
               record.building_name || record.equipment?.building_name,
               record.system_type_name,
@@ -1108,14 +1110,8 @@ const RepairsPage = () => {
         rowKey="id"
         tableLayout="fixed"
         pagination={false}
-        rowClassName={(record) => [
-          isChargeableRepair(record) ? 'task-row-chargeable' : '',
-          describeRepairDue(record)?.tone === 'danger' ? 'repairs-row-overdue' : '',
-        ].filter(Boolean).join(' ')}
-        onRow={(record) => ({
-          onClick: () => openRepair(record),
-          title: isChargeableRepair(record) ? 'Có thu phí' : undefined,
-        })}
+        rowClassName={(record) => (describeRepairDue(record)?.tone === 'danger' ? 'repairs-row-overdue' : '')}
+        onRow={(record) => ({ onClick: () => openRepair(record) })}
         locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
       />
       {paginationBar}

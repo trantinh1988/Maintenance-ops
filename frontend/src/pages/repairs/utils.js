@@ -6,6 +6,18 @@ export function isChargeableRepair(record) {
   return value === true || value === 1 || value === '1' || value === 'true'
 }
 
+/**
+ * Nhãn «Thu phí» của phiếu (một nguồn cho Hàng đợi, Danh sách, Doanh thu):
+ * đã xong mà chưa nhập chi phí thực tế = cam «Thu phí · chưa nhập giá», còn lại tông accent.
+ */
+export function repairChargeFlag(record) {
+  if (!isChargeableRepair(record)) return null
+  const noCost = !(Number(record.actual_cost) > 0)
+  return ['completed', 'returned'].includes(record.status) && noCost
+    ? { text: 'Thu phí · chưa nhập giá', tone: 'warning' }
+    : { text: 'Thu phí', tone: 'accent' }
+}
+
 export const REPAIR_LOCATION_OPTIONS = [
   { label: 'Sửa tại công ty', value: 'at_company' },
   { label: 'Sửa tại công trình', value: 'at_site' },

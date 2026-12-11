@@ -32,7 +32,7 @@ import RevenueTopBuildings from './components/RevenueTopBuildings'
 import RevenueMobileList from './components/mobile/RevenueMobileList'
 import { exportRevenueExcel, exportRevenuePdf, printRevenueReport, resolveRevenueFilterLabels } from './exportHelpers'
 import { formatReturnDate, formatVnd, formatVndCompact, getRevenueDate, getRevenueTitle } from './utils'
-import { isChargeableRepair } from '../repairs/utils'
+import RepairChargeTag from '../repairs/components/RepairChargeTag'
 import '../repairs/repairs.css'
 import './repairRevenue.css'
 import '../Maintenance/maintenance.css'
@@ -328,6 +328,7 @@ const RepairRevenuePage = () => {
         <div className="revenue-title-cell">
           <span className="revenue-title-main" title={getRevenueTitle(record)}>{getRevenueTitle(record)}</span>
           <span className="revenue-title-sub">
+            <RepairChargeTag record={record} className="repairs-charge-tag" />
             {[record.building_name, record.system_type_name].filter(Boolean).join(' · ') || '—'}
           </span>
         </div>
@@ -544,7 +545,6 @@ const RepairRevenuePage = () => {
                   rowKey="id"
                   tableLayout="fixed"
                   pagination={false}
-                  rowClassName={(record) => (isChargeableRepair(record) ? 'task-row-chargeable' : '')}
                   onRow={(record) => ({ onClick: () => openRepair(record), title: 'Mở phiếu sửa chữa' })}
                   locale={{ emptyText: <Empty description={`Không có doanh thu ${periodLabel}`} /> }}
                   summary={() => (
