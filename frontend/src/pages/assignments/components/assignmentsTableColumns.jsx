@@ -231,7 +231,13 @@ export const buildAssignmentsColumns = ({
           <Tooltip title={record.system_type_name || null}>
             <span className="mlist-main">{record.system_type_name || '—'}</span>
           </Tooltip>
-          {record.so_thu_tu_dot ? <span className="mlist-sub">Đợt {record.so_thu_tu_dot}</span> : null}
+          {record.so_thu_tu_dot ? (
+            <span className="mlist-sub">
+              Đợt {record.so_thu_tu_dot}
+              {/* Việc làm bù đợt nợ của HĐ đã hết hạn (services/round_debts.py) */}
+              {record.makeup_schedule_id ? ' · làm bù HĐ cũ' : ''}
+            </span>
+          ) : null}
         </div>
       ),
     },

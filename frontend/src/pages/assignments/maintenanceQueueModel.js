@@ -67,7 +67,7 @@ export function toMaintenanceQueueItem(record, { canEdit, onComplete, onEdit }, 
     group,
     title: `${record.building_name || 'Công trình'} · ${record.system_type_name || 'Bảo trì'}`,
     sub: [
-      record.so_thu_tu_dot ? `Đợt ${record.so_thu_tu_dot}` : null,
+      record.so_thu_tu_dot ? `Đợt ${record.so_thu_tu_dot}${record.makeup_schedule_id ? ' (làm bù HĐ cũ)' : ''}` : null,
       start ? `${start.format('DD/MM')}${end && !end.isSame(start) ? ` → ${end.format('DD/MM')}` : ''}` : null,
     ].filter(Boolean).join(' · '),
     leader: record.leader_name || null,

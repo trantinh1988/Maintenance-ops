@@ -7630,6 +7630,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             from app.services.round_debts import link_makeup
 
             link_makeup(task, makeup_schedule, task.so_thu_tu_dot, request.user)
+        elif task.work_type == 'maintenance':
+            # Việc đợt N làm sau khi HĐ cũ hết hạn mà không bấm «Làm bù» → tự nhận ra (round_debts.infer_makeup)
+            from app.services.round_debts import auto_link
+
+            auto_link(task, request.user)
         
         # Hoàn thành Công việc sự cố → cập nhật trạng thái trang Sự cố
         if task.work_type == 'incident' and task.status == 'completed':
@@ -8126,6 +8131,9 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     logger.info(f'[UPDATE] ===== STARTING SYNC FOR PersonnelTask {task.id} =====')
                     logger.info(f'[UPDATE] PersonnelTask {task.id}: status={task.status}, old_status={old_status}, building_id={task.building_id}, system_type_id={task.system_type_id}, so_thu_tu_dot={task.so_thu_tu_dot}, execution_date={task.execution_date}, end_date={task.end_date}')
                     try:
+                        from app.services.round_debts import auto_link
+
+                        auto_link(task, request.user)
                         schedule = _resolve_maintenance_schedule_for_task(
                             task.building, task.system_type, task.execution_date, None, task=task
                         )

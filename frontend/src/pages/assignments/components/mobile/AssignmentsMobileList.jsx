@@ -95,7 +95,9 @@ const AssignmentsMobileList = ({
             <div className="mnt-m-card-subtitle">
               <ToolOutlined /> {record.system_type_name || '—'}
               {record.so_thu_tu_dot != null ? (
-                <Tag style={{ marginLeft: 6 }}>Đợt {record.so_thu_tu_dot}</Tag>
+                <Tag style={{ marginLeft: 6 }}>
+                  Đợt {record.so_thu_tu_dot}{record.makeup_schedule_id ? ' · làm bù HĐ cũ' : ''}
+                </Tag>
               ) : null}
             </div>
             <div className="mnt-m-card-meta">
