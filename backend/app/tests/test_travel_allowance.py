@@ -88,6 +88,28 @@ class TravelAllowanceTests(TestCase):
         self.assertEqual(person['totals']['km'], 169.0)
         self.assertEqual(person['totals']['site_pc'], 100000)
 
+    def test_ot_raw_hours_and_travel_converted(self):
+        from decimal import Decimal
+        from app.models import OvertimeRecord, OvertimeSession, OvertimeSessionMember
+        from app.services.overtime_board import travel_equivalent
+        w = self.work(self.coop, [(MON, 'full')])
+        OvertimeRecord.objects.create(employee=self.tech, source_type='construction', source_id=w.id,
+                                      work_date=MON, ot_hours=Decimal('2.5'))
+        session = OvertimeSession.objects.create(
+            source_type='construction', source_id=w.id, lead=self.tech, work_date=MON,
+            ot_source=OvertimeSession.SOURCE_TRAVEL_BACK, status=OvertimeSession.STATUS_CLOSED,
+            started_at=aware(MON, 18), ended_at=aware(MON, 23),
+        )
+        OvertimeSessionMember.objects.create(session=session, user=self.tech, started_at=aware(MON, 18),
+                                             ot_weekday_minutes=360, review_status=OvertimeSessionMember.REVIEW_APPROVED)
+        _, days, person = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertEqual(mon['ot_weekday'], 2.5)  # giờ gốc, không trừ nghỉ bù
+        equiv = travel_equivalent(360, MON)[0] / 60
+        self.assertEqual(mon['travel_hours'], 6.0)
+        self.assertAlmostEqual(mon['travel_equiv'], round(equiv, 2))
+        self.assertAlmostEqual(person['totals']['travel_equiv'], round(equiv, 2))
+
     def test_half_day_far_site_has_no_lunch(self):
         self.work(self.bat, [(MON, 'am')])
         _, days, _ = self.sheet()
