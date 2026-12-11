@@ -348,6 +348,41 @@ class Equipment(models.Model):
         return f"{self.name} - {self.building.name}"
 
 
+class EquipmentPhoto(models.Model):
+    """Ảnh của thiết bị công trình (2026-12-11, tối đa 5 ảnh / thiết bị — services/equipment_photos.py)."""
+
+    KIND_OVERVIEW = 'overview'
+    KIND_LABEL = 'label'
+    KIND_LOCATION = 'location'
+    KIND_OTHER = 'other'
+    KIND_CHOICES = [
+        (KIND_OVERVIEW, 'Tổng thể'),
+        (KIND_LABEL, 'Tem nhãn / serial'),
+        (KIND_LOCATION, 'Vị trí lắp đặt'),
+        (KIND_OTHER, 'Khác'),
+    ]
+
+    equipment = models.ForeignKey(Equipment, on_delete=models.CASCADE, related_name='photos')
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default=KIND_OVERVIEW)
+    file = models.ImageField(upload_to='equipment_photos/%Y/%m/', max_length=500)
+    thumb = models.ImageField(upload_to='equipment_photos/thumbs/%Y/%m/', max_length=500, blank=True)
+    width = models.PositiveIntegerField(default=0)
+    height = models.PositiveIntegerField(default=0)
+    file_size = models.PositiveIntegerField(default=0)
+    checksum = models.CharField(max_length=64, blank=True, default='')
+    uploaded_by = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_photos',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'equipment_photos'
+        ordering = ['id']
+
+    def __str__(self):
+        return f'Ảnh #{self.pk} của thiết bị #{self.equipment_id}'
+
+
 # =====================================================
 # EQUIPMENT ASSET CATEGORY – Nhóm loại vật tư (Máy khoan, Thang…)
 # =====================================================

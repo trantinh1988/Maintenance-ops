@@ -287,3 +287,50 @@
 .eq-detail-fact__value {
   overflow-wrap: anywhere;
 }
+
+/* ── Ảnh thiết bị (tối đa 5 / thiết bị — EquipmentPhotos, EquipmentPhotoParts) ── */
+.eq-thumb {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden;
+  padding: 0; border: 1px solid var(--app-border-split); border-radius: 6px;
+  background: var(--app-fill); color: var(--app-text-45);
+}
+.eq-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.eq-thumb.is-button { cursor: zoom-in; }
+.eq-thumb.is-empty { border-style: dashed; background: transparent; color: var(--app-text-45); opacity: 0.6; }
+.eq-cell-with-thumb { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.eq-cell-with-thumb .eq-cell { min-width: 0; }
+.eq-m-thumb { margin-right: 10px; align-self: flex-start; }
+
+.eq-photos { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.eq-photos__empty { font-size: 13px; }
+.eq-photos__full { font-size: 12px; align-self: center; max-width: 200px; }
+.eq-photo { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.eq-photo__img { position: relative; }
+.eq-photo.is-pending .eq-thumb { border-style: dashed; }
+.eq-photo__kind {
+  max-width: 84px; padding: 0; border: 0; background: none; font-size: 12px; line-height: 16px;
+  color: var(--app-text-65); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.eq-photo__kind.is-editable { cursor: pointer; }
+.eq-photo__kind.is-editable .anticon { font-size: 9px; }
+.eq-photo__kind.is-editable:hover { color: var(--app-primary); }
+.eq-photo__kind.is-muted { color: var(--app-text-45); }
+.eq-photo__add {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0;
+  border: 1px dashed var(--app-border-strong); border-radius: 6px; background: transparent;
+  color: var(--app-text-65); font-size: 12px; cursor: pointer;
+}
+.eq-photo__add .anticon { font-size: 18px; }
+.eq-photo__add:hover { border-color: var(--app-primary); color: var(--app-primary); }
+.eq-photo__del {
+  position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 10px; cursor: pointer;
+  color: var(--app-surface); background: var(--app-text-65); opacity: 0;
+}
+.eq-photo__img:hover .eq-photo__del,
+.eq-photo.is-pending .eq-photo__del,
+.eq-photo__del:focus-visible { opacity: 1; }
+@media (hover: none) { .eq-photo__del { opacity: 1; } }
+
+.eq-detail__photos { display: flex; flex-direction: column; gap: 8px; }
+.eq-detail__section-title { font-weight: 600; }

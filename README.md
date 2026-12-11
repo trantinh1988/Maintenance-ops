@@ -321,6 +321,8 @@ Mọi số tới hạn / quá hạn của menu (và của Dashboard) lấy **Ng�
 
 **Thiết bị bảo trì** (`/equipment`): thẻ tổng thiết bị, công trình đã khai báo, hệ thống có HĐ nhưng chưa khai báo thiết bị, lỗi / đang bảo trì, còn bảo hành. Tab Danh sách thiết bị (bộ lọc, xuất báo cáo), tab **Theo công trình** (ma trận công trình × hệ thống: số lượng, ô "Thiếu" khi có HĐ mà chưa có thiết bị; bấm ô để mở danh sách đã lọc), tab Hệ thống.
 
+**Ảnh thiết bị**: mỗi thiết bị tối đa 5 ảnh, mỗi ảnh một nhãn (Tổng thể · Tem nhãn / serial · Vị trí lắp đặt · Khác). Thêm ở form Thêm / Sửa (thêm mới = ảnh tải lên khi Lưu) hoặc ở Chi tiết thiết bị; danh sách hiện ảnh đại diện, chi tiết việc Bảo trì / Sự cố / Sửa chữa trên Bảng công việc hiện ảnh trong khối Thiết bị. Thêm / đổi nhãn = quyền Sửa Thiết bị; xóa = quyền Xóa Thiết bị hoặc người tải ảnh trong 24 giờ. API: `GET/POST equipment/<id>/photos/`, `PATCH/DELETE equipment/<id>/photos/<pid>/`, `GET equipment/<id>/photos/<pid>/file/?variant=thumb`.
+
 **Kế hoạch bảo trì** (`/maintenance` và `/maintenance/projects`), năm tab:
 
 | Tab | Việc làm |

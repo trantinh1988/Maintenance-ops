@@ -1342,6 +1342,32 @@ class MaintenanceReportSerializer(serializers.ModelSerializer):
 class EquipmentSerializer(serializers.ModelSerializer):
     building_name = serializers.CharField(source='building.name', read_only=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+    # Ảnh thiết bị (services/equipment_photos.py): số ảnh + ảnh đại diện — một truy vấn cho cả trang
+    photo_count = serializers.SerializerMethodField()
+    cover_photo_id = serializers.SerializerMethodField()
+
+    def _photo_info(self, obj):
+        cache = self.context.setdefault('_equipment_photo_map', {})
+        if obj.pk not in cache:
+            from app.services.equipment_photos import cover_map
+            root = getattr(self, 'root', None)
+            instance = getattr(root, 'instance', None) if root is not None else None
+            if instance is not None and not isinstance(instance, Equipment) and hasattr(instance, '__iter__'):
+                ids = [getattr(item, 'pk', None) for item in instance]
+            else:
+                ids = [obj.pk]
+            if obj.pk not in ids:
+                ids.append(obj.pk)
+            found = cover_map(ids)
+            for item_id in ids:
+                cache[item_id] = found.get(item_id) or {'count': 0, 'cover_id': None}
+        return cache[obj.pk]
+
+    def get_photo_count(self, obj):
+        return self._photo_info(obj)['count']
+
+    def get_cover_photo_id(self, obj):
+        return self._photo_info(obj)['cover_id']
 
     class Meta:
         model = Equipment

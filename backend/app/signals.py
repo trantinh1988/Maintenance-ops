@@ -549,3 +549,21 @@ def project_task_field_started(sender, instance, **kwargs):
             logger.warning('project field-start failed project=%s', project_id, exc_info=True)
 
     transaction.on_commit(_run)
+
+
+@receiver(post_delete, sender='app.EquipmentPhoto')
+def equipment_photo_files_cleanup(sender, instance, **kwargs):
+    """Xóa ảnh thiết bị (hoặc cả thiết bị) → xóa file + ảnh nhỏ trên đĩa sau khi giao dịch xong."""
+    names = [f.name for f in (instance.file, instance.thumb) if f and f.name]
+    if not names:
+        return
+    storage = instance.file.storage
+
+    def _run():
+        for name in names:
+            try:
+                storage.delete(name)
+            except Exception:
+                logger.warning('equipment photo file delete failed %s', name, exc_info=True)
+
+    transaction.on_commit(_run)

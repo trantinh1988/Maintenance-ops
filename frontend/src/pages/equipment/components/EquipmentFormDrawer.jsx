@@ -3,6 +3,8 @@ import { Button, Col, Drawer, Form, Input, InputNumber, Radio, Row, Select, Typo
 import api from '../../../utils/api'
 import { FormDrawerFooter, FormSection } from '../../../components/ui'
 import { EQUIPMENT_STATUS_OPTIONS } from '../equipmentReportData'
+import { MAX_EQUIPMENT_PHOTOS } from '../equipmentPhotos'
+import EquipmentPhotos, { useEquipmentPhotos } from './EquipmentPhotos'
 
 const { Text } = Typography
 
@@ -74,10 +76,14 @@ const EquipmentFormDrawer = ({
   buildingIndex,
   systemTypes = [],
   isMobile = false,
+  canUploadPhotos = false,
+  onPhotosChanged,
   onClose,
   onSaved,
 }) => {
   const [form] = Form.useForm()
+  // Ảnh thiết bị: sửa = lưu ngay; thêm mới = ảnh chờ, tải lên ngay sau khi tạo thiết bị
+  const photos = useEquipmentPhotos(editing?.id)
   const [saving, setSaving] = useState(false)
   const [buildingSystems, setBuildingSystems] = useState(null) // null = chưa tải
   const buildingId = Form.useWatch('building', form)
@@ -117,6 +123,12 @@ const EquipmentFormDrawer = ({
     form.resetFields()
     form.setFieldsValue(initialValues)
   }, [open, initialValues, form])
+
+  // Đóng form mà chưa lưu → bỏ ảnh chờ
+  useEffect(() => {
+    if (!open) photos.clearPending()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   // Hệ thống đang gắn với công trình (BuildingSystemType hoạt động)
   useEffect(() => {
@@ -180,8 +192,9 @@ const EquipmentFormDrawer = ({
         await api.put(`/equipment/${editing.id}/`, payload)
         message.success('Đã cập nhật thiết bị')
       } else {
-        await api.post('/equipment/', payload)
+        const { data } = await api.post('/equipment/', payload)
         message.success(`Đã thêm "${payload.name}"`)
+        if (data?.id) await photos.flushPending(data.id)
       }
       onSaved?.()
       if (keepOpen && !editing) {
@@ -336,6 +349,20 @@ const EquipmentFormDrawer = ({
             <Input.TextArea rows={3} placeholder="Vị trí lắp, ghi chú bảo trì…" />
           </Form.Item>
         </FormSection>
+
+        {(canUploadPhotos || editing) && (
+          <FormSection
+            title="Ảnh thiết bị"
+            tooltip={`Tối đa ${MAX_EQUIPMENT_PHOTOS} ảnh: ảnh tổng thể, tem nhãn / serial, vị trí lắp đặt… Chọn nhãn rồi chọn ảnh (điện thoại chụp được ngay). Sửa thiết bị: ảnh lưu ngay; thêm mới: ảnh tải lên khi bấm Lưu.`}
+          >
+            <EquipmentPhotos
+              equipmentId={editing?.id}
+              photos={photos}
+              canUpload={canUploadPhotos}
+              onChanged={onPhotosChanged || onSaved}
+            />
+          </FormSection>
+        )}
       </Form>
     </Drawer>
   )

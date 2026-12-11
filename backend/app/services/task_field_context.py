@@ -302,6 +302,14 @@ def _equipment_row(item):
     }
 
 
+def _attach_photos(items):
+    """Ảnh thiết bị (tối đa 5 / thiết bị) — ảnh tải qua GET /equipment/<id>/photos/<pid>/file/."""
+    from app.services.equipment_photos import photos_map
+    found = photos_map([item['id'] for item in items if item.get('id')])
+    for item in items:
+        item['photos'] = found.get(item.get('id'), [])
+
+
 def equipment(source_type, source_id):
     """{'scope', 'building_name', 'system_name', 'items', 'total_rows', 'total_quantity', 'truncated'}."""
     empty = {'scope': None, 'items': [], 'total_rows': 0, 'total_quantity': 0, 'truncated': False}
@@ -311,6 +319,7 @@ def equipment(source_type, source_id):
             return None
         if row.equipment_id:
             item = _equipment_row(row.equipment)
+            _attach_photos([item])
             return {**empty, 'scope': 'ticket', 'items': [item], 'total_rows': 1, 'total_quantity': item['quantity']}
         text = _repair_equipment_text(row)
         if not text:
@@ -341,13 +350,15 @@ def equipment(source_type, source_id):
         total_quantity = qs.aggregate(total=Sum('quantity'))['total'] or 0
     else:
         total_quantity = sum(item.quantity or 0 for item in rows)
+    items = [_equipment_row(item) for item in rows]
+    _attach_photos(items)
     return {
         'scope': 'system',
         'building_id': row.building_id,
         'system_type_id': row.system_type_id,
         'building_name': row.building.name,
         'system_name': row.system_type.name,
-        'items': [_equipment_row(item) for item in rows],
+        'items': items,
         'total_rows': total_rows,
         'total_quantity': total_quantity,
         'truncated': truncated,

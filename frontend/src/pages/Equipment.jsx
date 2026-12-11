@@ -50,6 +50,7 @@ import {
   EquipmentDetailModal,
 } from './equipment/components'
 import EquipmentFormDrawer from './equipment/components/EquipmentFormDrawer'
+import { EquipmentThumb, EquipmentThumbEmpty } from './equipment/components/EquipmentPhotoParts'
 import useIsMobile from '../hooks/useIsMobile'
 import FilterBar from '../components/filters/FilterBar'
 import { buildZoneTreeData, placeValue } from '../components/filters/filterBarModel'
@@ -323,6 +324,9 @@ const Equipment = () => {
   }, [searchParams])
 
   // Sau thêm / sửa / xóa: danh sách, thống kê theo hệ thống và ma trận độ phủ cùng tải lại
+  // Thêm / xóa ảnh thiết bị: chỉ tải lại danh sách (ảnh đại diện), không cần số liệu
+  const refreshPhotos = () => fetchEquipment(false)
+
   const refreshAfterChange = () => {
     fetchEquipment()
     fetchStats()
@@ -718,13 +722,25 @@ const Equipment = () => {
     {
       title: 'Thiết bị',
       key: 'name',
-      width: 280,
+      width: 320,
       render: (_, record) => {
         const sub = [record.model, record.serial_number ? `SN ${record.serial_number}` : null].filter(Boolean).join(' · ')
         return (
-          <div className="eq-cell">
-            <span className="eq-cell__main">{record.name || '—'}</span>
-            <span className="eq-cell__sub" title={sub}>{sub || 'Chưa có model'}</span>
+          <div className="eq-cell-with-thumb">
+            {record.cover_photo_id ? (
+              <EquipmentThumb
+                equipmentId={record.id}
+                photoId={record.cover_photo_id}
+                title={`${record.photo_count} ảnh — bấm để xem`}
+                onClick={() => openEquipmentDetail(record)}
+              />
+            ) : (
+              <EquipmentThumbEmpty />
+            )}
+            <div className="eq-cell">
+              <span className="eq-cell__main">{record.name || '—'}</span>
+              <span className="eq-cell__sub" title={sub}>{sub || 'Chưa có model'}</span>
+            </div>
           </div>
         )
       },
@@ -1283,6 +1299,7 @@ const Equipment = () => {
         onClose={closeEquipmentDetail}
         canEdit={canEdit}
         canDelete={canDelete}
+        onPhotosChanged={refreshPhotos}
         onEdit={handleEditFromDetail}
         onDelete={handleDeleteFromDetail}
       />
@@ -1295,6 +1312,8 @@ const Equipment = () => {
         buildingIndex={buildingIndex}
         systemTypes={systemTypes}
         isMobile={isMobile}
+        canUploadPhotos={canEdit}
+        onPhotosChanged={refreshPhotos}
         onClose={closeEquipmentDrawer}
         onSaved={refreshAfterChange}
       />
