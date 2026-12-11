@@ -1,14 +1,14 @@
 import dayjs from 'dayjs'
 import { exportStyledListExcel, openStyledListReportPrint } from '../../utils/listReportKit'
 import { displayStatus, sourceMeta } from './constants'
-import { closedStamp, executorsOn, nextWorkDay, progressOf, scheduleInfo, siteName, todayKey } from './taskModel'
+import { closedStamp, executorsOn, nextWorkDay, progressOf, scheduleInfo, siteName, systemLine, todayKey } from './taskModel'
 
 const COLUMNS = [
   { key: 'stt', label: 'STT', width: 6, align: 'center' },
   { key: 'source', label: 'Loại', width: 13 },
   { key: 'title', label: 'Việc', width: 36 },
   { key: 'site', label: 'Công trình', width: 30 },
-  { key: 'system', label: 'Hệ thống', width: 20 },
+  { key: 'system', label: 'Hệ thống / Công việc', width: 24 },
   { key: 'lead', label: 'Người phụ trách', width: 22 },
   { key: 'crew', label: 'Người làm (ngày gần nhất)', width: 26 },
   { key: 'status', label: 'Trạng thái', width: 15 },
@@ -30,7 +30,7 @@ function toRows(tasks) {
       source: sourceMeta(task.source_type, task.source_label).label,
       title: task.title || '',
       site: siteName(task),
-      system: task.system_name || '',
+      system: systemLine(task),
       lead: task.assignee_name || '',
       crew: next ? executorsOn(task, next).join(', ') : '',
       status: displayStatus(task).label,

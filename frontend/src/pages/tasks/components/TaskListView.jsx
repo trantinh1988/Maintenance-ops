@@ -15,6 +15,7 @@ import {
   scheduleInfo,
   siteName,
   todayKey,
+  systemLine,
 } from '../taskModel'
 import TaskCard from './TaskCard'
 
@@ -112,8 +113,8 @@ export default function TaskListView({
       render: (_, task) => (
         <div className="task-table__site">
           <span>{siteName(task)}</span>
-          {task.system_name || task.zone_name ? (
-            <small>{[task.system_name, task.zone_name].filter(Boolean).join(' · ')}</small>
+          {systemLine(task) || task.zone_name ? (
+            <small>{[systemLine(task), task.zone_name].filter(Boolean).join(' · ')}</small>
           ) : null}
         </div>
       ),
