@@ -109,7 +109,6 @@ export default function IncidentFormDrawer({
   users = [],
   leaderUsers = [],
   /** Người phụ trách điền sẵn khi mở từ thanh «Gợi ý giao việc» (chỉ khi phiếu chưa có người) */
-  presetLeaderId = null,
   prefill = null,
   canEdit = true,
   selectedBuildingInForm,
@@ -213,10 +212,6 @@ export default function IncidentFormDrawer({
     setCurrentIncident(selectedIncident)
     fillFormFromIncident(selectedIncident)
     setActiveStep(statusToStep(selectedIncident.status))
-    if (presetLeaderId && !lockOwnLeader && !(selectedIncident.leader || selectedIncident.leader_id)) {
-      form.setFieldsValue({ leader_id: presetLeaderId })
-      setActiveStep((step) => Math.max(step, 1))
-    }
 
     const execStart = selectedIncident.execution_start ? dayjs(selectedIncident.execution_start) : null
     const execEnd = selectedIncident.execution_end ? dayjs(selectedIncident.execution_end) : execStart
