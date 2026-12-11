@@ -210,6 +210,10 @@ MODULE_SPECS = [
         'tables': ['overtime_records', 'overtime_month_locks'],
     },
     {
+        'key': 'travel_allowance', 'label': 'Công tác phí', 'section': _MANAGE, 'subgroup': 'Nhân sự',
+        'tables': ['travel_allowance_rates', 'travel_site_profiles', 'travel_site_distances', 'travel_day_overrides'],
+    },
+    {
         'key': 'ot_settings', 'label': 'Cài đặt OT', 'section': _MANAGE, 'subgroup': 'Nhân sự',
         'tables': [
             'overtime_settings', 'overtime_policies', 'overtime_pay_rates',

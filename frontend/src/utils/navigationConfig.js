@@ -371,6 +371,17 @@ export const NAVIGATION_TREE = [
             routes: ['/hr/ot-settings'],
             adminOnly: true,
           },
+          {
+            key: 'travel_allowance',
+            label: 'Công tác phí',
+            path: '/hr/travel-allowance',
+            iconName: 'CarOutlined',
+            module: 'travel_allowance',
+            // edit = km công trình / cặp công trình / sửa km một ngày; edit_rate = Cài đặt công tác phí
+            actions: ['view', 'edit', 'edit_rate'],
+            routes: ['/hr/travel-allowance'],
+            adminOnly: true,
+          },
           // Tạm ẩn — chờ phát triển sau (bỏ hidden để hiện lại)
           {
             key: 'hr_kpi',

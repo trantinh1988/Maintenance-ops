@@ -1,0 +1,45 @@
+/* Công tác phí — màu qua biến --app-* (Sáng / Tối) */
+.ta-tab { display: flex; flex-direction: column; gap: 12px; }
+.ta-muted { font-size: 12px; color: var(--app-text-45); }
+.ta-muted-warn { font-size: 12px; color: var(--app-tone-warning); }
+.ta-note-edit { font-size: 12px; color: var(--app-tone-info); }
+.ta-tag-warn,
+.ta-tag-ok {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 12px;
+}
+.ta-tag-warn { background: var(--app-tone-warning-bg); color: var(--app-tone-warning); }
+.ta-tag-ok { background: var(--app-tone-success-bg); color: var(--app-tone-success); }
+.ta-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ta-alert .ant-alert-description > div > div { margin-top: 2px; }
+.ta-sheet-wrap { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.ta-sheet-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.ta-sheet .ta-row-km td { background: var(--app-fill-quaternary); }
+.ta-sheet td { vertical-align: top; font-size: 13px; }
+.ta-sheet .ta-sunday { background: color-mix(in srgb, var(--app-tone-danger) 4%, transparent); }
+
+.ta-settings { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.ta-settings-main { flex: 1 1 560px; min-width: 0; }
+.ta-settings-history { flex: 0 0 360px; max-width: 100%; }
+.ta-setting-section { margin-top: 12px; }
+.ta-setting-section-title { font-size: 12px; font-weight: 600; color: var(--app-text-65); letter-spacing: .02em; text-transform: uppercase; }
+.ta-setting-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--app-border-split);
+}
+.ta-setting-label { font-weight: 600; }
+.ta-settings-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.ta-version { padding: 10px 12px; border: 1px solid var(--app-border-split); border-radius: 8px; margin-bottom: 10px; }
+.ta-version.is-current { border-color: var(--app-tone-info); }
+.ta-version-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+
+@media (max-width: 767px) {
+  .ta-settings-history { flex: 1 1 100%; }
+  .ta-setting-row { grid-template-columns: 1fr; gap: 6px; }
+}

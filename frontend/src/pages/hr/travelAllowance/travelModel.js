@@ -1,0 +1,92 @@
+// Công tác phí — logic thuần cho trang (backend tính hết: services/travel_allowance.py)
+import dayjs from 'dayjs'
+
+export const MODE_OPTIONS = [
+  { value: 'city', label: 'Xe máy · TP.HCM', hint: 'Tính km + PC công trình' },
+  { value: 'near', label: 'Xe máy · ngoài TP.HCM', hint: 'Chỉ tính km' },
+  { value: 'province', label: 'Công tác tỉnh', hint: 'Không tính km · phụ cấp theo ngày' },
+]
+export const MODE_LABEL = Object.fromEntries(MODE_OPTIONS.map((m) => [m.value, m.label]))
+
+const WEEKDAY = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+
+export const fmtMoney = (v) => `${Math.round(Number(v) || 0).toLocaleString('vi-VN')}đ`
+export const fmtNum = (v) => (v == null ? '' : Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 1 }))
+export const fmtKm = (v) => (v == null ? '—' : `${fmtNum(v)} km`)
+export const fmtHours = (v) => (v ? `${Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} giờ` : '')
+export const dayLabel = (iso) => `${WEEKDAY[(dayjs(iso).day() + 6) % 7]} ${dayjs(iso).format('DD/MM')}`
+
+/** Chuỗi chặng «Cty → A 12 km → B 28 km → Cty 15 km». */
+export function routeText(day) {
+  if (!day?.legs?.length) return ''
+  return day.legs.map((leg, i) => `${i === 0 ? `${leg.from} → ` : ''}${leg.to} ${leg.km == null ? '?' : fmtNum(leg.km)} km`)
+    .join(' → ')
+}
+
+/** Ghi chú dưới số km: «45 × 2» / «12 + 28 + 15». */
+export function kmNote(day) {
+  if (!day?.legs?.length) return ''
+  const kms = day.legs.map((l) => l.km)
+  if (kms.length === 2 && kms[0] === kms[1] && kms[0] != null) return `${fmtNum(kms[0])} × 2`
+  return kms.map((k) => (k == null ? '?' : fmtNum(k))).join(' + ')
+}
+
+export function missingText(day) {
+  return (day?.missing || []).map((m) => (m.type === 'pair' ? `${m.a} ↔ ${m.b}` : `${m.name} (chưa có km từ công ty)`))
+    .join('; ')
+}
+
+/** Dòng của phiếu tuần (bảng xoay: dòng = mục, cột = ngày) — dùng cho bảng và file xuất. */
+export const SHEET_ROWS = [
+  { key: 'morning', label: 'Sáng' },
+  { key: 'afternoon', label: 'Chiều' },
+  { key: 'km', label: 'K/cách km', total: (t) => fmtKm(t.km) },
+  { key: 'fuel', label: 'Tiền xăng', total: (t) => fmtMoney(t.fuel) },
+  { key: 'ot_weekday', label: 'Ngoài giờ NT', total: (t) => fmtHours(t.ot_weekday) },
+  { key: 'ot_rest', label: 'Ngoài giờ CN', total: (t) => fmtHours(t.ot_rest) },
+  { key: 'site_pc', label: 'PC công trình', total: (t) => fmtMoney(t.site_pc) },
+  { key: 'lunch', label: 'PC cơm trưa', total: (t) => fmtMoney(t.lunch) },
+  { key: 'province', label: 'CT tỉnh', total: (t) => fmtMoney(t.province) },
+]
+
+const LEAVE_LABEL = {
+  LEAVE: 'Nghỉ phép', MORNING: 'Phép sáng', AFTERNOON: 'Phép chiều',
+  COMP: 'Nghỉ bù', COMP_MORNING: 'Bù sáng', COMP_AFTERNOON: 'Bù chiều',
+}
+
+/** Chữ của một ô (dùng cho xuất / in). */
+export function cellText(rowKey, day) {
+  switch (rowKey) {
+    case 'morning':
+      return day.morning.join(', ') || (['LEAVE', 'MORNING', 'COMP', 'COMP_MORNING'].includes(day.leave_type) ? LEAVE_LABEL[day.leave_type] : '')
+    case 'afternoon': {
+      const base = day.afternoon.join(', ')
+      const ot = day.ot_only.length ? `Tăng ca: ${day.ot_only.join(', ')}` : ''
+      const leave = ['LEAVE', 'AFTERNOON', 'COMP', 'COMP_AFTERNOON'].includes(day.leave_type) ? LEAVE_LABEL[day.leave_type] : ''
+      return [base || leave, ot].filter(Boolean).join(' · ')
+    }
+    case 'km':
+      if (day.province) return day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'
+      if (day.km != null) return `${fmtNum(day.km)}${day.override ? ' (sửa)' : ''}`
+      return day.missing.length ? 'Thiếu km' : ''
+    case 'fuel': return day.fuel ? fmtNum(day.fuel) : ''
+    case 'ot_weekday': return fmtHours(day.ot_weekday)
+    case 'ot_rest': return fmtHours(day.ot_rest)
+    case 'site_pc': return day.site_pc ? fmtNum(day.site_pc) : ''
+    case 'lunch': return day.lunch ? fmtNum(day.lunch) : ''
+    case 'province': return day.province_amount ? fmtNum(day.province_amount) : ''
+    default: return ''
+  }
+}
+
+export function leaveLabel(type) {
+  return LEAVE_LABEL[type] || ''
+}
+
+/** Mốc nhanh của kỳ: tuần (T2 → CN) hoặc tháng. */
+export function periodRange(mode, anchor) {
+  const d = dayjs(anchor)
+  if (mode === 'month') return [d.startOf('month'), d.endOf('month')]
+  const monday = d.subtract((d.day() + 6) % 7, 'day').startOf('day')
+  return [monday, monday.add(6, 'day')]
+}
