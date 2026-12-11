@@ -98,7 +98,9 @@ const AssignmentDetailModal = ({
     ? [
       record.building_name || 'Công trình',
       record.system_type_name,
-      isMaintenance && record.so_thu_tu_dot ? `Đợt ${record.so_thu_tu_dot}` : null,
+      isMaintenance && record.so_thu_tu_dot
+        ? `Đợt ${record.so_thu_tu_dot}${record.makeup_schedule_id ? ' (làm bù HĐ cũ)' : ''}`
+        : null,
     ].filter(Boolean).join(' · ')
     : 'Chi tiết phân công'
   const subtitle = record

@@ -1,4 +1,5 @@
 """Nợ đợt của HĐ bảo trì đã hết hạn + làm bù (maintenance_overview.schedule_debts, services/round_debts.py)."""
+import io
 from datetime import date, datetime, time, timedelta
 
 from dateutil.relativedelta import relativedelta
@@ -258,3 +259,52 @@ class MakeupApiTests(TestCase):
         self.assertEqual(block['current']['owed_buildings'], 1)
         reasons = [x['reason'] for x in block['_late'] if x['site'] == self.building.name]
         self.assertTrue(any(r.startswith('Nợ đợt — HĐ hết hạn') for r in reasons), reasons)
+
+    def test_task_without_makeup_flag_is_recognised(self):
+        """Việc đợt nợ tạo như việc thường (trước khi có nút «Làm bù») vẫn gắn về HĐ cũ."""
+        dot = max(self._debt()['owed_dots'])
+        res = self._create(dot, makeup=False)
+        self.assertIn(res.status_code, (200, 201), res.data)
+        self.assertTrue(
+            MaintenanceMakeupRound.objects.filter(task_id=res.data['id'], schedule=self.old, dot=dot).exists()
+        )
+        self._bump()
+        self.assertEqual(self._batch_of(self.old, dot)['personnel_task_id'], res.data['id'])
+        self.assertNotEqual(self._batch_of(self.new, dot).get('personnel_task_id'), res.data['id'])
+
+    def test_command_relinks_legacy_task_and_frees_new_round(self):
+        from django.core.management import call_command
+
+        from app.models import MaintenancePlan, MaintenancePlanItem
+
+        dot = max(self._debt()['owed_dots'])
+        start = timezone.make_aware(datetime.combine(self.today, time(8, 0)))
+        task = PersonnelTask.objects.create(
+            work_type='maintenance', building=self.building, system_type=self.system, so_thu_tu_dot=dot,
+            execution_date=start, end_date=start + timedelta(hours=8), leader=self.lead, status='completed',
+        )
+        # Đồng bộ cũ đã ghi việc vào đợt cùng số của HĐ gia hạn
+        plan, _ = MaintenancePlan.objects.get_or_create(
+            schedule=self.new,
+            defaults={'start_date': self.new.last_maintenance_date, 'end_date': self.new.next_maintenance_date},
+        )
+        MaintenancePlanItem.objects.update_or_create(
+            plan=plan, so_thu_tu_dot=dot,
+            defaults={'chu_ky_thang': 4, 'ngay_du_kien': self.today, 'trang_thai': 'done', 'ngay_thuc_hien': self.today},
+        )
+        call_command('link_makeup_rounds', stdout=io.StringIO())
+        self.assertFalse(MaintenanceMakeupRound.objects.filter(task=task).exists())  # chạy thử không ghi
+        call_command('link_makeup_rounds', '--apply', stdout=io.StringIO())
+        self.assertTrue(MaintenanceMakeupRound.objects.filter(task=task, schedule=self.old, dot=dot).exists())
+        item = MaintenancePlanItem.objects.get(plan=plan, so_thu_tu_dot=dot)
+        self.assertEqual(item.trang_thai, 'planned')
+        self._bump()
+        self.assertEqual(self._batch_of(self.old, dot)['trang_thai'], 'done')
+        self.assertNotEqual(self._batch_of(self.new, dot).get('trang_thai'), 'done')
+        self.assertNotIn(dot, (self._debt() or {}).get('owed_dots', []))
+
+    def test_normal_round_of_new_contract_not_taken(self):
+        """Đợt 1 của HĐ gia hạn làm đúng kỳ không bị hiểu là làm bù."""
+        res = self._create(1, makeup=False)
+        self.assertIn(res.status_code, (200, 201), res.data)
+        self.assertFalse(MaintenanceMakeupRound.objects.filter(task_id=res.data['id']).exists())

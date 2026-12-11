@@ -127,6 +127,141 @@ def link_makeup(task, schedule, dot, user=None):
     _bump()
 
 
+# ---------------------------------------------------------------------------
+# Nhận ra việc làm bù tạo KHÔNG qua «Làm bù» (2026-12-11)
+# ---------------------------------------------------------------------------
+# Trước khi có bảng làm bù, việc đợt N làm sau ngày hết HĐ cũ được gán theo ngày + số đợt → rơi vào
+# HĐ gia hạn (đợt N của HĐ mới «Đang làm / Đã xong» dù còn nhiều tháng mới tới, HĐ cũ vẫn báo nợ).
+# Việc được coi là làm bù đợt N của HĐ cũ A khi: A đã hết hạn trước ngày làm, đợt N thuộc thời hạn A,
+# A chưa làm đợt N cũng như đợt nào sau N, chưa duyệt bỏ / gộp đợt N; và ngày làm sớm hơn khung chuẩn
+# của đợt N − 1 ở HĐ đang hiệu lực ngày đó (tức không thể là đợt N của HĐ mới) hoặc không HĐ nào chứa
+# ngày làm. Nhiều HĐ cũ hợp lệ → chọn HĐ hết hạn gần nhất.
+
+def _contract_period(schedule):
+    from app.models import MaintenancePlan
+    from app.views import _resolve_contract_dates, _to_date
+
+    plan = MaintenancePlan.objects.filter(schedule=schedule).first()
+    start, end = _resolve_contract_dates(schedule, plan)
+    return _to_date(start), _to_date(end), plan
+
+
+def _window_start(start, cycle, dot):
+    from dateutil.relativedelta import relativedelta
+
+    if not start or not cycle or cycle <= 0 or dot <= 0:
+        return None
+    return start + relativedelta(months=cycle * (dot - 1))
+
+
+def infer_makeup(task):
+    """(HĐ cũ, đợt) mà việc này thực chất làm bù, hoặc None (xem khối chú thích trên)."""
+    from app.models import MaintenancePlanItem, MaintenanceRoundWaiver, MaintenanceSchedule
+    from app.views import _to_date
+
+    if getattr(task, 'work_type', None) != 'maintenance' or not task.building_id or not task.system_type_id:
+        return None
+    try:
+        dot = int(task.so_thu_tu_dot or 0)
+    except (TypeError, ValueError):
+        return None
+    exec_d = _to_date(task.execution_date)
+    if dot <= 0 or not exec_d:
+        return None
+    contracts = []
+    for s in MaintenanceSchedule.objects.filter(
+        building_id=task.building_id, system_type_id=task.system_type_id, status='active',
+    ):
+        start, end, plan = _contract_period(s)
+        contracts.append((s, start, end, plan))
+    live = [c for c in contracts if c[1] and c[1] <= exec_d and (not c[2] or c[2] >= exec_d)]
+    for s, start, _end, _plan in live:
+        # Ngày làm vẫn nằm trong khung đợt N (hoặc đợt ngay trước) của HĐ đang hiệu lực → đợt của HĐ đó
+        prev_start = _window_start(start, s.cycle_months, dot - 1) if dot > 1 else start
+        if prev_start and exec_d >= prev_start:
+            return None
+    candidates = []
+    for s, start, end, plan in contracts:
+        if not end or end >= exec_d or not plan:
+            continue
+        w = _window_start(start, s.cycle_months, dot)
+        if not w or w > end:
+            continue  # đợt N nằm ngoài thời hạn HĐ cũ
+        items = MaintenancePlanItem.objects.filter(plan=plan, so_thu_tu_dot__gte=dot)
+        if items.filter(trang_thai__in=('done', 'completed', 'in_progress')).exists():
+            continue  # đợt N (hoặc đợt sau) của HĐ cũ đã có việc
+        if MaintenanceRoundWaiver.objects.filter(schedule=s, dot=dot, status='approved').exists():
+            continue
+        candidates.append((end, s))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    return candidates[0][1], dot
+
+
+def release_wrong_round(task):
+    """
+    Bỏ dấu vết việc làm bù trên đợt cùng số của HĐ đang hiệu lực (đồng bộ cũ đã ghi trạng thái + ngày
+    của việc vào đó) — chỉ khi đợt đó không còn việc nào khác. Ngày đợt trả về khung chuẩn của HĐ.
+    """
+    from app.models import MaintenanceMakeupRound, MaintenancePlanItem, MaintenanceSchedule, PersonnelTask
+    from app.views import _to_date
+
+    exec_d = _to_date(task.execution_date)
+    dot = int(task.so_thu_tu_dot or 0)
+    linked = set(MaintenanceMakeupRound.objects.values_list('task_id', flat=True))
+    for s in MaintenanceSchedule.objects.filter(
+        building_id=task.building_id, system_type_id=task.system_type_id, status='active',
+    ):
+        start, end, plan = _contract_period(s)
+        if not plan or not start or not exec_d or exec_d < start or (end and exec_d > end):
+            continue
+        others = PersonnelTask.objects.filter(
+            building_id=task.building_id, system_type_id=task.system_type_id, work_type='maintenance',
+            so_thu_tu_dot=dot, execution_date__gte=_aware(start),
+        ).exclude(status__in=('cancelled', 'deleted', 'inactive')).exclude(pk__in=linked)
+        if end:
+            others = others.filter(execution_date__lt=_aware(end, next_day=True))
+        if others.exists():
+            continue
+        anchor = _window_start(start, s.cycle_months, dot)
+        MaintenancePlanItem.objects.filter(plan=plan, so_thu_tu_dot=dot).update(
+            trang_thai='planned', ngay_thuc_hien=None, **({'ngay_du_kien': anchor} if anchor else {}),
+        )
+
+
+def _aware(day, next_day=False):
+    """Mốc 00:00 giờ địa phương (không dùng __date — MySQL thiếu bảng múi giờ)."""
+    from datetime import datetime, time, timedelta
+
+    from django.utils import timezone
+
+    if next_day:
+        day = day + timedelta(days=1)
+    return timezone.make_aware(datetime.combine(day, time.min))
+
+
+def auto_link(task, user=None):
+    """Tạo / sửa việc bảo trì không kèm `makeup_schedule_id`: tự gắn khi nhận ra là làm bù. Không ném lỗi."""
+    if not table_ready() or getattr(task, 'work_type', None) != 'maintenance':
+        return None
+    try:
+        from app.models import MaintenanceMakeupRound
+
+        if MaintenanceMakeupRound.objects.filter(task_id=task.pk).exists():
+            return None
+        found = infer_makeup(task)
+        if not found:
+            return None
+        schedule, dot = found
+        link_makeup(task, schedule, dot, user)
+        release_wrong_round(task)
+        return schedule
+    except Exception:
+        logger.exception('auto makeup link failed for task %s', getattr(task, 'pk', None))
+        return None
+
+
 def forget_task(task_id):
     if not task_id or not table_ready():
         return
