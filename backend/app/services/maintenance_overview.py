@@ -1471,19 +1471,25 @@ def dashboard_summary_fields(batches: list, today: Optional[date] = None) -> dic
 class ContractIndex(dict):
     """
     (building_id, system_type_id) → [(start, end, cycle)] của mọi hợp đồng (kể cả đã hết),
-    kèm `rounds`: (building_id, system_type_id) → {số đợt: [ngày làm, …]} để dời khung khi đợt trước trễ.
+    kèm `rounds`: (building_id, system_type_id) → {số đợt: [ngày làm, …]} để dời khung khi đợt trước trễ,
+    và `makeup`: id việc làm bù đợt nợ → (start, end, cycle) của HĐ cũ mà việc đó làm bù
+    (services/round_debts.py — việc làm sau ngày hết HĐ không tính theo ngày làm).
     """
 
-    def __init__(self, *args, rounds=None, **kwargs):
+    def __init__(self, *args, rounds=None, makeup=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.rounds = rounds or {}
+        self.makeup = makeup or {}
 
 
 def contract_index() -> ContractIndex:
     from app.models import MaintenanceSchedule, PersonnelTask
     from app.views import _resolve_contract_dates
 
+    from app.services.round_debts import makeup_map
+
     index = defaultdict(list)
+    by_schedule = {}
     for s in MaintenanceSchedule.objects.select_related('plan').defer('building__responsible_user'):
         try:
             plan = s.plan
@@ -1492,6 +1498,9 @@ def contract_index() -> ContractIndex:
         start, end = _resolve_contract_dates(s, plan)
         if start and s.cycle_months and s.cycle_months > 0:
             index[(s.building_id, s.system_type_id)].append((start, end, s.cycle_months))
+            by_schedule[s.id] = (_d(start), _d(end), s.cycle_months)
+    links = makeup_map()
+    makeup = {tid: by_schedule[sid] for tid, (sid, _dot) in links.items() if sid in by_schedule}
     for rows in index.values():
         rows.sort(key=lambda r: r[0])
 
@@ -1500,14 +1509,21 @@ def contract_index() -> ContractIndex:
         PersonnelTask.objects.filter(work_type='maintenance', from_execution_plan=False, so_thu_tu_dot__gt=0)
         .exclude(execution_date__isnull=True)
         .exclude(status__in=('cancelled', 'canceled'))
-        .values_list('building_id', 'system_type_id', 'so_thu_tu_dot', 'execution_date')
+        .values_list('id', 'building_id', 'system_type_id', 'so_thu_tu_dot', 'execution_date')
     )
-    for building_id, system_type_id, dot, exec_at in done_rows.iterator(chunk_size=1000):
+    for task_id, building_id, system_type_id, dot, exec_at in done_rows.iterator(chunk_size=1000):
         key = (building_id, system_type_id)
         d = _d(exec_at)
-        if key in index and d:
+        # Việc làm bù không phải đợt của HĐ đang hiệu lực ngày làm → không dùng để dời khung đợt sau
+        if key in index and d and task_id not in makeup:
             rounds[key][dot].append(d)
-    return ContractIndex(index, rounds=rounds)
+    return ContractIndex(index, rounds=rounds, makeup=makeup)
+
+
+def task_contract(index: dict, task_id):
+    """(start, end) của HĐ cũ mà việc làm bù thuộc về, hoặc None (việc thường: theo ngày làm)."""
+    c = (getattr(index, 'makeup', None) or {}).get(task_id)
+    return (c[0], c[1]) if c else None
 
 
 def _first_round_date(dates, start, end, on_date) -> Optional[date]:
@@ -1516,12 +1532,13 @@ def _first_round_date(dates, start, end, on_date) -> Optional[date]:
     return min(picked) if picked else None
 
 
-def round_window(index: dict, building_id, system_type_id, dot, on_date) -> Optional[tuple]:
+def round_window(index: dict, building_id, system_type_id, dot, on_date, task_id=None) -> Optional[tuple]:
     """
     Khung của đợt theo hợp đồng chứa `on_date`. Chuẩn: [bắt đầu HĐ + (đợt-1)×chu kỳ, + đợt×chu kỳ − 1 ngày].
     Đợt trước làm SAU hạn khung của nó → khung các đợt sau tính lại từ ngày làm đợt trước
     (chốt 2026-11-20: phần trễ chỉ tính một lần ở đợt gây trễ, không dồn sang mọi đợt sau).
     Không dùng ngày đợt trên kế hoạch vì kế hoạch dời ngày đợt theo ngày làm thực tế (luôn khớp → không đo được trễ).
+    Việc làm bù đợt nợ (`task_id` có trong `index.makeup`): khung theo HĐ cũ mà việc làm bù → luôn «Trễ».
     """
     dot = _int(dot)
     on_date = _d(on_date)
@@ -1529,7 +1546,9 @@ def round_window(index: dict, building_id, system_type_id, dot, on_date) -> Opti
     contracts = index.get(key) or []
     if dot <= 0 or not on_date or not contracts:
         return None
-    chosen = next((c for c in contracts if c[0] <= on_date and (c[1] is None or on_date <= c[1])), None)
+    chosen = (getattr(index, 'makeup', None) or {}).get(task_id) if task_id else None
+    if chosen is None:
+        chosen = next((c for c in contracts if c[0] <= on_date and (c[1] is None or on_date <= c[1])), None)
     if chosen is None:
         started = [c for c in contracts if c[0] <= on_date]
         chosen = started[-1] if started else contracts[0]
@@ -1596,7 +1615,7 @@ def build_history_stats(tasks) -> dict:
             totals['in_progress'] += 1
         exec_d = _d(t['execution_date'])
         timing, days = round_timing(
-            round_window(index, t['building_id'], t['system_type_id'], t['so_thu_tu_dot'], exec_d), exec_d
+            round_window(index, t['building_id'], t['system_type_id'], t['so_thu_tu_dot'], exec_d, t['id']), exec_d
         )
         totals[timing or 'no_window'] += 1
         if timing == 'late':

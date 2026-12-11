@@ -118,7 +118,9 @@ export const historySummary = (records = []) => {
 
 export const shortHistoryDate = (record) => {
   const d = record?.ngay_thuc_hien ? dayjs(record.ngay_thuc_hien) : null
-  return d && d.isValid() ? d.format('DD/MM') : '—'
+  if (!d || !d.isValid()) return '—'
+  // Việc làm bù đợt nợ của HĐ đã hết hạn (ngày làm nằm sau kỳ HĐ)
+  return record?.makeup ? `${d.format('DD/MM')} bù` : d.format('DD/MM')
 }
 
 export const formatHistoryDate = (value) => (value && dayjs(value).isValid() ? dayjs(value).format('DD/MM/YYYY') : '')

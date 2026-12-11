@@ -120,6 +120,10 @@ const HistoryWorkdayList = ({ detail, formatDate }) => {
 
 const recordMatchesContract = (record, period) => {
   if (!period) return true
+  // Việc làm bù đợt nợ (làm sau ngày hết HĐ cũ) thuộc kỳ HĐ cũ — API trả contract_start / contract_end
+  if (record?.contract_start) {
+    return Boolean(period.start) && dayjs(record.contract_start).isSame(period.start, 'day')
+  }
   const date = record?.ngay_thuc_hien ? dayjs(record.ngay_thuc_hien).startOf('day') : null
   if (!date?.isValid()) return false
   if (period.start && date.isBefore(period.start, 'day')) return false
