@@ -41,6 +41,16 @@ const FieldMarks = ({ sign }) => (
   </>
 )
 
+/** Dòng phụ dưới tiêu đề: Dự án = «Công việc: …» trên lưới hôm nay (cùng Lịch công tác), loại khác = hệ thống. */
+function popSubLine(job) {
+  const site = job.site_name !== job.title ? job.site_name : null
+  if (job.source === 'project') {
+    const names = (job.task_titles || []).filter(Boolean)
+    return [job.source_label, site, names.length ? `Công việc: ${names.join('; ')}` : null].filter(Boolean).join(' · ')
+  }
+  return [job.source_label, site, job.system_type_name].filter(Boolean).join(' · ')
+}
+
 /** Chi tiết một việc khi bấm thanh: giờ, người (ca / PT / OT), trạng thái, mở phiếu */
 const JobPopover = ({ bar, onGo, onEdit }) => {
   const { job } = bar
@@ -48,7 +58,7 @@ const JobPopover = ({ bar, onGo, onEdit }) => {
     <div className="dash-tl-pop">
       <div className="dash-tl-pop-title">{job.title || job.site_name}</div>
       <div className="dash-tl-pop-sub">
-        {[job.source_label, job.site_name !== job.title ? job.site_name : null, job.system_type_name].filter(Boolean).join(' · ')}
+        {popSubLine(job)}
       </div>
       <div className="dash-tl-pop-line">
         <ClockCircleOutlined /> {fmtMin(bar.range[0])}–{fmtMin(bar.range[1])}

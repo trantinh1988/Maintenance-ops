@@ -1197,7 +1197,8 @@
 
 /* Popover chi tiết việc */
 .dash-tl-pop {
-  max-width: 320px;
+  width: min(340px, calc(100vw - 48px));
+  overflow-wrap: anywhere;
 }
 
 .dash-tl-pop-title {
@@ -1236,9 +1237,18 @@
 
 .dash-tl-pop-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px 14px;
+  margin-top: 4px;
+}
+
+/* Nút link trong chân popover: không đệm ngang, chữ dài xuống dòng thay vì tràn khung */
+.dash-tl-pop-foot .ant-btn {
+  height: auto;
+  padding: 0;
+  white-space: normal;
+  text-align: left;
 }
 
 .dash-tl-pop-foot .ui-status-tag {
