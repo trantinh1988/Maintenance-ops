@@ -5,7 +5,7 @@ import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { ExportMenu, PageToolbar, ReloadButton, StatCards } from '../../../components/ui'
 import {
-  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText,
+  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText, fmtHours, fuelHint
 } from './travelModel'
 import { exportTravelExcel, printTravel } from './travelExport'
 
@@ -27,16 +27,24 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
     )
   }
   if (rowKey === 'km') {
-    if (day.province) {
-      return <div className="ta-muted">{day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'}<div>Không tính km</div></div>
-    }
-    const hasTrip = day.legs.length > 0 || day.override
-    if (!hasTrip) return null
     const edit = canEdit && (
       <Tooltip title="Sửa km ngày này">
         <Button size="small" type="text" icon={<EditOutlined />} onClick={() => onEditKm(day)} aria-label="Sửa km ngày" />
       </Tooltip>
     )
+    if (day.override?.mode === 'province') {
+      return (
+        <div>
+          <b>Công tác tỉnh</b> ✎{edit}
+          <div className="ta-note-edit">Đã sửa: {day.override.note}</div>
+        </div>
+      )
+    }
+    if (day.province) {
+      return <div className="ta-muted">{day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'}<div>Không tính km</div></div>
+    }
+    const hasTrip = day.legs.length > 0 || day.override
+    if (!hasTrip) return null
     if (day.km == null) {
       return (
         <div>
@@ -62,16 +70,23 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
   if (rowKey === 'travel') {
     if (!day.travel_equiv) return null
     return (
-      <Tooltip title={`Di chuyển thực tế ${fmtNum(day.travel_hours)} giờ × 1 ÷ hệ số ngày thường = ${fmtNum(day.travel_equiv)} giờ (như Bảng OT)`}>
+      <Tooltip title={`Di chuyển thực tế ${fmtHours(day.travel_hours)} × 1 ÷ hệ số ngày thường = ${fmtHours(day.travel_equiv)} (như Bảng OT)`}>
         <div>
-          <b>{fmtNum(day.travel_equiv)} giờ</b>
-          <div className="ta-muted">thực tế {fmtNum(day.travel_hours)} giờ</div>
+          <b>{fmtHours(day.travel_equiv)}</b>
+          <div className="ta-muted">thực tế {fmtHours(day.travel_hours)}</div>
         </div>
       </Tooltip>
     )
   }
   if (rowKey === 'ot_weekday' || rowKey === 'ot_rest') {
-    return day[rowKey] ? `${fmtNum(day[rowKey])} giờ` : null
+    return day[rowKey] ? fmtHours(day[rowKey]) : null
+  }
+  if (rowKey === 'fuel' && day.fuel) {
+    return (
+      <Tooltip title={fuelHint(day)}>
+        <span>{fmtNum(day.fuel)}</span>
+      </Tooltip>
+    )
   }
   return value ? fmtNum(value) : null
 }
@@ -108,9 +123,14 @@ function OverrideModal({ target, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (target) {
-      form.setFieldsValue({ km: target.day.override?.km ?? target.day.km_auto ?? null, note: target.day.override?.note || '' })
+      form.setFieldsValue({
+        mode: target.day.override?.mode || 'km',
+        km: target.day.override?.km ?? target.day.km_auto ?? null,
+        note: target.day.override?.note || '',
+      })
     }
   }, [target, form])
+  const mode = Form.useWatch('mode', form) || 'km'
   if (!target) return null
   const { person, day } = target
 
@@ -118,8 +138,10 @@ function OverrideModal({ target, onClose, onSaved }) {
     const values = await form.validateFields()
     setSaving(true)
     try {
-      await api.post('/travel-allowance/overrides/', { user_id: person.user_id, date: day.date, ...values })
-      message.success('Đã sửa km')
+      const payload = { user_id: person.user_id, date: day.date, ...values }
+      if (values.mode === 'province') payload.km = null
+      await api.post('/travel-allowance/overrides/', payload)
+      message.success(values.mode === 'province' ? 'Đã đánh dấu Công tác tỉnh' : 'Đã sửa km')
       onSaved()
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Không lưu được'))
@@ -131,7 +153,7 @@ function OverrideModal({ target, onClose, onSaved }) {
     setSaving(true)
     try {
       await api.delete('/travel-allowance/overrides/', { params: { user_id: person.user_id, date: day.date } })
-      message.success('Đã dùng lại km tự tính')
+      message.success('Đã bỏ phần sửa, dùng lại cách tự tính')
       onSaved()
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Không xóa được'))
@@ -143,24 +165,33 @@ function OverrideModal({ target, onClose, onSaved }) {
   return (
     <Modal
       open
-      title={`Sửa km ngày · ${dayLabel(day.date)}/${dayjs(day.date).year()} · ${person.full_name}`}
+      title={`Sửa ngày · ${dayLabel(day.date)}/${dayjs(day.date).year()} · ${person.full_name}`}
       onCancel={onClose}
       footer={[
-        day.override && <Button key="rm" danger onClick={remove} loading={saving}>Dùng km tự tính</Button>,
+        day.override && <Button key="rm" danger onClick={remove} loading={saving}>Bỏ sửa, dùng tự tính</Button>,
         <Button key="c" onClick={onClose}>Hủy</Button>,
         <Button key="s" type="primary" onClick={save} loading={saving}>Lưu</Button>,
       ]}
     >
       <p className="ta-muted">Lộ trình tự tính: {routeText(day) || '—'}{day.km_auto != null ? ` = ${fmtKm(day.km_auto)}` : ''}</p>
       <Form form={form} layout="vertical">
-        <Form.Item name="km" label="Km dùng cho ngày này" rules={[{ required: true, message: 'Nhập km' }]}>
-          <InputNumber min={0} max={2000} step={1} addonAfter="km" style={{ width: 200 }} />
+        <Form.Item name="mode" label="Ngày này tính theo">
+          <Segmented options={[{ value: 'km', label: 'Nhập km' }, { value: 'province', label: 'Công tác tỉnh' }]} />
         </Form.Item>
+        {mode === 'km' ? (
+          <Form.Item name="km" label="Km dùng cho ngày này" rules={[{ required: true, message: 'Nhập km' }]}>
+            <InputNumber min={0} max={2000} step={1} addonAfter="km" style={{ width: 200 }} />
+          </Form.Item>
+        ) : (
+          <p className="ta-muted">
+            Tính phụ cấp công tác tỉnh theo ngày, không tính km, tiền xăng, phụ cấp công trình và cơm trưa.
+          </p>
+        )}
         <Form.Item
           name="note"
           label="Lý do"
-          tooltip="Vd. trưa về công ty rồi chiều đi lại (2 lượt)"
-          rules={[{ required: true, whitespace: true, message: 'Ghi lý do sửa km' }]}
+          tooltip={mode === 'km' ? 'Vd. trưa về công ty rồi chiều đi lại (2 lượt)' : 'Vd. đi công trình ở tỉnh, nghỉ lại'}
+          rules={[{ required: true, whitespace: true, message: 'Ghi lý do sửa' }]}
         >
           <Input maxLength={255} />
         </Form.Item>
@@ -223,9 +254,9 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     { title: 'PC công trình', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.site_pc) },
     { title: 'PC cơm trưa', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.lunch) },
     { title: 'CT tỉnh', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.province) },
-    { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday ? `${fmtNum(p.totals.ot_weekday)} giờ` : '') },
-    { title: 'Ngoài giờ CN', align: 'right', width: 100, render: (_, p) => (p.totals.ot_rest ? `${fmtNum(p.totals.ot_rest)} giờ` : '') },
-    { title: 'Di chuyển (quy đổi)', align: 'right', width: 110, render: (_, p) => (p.totals.travel_equiv ? `${fmtNum(p.totals.travel_equiv)} giờ` : '') },
+    { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday ? fmtHours(p.totals.ot_weekday) : '') },
+    { title: 'Ngoài giờ CN', align: 'right', width: 100, render: (_, p) => (p.totals.ot_rest ? fmtHours(p.totals.ot_rest) : '') },
+    { title: 'Di chuyển (quy đổi)', align: 'right', width: 110, render: (_, p) => (p.totals.travel_equiv ? fmtHours(p.totals.travel_equiv) : '') },
     {
       title: 'Tình trạng', width: 130,
       render: (_, p) => (p.totals.missing_days
@@ -250,6 +281,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
               allowClear={false}
               onChange={(v) => setAnchor(v || dayjs())}
               format={() => periodLabel}
+              showWeek={false}
               style={{ width: 170 }}
             />
             <Segmented value={team} onChange={setTeam} options={[{ value: 'tech', label: 'Kỹ thuật' }, { value: 'external', label: 'Đội ngoài' }]} />

@@ -145,6 +145,28 @@ class TravelAllowanceTests(TestCase):
         _, days, _ = self.sheet()
         self.assertEqual(days[MON.isoformat()]['km'], 45.0)  # 15 + 20 + 10
 
+    def test_override_marks_province(self):
+        self.work(self.mobi, [(MON, 'full')])
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['site_pc'], 40000)
+        res = self.client.post('/api/travel-allowance/overrides/', {
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'mode': 'province', 'note': 'Đi Bình Thuận',
+        })
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertIsNone(res.data['km'])
+        _, days, person = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertTrue(mon['province'])
+        self.assertEqual(mon['override']['mode'], 'province')
+        self.assertIsNone(mon['km'])
+        self.assertEqual((mon['site_pc'], mon['lunch'], mon['fuel']), (0, 0, 0))
+        self.assertEqual(mon['province_amount'], 120000)
+        self.assertEqual(person['totals']['missing_days'], 0)
+        res = self.client.post('/api/travel-allowance/overrides/', {
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'mode': 'km', 'note': 'x',
+        })
+        self.assertEqual(res.status_code, 400)  # chế độ km phải nhập km
+
     def test_province_days_and_sunday_rest(self):
         sat = MON + timedelta(days=5)
         self.work(self.cantho, [(sat, 'full')])
@@ -169,9 +191,6 @@ class TravelAllowanceTests(TestCase):
 
     def test_rate_versions(self):
         today = timezone.localdate()
-        res = self.client.post('/api/travel-allowance/rates/',
-                               {'effective_from': (today - timedelta(days=3)).isoformat(), 'fuel_price': 21000})
-        self.assertEqual(res.status_code, 400)  # chỉ từ hôm nay trở đi
         res = self.client.post('/api/travel-allowance/rates/', {
             'effective_from': (today + timedelta(days=5)).isoformat(), 'fuel_price': 21000,
             'site_half_amount': 20000, 'site_full_amount': 40000, 'lunch_min_km': 25, 'lunch_amount': 30000,
@@ -183,8 +202,20 @@ class TravelAllowanceTests(TestCase):
         self.assertEqual(ta.rate_for(today + timedelta(days=5)).fuel_price, 21000)
         res = self.client.get('/api/travel-allowance/rates/')
         self.assertEqual(len(res.data['versions']), 2)
-        res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={date(2026, 1, 1).isoformat()}')
-        self.assertEqual(res.status_code, 400)  # bản đã áp dụng không xóa
+        # Áp dụng lùi (người dùng chốt 2026-12-12): giá nhập trễ áp cho các ngày đã qua
+        res = self.client.post('/api/travel-allowance/rates/', {
+            'effective_from': (today - timedelta(days=3)).isoformat(), 'fuel_price': 18731,
+            'site_half_amount': 20000, 'site_full_amount': 40000, 'lunch_min_km': 25, 'lunch_amount': 30000,
+            'km_per_liter': 45, 'province_per_day': 120000, 'province_sunday_rest': True,
+            'sunday_city_normal': True,
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(ta.rate_for(today - timedelta(days=2)).fuel_price, 18731)
+        res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={(today - timedelta(days=3)).isoformat()}')
+        self.assertEqual(res.status_code, 204)
+        TravelAllowanceRate.objects.exclude(effective_from=today + timedelta(days=5)).delete()
+        res = self.client.delete(f'/api/travel-allowance/rates/?effective_from={(today + timedelta(days=5)).isoformat()}')
+        self.assertEqual(res.status_code, 400)  # phải giữ ít nhất một bản
 
     def test_first_version_covers_earlier_days_and_flags_missing_price(self):
         rows = ta.load_rates()
@@ -195,6 +226,7 @@ class TravelAllowanceTests(TestCase):
         tue = days[(MON + timedelta(days=1)).isoformat()]
         self.assertEqual(tue['fuel'], 0)
         self.assertTrue(tue['no_fuel_price'])
+        self.assertEqual(tue['fuel_price'], 0)
         self.assertGreater(data['summary']['no_fuel_days'], 0)
 
     def test_permission(self):

@@ -126,7 +126,7 @@ class TravelDistanceDetailView(APIView):
 
 
 class TravelOverrideView(APIView):
-    """POST travel-allowance/overrides/ {user_id, date, km, note} · DELETE ?user_id=&date="""
+    """POST travel-allowance/overrides/ {user_id, date, mode km|province, km, note} · DELETE ?user_id=&date="""
 
     permission_classes = [IsAuthenticated]
 
@@ -141,11 +141,12 @@ class TravelOverrideView(APIView):
             uid = int(request.data.get('user_id'))
             if not User.objects.filter(pk=uid).exists():
                 raise ValueError('Không tìm thấy nhân viên')
-            row = save_override(uid, work_date, request.data.get('km'), request.data.get('note'), by=request.user)
+            row = save_override(uid, work_date, request.data.get('km'), request.data.get('note'), by=request.user,
+                                mode=request.data.get('mode') or 'km')
         except (ValueError, ArithmeticError, TypeError) as exc:
             return _bad(exc if isinstance(exc, ValueError) else 'Km không hợp lệ')
-        return Response({'user_id': row.user_id, 'date': row.work_date.isoformat(), 'km': float(row.km),
-                         'note': row.note})
+        return Response({'user_id': row.user_id, 'date': row.work_date.isoformat(), 'mode': row.mode,
+                         'km': float(row.km) if row.km is not None else None, 'note': row.note})
 
     def delete(self, request):
         from .models import TravelDayOverride

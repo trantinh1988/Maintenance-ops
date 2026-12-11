@@ -12,6 +12,12 @@ const WEEKDAY = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 
 export const fmtMoney = (v) => `${Math.round(Number(v) || 0).toLocaleString('vi-VN')}đ`
 export const fmtNum = (v) => (v == null ? '' : Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 1 }))
+// Diễn giải tiền xăng của một ngày (giá theo bản Cài đặt công tác phí của ngày đó)
+export function fuelHint(day) {
+  if (!day.fuel_price) return ''
+  const from = day.rate_from ? ` (bản áp dụng từ ${day.rate_from.split('-').reverse().slice(0, 2).join('/')})` : ''
+  return `${fmtNum(day.km)} km ÷ ${fmtNum(day.km_per_liter)} km/lít × ${Number(day.fuel_price).toLocaleString('vi-VN')}đ/lít${from}`
+}
 export const fmtKm = (v) => (v == null ? '—' : `${fmtNum(v)} km`)
 export const fmtHours = (v) => (v ? `${Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} giờ` : '')
 export const dayLabel = (iso) => `${WEEKDAY[(dayjs(iso).day() + 6) % 7]} ${dayjs(iso).format('DD/MM')}`
@@ -67,7 +73,7 @@ export function cellText(rowKey, day) {
       return [base || leave, ot].filter(Boolean).join(' · ')
     }
     case 'km':
-      if (day.province) return day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh'
+      if (day.province) return day.override?.mode === 'province' ? 'Công tác tỉnh (sửa)' : (day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh')
       if (day.km != null) return `${fmtNum(day.km)}${day.override ? ' (sửa)' : ''}`
       return day.missing.length ? 'Thiếu km' : ''
     case 'fuel': return day.fuel ? fmtNum(day.fuel) : (day.no_fuel_price ? 'Chưa có giá xăng' : '')

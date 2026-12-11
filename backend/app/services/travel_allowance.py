@@ -9,7 +9,8 @@ Một ngày của một người:
 - **Lộ trình** Cty → công trình theo thứ tự ca (S → N → C → chỉ Tăng ca) → Cty; hai việc liền nhau cùng công trình
   gộp một điểm. Km = km Cty → đầu + Σ km cặp liền nhau (`TravelSiteDistance`, nhập tay) + km cuối → Cty. Một công
   trình = km × 2. Thiếu km công trình / cặp → ngày «thiếu km» (không cộng vào tổng, liệt kê chặng thiếu).
-  Trưa về công ty rồi chiều đi lại = 2 lượt: lịch không biết → người duyệt sửa km ngày (`TravelDayOverride`, lý do).
+  Trưa về công ty rồi chiều đi lại = 2 lượt: lịch không biết → người duyệt sửa km ngày (`TravelDayOverride`, lý do);
+  sửa ngày cũng chọn được «Công tác tỉnh» (mode province: phụ cấp tỉnh, không km / PC / cơm).
 - **Công tác tỉnh**: có điểm dừng ở công trình «Công tác tỉnh» → cả ngày 120k (theo bản cài đặt), không km, không
   PC công trình, không cơm. Chủ nhật không có việc nằm giữa hai ngày công tác tỉnh (T7 và T2) = nghỉ lại ở tỉnh →
   vẫn tính khi bật `province_sunday_rest`.
@@ -24,8 +25,9 @@ Một ngày của một người:
   OvertimeRecord), ghi dòng riêng theo giờ QUY ĐỔI về hệ số ngày thường như Bảng OT
   (`overtime_board.travel_equivalent`: giờ × 1 ÷ hệ số ngày thường, 6h → 4h khi hệ số 1,5), kèm giờ thực tế.
 
-Cài đặt theo phiên bản (`TravelAllowanceRate`): bản có `effective_from` lớn nhất ≤ ngày; chỉ lưu bản từ hôm nay
-trở đi (lần đầu tùy ý), lưu trùng ngày = sửa, chỉ xóa bản chưa tới ngày áp dụng. Ngày trước bản đầu tiên dùng bản đầu tiên; không có bản nào → `DEFAULTS`.
+Cài đặt theo phiên bản (`TravelAllowanceRate`): bản có `effective_from` lớn nhất ≤ ngày; ngày áp dụng chọn tùy ý,
+kể cả ngày đã qua (người dùng chốt 2026-12-12: giá xăng nhập trễ áp lùi), lưu trùng ngày = sửa, xóa được mọi bản
+nhưng phải còn ít nhất một bản. Ngày trước bản đầu tiên dùng bản đầu tiên; không có bản nào → `DEFAULTS`.
 Giá xăng của ngày = 0 mà có km → ngày gắn `no_fuel_price`, tổng `no_fuel_days` (giao diện báo «Chưa có giá xăng»).
 """
 from __future__ import annotations
@@ -154,9 +156,6 @@ def save_rate(user, effective_from, data):
     if not isinstance(effective_from, date):
         raise ValueError('Chọn ngày áp dụng')
     values = _clean_rate(data)
-    has_any = TravelAllowanceRate.objects.exists()
-    if has_any and effective_from < timezone.localdate():
-        raise ValueError('Chỉ lưu được bản áp dụng từ hôm nay trở đi')
     with transaction.atomic():
         row = TravelAllowanceRate.objects.filter(effective_from=effective_from).first()
         row = row or TravelAllowanceRate(effective_from=effective_from, created_by=user)
@@ -170,8 +169,8 @@ def save_rate(user, effective_from, data):
 def delete_rate(effective_from):
     from app.models import TravelAllowanceRate
 
-    if effective_from <= timezone.localdate():
-        raise ValueError('Chỉ xóa được bản chưa tới ngày áp dụng')
+    if TravelAllowanceRate.objects.count() <= 1:
+        raise ValueError('Phải giữ ít nhất một bản cài đặt')
     deleted, _ = TravelAllowanceRate.objects.filter(effective_from=effective_from).delete()
     if not deleted:
         raise ValueError('Không tìm thấy bản này')
@@ -220,17 +219,26 @@ def save_distance(site_a_id, site_b_id, km, user=None):
     return row
 
 
-def save_override(user_id, work_date, km, note, by=None):
+def save_override(user_id, work_date, km, note, by=None, mode='km'):
+    """Sửa ngày: `mode` km (nhập km) hoặc province (Công tác tỉnh: phụ cấp tỉnh, không km / PC / cơm)."""
     from app.models import TravelDayOverride
 
     note = str(note or '').strip()
     if not note:
-        raise ValueError('Ghi lý do sửa km')
-    value = Decimal(str(km).replace(',', '.')).quantize(Decimal('0.1'))
-    if value < 0 or value > 2000:
-        raise ValueError('Km không hợp lệ')
+        raise ValueError('Ghi lý do sửa')
+    mode = mode or TravelDayOverride.MODE_KM
+    if mode not in (TravelDayOverride.MODE_KM, TravelDayOverride.MODE_PROVINCE):
+        raise ValueError('Cách sửa không hợp lệ')
+    value = None
+    if mode == TravelDayOverride.MODE_KM:
+        if km in (None, ''):
+            raise ValueError('Nhập km')
+        value = Decimal(str(km).replace(',', '.')).quantize(Decimal('0.1'))
+        if value < 0 or value > 2000:
+            raise ValueError('Km không hợp lệ')
     row, _ = TravelDayOverride.objects.update_or_create(
-        user_id=user_id, work_date=work_date, defaults={'km': value, 'note': note[:255], 'updated_by': by},
+        user_id=user_id, work_date=work_date,
+        defaults={'mode': mode, 'km': value, 'note': note[:255], 'updated_by': by},
     )
     return row
 
@@ -457,13 +465,23 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                     row['province'] = row['province_rest'] = True
                     row['province_amount'] = rate.province_per_day
             ov = overrides.get((uid, iso))
-            if ov is not None and not row['province']:
-                row['override'] = {'km': _km(ov.km), 'note': ov.note}
+            if ov is not None and ov.mode == 'province':
+                # Người duyệt đánh dấu Công tác tỉnh: phụ cấp tỉnh, bỏ km / PC công trình / cơm trưa.
+                row.update({
+                    'override': {'mode': 'province', 'km': None, 'note': ov.note},
+                    'province': True, 'province_rest': False, 'province_amount': rate.province_per_day,
+                    'km': None, 'missing': [], 'site_pc': 0, 'lunch': 0,
+                })
+            elif ov is not None and not row['province']:
+                row['override'] = {'mode': 'km', 'km': _km(ov.km), 'note': ov.note}
                 row['km'] = _km(ov.km)
                 row['missing'] = []
             if row['km'] is not None and rate.km_per_liter:
                 row['fuel'] = _money(Decimal(str(row['km'])) / rate.km_per_liter * rate.fuel_price)
             row['no_fuel_price'] = bool(row['km']) and not rate.fuel_price
+            row['fuel_price'] = rate.fuel_price
+            row['km_per_liter'] = float(rate.km_per_liter)
+            row['rate_from'] = rate.effective_from.isoformat() if rate.effective_from else None
             if row['no_fuel_price']:
                 totals['no_fuel_days'] += 1
             if row['missing']:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Card, DatePicker, Empty, Form, Input, InputNumber, Popconfirm, Spin, Switch, Tag, message } from 'antd'
+import { Button, Card, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Spin, Switch, Tag, message } from 'antd'
 import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { fmtMoney, fmtNum } from './travelModel'
@@ -95,6 +95,17 @@ export default function SettingsTab({ canEdit }) {
 
   const save = async () => {
     const values = await form.validateFields()
+    if (data?.has_versions && values.effective_from.isBefore(dayjs(data.today), 'day')) {
+      const ok = await new Promise((resolve) => Modal.confirm({
+        title: 'Áp dụng lùi ngày?',
+        content: `Mọi ngày công tác từ ${values.effective_from.format('DD/MM/YYYY')} (tới bản kế tiếp) sẽ tính lại theo mức này, kể cả phiếu tuần đã xem / đã xuất.`,
+        okText: 'Lưu và tính lại',
+        cancelText: 'Hủy',
+        onOk: () => resolve(true),
+        onCancel: () => resolve(false),
+      }))
+      if (!ok) return
+    }
     setSaving(true)
     try {
       await api.post('/travel-allowance/rates/', { ...values, effective_from: values.effective_from.format('YYYY-MM-DD') })
@@ -134,14 +145,13 @@ export default function SettingsTab({ canEdit }) {
                     format="DD/MM/YYYY"
                     allowClear={false}
                     disabled={!canEdit}
-                    disabledDate={data?.has_versions ? (d) => d.isBefore(dayjs(today), 'day') : undefined}
                   />
                 </Form.Item>
               </Form>
             </span>
           )}
         >
-          <p className="ta-muted">Mức tiền đổi theo từng thời điểm: mỗi lần đổi lưu thành một bản mới. Mỗi ngày công tác dùng bản có ngày áp dụng gần nhất trước nó, nên sửa hôm nay không làm đổi số của các tuần đã qua.</p>
+          <p className="ta-muted">Mức tiền đổi theo từng thời điểm: mỗi lần đổi lưu thành một bản mới. Mỗi ngày công tác dùng bản có ngày áp dụng gần nhất trước nó, nên bản áp dụng từ hôm nay không làm đổi số của các tuần đã qua.</p>
           <Form form={form} component={false}>
             {SECTIONS.map((sec) => (
               <div key={sec.title} className="ta-setting-section">
@@ -156,7 +166,7 @@ export default function SettingsTab({ canEdit }) {
           </Form>
           {canEdit && (
             <div className="ta-settings-foot">
-              <span className="ta-muted">{data?.has_versions ? 'Chỉ lưu được từ hôm nay trở đi; lưu trùng ngày = sửa bản đó.' : 'Bản đầu tiên chọn ngày tùy ý.'}</span>
+              <span className="ta-muted">{data?.has_versions ? 'Chọn được ngày đã qua (vd giá xăng nhập trễ) — các ngày từ đó tính lại; lưu trùng ngày = sửa bản đó.' : 'Bản đầu tiên chọn ngày tùy ý.'}</span>
               <Button type="primary" onClick={save} loading={saving}>Lưu bản mới</Button>
             </div>
           )}
@@ -179,8 +189,8 @@ export default function SettingsTab({ canEdit }) {
                 {v.note && <div>{v.note}</div>}
                 <div className="ta-muted">
                   {v.created_by_name || '—'}{v.created_at ? ` · lưu ${dayjs(v.created_at).format('DD/MM HH:mm')}` : ''}
-                  {future && canEdit && (
-                    <Popconfirm title="Xóa bản này?" onConfirm={() => remove(v.effective_from)} okText="Xóa" cancelText="Hủy">
+                  {canEdit && data.versions.length > 1 && (
+                    <Popconfirm title={future ? 'Xóa bản này?' : 'Xóa bản này? Các ngày của bản này sẽ tính lại theo bản trước đó.'} onConfirm={() => remove(v.effective_from)} okText="Xóa" cancelText="Hủy">
                       <Button type="link" size="small" danger>Xóa bản này</Button>
                     </Popconfirm>
                   )}
