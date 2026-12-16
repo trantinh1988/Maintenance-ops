@@ -78,6 +78,16 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
       </Tooltip>
     )
   }
+  if (rowKey === 'ot_weekday' && day.ot_comp) {
+    return (
+      <Tooltip title={`OT ngày thường ${fmtHours(day.ot_weekday_raw)} − đã quy đổi nghỉ bù ${fmtHours(day.ot_comp)} = ${fmtHours(day.ot_weekday)} (như Bảng OT)`}>
+        <div>
+          <b>{day.ot_weekday ? fmtHours(day.ot_weekday) : '0 giờ'}</b>
+          <div className="ta-muted">nghỉ bù −{fmtHours(day.ot_comp)}</div>
+        </div>
+      </Tooltip>
+    )
+  }
   if (rowKey === 'ot_weekday' || rowKey === 'ot_rest') {
     return day[rowKey] ? fmtHours(day[rowKey]) : null
   }
@@ -254,7 +264,11 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     { title: 'PC công trình', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.site_pc) },
     { title: 'PC cơm trưa', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.lunch) },
     { title: 'CT tỉnh', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.province) },
-    { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday ? fmtHours(p.totals.ot_weekday) : '') },
+    { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday || p.totals.ot_comp ? (
+      <Tooltip title={p.totals.ot_comp ? `Đã trừ ${fmtHours(p.totals.ot_comp)} quy đổi nghỉ bù` : ''}>
+        <span>{fmtHours(p.totals.ot_weekday)}</span>
+      </Tooltip>
+    ) : '') },
     { title: 'Ngoài giờ CN', align: 'right', width: 100, render: (_, p) => (p.totals.ot_rest ? fmtHours(p.totals.ot_rest) : '') },
     { title: 'Di chuyển (quy đổi)', align: 'right', width: 110, render: (_, p) => (p.totals.travel_equiv ? fmtHours(p.totals.travel_equiv) : '') },
     {

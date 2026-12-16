@@ -104,11 +104,35 @@ class TravelAllowanceTests(TestCase):
                                              ot_weekday_minutes=360, review_status=OvertimeSessionMember.REVIEW_APPROVED)
         _, days, person = self.sheet()
         mon = days[MON.isoformat()]
-        self.assertEqual(mon['ot_weekday'], 2.5)  # giờ gốc, không trừ nghỉ bù
+        self.assertEqual(mon['ot_weekday'], 2.5)  # chưa ghi nghỉ bù → giữ nguyên
+        self.assertEqual(mon['ot_comp'], 0)
         equiv = travel_equivalent(360, MON)[0] / 60
         self.assertEqual(mon['travel_hours'], 6.0)
         self.assertAlmostEqual(mon['travel_equiv'], round(equiv, 2))
         self.assertAlmostEqual(person['totals']['travel_equiv'], round(equiv, 2))
+
+    def test_weekday_ot_minus_comp_off(self):
+        """Người dùng đổi 2026-12-16: OT T2 3,5h, nghỉ bù BS T3 (3,5h ÷ 1,5 = 2,33h OT) → NT T2 còn 1,17h như Bảng OT."""
+        from decimal import Decimal
+        from app.models import OvertimePayRate, OvertimeRecord, Timesheet
+        from app.services import ot_policy
+
+        OvertimePayRate.objects.create(effective_from=date(2026, 1, 1), weekday_rate=1.5, rest_day_rate=2,
+                                       convert_enabled=True, convert_threshold_minutes=450)
+        ot_policy.clear_cache()
+        self.addCleanup(ot_policy.clear_cache)
+        w = self.work(self.coop, [(MON, 'full')])
+        OvertimeRecord.objects.create(employee=self.tech, source_type='construction', source_id=w.id, work_date=MON,
+                                      ot_start_time=time(17), ot_end_time=time(20, 30), ot_hours=Decimal('3.5'),
+                                      note='Lịch')
+        Timesheet.objects.create(employee=self.tech, year=2026, month=12, day=MON.day + 1, status='COMP_MORNING')
+        _, days, person = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertEqual(mon['ot_weekday_raw'], 3.5)
+        self.assertEqual(mon['ot_comp'], 2.33)
+        self.assertEqual(mon['ot_weekday'], 1.17)
+        self.assertEqual(person['totals']['ot_weekday'], 1.17)
+        self.assertEqual(person['totals']['ot_comp'], 2.33)
 
     def test_half_day_far_site_has_no_lunch(self):
         self.work(self.bat, [(MON, 'am')])

@@ -77,7 +77,9 @@ export function cellText(rowKey, day) {
       if (day.km != null) return `${fmtNum(day.km)}${day.override ? ' (sửa)' : ''}`
       return day.missing.length ? 'Thiếu km' : ''
     case 'fuel': return day.fuel ? fmtNum(day.fuel) : (day.no_fuel_price ? 'Chưa có giá xăng' : '')
-    case 'ot_weekday': return fmtHours(day.ot_weekday)
+    case 'ot_weekday': return day.ot_comp
+      ? `${fmtHours(day.ot_weekday)} (nghỉ bù −${fmtHours(day.ot_comp)})`
+      : fmtHours(day.ot_weekday)
     case 'ot_rest': return fmtHours(day.ot_rest)
     case 'travel': return day.travel_equiv ? `${fmtHours(day.travel_equiv)} (thực tế ${fmtHours(day.travel_hours)})` : ''
     case 'site_pc': return day.site_pc ? fmtNum(day.site_pc) : ''
