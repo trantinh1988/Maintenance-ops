@@ -146,7 +146,9 @@ def cell_text(key, day):
     if key == 'afternoon':
         base = ', '.join(day['afternoon']) or day.get('pm_label') or ''
         ot = f"Tăng ca: {', '.join(day['ot_only'])}" if day['ot_only'] else ''
-        return ' · '.join(x for x in (base, ot) if x)
+        pending = (f"Tăng ca chờ duyệt (chưa tính km): {', '.join(day['ot_pending'])}"
+                   if day.get('ot_pending') else '')
+        return ' · '.join(x for x in (base, ot, pending) if x)
     if key == 'km':
         if day['province']:
             if (day.get('override') or {}).get('mode') == 'province':
@@ -244,6 +246,12 @@ def render(person, d_from, d_to) -> bytes:
         blocks.append((chunk, day_w, table, last))
 
     title_h, head_h, foot_h = 130, 50, 110
+    notes = []
+    if person['totals'].get('missing_days'):
+        notes.append(f"Còn {person['totals']['missing_days']} ngày thiếu km (chưa cộng tiền xăng)")
+    if person['totals'].get('ot_pending_days'):
+        notes.append(f"{person['totals']['ot_pending_days']} ngày Tăng ca chờ duyệt — chưa tính km")
+    foot_h += max(0, len(notes) - 1) * 30
     height = title_h + sum(head_h + sum(r[4] for r in t) + 24 for _c, _w, t, _l in blocks) + foot_h
     img = Image.new('RGB', (W * s, int(height * s)), (255, 255, 255))
     d = ImageDraw.Draw(img)
@@ -283,9 +291,8 @@ def render(person, d_from, d_to) -> bytes:
     d.text((PAD * s, (y + 20) * s), 'Tổng tiền công tác phí', font=_font(BOLD, 28), fill=INK)
     d.text(((W - PAD) * s, (y + 14) * s), money(person['totals']['amount']), font=_font(BOLD, 40),
            fill=TITLE_BG, anchor='ra')
-    if person['totals'].get('missing_days'):
-        d.text((PAD * s, (y + 62) * s), f"Còn {person['totals']['missing_days']} ngày thiếu km (chưa cộng tiền xăng)",
-               font=_font(REGULAR, 20), fill=(217, 119, 6))
+    for i, note in enumerate(notes):
+        d.text((PAD * s, (y + 62 + i * 30) * s), note, font=_font(REGULAR, 20), fill=(217, 119, 6))
     out = img.resize((W, int(height)), Image.LANCZOS)
     buf = io.BytesIO()
     out.save(buf, 'JPEG', quality=90, optimize=True)

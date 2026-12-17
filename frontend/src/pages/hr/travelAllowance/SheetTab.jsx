@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert, Button, DatePicker, Empty, Form, InputNumber, Input, Modal, Segmented, Spin, Table, Tooltip, message } from 'antd'
 import { EditOutlined, SendOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -22,6 +23,11 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
         {!names.length && label && <span className={quiet ? 'ta-muted' : 'ta-muted-warn'}>{label}</span>}
         {rowKey === 'afternoon' && day.ot_only.length > 0 && (
           <div className="ta-muted">Tăng ca: {day.ot_only.join(', ')}</div>
+        )}
+        {rowKey === 'afternoon' && day.ot_pending?.length > 0 && (
+          <Tooltip title="Phiếu Tăng ca đã làm nhưng chưa duyệt xong — duyệt ở trang Duyệt OT thì km tự được tính">
+            <div className="ta-muted-warn">Tăng ca chờ duyệt — chưa tính km: {day.ot_pending.join(', ')}</div>
+          </Tooltip>
         )}
       </div>
     )
@@ -429,9 +435,16 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     { title: 'Di chuyển (quy đổi)', align: 'right', width: 110, render: (_, p) => (p.totals.travel_equiv ? fmtHours(p.totals.travel_equiv) : '') },
     {
       title: 'Tình trạng', width: 130,
-      render: (_, p) => (p.totals.missing_days
-        ? <span className="ta-tag-warn">Thiếu km {p.totals.missing_days} ngày</span>
-        : <span className="ta-tag-ok">Đủ km</span>),
+      render: (_, p) => (
+        <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>
+          {p.totals.missing_days
+            ? <span className="ta-tag-warn">Thiếu km {p.totals.missing_days} ngày</span>
+            : <span className="ta-tag-ok">Đủ km</span>}
+          {p.totals.ot_pending_days > 0 && (
+            <span className="ta-tag-warn">OT chờ duyệt {p.totals.ot_pending_days} ngày</span>
+          )}
+        </span>
+      ),
     },
     {
       title: 'Phiếu', width: 150, fixed: 'right',
@@ -505,6 +518,17 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
       />
 
       <StatCards items={stats} loading={loading && !data} />
+
+      {data?.summary?.ot_pending_days > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          className="ta-alert"
+          message={`${data.summary.ot_pending_days} ngày có Tăng ca chờ duyệt — chưa tính km`}
+          description="Km của buổi chỉ làm Tăng ca chỉ tính khi giờ OT đã duyệt. Duyệt xong thì phiếu tự tính lại."
+          action={<Link to="/hr/ot-review"><Button>Mở Duyệt OT</Button></Link>}
+        />
+      )}
 
       {data?.summary?.no_fuel_days > 0 && (
         <Alert

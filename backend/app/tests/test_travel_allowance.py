@@ -270,6 +270,64 @@ class TravelAllowanceTests(TestCase):
         self.assertEqual(days[MON.isoformat()]['lunch'], 0)
         self.assertEqual(days[MON.isoformat()]['site_pc'], 20000)
 
+    def _bare_work(self, site, day):
+        """Hạng mục không có ai trên lưới (chỉ người phụ trách)."""
+        return ConstructionWork.objects.create(
+            name=f'TA-OT-{site.name}', building_name=site.name, status='in_progress',
+            leader=self.admin, start_date=aware(day, 8), end_date=aware(day + timedelta(days=2), 17),
+        )
+
+    def test_planned_ot_cell_without_approved_ot_has_no_km(self):
+        """Phương án A (người dùng chốt 2026-12-17): ô Tăng ca kế hoạch không làm thật → không tính km."""
+        from app.models import OvertimePlanCell
+        w = self._bare_work(self.bat, MON)
+        OvertimePlanCell.objects.create(source_type='construction', source_id=w.id, user=self.tech, work_date=MON,
+                                        planned_start=time(18), planned_end=time(21))
+        self.work(self.coop, [(MON + timedelta(days=1), 'full')])  # để người có trên phiếu
+        _, days, _ = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertIsNone(mon['km'])
+        self.assertEqual(mon['ot_only'], [])
+
+    def test_approved_ot_without_grid_counts_km(self):
+        """OT làm thật (đã duyệt) ở phiếu không có tên trên lưới / không có ô → điểm dừng «chỉ Tăng ca»."""
+        w = self._bare_work(self.bat, MON)
+        self.ot(w, MON, time(18), time(21), 3)
+        _, days, _ = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertEqual(mon['ot_only'], ['Nhà máy BAT'])
+        self.assertEqual(mon['km'], 90.0)
+        self.assertEqual(mon['site_pc'], 0)  # chỉ Tăng ca không tính buổi
+
+    def test_approved_ot_same_site_as_shift_counts_once(self):
+        w = self.work(self.coop, [(MON, 'full')])
+        self.ot(w, MON, time(17), time(20), 3)
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['km'], 24.0)
+
+    def test_pending_ot_session_flagged_not_counted(self):
+        from app.models import OvertimeSession, OvertimeSessionMember
+        w = self._bare_work(self.bat, MON)
+        session = OvertimeSession.objects.create(
+            source_type='construction', source_id=w.id, lead=self.tech, work_date=MON,
+            ot_source=OvertimeSession.SOURCE_URGENT, status=OvertimeSession.STATUS_CLOSED,
+            approval=OvertimeSession.APPROVAL_POST, started_at=aware(MON, 18), ended_at=aware(MON, 21),
+        )
+        OvertimeSessionMember.objects.create(session=session, user=self.tech, started_at=aware(MON, 18),
+                                             ot_weekday_minutes=180)
+        data, days, person = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertIsNone(mon['km'])
+        self.assertEqual(mon['ot_pending'], ['Nhà máy BAT'])
+        self.assertEqual(person['totals']['ot_pending_days'], 1)
+        self.assertEqual(data['summary']['ot_pending_days'], 1)
+        # Duyệt xong (giờ vào Bảng OT) → tính km
+        OvertimeSessionMember.objects.filter(session=session).update(review_status=OvertimeSessionMember.REVIEW_APPROVED)
+        self.ot(w, MON, time(18), time(21), 3)
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['km'], 90.0)
+        self.assertEqual(days[MON.isoformat()]['ot_pending'], [])
+
     def test_missing_site_and_override(self):
         self.work(self.mobi, [(MON, 'am')])
         self.work(self.coop, [(MON, 'pm'), (MON + timedelta(days=1), 'am')])  # cùng công trình 2 buổi = 1 lượt

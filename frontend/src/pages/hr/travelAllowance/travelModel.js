@@ -75,7 +75,8 @@ export function cellText(rowKey, day) {
     case 'afternoon': {
       const base = day.afternoon.join(', ') || day.pm_label || ''
       const ot = day.ot_only.length ? `Tăng ca: ${day.ot_only.join(', ')}` : ''
-      return [base, ot].filter(Boolean).join(' · ')
+      const pending = day.ot_pending?.length ? `Tăng ca chờ duyệt (chưa tính km): ${day.ot_pending.join(', ')}` : ''
+      return [base, ot, pending].filter(Boolean).join(' · ')
     }
     case 'km':
       if (day.province) return day.override?.mode === 'province' ? 'Công tác tỉnh (sửa)' : (day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh')
