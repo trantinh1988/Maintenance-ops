@@ -43,6 +43,8 @@ DASHBOARD_SOURCE_MODELS = (
     'app.OvertimeRecord', 'app.Building', 'app.MaintenanceSchedule',
     # Ảnh hiện trường / «Đã làm ngày này» hiện trên lịch hôm nay (field_presence)
     'app.WorkPhoto', 'app.WorkDailyNote',
+    # Ô Tăng ca: việc «chỉ OT» hiện ở Việc hôm nay / Đội kỹ thuật hôm nay
+    'app.OvertimePlanCell',
 )
 
 

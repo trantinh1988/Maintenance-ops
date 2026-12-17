@@ -29,9 +29,13 @@ const otTip = (person) => {
 export default function PersonChip({ person, showOt = true }) {
   const st = showOt ? otState(person) : null
   const leadOnly = person.lead && !person.worker && !person.shift
+  const otPlan = person.ot_plan?.start ? `${person.ot_plan.start}${person.ot_plan.end ? `–${person.ot_plan.end}` : ''}` : ''
   const tip = [
     person.employee_code ? `${person.full_name} [${person.employee_code}]` : person.full_name,
-    person.shift ? `Ca: ${SHIFT_TEXT[person.shift]}` : (leadOnly ? 'Phụ trách — không có tên trên lưới ngày này' : 'Chưa rõ ca (phiếu chưa có lưới theo ngày)'),
+    person.shift ? `Ca: ${SHIFT_TEXT[person.shift]}` : (
+      person.ot_only ? `Chỉ làm Tăng ca${otPlan ? ` ${otPlan}` : ''} — không có ca giờ hành chính trên lưới`
+        : (leadOnly ? 'Phụ trách — không có tên trên lưới ngày này' : 'Chưa rõ ca (phiếu chưa có lưới theo ngày)')
+    ),
     person.lead ? 'Người phụ trách' : null,
     st ? otTip(person) : null,
   ].filter(Boolean).join('\n')
@@ -42,6 +46,7 @@ export default function PersonChip({ person, showOt = true }) {
           <span className={`assignment-shift-chip assignment-shift-cell--${person.shift}`}>{SHIFT_SHORT[person.shift]}</span>
         ) : null}
         <span className="wsb-person__name">{person.full_name}</span>
+        {person.ot_only && !st ? <span className="wsb-ot wsb-ot--planned">OT{otPlan ? ` ${otPlan}` : ''}</span> : null}
         {person.lead ? <span className="wsb-person__lead">PT</span> : null}
         {st ? (
           <span className={`wsb-ot wsb-ot--${st}`}>

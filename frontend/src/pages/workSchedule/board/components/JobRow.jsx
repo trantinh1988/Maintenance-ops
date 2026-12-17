@@ -31,6 +31,11 @@ export default function JobRow({ job, showOt, onOpen }) {
         {job.time_label || job.shift_label ? (
           <span className="wsb-job__time"><ClockCircleOutlined /> {job.time_label || job.shift_label}</span>
         ) : null}
+        {job.ot_only ? (
+          <span className="wsb-ot wsb-ot--planned" title="Ngày này không ai có ca giờ hành chính — chỉ làm Tăng ca (ô Tăng ca trên lưới)">
+            Chỉ OT
+          </span>
+        ) : null}
       </div>
       <div className="wsb-job__main">
         <div className="wsb-job__title">{head.title}</div>

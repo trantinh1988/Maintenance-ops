@@ -154,7 +154,88 @@ def _load_user_names(user_ids: Iterable[int]) -> Dict[int, str]:
     return out
 
 
-def _collect_personnel_items(day: date) -> List[dict]:
+def _hhmm(value) -> Optional[str]:
+    return value.strftime('%H:%M') if value else None
+
+
+def _load_ot_plan_users(day: date) -> Dict[tuple, List[dict]]:
+    """Ô Tăng ca hôm nay (`OvertimePlanCell`) theo phiếu: (source_type, source_id) → người;
+    dự án theo Công việc: ('project_task', task_id). Người chỉ làm ngoài giờ không có ca trên lưới nên
+    trước đây việc «chỉ OT» không hiện ở Việc hôm nay."""
+    from app.models import OvertimePlanCell
+    from app.services import ot_plan
+
+    if not ot_plan.table_ready():
+        return {}
+    cells = list(OvertimePlanCell.objects.filter(work_date=day).values(
+        'source_type', 'source_id', 'project_task_id', 'user_id', 'planned_start', 'planned_end',
+    ))
+    if not cells:
+        return {}
+    names = _load_user_names(c['user_id'] for c in cells)
+    out: Dict[tuple, List[dict]] = defaultdict(list)
+    for c in cells:
+        if c['source_type'] == 'project':
+            key = ('project_task', c['project_task_id']) if c['project_task_id'] else ('project', c['source_id'])
+        else:
+            key = (c['source_type'], c['source_id'])
+        out[key].append({
+            'user_id': c['user_id'],
+            'user_name': names.get(c['user_id']) or f"User {c['user_id']}",
+            'shift': None,
+            'ot_only': True,
+            'ot_plan': {'start': _hhmm(c['planned_start']), 'end': _hhmm(c['planned_end'])},
+        })
+    return dict(out)
+
+
+def _with_ot_users(users: Sequence[dict], extra: Sequence[dict]) -> List[dict]:
+    """Gộp người có ô Tăng ca: chưa có trên việc → thêm `ot_only`; đã có (có ca) → chỉ gắn `ot_plan`."""
+    out = [dict(u) for u in users]
+    if not extra:
+        return out
+    by_id = {u.get('user_id'): u for u in out if u.get('user_id') is not None}
+    for e in extra:
+        cur = by_id.get(e['user_id'])
+        if cur is None:
+            cur = dict(e)
+            out.append(cur)
+            by_id[e['user_id']] = cur
+        elif not cur.get('ot_only'):
+            cur['ot_plan'] = dict(e['ot_plan'])
+            continue
+        prev = cur.get('ot_plan') or {}
+        cur['ot_plan'] = {
+            'start': min(filter(None, [prev.get('start'), e['ot_plan']['start']]), default=None),
+            'end': max(filter(None, [prev.get('end'), e['ot_plan']['end']]), default=None),
+        }
+    return out
+
+
+def _ot_window(day: date, users: Sequence[dict]) -> Optional[Tuple[str, str]]:
+    """Cả việc chỉ có người làm Tăng ca hôm nay → khung giờ = giờ Tăng ca (không phải giờ hành chính)."""
+    if not users or not all(u.get('ot_only') for u in users):
+        return None
+    starts = [u['ot_plan']['start'] for u in users if (u.get('ot_plan') or {}).get('start')]
+    if not starts:
+        return None
+    start = min(starts)
+    ends = [u['ot_plan']['end'] for u in users if (u.get('ot_plan') or {}).get('end')]
+    # Qua đêm (giờ xong < giờ bắt đầu) → dòng hôm nay kết thúc cuối ngày
+    end = max(ends) if ends and max(ends) > start else '23:59'
+    day_str = day.isoformat()
+    return f'{day_str}T{start}:00', f'{day_str}T{end}:00'
+
+
+def _item_window(day: date, range_start, range_end, users: Sequence[dict]) -> Tuple[str, str]:
+    """`_day_window` theo người có ca; việc chỉ Tăng ca thì theo giờ Tăng ca."""
+    window = _ot_window(day, users)
+    if window:
+        return window
+    return _day_window(day, range_start, range_end, [u for u in users if not u.get('ot_only')])
+
+
+def _collect_personnel_items(day: date, ot_users: Optional[Dict[tuple, List[dict]]] = None) -> List[dict]:
     day_str = day.isoformat()
 
     # Chỉ bảo trì — sự cố lấy từ phiếu Incident (tránh double-count với Công việc sự cố)
@@ -219,6 +300,7 @@ def _collect_personnel_items(day: date) -> List[dict]:
             users = today_staffing.get(task.id) or []
         else:
             users = pool.get(task.id) or []
+        users = _with_ot_users(users, (ot_users or {}).get(('maintenance', task.id)) or [])
         if not users:
             continue
 
@@ -226,7 +308,7 @@ def _collect_personnel_items(day: date) -> List[dict]:
         system_name = (
             task.system_type.name if task.system_type_id and task.system_type else None
         )
-        start_iso, end_iso = _day_window(day, task.execution_date, task.end_date, users)
+        start_iso, end_iso = _item_window(day, task.execution_date, task.end_date, users)
         incident_desc = None
         if task.work_type == 'incident' and task.incident_id and task.incident:
             incident_desc = task.incident.error_description
@@ -264,7 +346,7 @@ def _collect_personnel_items(day: date) -> List[dict]:
     return items
 
 
-def _collect_incident_ticket_items(day: date) -> List[dict]:
+def _collect_incident_ticket_items(day: date, ot_users: Optional[Dict[tuple, List[dict]]] = None) -> List[dict]:
     """
     Lịch sự cố từ phiếu Incident (nguồn sự thật).
     Staffing ngày lấy từ PersonnelTask linked (proxy), nhưng item gắn source=incident.
@@ -351,6 +433,7 @@ def _collect_incident_ticket_items(day: date) -> List[dict]:
                 users = today_staffing.get(task.id) or []
             else:
                 users = pool.get(task.id) or []
+        users = _with_ot_users(users, (ot_users or {}).get(('incident', inc.id)) or [])
         # Ngày trống trên lưới (hoặc chưa có NV) → fallback Người phụ trách / assigned pool
         if not users:
             ids = list(inc.assigned_user_ids or [])
@@ -371,7 +454,7 @@ def _collect_incident_ticket_items(day: date) -> List[dict]:
         system_name = (
             inc.system_type.name if inc.system_type_id and inc.system_type else None
         )
-        start_iso, end_iso = _day_window(day, inc.execution_start, inc.execution_end, users)
+        start_iso, end_iso = _item_window(day, inc.execution_start, inc.execution_end, users)
         items.append({
             'id': f'{day_str}|{_building_key(inc.building_id, building_name)}|incident|inc:{inc.id}',
             'execution_date': day_str,
@@ -405,7 +488,7 @@ def _collect_incident_ticket_items(day: date) -> List[dict]:
     return items
 
 
-def _collect_construction_items(day: date) -> List[dict]:
+def _collect_construction_items(day: date, ot_users: Optional[Dict[tuple, List[dict]]] = None) -> List[dict]:
     day_start, day_end = _day_bounds(day)
     day_str = day.isoformat()
 
@@ -495,10 +578,11 @@ def _collect_construction_items(day: date) -> List[dict]:
                 for uid in uid_list
             ]
 
+        users = _with_ot_users(users, (ot_users or {}).get(('construction', w.id)) or [])
         if not users:
             continue
         building_name = (w.building_name or '').strip()
-        start_iso, end_iso = _day_window(day, w.start_date, w.end_date, users)
+        start_iso, end_iso = _item_window(day, w.start_date, w.end_date, users)
         items.append({
             'id': f'{day_str}|{_building_key(None, building_name)}|construction|cw:{w.id}',
             'execution_date': day_str,
@@ -528,7 +612,7 @@ def _collect_construction_items(day: date) -> List[dict]:
     return items
 
 
-def _collect_repair_items(day: date) -> List[dict]:
+def _collect_repair_items(day: date, ot_users: Optional[Dict[tuple, List[dict]]] = None) -> List[dict]:
     day_start, day_end = _day_bounds(day)
     day_str = day.isoformat()
 
@@ -623,6 +707,7 @@ def _collect_repair_items(day: date) -> List[dict]:
                 for uid in ids
             ]
 
+        users = _with_ot_users(users, (ot_users or {}).get(('repair', r.id)) or [])
         if not users:
             continue
 
@@ -640,7 +725,7 @@ def _collect_repair_items(day: date) -> List[dict]:
             )
         )
         range_end = r.actual_return_date or r.expected_return_date or r.receive_date
-        start_iso, end_iso = _day_window(day, r.receive_date, range_end, users)
+        start_iso, end_iso = _item_window(day, r.receive_date, range_end, users)
         building_id = r.equipment.building_id if r.equipment_id and r.equipment else None
         items.append({
             'id': f'{day_str}|{_building_key(building_id, building_name)}|repair|rp:{r.id}',
@@ -679,7 +764,7 @@ def _repair_ref_label(code, description):
     return code or title or None
 
 
-def _collect_project_items(day: date, user) -> List[dict]:
+def _collect_project_items(day: date, user, ot_users: Optional[Dict[tuple, List[dict]]] = None) -> List[dict]:
     try:
         from app.services.work_schedule_project import build_work_schedule_project_entries
     except Exception:
@@ -698,6 +783,7 @@ def _collect_project_items(day: date, user) -> List[dict]:
 
     day_str = day.isoformat()
     items: List[dict] = []
+    covered: Set = set()
     project_meta = project_display({e.get('project_id') for e in rows or []})
     for entry in rows or []:
         if (entry.get('status') or '') == 'paused':
@@ -720,6 +806,9 @@ def _collect_project_items(day: date, user) -> List[dict]:
             for a in assignments
             if a.get('user_id') is not None
         ]
+        entry_task_id = entry.get('original_task_id') or entry.get('task_id')
+        covered.add(entry_task_id)
+        users = _with_ot_users(users, (ot_users or {}).get(('project_task', entry_task_id)) or [])
         if not users:
             continue
 
@@ -728,9 +817,12 @@ def _collect_project_items(day: date, user) -> List[dict]:
         task_name = entry.get('task_name')
         meta = project_meta.get(entry.get('project_id')) or {}
         # Giờ = ca trên lưới + giờ hành chính của Cài đặt OT hôm đó (project_day_display.shift_window)
-        window = shift_window([u.get('shift') for u in users], day)
+        window = shift_window([u.get('shift') for u in users if not u.get('ot_only')], day)
         start_iso = f'{day_str}T{window[0] // 60:02d}:{window[0] % 60:02d}:00' if window else None
         end_iso = f'{day_str}T{window[1] // 60:02d}:{window[1] % 60:02d}:00' if window else None
+        ot_win = _ot_window(day, users)
+        if ot_win:
+            start_iso, end_iso = ot_win
         code = meta.get('code') or (entry.get('project_code') or '').strip()
         items.append({
             'id': f'{day_str}|{_building_key(building_id, building_name)}|project|{entry.get("id")}',
@@ -766,7 +858,76 @@ def _collect_project_items(day: date, user) -> List[dict]:
                 'label': (f'{code} · {task_name}' if code and task_name else (task_name or code)) or None,
             }],
         })
+    items.extend(_project_ot_only_items(day, user, ot_users or {}, covered))
     return items
+
+
+def _project_ot_only_items(day: date, user, ot_users: Dict[tuple, List[dict]], covered: Set) -> List[dict]:
+    """Công việc dự án hôm nay chỉ có ô Tăng ca (không ai có ca trên lưới) — không có trong
+    `build_work_schedule_project_entries` (chỉ đọc lưới), dựng dòng từ Công việc + dự án."""
+    task_ids = [sid for (kind, sid) in ot_users if kind == 'project_task' and sid not in covered]
+    if not task_ids:
+        return []
+    from app.models import Project, ProjectTask
+    from app.services.project_access import filter_projects_queryset_for_user
+    from app.services.project_day_display import project_day_status, project_display
+
+    from app.services.work_schedule_project import EXCLUDED_PROJECT_STATUSES
+
+    visible = filter_projects_queryset_for_user(
+        Project.objects.exclude(status__in=EXCLUDED_PROJECT_STATUSES), user,
+    ).values_list('id', flat=True)
+    tasks = list(
+        ProjectTask.objects.filter(id__in=task_ids, project_id__in=visible)
+        .select_related('project', 'project__building', 'project__project_manager')
+    )
+    meta_by = project_display({t.project_id for t in tasks})
+    day_str = day.isoformat()
+    out: List[dict] = []
+    for task in tasks:
+        project = task.project
+        users = _with_ot_users([], ot_users.get(('project_task', task.id)) or [])
+        if not users:
+            continue
+        building_name = ((project.building.name if project.building_id and project.building else '') or project.name or '').strip()
+        meta = meta_by.get(project.id) or {}
+        code = meta.get('code') or (project.code or '').strip()
+        window = _ot_window(day, users) or (None, None)
+        task_name = (task.name or '').strip() or None
+        out.append({
+            'id': f'{day_str}|{_building_key(project.building_id, building_name)}|project|ot:{task.id}',
+            'execution_date': day_str,
+            'end_date': day_str,
+            'incident_execution_datetime': window[0],
+            'incident_end_datetime': window[1],
+            'building_name': building_name,
+            'building_id': project.building_id,
+            'work_type': 'project',
+            'status': meta.get('status') or project_day_status(project.status),
+            'project_status': project.status,
+            'project_code': code or None,
+            'so_thu_tu_dot': None,
+            'system_type_names': list(meta.get('systems') or []),
+            'task_name': task_name,
+            'task_names': [task_name] if task_name else [],
+            'user_names': users,
+            'user_name': _users_display(users),
+            'leader_id': project.project_manager_id,
+            'leader_name': project.project_manager.full_name if project.project_manager_id and project.project_manager else None,
+            'project_id': project.id,
+            'task_refs': [{
+                'source': 'project_task',
+                'task_id': task.id,
+                'project_id': project.id,
+                'source_id': project.id,
+                'work_type': 'project',
+                'building_name': building_name,
+                'status': task.status,
+                'task_name': task_name,
+                'label': (f'{code} · {task_name}' if code and task_name else (task_name or code)) or None,
+            }],
+        })
+    return out
 
 
 def _dots_from_item(item: dict) -> List:
@@ -977,14 +1138,19 @@ def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
     Payload cho GET /dashboard/schedule-today/.
     """
     target = day or timezone.localdate()
+    ot_users = _load_ot_plan_users(target)
     raw: List[dict] = []
-    raw.extend(_collect_personnel_items(target))
-    raw.extend(_collect_incident_ticket_items(target))
-    raw.extend(_collect_construction_items(target))
-    raw.extend(_collect_repair_items(target))
-    raw.extend(_collect_project_items(target, user))
+    raw.extend(_collect_personnel_items(target, ot_users))
+    raw.extend(_collect_incident_ticket_items(target, ot_users))
+    raw.extend(_collect_construction_items(target, ot_users))
+    raw.extend(_collect_repair_items(target, ot_users))
+    raw.extend(_collect_project_items(target, user, ot_users))
 
     items = _group_items(raw, target)
+    for item in items:
+        # Cả dòng chỉ có người làm Tăng ca (không ai có ca giờ hành chính) — thẻ ghi «Chỉ OT»
+        people = item.get('user_names') or []
+        item['ot_only'] = bool(people) and all(isinstance(u, dict) and u.get('ot_only') for u in people)
     _attach_field_marks(items, target)
     people = attach_teams(items)
     attach_overrun(items, target)
