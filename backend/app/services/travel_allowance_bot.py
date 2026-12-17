@@ -246,7 +246,8 @@ def render(person, d_from, d_to) -> bytes:
         blocks.append((chunk, day_w, table, last))
 
     title_h, head_h, foot_h = 130, 50, 110
-    notes = []
+    # Dòng đầu luôn có: phiếu chỉ gồm công tác phí (người dùng chốt 2026-12-17).
+    notes = ['Chưa bao gồm chi phí thi công ngoài giờ']
     if person['totals'].get('missing_days'):
         notes.append(f"Còn {person['totals']['missing_days']} ngày thiếu km (chưa cộng tiền xăng)")
     if person['totals'].get('ot_pending_days'):
@@ -292,7 +293,8 @@ def render(person, d_from, d_to) -> bytes:
     d.text(((W - PAD) * s, (y + 14) * s), money(person['totals']['amount']), font=_font(BOLD, 40),
            fill=TITLE_BG, anchor='ra')
     for i, note in enumerate(notes):
-        d.text((PAD * s, (y + 62 + i * 30) * s), note, font=_font(REGULAR, 20), fill=(217, 119, 6))
+        d.text((PAD * s, (y + 62 + i * 30) * s), note, font=_font(REGULAR, 20),
+               fill=MUTED if i == 0 else (217, 119, 6))
     out = img.resize((W, int(height)), Image.LANCZOS)
     buf = io.BytesIO()
     out.save(buf, 'JPEG', quality=90, optimize=True)
