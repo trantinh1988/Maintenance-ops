@@ -17,6 +17,10 @@ xem tóm tắt + từng khối rồi xuất PDF / Excel. Mọi luật dùng lạ
   Báo cáo theo CÔNG TRÌNH (2026-12-09): mỗi dòng = một công trình có đợt đến hạn trong kỳ (`_maintenance_sites`),
   chi tiết từng đợt ở `round_rows` (sheet riêng trong Excel). Trạng thái công trình chỉ xét đợt đã đến hạn tới
   hôm nay; đợt chưa tới hạn = «Sắp tới» (2026-12-10).
+  Đợt đã có việc trên Điều phối (chủ app chốt 2026-12-17, cùng luật tab Quá hạn của Kế hoạch): hạn thật = Ngày
+  bắt đầu đợt trước + chu kỳ (`_maintenance_real_due`); việc chưa tới ngày làm, không trễ hạn = Lên lịch
+  (`scheduled`); đã tới ngày làm = Đang làm; việc bắt đầu sau hạn mà chưa xong = Quá hạn «đã xếp lịch»
+  (`late_note`, công trình `late_scheduled` / `late_unplanned`).
 - Bảng Tóm tắt (2026-12-09, tên cột giống các trang): Tổng trong kỳ · Chờ thực hiện · Đang làm · Hoàn thành ·
   Quá hạn · Đúng hạn — đếm theo trạng thái hiện tại của việc trong kỳ (`_finish_block`, `*_BUCKET`).
 - Hạng mục nhỏ: trong kỳ = khoảng thực hiện giao kỳ (`construction_range_q`, như Tổng quan công trình);
@@ -60,6 +64,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional
 
+from dateutil.relativedelta import relativedelta
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -91,7 +96,7 @@ CW_STEPS = ('Lên lịch', 'Có người làm', 'Đang thi công', 'Hoàn thành
 PROJECT_STATUS = {'planning': 'Lập kế hoạch', 'in_progress': 'Đang thực hiện',
                   'pending_acceptance': 'Chờ nghiệm thu', 'accepted': 'Đã nghiệm thu', 'closed': 'Đã đóng',
                   'cancelled': 'Đã hủy'}
-MAINT_STATUS = {'planned': 'Chờ thực hiện', 'in_progress': 'Đang làm', 'done': 'Hoàn thành', 'waived': 'Đã duyệt bỏ / gộp'}
+MAINT_STATUS = {'planned': 'Chờ thực hiện', 'scheduled': 'Đã xếp lịch', 'in_progress': 'Đang làm', 'done': 'Hoàn thành', 'waived': 'Đã duyệt bỏ / gộp'}
 
 
 # Nhóm trạng thái chung cho bảng Tóm tắt — tên giống các trang (Chờ thực hiện · Đang làm · Hoàn thành).
@@ -491,34 +496,57 @@ def _maintenance_block(d_from, d_to, today) -> dict:
     compliance = mo.compliance_summary(states)
     rkeys = mo.report_keys()
 
-    period = {'total': 0, 'planned': 0, 'in_progress': 0, 'done': 0, 'waived': 0, 'late_open': 0,
-              'on_time': 0, 'late_done': 0, 'missing_report': 0, 'due': 0, 'upcoming': 0}
+    period = {'total': 0, 'planned': 0, 'scheduled': 0, 'in_progress': 0, 'done': 0, 'waived': 0, 'late_open': 0,
+              'late_scheduled': 0, 'on_time': 0, 'late_done': 0, 'missing_report': 0, 'due': 0, 'upcoming': 0}
+    real_due = _maintenance_real_due(active)
     buildings = set()
     rows = []
     # Phạm vi (chủ app chốt 2026-12-10) = đợt đến hạn tới hết kỳ mà chưa xong trước kỳ (mới + tồn từ trước);
     # trạng thái tại cuối kỳ (`cut` = ngày cuối kỳ, kỳ đang chạy = hôm nay).
     cut = min(d_to, today)
     for b in sorted(active, key=lambda x: (mo._d(x.get('ngay_bat_dau')) or date.min, x.get('building_name') or '')):
-        due_on = mo._d(b.get('ngay_bat_dau'))
-        if due_on is None or due_on > d_to:
+        raw = mo._status(b.get('trang_thai'))
+        st = 'waived' if b.get('waived') and raw == 'planned' else raw
+        # Đợt đã có việc trên Điều phối: kế hoạch dời Ngày bắt đầu đợt sang ngày của việc → hạn thật tính lại
+        # (cùng luật `maintenance_overview.schedule_states`, chủ app chốt 2026-12-17)
+        task_start = (mo._d(b.get('ngay_bat_dau')) or mo._d(b.get('ngay_thuc_hien'))) if raw != 'planned' else None
+        due_on = real_due.get(id(b)) if raw != 'planned' else mo._d(b.get('ngay_bat_dau'))
+        due_on = due_on or mo._d(b.get('ngay_bat_dau'))
+        if due_on is None:
             continue
-        st = 'waived' if b.get('waived') and mo._status(b.get('trang_thai')) == 'planned' else mo._status(b.get('trang_thai'))
+        if due_on > d_to and not (raw != 'planned' and task_start and task_start <= d_to):
+            continue
         done_on = mo._d(b.get('ngay_thuc_hien')) if st == 'done' else None
         carried = due_on < d_from
         if carried and (st == 'waived' or (st == 'done' and (done_on is None or done_on < d_from))):
             continue  # đã xử lý trước kỳ
         if st == 'done' and done_on and done_on > cut:
-            st, done_on = 'planned', None  # làm sau cuối kỳ → tại cuối kỳ chưa làm
+            # làm sau cuối kỳ → tại cuối kỳ: đã xếp lịch (việc chưa tới ngày) / đang làm
+            st, done_on = ('in_progress' if task_start and task_start <= cut else 'scheduled'), None
+        elif st == 'in_progress' and not (task_start and task_start <= cut):
+            st = 'scheduled'  # có việc trên Điều phối nhưng chưa tới ngày làm = Lên lịch
         period['total'] += 1
         period[st] += 1
         buildings.add(b.get('building_id'))
-        # Đợt chưa tới ngày đến hạn mà chưa làm = «Sắp tới», không tính vào Chờ / Hoàn thành (chủ app chốt 2026-12-10)
-        upcoming = st == 'planned' and due_on > today
+        # Đợt chưa tới ngày đến hạn mà chưa làm = «Sắp tới», không tính vào Chờ / Hoàn thành (chủ app chốt 2026-12-10).
+        # Đã xếp lịch trong kỳ thì là «Lên lịch» (chủ app chốt 2026-12-17).
+        upcoming = st == 'planned' and due_on > cut
         period['upcoming' if upcoming else 'due'] += 1
         timing = ''
-        if st == 'planned' and due_on < cut:
+        late_note = ''
+        if st in ('planned', 'scheduled', 'in_progress') and due_on < cut and (
+                st == 'planned' or (task_start and task_start > due_on)):
+            # Quá hạn như tab Quá hạn của Kế hoạch: chưa có việc, hoặc việc bắt đầu sau hạn mà chưa xong
             period['late_open'] += 1
             timing = 'Trễ chưa làm'
+            if st == 'scheduled':
+                period['late_scheduled'] += 1
+                late_note = f'đã xếp lịch {_dmy(task_start)}'
+            elif st == 'in_progress':
+                period['late_scheduled'] += 1
+                late_note = f'đang làm, bắt đầu trễ {_dmy(task_start)}'
+            else:
+                late_note = 'chưa điều phối'
         has_report = None
         if st == 'done':
             end = mo.round_bounds(b)[1]
@@ -544,6 +572,8 @@ def _maintenance_block(d_from, d_to, today) -> dict:
             'dot': mo._int(b.get('so_thu_tu_dot')),
             'due_date': _iso(due_on),
             'done_date': _iso(done_on),
+            'task_start': _iso(task_start) if st != 'done' else None,
+            'late_note': late_note,
             'status': 'Sắp tới' if upcoming else MAINT_STATUS.get(st, st),
             'leader': b.get('leader_name') or '',
             'report': None if has_report is None else ('Có' if has_report else 'Thiếu'),
@@ -595,7 +625,11 @@ def _maintenance_block(d_from, d_to, today) -> dict:
             len(site_due), len(site_done), sum(1 for x in site_due if x['bucket'] != 'done'),
             sum(1 for x in sites if x['late_open']),
             sum(1 for x in site_timed if x['timing'] == 'Đúng hạn'), len(site_timed), unit='công trình',
-            upcoming_sites=len(sites) - len(site_due)),
+            upcoming_sites=len(sites) - len(site_due),
+            # Quá hạn tách: còn đợt trễ chưa điều phối / mọi đợt trễ đã có việc (cùng tab Quá hạn của Kế hoạch)
+            overdue_unplanned_sites=sum(1 for x in sites if x['overdue'] and x['late_unplanned']),
+            overdue_scheduled_sites=sum(1 for x in sites if x['overdue'] and not x['late_unplanned']),
+            scheduled_sites=sum(1 for x in sites if x['bucket'] == 'pending' and not x['overdue'] and x['scheduled'])),
         'period': dict(period, buildings=len(buildings), report_rate=_rate(done - period['missing_report'], done)),
         'current': dict({k: compliance.get(k, 0) for k in (
             'overdue_buildings', 'overdue_unplanned_buildings', 'due_buildings', 'in_progress_buildings',
@@ -604,6 +638,33 @@ def _maintenance_block(d_from, d_to, today) -> dict:
         'round_rows': rows,
         '_late': late_items,
     }
+
+
+def _maintenance_real_due(active: List[dict]) -> Dict[int, date]:
+    """Hạn thật của đợt đã có việc trên Điều phối (id(batch) → ngày), cùng luật `schedule_states`.
+
+    `from_schedules` dời Ngày bắt đầu đợt có việc sang ngày bắt đầu việc, nên hạn thật = Ngày bắt đầu đợt
+    trước + chu kỳ; đợt đầu = khung chuẩn theo HĐ.
+    """
+    from app.services import maintenance_overview as mo
+
+    by_schedule = defaultdict(list)
+    for b in active:
+        by_schedule[(b.get('schedule_id'), b.get('building_id'), b.get('system_type_id'))].append(b)
+    out = {}
+    for items in by_schedule.values():
+        items = sorted(items, key=lambda x: mo._int(x.get('so_thu_tu_dot')))
+        cycle = next((mo._int(x.get('chu_ky_thang')) for x in items if mo._int(x.get('chu_ky_thang')) > 0), 3)
+        prev = None
+        for b in items:
+            if mo._status(b.get('trang_thai')) != 'planned':
+                prev_start = mo._d(prev.get('ngay_bat_dau')) if prev else None
+                if prev_start:
+                    out[id(b)] = prev_start + relativedelta(months=cycle)
+                else:
+                    out[id(b)] = mo.round_bounds(b)[0] or mo._d(b.get('ngay_bat_dau'))
+            prev = b
+    return out
 
 
 def _maintenance_sites(rounds: List[dict], by_building: dict) -> List[dict]:
@@ -625,7 +686,7 @@ def _maintenance_sites(rounds: List[dict], by_building: dict) -> List[dict]:
             g = groups[key] = {
                 'id': None, 'building_id': r.get('building_id'), 'site': r['site'], 'zone': r['zone'],
                 '_systems': [], '_leaders': [], 'rounds': 0, 'upcoming': 0, 'done': 0, 'in_progress': 0, 'pending': 0,
-                'carried': False,
+                'scheduled': 0, 'late_scheduled': 0, 'next_start': None, 'carried': False,
                 'waived': 0, 'late_open': 0, 'late_done': 0, 'missing_report': 0,
                 'first_due': r['due_date'], 'last_done': None,
                 'current': MAINT_STATE_LABELS.get(state, ''),
@@ -640,6 +701,11 @@ def _maintenance_sites(rounds: List[dict], by_building: dict) -> List[dict]:
             g['pending' if st == 'planned' else st] += 1
         if r['timing'] == 'Trễ chưa làm':
             g['late_open'] += 1
+            if r['state'] != 'planned':
+                g['late_scheduled'] += 1
+        if r['state'] == 'scheduled' and r.get('task_start') and (
+                g['next_start'] is None or r['task_start'] < g['next_start']):
+            g['next_start'] = r['task_start']
         if r.get('late_done'):
             g['late_done'] += 1
         if r['report'] == 'Thiếu':
@@ -660,7 +726,7 @@ def _maintenance_sites(rounds: List[dict], by_building: dict) -> List[dict]:
         elif g['in_progress']:
             bucket = 'doing'
         else:
-            bucket = 'pending'
+            bucket = 'pending'  # Lên lịch: đã xếp lịch trên Điều phối / đến hạn chờ điều phối
         if g['late_open']:
             timing = 'Quá hạn'
         elif bucket == 'done' and g['done']:
@@ -674,6 +740,16 @@ def _maintenance_sites(rounds: List[dict], by_building: dict) -> List[dict]:
         g['systems'] = ', '.join(g.pop('_systems'))
         g['leader'] = ', '.join(g.pop('_leaders'))
         g['progress'] = f"{closed}/{g['rounds']}" if g['rounds'] else '—'
+        g['late_unplanned'] = g['late_open'] - g['late_scheduled']
+        notes = []
+        if g['late_unplanned']:
+            notes.append(f"{g['late_unplanned']} đợt trễ chưa điều phối")
+        when = f" {_dmy(g['next_start'])}" if g['next_start'] else ''
+        if g['late_scheduled']:
+            notes.append(f"{g['late_scheduled']} đợt trễ đã xếp lịch{when}")
+        elif when and bucket != 'done':
+            notes.append(f'đã xếp lịch{when}')
+        g['note'] = ' · '.join(notes)
         out.append(g)
     out.sort(key=lambda x: (0 if x['timing'] == 'Quá hạn' else 1, x['site'].lower()))
     return out

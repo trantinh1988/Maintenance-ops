@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Card, Empty, Progress, Segmented, Spin, Table, Tabs, Tag, Typography } from 'antd'
-import { SendOutlined } from '@ant-design/icons'
+import { DownOutlined, RightOutlined, SendOutlined } from '@ant-design/icons'
 import { Link, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api from '../../utils/api'
@@ -24,22 +24,24 @@ import {
   PLAN_LATE_COLUMNS,
   REPORT_KINDS,
   SUMMARY_HINTS,
+  LIST_FILTERS,
   attentionTotals,
-  blockFacts,
   compareDelta,
   defaultPeriod,
   extraPresets,
+  detailFacts,
   fmtDateTime,
-  keyFacts,
-  maintenanceSiteRows,
+  listCounts,
+  listRows,
   parseKinds,
   parsePeriod,
   periodText,
   planRows,
   previousText,
-  progressRows,
   quickKeyOf,
   quickPeriods,
+  rowBucket,
+  scoreParts,
   summaryRows,
 } from './reportModel'
 import { exportWorkReportExcel, printWorkReport } from './reportExport'
@@ -47,10 +49,13 @@ import AutoSendDrawer from './AutoSendDrawer'
 import './workReport.css'
 
 const { Text } = Typography
-const PROGRESS_SHOWN = 15
-const SITE_LIMIT = 15
+const LIST_SHOWN = 12
+const INSIGHT_SHOWN = 5
+const ATTN_SHOWN = 6
 const PLAN_LATE_SHOWN = 10
 const BUCKET_TAG = { pending: 'default', doing: 'processing', done: 'success', overdue: 'error', upcoming: 'default' }
+const BUCKET_TONE = { pending: 'neutral', doing: 'info', done: 'success', overdue: 'danger', upcoming: 'neutral' }
+const BUCKET_TEXT = { pending: 'Lên lịch', doing: 'Đang làm', done: 'Đã xong', overdue: 'Quá hạn', upcoming: 'Sắp tới' }
 // Không chồng nhau (chủ app chốt 2026-12-10): Tổng = Đã xong + Đang làm + Lên lịch + Quá hạn, tại cuối kỳ
 const SEGMENTS = [
   { key: 'done', label: 'Đã xong', tone: 'success' },
@@ -98,26 +103,17 @@ function Delta({ cur, prev, goodWhenUp = null, suffix = '' }) {
 
 function StatusBar({ row }) {
   const total = (row.pending || 0) + (row.doing || 0) + (row.done || 0) + (row.overdue || 0)
+  const tip = SEGMENTS.map((sg) => `${sg.label}: ${row[sg.key] ?? 0}`).join(' · ')
   return (
-    <>
-      <div className="wr-bar" aria-hidden>
-        {total > 0 && SEGMENTS.map((s) => (row[s.key] ? (
-          <span key={s.key} style={{ width: `${(row[s.key] * 100) / total}%`, background: TONE[s.tone].color }} />
-        ) : null))}
-      </div>
-      <div className="wr-legend">
-        {SEGMENTS.map((s) => (
-          <span key={s.key}>
-            <i style={{ background: TONE[s.tone].color }} />
-            {s.label} <strong>{row[s.key] ?? 0}</strong>
-          </span>
-        ))}
-      </div>
-    </>
+    <div className="wr-bar" title={tip}>
+      {total > 0 && SEGMENTS.map((sg) => (row[sg.key] ? (
+        <span key={sg.key} style={{ width: `${(row[sg.key] * 100) / total}%`, background: TONE[sg.tone].color }} />
+      ) : null))}
+    </div>
   )
 }
 
-function ScoreCard({ row, block, onOpen }) {
+function ScoreCard({ row, onOpen }) {
   if (row.noAccess) {
     return (
       <div className="wr-score is-muted">
@@ -126,7 +122,8 @@ function ScoreCard({ row, block, onOpen }) {
       </div>
     )
   }
-  const facts = keyFacts(row.kind, block).slice(0, 2)
+  const parts = scoreParts(row)
+  const tone = row.overdue ? 'danger' : row.total ? 'info' : null
   return (
     <div
       role="button"
@@ -135,35 +132,30 @@ function ScoreCard({ row, block, onOpen }) {
       title={`Xem chi tiết ${row.label}`}
       onClick={onOpen}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
-      style={row.overdue ? { borderTopColor: TONE.danger.color } : undefined}
+      style={tone ? { borderTopColor: TONE[tone].color } : undefined}
     >
-      <div className="wr-score__head">
-        <span>{row.label}</span>
-      </div>
-      <div className="wr-score__main">
-        <span className="wr-score__total">{fmtNum(row.total)}</span>
-        <Delta cur={row.total} prev={row.prev?.total} />
-        <span className="wr-score__caption">{row.unit} trong kỳ</span>
+      <div className="wr-score__top">
+        <span className="wr-score__head">{row.label}</span>
+        <span className="wr-score__main">
+          <span className="wr-score__total">{fmtNum(row.total)}</span>
+          <Delta cur={row.total} prev={row.prev?.total} />
+        </span>
       </div>
       <StatusBar row={row} />
-      <div className="wr-score__kpis">
-        <div>
-          <span className="wr-score__label">Từ trước</span>
-          <strong>{row.carried ?? 0}</strong>
-        </div>
-        <div>
-          <span className="wr-score__label">Đúng hạn</span>
-          <strong>{row.onTimeRate == null ? '—' : `${row.onTimeRate}%`}</strong>
-          <Delta cur={row.onTimeRate} prev={row.prev?.on_time_rate} goodWhenUp suffix="%" />
-        </div>
+      <div className="wr-score__parts">
+        {parts.length ? parts.map((pt) => (
+          <span key={pt.key} style={pt.tone === 'danger' ? { color: TONE.danger.color, fontWeight: 600 } : undefined}>
+            {pt.count} {pt.label}{pt.note ? <span className="wr-score__note"> ({pt.note})</span> : null}
+          </span>
+        )) : <span>Không có {row.unit} nào trong kỳ</span>}
       </div>
-      {facts.length > 0 && (
-        <ul className="wr-score__facts">
-          {facts.map((f) => (
-            <li key={f.text} style={f.tone ? { color: TONE[f.tone].color } : undefined}>{f.text}</li>
-          ))}
-        </ul>
-      )}
+      <div className="wr-score__foot">
+        <span>
+          Đúng hạn <strong>{row.onTimeRate == null ? '—' : `${row.onTimeRate}%`}</strong>
+          <Delta cur={row.onTimeRate} prev={row.prev?.on_time_rate} goodWhenUp suffix="%" />
+        </span>
+        {row.carried ? <span>{row.carried} từ trước</span> : null}
+      </div>
     </div>
   )
 }
@@ -172,7 +164,19 @@ function ScoreCard({ row, block, onOpen }) {
 // 2. Nhận xét + Việc cần chú ý
 // ---------------------------------------------------------------------------
 
-function InsightsCard({ items, revenue }) {
+function ShowMore({ total, shown, onMore, unit = 'dòng' }) {
+  if (total <= shown) return null
+  return (
+    <Button type="link" size="small" className="wr-more-btn" onClick={onMore}>
+      Xem thêm {total - shown} {unit}
+    </Button>
+  )
+}
+
+function InsightsCard({ items }) {
+  const [all, setAll] = useState(false)
+  const list = items || []
+  const shown = all ? list : list.slice(0, INSIGHT_SHOWN)
   return (
     <Card
       size="small"
@@ -184,9 +188,9 @@ function InsightsCard({ items, revenue }) {
         </span>
       )}
     >
-      {items?.length ? (
+      {list.length ? (
         <ul className="wr-insights">
-          {items.map((it) => (
+          {shown.map((it) => (
             <li key={it.text}>
               <span className="wr-insights__dot" style={{ background: TONE[INSIGHT_TONE[it.tone] || 'info'].color }} />
               {it.text}
@@ -196,11 +200,7 @@ function InsightsCard({ items, revenue }) {
       ) : (
         <Text type="secondary">Không có điểm nổi bật trong kỳ.</Text>
       )}
-      {revenue && (
-        <div className="wr-revenue">
-          Doanh thu sửa chữa ghi nhận trong kỳ: <strong>{Math.round(revenue.total || 0).toLocaleString('vi-VN')} đ</strong>
-        </div>
-      )}
+      <ShowMore total={list.length} shown={shown.length} onMore={() => setAll(true)} unit="nhận xét" />
     </Card>
   )
 }
@@ -212,6 +212,12 @@ function attentionPath(item) {
 function AttentionCard({ data }) {
   const totals = attentionTotals(data)
   const sum = totals.reduce((s, t) => s + t.count, 0)
+  const [kind, setKind] = useState('all')
+  const [limit, setLimit] = useState(ATTN_SHOWN)
+  const all = data.attention || []
+  const list = kind === 'all' ? all : all.filter((a) => a.kind === kind)
+  const shown = list.slice(0, limit)
+  const pick = (k) => { setKind(k); setLimit(ATTN_SHOWN) }
   return (
     <Card
       size="small"
@@ -219,38 +225,47 @@ function AttentionCard({ data }) {
       title={(
         <span>
           Việc cần chú ý{sum ? ` · ${sum}` : ''}
-          <HintIcon text="Việc quá hạn / chậm tiến độ tại lúc lập báo cáo. Nặng nhất trước, mỗi loại việc có vấn đề giữ ít nhất 2 dòng; bảo trì gom theo công trình. Bấm để mở phiếu." />
+          <HintIcon text="Việc quá hạn / chậm tiến độ tại lúc lập báo cáo. Nặng nhất trước; bảo trì gom theo công trình. Bấm để mở phiếu. Danh sách đầy đủ ở từng tab bên dưới / file Excel." />
         </span>
       )}
-      extra={totals.length > 1 ? (
-        <span className="wr-attn__totals">
-          {totals.map((t) => <span key={t.key}>{t.label} <strong>{t.count}</strong></span>)}
-        </span>
-      ) : null}
     >
-      {data.attention?.length ? (
+      {totals.length > 1 && (
+        <div className="wr-chips">
+          <button type="button" className={`wr-chip${kind === 'all' ? ' is-active' : ''}`} onClick={() => pick('all')}>
+            Tất cả
+          </button>
+          {totals.map((t) => (
+            <button key={t.key} type="button" className={`wr-chip${kind === t.key ? ' is-active' : ''}`} onClick={() => pick(t.key)}>
+              {t.label} <strong>{t.count}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      {shown.length ? (
         <div className="wr-attn">
-          {data.attention.map((a, idx) => {
+          {shown.map((a, idx) => {
             const path = attentionPath(a)
+            const color = a.severity ? TONE.danger.color : TONE.warning.color
             return (
               <div key={`${a.kind}-${a.id ?? a.title}-${a.site}-${idx}`} className="wr-attn__row">
-                <span className="wr-attn__bar" style={{ background: a.severity ? TONE.danger.color : TONE.warning.color }} />
+                <span className="wr-attn__bar" style={{ background: color }} />
                 <div className="wr-attn__main">
                   <div className="wr-attn__title">
-                    <span className="wr-attn__kind">{a.kind_label}</span>
+                    {kind === 'all' && <span className="wr-attn__kind">{a.kind_label}</span>}
                     {path ? <Link to={path}>{a.site || a.title}</Link> : (a.site || a.title)}
-                    {a.site && a.title ? <Text type="secondary"> · {a.title}</Text> : null}
                   </div>
                   <div className="wr-attn__reason">
-                    <span style={{ color: a.severity ? TONE.danger.color : TONE.warning.color }}>{a.reason}</span>
+                    <span style={{ color }}>{a.reason}</span>
+                    {a.site && a.title ? <Text type="secondary"> · {a.title}</Text> : null}
                     {a.leader ? <Text type="secondary"> · {a.leader}</Text> : null}
                   </div>
                 </div>
               </div>
             )
           })}
-          {sum > data.attention.length && (
-            <Text type="secondary" className="wr-more">… còn {sum - data.attention.length} việc khác (xem từng tab bên dưới / file Excel)</Text>
+          <ShowMore total={list.length} shown={shown.length} onMore={() => setLimit((n) => n + 10)} unit="việc" />
+          {kind === 'all' && sum > all.length && list.length <= shown.length && (
+            <Text type="secondary" className="wr-more">Còn {sum - all.length} việc khác — xem từng tab bên dưới hoặc file Excel.</Text>
           )}
         </div>
       ) : (
@@ -261,126 +276,178 @@ function AttentionCard({ data }) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Chi tiết theo loại việc (tab)
+// 3. Chi tiết theo loại việc (tab): dải số chính → danh sách theo nhóm → «Thông tin thêm»
 // ---------------------------------------------------------------------------
 
-/** Bảng % thực tế vs kế hoạch (Hạng mục nhỏ đang thi công / Dự án đang thực hiện). */
-function ProgressList({ kind, rows }) {
-  const list = progressRows(kind, rows)
-  if (!list.length) return null
-  const shown = list.slice(0, PROGRESS_SHOWN)
+function FactStrip({ items }) {
   return (
-    <div className="wr-list">
-      <div className="wr-subtitle">
-        {kind === 'construction' ? 'Tiến độ hạng mục đang thi công' : 'Tiến độ dự án đang thực hiện'}
-        <HintIcon text="% thực tế do người phụ trách cập nhật; vạch đen = kế hoạch tới hôm nay. Cam = chậm hơn kế hoạch quá 5%, đỏ = quá hạn." />
-      </div>
-      {shown.map((r) => {
-        const late = r.timing === 'Quá hạn'
-        const behind = kind === 'construction' ? !!r.behind : r.verdict === 'Chậm'
-        const color = late ? TONE.danger.color : behind ? TONE.warning.color : TONE.info.color
-        const path = sourcePagePath({ kind, id: r.id })
-        const name = kind === 'project' ? `${r.code || ''} · ${r.name || ''}` : r.name
-        const noPercent = kind === 'construction' && r.percent == null
-        return (
-          <div key={r.id} className="wr-row">
-            <div className="wr-row__name">
-              {path ? <Link to={path}>{name}</Link> : name}
-              <Text type="secondary" className="wr-row__sub">
-                {[kind === 'construction' ? r.site : r.manager, kind === 'construction' ? r.leader : null].filter(Boolean).join(' · ')}
-              </Text>
-            </div>
-            <div className="wr-row__bar">
-              {noPercent ? (
-                <Text type="secondary">Chưa cập nhật %</Text>
-              ) : (
-                <div className="wr-track">
-                  <Progress percent={r.percent ?? 0} size="small" strokeColor={color} showInfo={false} />
-                  {r.planned != null && <span className="wr-track__plan" style={{ left: `${Math.min(100, r.planned)}%` }} />}
-                </div>
-              )}
-            </div>
-            <div className="wr-row__num">
-              {!noPercent && <strong style={{ color }}>{r.percent ?? 0}%</strong>}
-              <Text type="secondary"> / KH {r.planned == null ? '—' : `${r.planned}%`}</Text>
-              {late && <Tag color="error" className="wr-row__tag">Quá hạn</Tag>}
-              {!late && kind === 'project' && r.verdict && r.verdict !== 'Đúng tiến độ' && (
-                <Tag className="wr-row__tag">{r.verdict}</Tag>
-              )}
-            </div>
+    <div className="wr-strip">
+      {items.map((f) => (
+        <div key={f.label} className="wr-strip__item">
+          <span className="wr-strip__label">
+            {f.label}
+            {f.hint ? <HintIcon text={f.hint} /> : null}
+          </span>
+          <span className="wr-strip__value" style={f.tone ? { color: TONE[f.tone].color } : undefined}>{f.value}</span>
+          {f.sub ? <span className="wr-strip__sub">{f.sub}</span> : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function MoreFacts({ facts, tops }) {
+  const [open, setOpen] = useState(false)
+  if (!facts.length && !tops.length) return null
+  return (
+    <div className="wr-morebox">
+      <button type="button" className="wr-morebox__toggle" onClick={() => setOpen((v) => !v)}>
+        {open ? <DownOutlined /> : <RightOutlined />} Thông tin thêm
+      </button>
+      {open && (
+        <div className="wr-morebox__body">
+          <div className="wr-facts">
+            {facts.map(([label, value, tone]) => (
+              <div key={label} className="wr-fact">
+                <span className="wr-fact__label">{label}</span>
+                <span className="wr-fact__value" style={tone ? { color: TONE[tone].color } : undefined}>{value ?? 0}</span>
+              </div>
+            ))}
           </div>
-        )
-      })}
-      {list.length > shown.length && (
-        <Text type="secondary" className="wr-more">… và {list.length - shown.length} việc khác (xem đủ trong file Excel)</Text>
+          {tops.length > 0 && (
+            <div className="wr-tops">
+              <div className="wr-subtitle">Công trình phát sinh nhiều nhất</div>
+              {tops.map((t) => (
+                <div key={t.name} className="wr-tops__row">
+                  <span>{t.name}</span>
+                  <strong>{t.count}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
 }
 
-/** Bảo trì theo công trình: đợt đã làm / đến hạn trong kỳ, trạng thái, quá hạn. */
-function MaintenanceSites({ rows }) {
-  const list = maintenanceSiteRows(rows)
-  if (!list.length) return null
-  const shown = list.slice(0, SITE_LIMIT)
+const short = (v, withTime) => (v ? dayjs(v).format(withTime ? 'DD/MM HH:mm' : 'DD/MM') : '')
+
+/** Một dòng danh sách: {title, path, sub, right (node), status} theo loại việc. */
+function rowView(kind, r) {
+  const path = kind === 'maintenance'
+    ? (r.building_id ? `/buildings/${r.building_id}/activity?kind=maintenance` : null)
+    : sourcePagePath({ kind, id: r.id })
+  switch (kind) {
+    case 'incident':
+      return {
+        path,
+        title: r.site || r.code,
+        sub: [r.code, r.system, r.leader].filter(Boolean).join(' · '),
+        right: r.resolved_at ? `Xong ${short(r.resolved_at, true)}` : r.deadline ? `Hạn ${short(r.deadline, true)}` : '',
+      }
+    case 'repair':
+      return {
+        path,
+        title: [r.code, r.title].filter(Boolean).join(' · '),
+        sub: [r.site, r.leader].filter(Boolean).join(' · '),
+        right: r.done_at ? `Xong ${short(r.done_at)}` : r.expected_return_date ? `Hẹn ${short(r.expected_return_date)}` : '',
+      }
+    case 'maintenance':
+      return {
+        path,
+        title: r.site,
+        sub: [r.systems, r.leader].filter(Boolean).join(' · '),
+        right: r.bucket === 'upcoming' ? `${r.upcoming} đợt sắp tới` : `Đợt đã làm ${r.progress}`,
+        note: r.note,
+      }
+    case 'construction':
+      return { path, title: r.name, sub: [r.site, r.leader].filter(Boolean).join(' · '), progress: true }
+    case 'project':
+      return { path, title: [r.code, r.name].filter(Boolean).join(' · '), sub: r.manager || '', progress: true }
+    default:
+      return { path, title: r.name || r.code }
+  }
+}
+
+function ProgressCell({ kind, r }) {
+  const late = rowBucket(r) === 'overdue'
+  const behind = kind === 'construction' ? !!r.behind : r.verdict === 'Chậm'
+  if (kind === 'construction' && r.percent == null) {
+    return <Text type="secondary" className="wr-row__muted">{r.step_label || 'Chưa cập nhật %'}</Text>
+  }
+  const color = late ? TONE.danger.color : behind ? TONE.warning.color : TONE.info.color
+  return (
+    <div className="wr-prog">
+      <div className="wr-track">
+        <Progress percent={r.percent ?? 0} size="small" strokeColor={color} showInfo={false} />
+        {r.planned != null && <span className="wr-track__plan" style={{ left: `${Math.min(100, r.planned)}%` }} />}
+      </div>
+      <span className="wr-prog__num">
+        <strong style={{ color }}>{r.percent ?? 0}%</strong>
+        <Text type="secondary"> / KH {r.planned == null ? '—' : `${r.planned}%`}</Text>
+      </span>
+    </div>
+  )
+}
+
+function WorkList({ kind, rows }) {
+  const { counts, first } = useMemo(() => listCounts(rows), [rows])
+  const [filter, setFilter] = useState(first)
+  const [limit, setLimit] = useState(LIST_SHOWN)
+  useEffect(() => { setFilter(first); setLimit(LIST_SHOWN) }, [first, rows])
+  const list = useMemo(() => listRows(kind, rows, filter), [kind, rows, filter])
+  if (!counts.all) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có việc nào trong kỳ" />
+  const shown = list.slice(0, limit)
+  const options = LIST_FILTERS
+    .filter((f) => f.key === 'all' || counts[f.key])
+    .map((f) => ({ value: f.key, label: `${f.label} ${counts[f.key] || 0}` }))
   return (
     <div className="wr-list">
-      <div className="wr-subtitle">Theo công trình</div>
-      {shown.map((r) => (
-        <div key={r.building_id || r.site} className="wr-row">
-          <div className="wr-row__name">
-            {r.building_id ? <Link to={`/buildings/${r.building_id}/activity?kind=maintenance`}>{r.site}</Link> : r.site}
-            <Text type="secondary" className="wr-row__sub">{[r.systems, r.leader].filter(Boolean).join(' · ')}</Text>
+      <div className="wr-list__bar">
+        <Segmented size="small" value={filter} options={options} onChange={(v) => { setFilter(v); setLimit(LIST_SHOWN) }} />
+      </div>
+      {shown.map((r, i) => {
+        const v = rowView(kind, r)
+        const b = rowBucket(r)
+        return (
+          <div key={`${r.id ?? r.building_id ?? r.site}-${i}`} className="wr-row">
+            <span className="wr-row__dot" style={{ background: TONE[BUCKET_TONE[b] || 'neutral'].color }} />
+            <div className="wr-row__name">
+              {v.path ? <Link to={v.path}>{v.title}</Link> : <span>{v.title}</span>}
+              {v.sub ? <Text type="secondary" className="wr-row__sub">{v.sub}</Text> : null}
+              {v.note ? (
+                <span className="wr-row__note" style={b === 'overdue' ? { color: TONE.danger.color } : undefined}>{v.note}</span>
+              ) : null}
+            </div>
+            <div className="wr-row__right">
+              {v.progress ? <ProgressCell kind={kind} r={r} /> : <Text type="secondary" className="wr-row__muted">{v.right}</Text>}
+            </div>
+            <div className="wr-row__num">
+              {filter === 'all' || b !== filter
+                ? <Tag color={BUCKET_TAG[b]} className="wr-row__tag">{BUCKET_TEXT[b] || r.status}</Tag>
+                : null}
+              {kind === 'project' && r.verdict && !['Đúng tiến độ', ''].includes(r.verdict) && b !== 'done' && (
+                <Tag className="wr-row__tag">{r.verdict}</Tag>
+              )}
+              {r.timing === 'Trễ' && b === 'done' && <Tag color="warning" className="wr-row__tag">Trễ</Tag>}
+            </div>
           </div>
-          <div className="wr-row__bar">
-            <Text type="secondary">
-              {r.bucket === 'upcoming' ? `${r.upcoming} đợt sắp tới` : `Đợt đã làm ${r.progress}`}
-              {r.bucket !== 'upcoming' && r.upcoming ? ` · ${r.upcoming} sắp tới` : ''}
-            </Text>
-          </div>
-          <div className="wr-row__num">
-            <Tag color={BUCKET_TAG[r.bucket]} className="wr-row__tag">{r.status}</Tag>
-            {r.timing === 'Quá hạn' && <Tag color="error" className="wr-row__tag">Quá hạn</Tag>}
-            {r.timing === 'Trễ' && <Tag color="warning" className="wr-row__tag">Trễ</Tag>}
-          </div>
-        </div>
-      ))}
-      {list.length > shown.length && (
-        <Text type="secondary" className="wr-more">… và {list.length - shown.length} công trình khác (xem đủ trong file Excel)</Text>
-      )}
+        )
+      })}
+      <ShowMore total={list.length} shown={shown.length} onMore={() => setLimit((n) => n + 20)} unit="việc" />
     </div>
   )
 }
 
 function KindDetail({ kind, block }) {
   if (!block) return <Text type="secondary">Bạn không có quyền xem {KIND_LABEL[kind]}.</Text>
-  const facts = blockFacts(kind, block)
-  const tops = block.top_sites || []
+  const { main, more } = detailFacts(kind, block)
   return (
     <div className="wr-detail">
-      <div className="wr-facts">
-        {facts.map(([label, value]) => (
-          <div key={label} className="wr-fact">
-            <span className="wr-fact__label">{label}</span>
-            <span className="wr-fact__value">{value ?? 0}</span>
-          </div>
-        ))}
-      </div>
-      <div className="wr-detail__lists">
-        {(kind === 'construction' || kind === 'project') && <ProgressList kind={kind} rows={block.rows} />}
-        {kind === 'maintenance' && <MaintenanceSites rows={block.rows} />}
-        {tops.length > 0 && (
-          <div className="wr-list wr-tops">
-            <div className="wr-subtitle">Công trình phát sinh nhiều nhất</div>
-            {tops.map((t) => (
-              <div key={t.name} className="wr-tops__row">
-                <span>{t.name}</span>
-                <strong>{t.count}</strong>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <FactStrip items={main} />
+      <WorkList kind={kind} rows={block.rows} />
+      <MoreFacts facts={more} tops={block.top_sites || []} />
     </div>
   )
 }
@@ -403,9 +470,19 @@ function PlanPanel({ plan }) {
       />
     )
   }
+  const sum = (k) => rows.reduce((s, r) => s + (r[k] || 0), 0)
+  const finished = sum('finished')
   return (
-    <>
-      <div className="wr-note">{PLAN_HINT}</div>
+    <div className="wr-detail">
+      <FactStrip
+        items={[
+          { label: 'Đến hạn trong kỳ', value: fmtNum(sum('total')), hint: PLAN_HINT },
+          { label: 'Xong sớm / đúng hạn', value: fmtNum(sum('early') + sum('on_time')) },
+          { label: 'Trễ do đội', value: fmtNum(sum('late_team')), tone: sum('late_team') ? 'danger' : null },
+          { label: 'Đang quá hạn', value: fmtNum(sum('overdue')), tone: sum('overdue') ? 'danger' : null },
+          { label: 'Đạt hạn', value: finished ? `${Math.round((sum('met') * 100) / finished)}%` : '—' },
+        ]}
+      />
       <SimpleTable
         columns={PLAN_COLUMNS}
         rows={rows}
@@ -430,14 +507,19 @@ function PlanPanel({ plan }) {
           )}
         </>
       )}
-    </>
+    </div>
   )
 }
 
 function ManpowerPanel({ mp }) {
   return (
-    <>
-      <div className="wr-note">{MANPOWER_HINT}</div>
+    <div className="wr-detail">
+      <FactStrip
+        items={[
+          { label: 'Tổng ngày công', value: fmtNum(mp.total_days), hint: MANPOWER_HINT },
+          { label: 'Số người làm', value: fmtNum(mp.people) },
+        ]}
+      />
       <SimpleTable columns={MANPOWER_KIND_COLUMNS} rows={mp.by_kind} rowKey="kind" />
       <div className="wr-two">
         <div>
@@ -453,7 +535,7 @@ function ManpowerPanel({ mp }) {
             : <Text type="secondary">Chưa có</Text>}
         </div>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -670,12 +752,12 @@ export default function WorkReportPage() {
 
             <div className="wr-scores" style={{ '--wr-cols': summary.length }}>
               {summary.map((r) => (
-                <ScoreCard key={r.key} row={r} block={data.blocks?.[r.kind]} onOpen={() => openDetail(r.kind)} />
+                <ScoreCard key={r.key} row={r} onOpen={() => openDetail(r.kind)} />
               ))}
             </div>
 
             <div className="wr-panels">
-              <InsightsCard items={data.insights} revenue={data.blocks?.repair?.revenue} />
+              <InsightsCard items={data.insights} />
               <AttentionCard data={data} />
             </div>
 

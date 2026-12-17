@@ -114,6 +114,7 @@ export function summaryRows(data) {
       newCount: st.new ?? 0,
       onTimeRate: s.on_time_rate,
       onTimeText: s.on_time_base ? `${s.on_time_rate}% (${s.on_time}/${s.on_time_base})` : '—',
+      overdueUnplanned: s.overdue_unplanned_sites ?? null,
       prev: data?.previous?.summary?.[kind] || null,
     }
   })
@@ -232,10 +233,10 @@ export const SUMMARY_HINTS = {
   compare: '↑ / ↓ chỉ so ở Tổng và Đúng hạn. Kỳ đang chạy so với cùng số ngày đầu của kỳ trước.',
   total: 'Việc của kỳ = việc mới trong kỳ + việc từ trước còn chưa xong lúc đầu kỳ (không tính đã hủy). Trạng thái tính tại CUỐI KỲ (kỳ đang chạy = hiện tại): Tổng = Lên lịch + Đang làm + Đã xong + Quá hạn, không chồng nhau. Bảo trì đếm công trình (đợt đến hạn tới cuối kỳ; đợt chưa tới hạn là «Sắp tới», không tính).',
   carried: 'Việc bắt đầu / báo từ trước kỳ mà tới đầu kỳ vẫn chưa xong (đã nằm trong Tổng).',
-  pending: 'Chưa bắt đầu và chưa quá hạn. Sự cố gồm cả phiếu mới ghi nhận · Dự án = Lập kế hoạch · Bảo trì = công trình còn đợt đến hạn chưa làm.',
-  doing: 'Đang làm và chưa quá hạn. Dự án gồm Đang thực hiện + Chờ nghiệm thu · Bảo trì = công trình có đợt đang thực hiện trên Điều phối.',
+  pending: 'Chưa bắt đầu và chưa quá hạn. Sự cố gồm cả phiếu mới ghi nhận · Dự án = Lập kế hoạch · Bảo trì = công trình có đợt đã xếp lịch trên Điều phối nhưng chưa tới ngày làm (hoặc đến hạn đúng hôm nay, chưa điều phối).',
+  doing: 'Đang làm và chưa quá hạn. Dự án gồm Đang thực hiện + Chờ nghiệm thu · Bảo trì = công trình có đợt đã tới ngày làm trên Điều phối, bắt đầu đúng hạn.',
   done: 'Xong tới cuối kỳ (Sửa chữa gồm cả Đã trả khách, Dự án = Đã nghiệm thu / Đã đóng, Bảo trì = công trình đã làm hết các đợt đã đến hạn).',
-  overdue: 'Chưa xong tại cuối kỳ mà đã qua hạn — tách riêng, không nằm trong Lên lịch / Đang làm (Bảo trì: công trình còn đợt đã qua ngày đến hạn mà chưa làm).',
+  overdue: 'Chưa xong tại cuối kỳ mà đã qua hạn — tách riêng, không nằm trong Lên lịch / Đang làm (Bảo trì: còn đợt đã qua hạn mà chưa điều phối, hoặc việc trên Điều phối bắt đầu sau hạn — cùng tab Quá hạn của Kế hoạch).',
   onTime: 'Tỉ lệ hoàn thành đúng hạn trên số việc hoàn thành trong kỳ có hạn để so (Bảo trì: công trình đã làm hết đợt, mọi đợt trong khung đợt theo HĐ).',
 }
 
@@ -284,6 +285,7 @@ export const DETAIL_COLUMNS = {
     { key: 'missing_report', label: 'Thiếu biên bản', width: 10, align: 'center', format: (v) => (v ? v : '') },
     { key: 'current', label: 'Tình trạng hiện tại', width: 14 },
     { key: 'timing', label: 'Đúng hạn', width: 11 },
+    { key: 'note', label: 'Ghi chú', width: 30 },
   ],
   construction: [
     { key: 'name', label: 'Hạng mục', width: 26 },
@@ -324,6 +326,8 @@ export const MAINT_ROUND_COLUMNS = [
   { key: 'leader', label: 'Phụ trách', width: 18 },
   { key: 'report', label: 'Biên bản', width: 10 },
   { key: 'timing', label: 'Đúng hạn', width: 13 },
+  { key: 'task_start', label: 'Ngày làm trên Điều phối', width: 13, format: fmtDate },
+  { key: 'late_note', label: 'Ghi chú', width: 26 },
 ]
 
 /** Bảo trì trên trang / PDF: công trình quá hạn trước, rồi chưa xong, rồi đã xong, cuối cùng chỉ có đợt sắp tới. */
@@ -554,4 +558,184 @@ export const KEY_FACT_COLUMNS = [
 export function attentionTotals(data) {
   const t = data?.attention_total || {}
   return REPORT_KINDS.filter((k) => t[k.key]).map((k) => ({ key: k.key, label: k.label, count: t[k.key] }))
+}
+
+
+// ---------------------------------------------------------------------------
+// Bố cục trang (chủ app chốt 2026-12-17): thẻ điểm gọn, tab chi tiết = dải số chính → danh sách → «Thông tin thêm»
+// ---------------------------------------------------------------------------
+
+/** Các phần > 0 của thẻ điểm, quá hạn trước: [{key, label, count, tone}] */
+export function scoreParts(row) {
+  const parts = [
+    { key: 'overdue', label: 'quá hạn', tone: 'danger' },
+    { key: 'doing', label: 'đang làm', tone: 'info' },
+    { key: 'pending', label: 'lên lịch', tone: 'neutral' },
+    { key: 'done', label: 'đã xong', tone: 'success' },
+  ]
+  return parts.filter((p) => row[p.key]).map((p) => ({
+    ...p,
+    count: row[p.key],
+    note: p.key === 'overdue' && row.overdueUnplanned ? `${row.overdueUnplanned} chưa điều phối` : '',
+  }))
+}
+
+/**
+ * Số trên trang chi tiết của một loại việc: `main` (≤ 5 số lớn, luôn hiện) + `more` (thu gọn).
+ * Chỉ sắp xếp lại số backend trả, không tính lại. main: {label, value, tone, hint}.
+ */
+export function detailFacts(kind, b) {
+  if (!b) return { main: [], more: [] }
+  const s = b.summary || {}
+  const a = b.attention || {}
+  const rate = s.on_time_base ? `${s.on_time_rate}%` : '—'
+  const t = (n, tone = 'danger') => (n ? tone : null)
+  switch (kind) {
+    case 'incident':
+      return {
+        main: [
+          { label: 'Báo trong kỳ', value: fmtNumber(s.received) },
+          { label: 'Xử lý xong trong kỳ', value: fmtNumber(s.done) },
+          { label: 'Xử lý xong trong', value: b.median_hours == null ? '—' : `${fmtNumber(b.median_hours)} giờ`, hint: 'Một nửa số sự cố xử lý xong trong khoảng thời gian này (trung vị).' },
+          { label: 'Đúng hạn', value: rate, hint: SUMMARY_HINTS.onTime },
+        ],
+        more: [
+          ['Hiện còn chưa xong (mọi thời điểm)', a.open, t(a.overdue)],
+          ['Trong đó quá hạn', a.overdue, t(a.overdue)],
+          ['Chưa có người phụ trách', a.unassigned, t(a.unassigned, 'warning')],
+          ['Hệ thống hỏng lặp lại (≥ 2 lần / 90 ngày)', a.repeat_pairs, t(a.repeat_pairs, 'warning')],
+        ],
+      }
+    case 'repair': {
+      const main = [
+        { label: 'Bắt đầu trong kỳ', value: fmtNumber(s.received) },
+        { label: 'Hoàn thành trong kỳ', value: fmtNumber(s.done) },
+        { label: 'Sửa xong trong', value: fmtDuration(b.median_days), hint: 'Một nửa số phiếu sửa xong trong khoảng thời gian này (trung vị, chỉ phiếu có «Hoàn thành lúc»).' },
+        { label: 'Đúng hẹn', value: rate, hint: SUMMARY_HINTS.onTime },
+      ]
+      if (b.revenue) main.push({ label: 'Doanh thu', value: fmtMoneyShort(b.revenue.total), hint: `Doanh thu ghi nhận trong kỳ: ${fmtVnd(b.revenue.total)}` })
+      const more = [
+        ['Hiện còn chưa xong (mọi thời điểm)', a.open, t(a.overdue)],
+        ['Trong đó quá hẹn trả', a.overdue, t(a.overdue)],
+        ['Sửa xong, chờ trả khách', a.not_returned, t(a.not_returned_overdue, 'warning')],
+      ]
+      if (b.revenue) {
+        more.push(['Phiếu thu phí đang mở (dự kiến)', `${b.revenue.pipeline_count} · ${fmtVnd(b.revenue.pipeline_estimated)}`])
+        more.push(['Phiếu thu phí chưa nhập giá', b.revenue.missing_cost, t(b.revenue.missing_cost, 'warning')])
+      }
+      return { main, more }
+    }
+    case 'maintenance': {
+      const p = b.period || {}
+      const c = b.current || {}
+      const sched = p.late_scheduled || 0
+      return {
+        main: [
+          { label: 'Đợt đã đến hạn', value: fmtNumber(p.due) },
+          { label: 'Đã làm', value: fmtNumber(p.done) },
+          {
+            label: 'Đợt trễ chưa làm',
+            value: fmtNumber(p.late_open),
+            tone: t(p.late_open),
+            sub: p.late_open ? `${p.late_open - sched} chưa điều phối · ${sched} đã xếp lịch` : '',
+          },
+          { label: 'Thiếu biên bản', value: fmtNumber(p.missing_report), tone: t(p.missing_report, 'warning') },
+        ],
+        more: [
+          ['Đợt đã xếp lịch, chờ tới ngày làm', p.scheduled],
+          ...(p.upcoming ? [['Đợt chưa tới hạn trong kỳ (Sắp tới)', p.upcoming]] : []),
+          ['Hoàn thành đúng hạn', rate],
+          ['Công trình quá hạn bảo trì (hiện tại)', `${c.overdue_buildings ?? 0} (${c.overdue_unplanned_buildings ?? 0} chưa xếp lịch)`, t(c.overdue_buildings)],
+          [`Công trình tới hạn ≤ ${c.due_days ?? 20} ngày (hiện tại)`, c.due_buildings],
+          ...(c.owed_buildings
+            ? [['HĐ hết hạn còn nợ đợt (hiện tại)', `${c.owed_buildings} công trình · ${c.owed_rounds ?? 0} đợt (${c.owed_unplanned_buildings ?? 0} chưa làm bù)`, 'warning']]
+            : []),
+        ],
+      }
+    }
+    case 'construction': {
+      const pr = b.progress || {}
+      return {
+        main: [
+          { label: 'Tiến độ trung bình', value: pr.avg_percent == null ? '—' : `${pr.avg_percent}%`, sub: pr.avg_planned == null ? '' : `kế hoạch ${pr.avg_planned}%`, hint: 'Trên các hạng mục đang thi công đã nhập % tiến độ.' },
+          { label: 'Đã báo % tiến độ', value: `${pr.updated ?? 0}/${pr.tracked ?? 0}`, tone: t(pr.not_updated, 'warning') },
+          { label: `Chậm quá ${b.behind_points ?? 5}%`, value: fmtNumber(pr.behind), tone: t(pr.behind, 'warning') },
+          { label: 'Chưa bắt đầu dù đã tới ngày', value: fmtNumber(a.late_start), tone: t(a.late_start, 'warning') },
+        ],
+        more: [
+          ...(b.steps || []).map((st) => [st.label, st.count]),
+          ['Quá hạn (hiện tại)', a.overdue, t(a.overdue)],
+          ['Đã chuyển bảo hành', b.warranty],
+        ],
+      }
+    }
+    case 'project': {
+      const g = b.groups || {}
+      const v = b.verdicts || {}
+      return {
+        main: [
+          { label: 'Tiến độ trung bình', value: b.avg_percent == null ? '—' : `${b.avg_percent}%`, sub: b.avg_planned == null ? '' : `kế hoạch ${b.avg_planned}%` },
+          { label: 'Chậm tiến độ', value: fmtNumber(v['Chậm'] || 0), tone: t(v['Chậm'], 'warning') },
+          { label: 'Có công việc quá hạn', value: fmtNumber(a.overdue_tasks), tone: t(a.overdue_tasks, 'warning') },
+          { label: 'Chờ nghiệm thu', value: fmtNumber(g.pending_acceptance) },
+        ],
+        more: [
+          ['Lập kế hoạch', g.planning],
+          ['Đang thực hiện', g.in_progress],
+          ['Đã xong', g.done],
+          ['Đúng / Vượt tiến độ', `${v['Đúng tiến độ'] || 0} / ${v['Vượt'] || 0}`],
+          ['Kế hoạch chưa đủ', v['Kế hoạch chưa đủ'] || 0, t(v['Kế hoạch chưa đủ'], 'warning')],
+          ['Quá hạn kết thúc', a.overdue, t(a.overdue)],
+          ['Sắp hết hạn 14 ngày', a.ending_soon],
+        ],
+      }
+    }
+    default:
+      return { main: [], more: [] }
+  }
+}
+
+/** Nhóm của một dòng danh sách — cùng luật `_finish_block` (quá hạn tách khỏi Lên lịch / Đang làm). */
+export function rowBucket(r) {
+  const b = r.bucket || 'pending'
+  return (b === 'pending' || b === 'doing') && r.overdue ? 'overdue' : b
+}
+
+export const LIST_FILTERS = [
+  { key: 'overdue', label: 'Quá hạn' },
+  { key: 'doing', label: 'Đang làm' },
+  { key: 'pending', label: 'Lên lịch' },
+  { key: 'done', label: 'Đã xong' },
+  { key: 'upcoming', label: 'Sắp tới' },
+  { key: 'all', label: 'Tất cả' },
+]
+
+/** Số dòng theo nhóm + nhóm mở mặc định (quá hạn → đang làm → lên lịch → tất cả). */
+export function listCounts(rows) {
+  const counts = { all: 0 }
+  ;(rows || []).forEach((r) => {
+    const b = rowBucket(r)
+    if (b === 'cancelled') return
+    counts[b] = (counts[b] || 0) + 1
+    counts.all += 1
+  })
+  const first = ['overdue', 'doing', 'pending'].find((k) => counts[k]) || 'all'
+  return { counts, first }
+}
+
+/** Dòng của nhóm đang chọn, sắp: quá hạn / chậm trước rồi theo tên. */
+export function listRows(kind, rows, filter) {
+  const list = (rows || []).filter((r) => {
+    const b = rowBucket(r)
+    if (b === 'cancelled') return false
+    return filter === 'all' || b === filter
+  })
+  const rank = (r) => {
+    const b = rowBucket(r)
+    const order = { overdue: 0, doing: 1, pending: 2, done: 3, upcoming: 4 }[b] ?? 5
+    const slow = (kind === 'construction' && r.behind) || (kind === 'project' && r.verdict === 'Chậm') ? 0 : 1
+    return order * 2 + slow
+  }
+  return [...list].sort((a, b) => rank(a) - rank(b)
+    || String(a.site || a.name || '').localeCompare(String(b.site || b.name || ''), 'vi'))
 }
