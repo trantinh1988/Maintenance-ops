@@ -19,6 +19,14 @@ Một ngày của một người:
   2 buổi = 40k. Chỉ Tăng ca không tính buổi.
 - **PC cơm trưa**: đi đủ 2 buổi ở công trình xe máy (TP.HCM hoặc ngoài) và có công trình cách công ty ≥ 25 km.
 - **Chủ nhật** đi công trình TP.HCM: PC + cơm như ngày thường khi bật `sunday_city_normal` (tắt = chỉ km).
+- **Tăng ca đêm** (người dùng chốt 2026-12-17, `_nights`): ngày thường (`day_kind` = weekday), có giờ OT đã duyệt
+  (`job.people[].ot` của lịch = `OvertimeRecord`, giờ gốc) ở công trình «Xe máy · TP.HCM» / «Xe máy · ngoài TP.HCM»
+  (công trình chưa đặt cách đi = TP.HCM; Công tác tỉnh bỏ) → tổng giờ cả đêm < `night_min_hours` (4h) =
+  `night_half_amount` 20k, từ 4h = `night_full_amount` 40k (`night_enabled`). **Cơm tối** `night_meal_amount` 30k khi
+  hôm sau ngày tăng ca có nghỉ bù (B / BS / BC trên bảng công) VÀ có công trình tăng ca cách công ty ≥
+  `night_meal_min_km` 25 km; bật `night_meal_near_enabled` (mặc định tắt) = cả công trình dưới mốc (vẫn cần nghỉ
+  bù). Ghi vào cột ngày tăng ca KẾT THÚC (giờ xong < giờ bắt đầu = qua đêm → ngày hôm sau), cộng thêm vào PC ngày.
+  Mức theo bản cài đặt của ngày tăng ca.
 - **Tiền xăng** = km ÷ km/lít × giá xăng của bản cài đặt ngày đó (làm tròn đồng).
 - Ngoài giờ NT / CN = giờ OT đã duyệt của ngày (`cells[].ot_hours` của lịch = `OvertimeRecord`): ngày thường → NT,
   nghỉ tuần / lễ → CN. **NT trừ phần đã quy đổi nghỉ bù** (người dùng đổi 2026-12-16, trước là giờ gốc): phút
@@ -59,11 +67,20 @@ DEFAULTS = {
     'province_per_day': 120000,
     'province_sunday_rest': True,
     'sunday_city_normal': True,
+    'night_enabled': True,
+    'night_min_hours': Decimal('4'),
+    'night_half_amount': 20000,
+    'night_full_amount': 40000,
+    'night_meal_amount': 30000,
+    'night_meal_min_km': Decimal('25'),
+    'night_meal_near_enabled': False,
 }
 RATE_FIELDS = tuple(DEFAULTS)
-INT_FIELDS = ('site_half_amount', 'site_full_amount', 'lunch_amount', 'fuel_price', 'province_per_day')
-BOOL_FIELDS = ('province_sunday_rest', 'sunday_city_normal')
-DECIMAL_FIELDS = ('lunch_min_km', 'km_per_liter')
+INT_FIELDS = ('site_half_amount', 'site_full_amount', 'lunch_amount', 'fuel_price', 'province_per_day',
+              'night_half_amount', 'night_full_amount', 'night_meal_amount')
+BOOL_FIELDS = ('province_sunday_rest', 'sunday_city_normal', 'night_enabled', 'night_meal_near_enabled')
+DECIMAL_FIELDS = ('lunch_min_km', 'km_per_liter', 'night_min_hours', 'night_meal_min_km')
+COMP_LEAVES = frozenset({'COMP', 'COMP_MORNING', 'COMP_AFTERNOON'})
 
 _READY = False
 
@@ -95,6 +112,13 @@ class Rate:
     province_per_day: int
     province_sunday_rest: bool
     sunday_city_normal: bool
+    night_enabled: bool
+    night_min_hours: Decimal
+    night_half_amount: int
+    night_full_amount: int
+    night_meal_amount: int
+    night_meal_min_km: Decimal
+    night_meal_near_enabled: bool
 
 
 def _rate_from(row) -> Rate:
@@ -382,6 +406,58 @@ def _comp_used(date_from, date_to):
     return out
 
 
+def _ot_items(day, uid):
+    """Giờ OT đã duyệt của một người trong ngày, theo từng việc của lịch: [{site_id, name, hours, start, end}]."""
+    out = []
+    for job in day['jobs']:
+        p = next((x for x in job['people'] if x['user_id'] == uid), None)
+        ot = (p or {}).get('ot')
+        if not ot or not ot.get('hours'):
+            continue
+        out.append({'site_id': job['stop_site'], 'name': job.get('site_name') or job.get('title') or '',
+                    'hours': float(ot['hours']), 'start': ot.get('start'), 'end': ot.get('end')})
+    return out
+
+
+def _nights(person, uid, day_by_iso, profiles, rates, holidays):
+    """{ngày iso ghi vào phiếu: [đêm tăng ca]} — xem luật «Tăng ca đêm» ở đầu file."""
+    from app.models import TravelSiteProfile
+    from app.services.ot_policy import day_kind
+
+    out = defaultdict(list)
+    for iso, day in day_by_iso.items():
+        d = date.fromisoformat(iso)
+        if day_kind(d, holidays) != 'weekday':
+            continue
+        rate = rate_for(d, rates)
+        if not rate.night_enabled:
+            continue
+        items = []
+        for it in _ot_items(day, uid):
+            prof = profiles.get(it['site_id']) if it['site_id'] else None
+            if prof is not None and prof.mode == TravelSiteProfile.MODE_PROVINCE:
+                continue
+            it['km'] = _km(prof.km_from_company) if prof is not None else None
+            items.append(it)
+        if not items:
+            continue
+        hours = round(sum(it['hours'] for it in items), 2)
+        overnight = any(it['start'] and it['end'] and it['end'] < it['start'] for it in items)
+        target = (d + timedelta(days=1)) if overnight else d
+        next_leave = ((person.get('cells') or {}).get((d + timedelta(days=1)).isoformat()) or {}).get('leave_type')
+        comp_next = next_leave in COMP_LEAVES
+        far = any(it['km'] is not None and it['km'] >= float(rate.night_meal_min_km) for it in items)
+        meal = rate.night_meal_amount if comp_next and (far or rate.night_meal_near_enabled) else 0
+        out[target.isoformat()].append({
+            'ot_date': iso, 'hours': hours, 'overnight': overnight,
+            'sites': sorted({it['name'] for it in items}),
+            'amount': rate.night_full_amount if hours >= float(rate.night_min_hours) else rate.night_half_amount,
+            'meal': meal, 'comp_next': comp_next, 'far': far,
+            'min_hours': float(rate.night_min_hours), 'meal_min_km': float(rate.night_meal_min_km),
+        })
+    return out
+
+
 def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -> dict:
     from app.models import TravelDayOverride, TravelSiteProfile
     from app.services.ot_policy import day_kind, holidays_between
@@ -435,7 +511,8 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     for uid, person in people.items():
         rows = []
         plans = {iso: plan(day_by_iso[iso], uid) for iso in day_by_iso}
-        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'ot_weekday', 'ot_comp', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days', 'no_fuel_days')}
+        nights = _nights(person, uid, day_by_iso, profiles, rates, holidays)
+        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'night_pc', 'night_meal', 'province', 'ot_weekday', 'ot_comp', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days', 'no_fuel_days')}
         cur = date_from
         while cur <= date_to:
             iso = cur.isoformat()
@@ -448,6 +525,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                 'morning': [], 'afternoon': [], 'ot_only': [], 'legs': [], 'km': None, 'km_auto': None,
                 'missing': [], 'override': None, 'province': False, 'province_rest': False,
                 'fuel': 0, 'site_pc': 0, 'lunch': 0, 'province_amount': 0,
+                'nights': nights.get(iso, []),
                 'ot_weekday': 0.0, 'ot_weekday_raw': 0.0, 'ot_comp': 0.0, 'ot_rest': 0.0, 'travel_hours': 0.0, 'travel_equiv': 0.0,
                 'leave_type': cell.get('leave_type'),
             }
@@ -501,6 +579,10 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             row['fuel_price'] = rate.fuel_price
             row['km_per_liter'] = float(rate.km_per_liter)
             row['rate_from'] = rate.effective_from.isoformat() if rate.effective_from else None
+            row['night_pc'] = sum(n['amount'] for n in row['nights'])
+            row['night_meal'] = sum(n['meal'] for n in row['nights'])
+            totals['night_pc'] += row['night_pc']
+            totals['night_meal'] += row['night_meal']
             if row['no_fuel_price']:
                 totals['no_fuel_days'] += 1
             if row['missing']:
@@ -523,7 +605,8 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         totals['ot_rest'] = round(totals['ot_rest'], 2)
         totals['travel_hours'] = round(totals['travel_hours'], 2)
         totals['travel_equiv'] = round(totals['travel_equiv'], 2)
-        totals['amount'] = totals['fuel'] + totals['site_pc'] + totals['lunch'] + totals['province']
+        totals['amount'] = (totals['fuel'] + totals['site_pc'] + totals['lunch'] + totals['night_pc']
+                            + totals['night_meal'] + totals['province'])
         active = any(r['morning'] or r['afternoon'] or r['ot_only'] or r['province'] or r['ot_weekday_raw'] or r['ot_rest']
                      or r['travel_equiv']
                      for r in rows)
@@ -536,7 +619,8 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     out_people.sort(key=lambda p: (p['employee_code'] or '~', p['full_name']))
 
     summary = {k: sum(p['totals'][k] for p in out_people)
-               for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'amount', 'missing_days', 'no_fuel_days')}
+               for k in ('km', 'fuel', 'site_pc', 'lunch', 'night_pc', 'night_meal', 'province', 'amount',
+                         'missing_days', 'no_fuel_days')}
     summary['km'] = round(summary['km'], 1)
     summary['people'] = len(out_people)
     summary['province_days'] = sum(1 for p in out_people for r in p['days'] if r['province'])

@@ -133,6 +133,59 @@ class TravelAllowanceTests(TestCase):
         self.assertEqual(person['totals']['ot_weekday'], 1.17)
         self.assertEqual(person['totals']['ot_comp'], 2.33)
 
+    def ot(self, work, day, start, end, hours):
+        from decimal import Decimal
+        from app.models import OvertimeRecord
+        OvertimeRecord.objects.create(employee=self.tech, source_type='construction', source_id=work.id, work_date=day,
+                                      ot_start_time=start, ot_end_time=end, ot_hours=Decimal(str(hours)), note='Lịch')
+
+    def test_night_ot_allowance_and_dinner(self):
+        """Người dùng chốt 2026-12-17: PC đêm < 4h 20k, ≥ 4h 40k; cơm tối 30k khi công trình ≥ 25 km và hôm sau nghỉ bù;
+        ghi vào ngày tăng ca kết thúc."""
+        from app.models import Timesheet
+        tue, wed, thu = (MON + timedelta(days=i) for i in (1, 2, 3))
+        w_bat = self.work(self.bat, [(MON, 'full'), (wed, 'full')])  # 45 km
+        w_coop = self.work(self.coop, [(tue, 'full')])  # 12 km
+        self.ot(w_bat, MON, time(22), time(3), 5)  # qua đêm → ghi T3, hôm sau nghỉ bù → có cơm
+        Timesheet.objects.create(employee=self.tech, year=2026, month=12, day=tue.day, status='COMP_MORNING')
+        self.ot(w_coop, tue, time(17), time(20), 3)  # gần, không nghỉ bù → 20k, không cơm
+        self.ot(w_bat, wed, time(17), time(21), 4)  # đúng 4h → 40k; hôm sau không nghỉ bù → không cơm
+        _, days, person = self.sheet()
+        self.assertEqual((days[MON.isoformat()]['night_pc'], days[MON.isoformat()]['night_meal']), (0, 0))
+        t = days[tue.isoformat()]
+        self.assertEqual(sorted(n['amount'] for n in t['nights']), [20000, 40000])
+        self.assertEqual((t['night_pc'], t['night_meal']), (60000, 30000))
+        self.assertEqual((days[wed.isoformat()]['night_pc'], days[wed.isoformat()]['night_meal']), (40000, 0))
+        self.assertEqual(person['totals']['night_pc'], 100000)
+        self.assertEqual(person['totals']['night_meal'], 30000)
+        self.assertEqual(person['totals']['amount'], person['totals']['fuel'] + person['totals']['site_pc']
+                         + person['totals']['lunch'] + 130000)
+
+        # Gần (< 25 km) chỉ có cơm khi bật công tắc; vẫn cần nghỉ bù hôm sau
+        Timesheet.objects.create(employee=self.tech, year=2026, month=12, day=wed.day, status='COMP')
+        _, days, _ = self.sheet()
+        self.assertEqual(days[tue.isoformat()]['night_meal'], 30000)  # chỉ đêm T2 (BAT)
+        TravelAllowanceRate.objects.filter(effective_from=date(2026, 1, 1)).update(night_meal_near_enabled=True)
+        _, days, _ = self.sheet()
+        self.assertEqual(days[tue.isoformat()]['night_meal'], 60000)  # thêm đêm T3 ở Co.op (12 km), T4 nghỉ bù
+        self.assertEqual(days[thu.isoformat()]['night_meal'], 0)  # đêm T4: T5 không nghỉ bù
+
+    def test_night_ot_skips_rest_days_province_and_switch(self):
+        sat, sun = MON + timedelta(days=5), MON + timedelta(days=6)
+        w = self.work(self.coop, [(sun, 'full')])
+        self.ot(w, sun, time(17), time(22), 5)  # Chủ nhật → không tính
+        w2 = self.work(self.cantho, [(MON, 'full')])
+        self.ot(w2, MON, time(17), time(22), 5)  # công tác tỉnh → không tính
+        _, days, person = self.sheet()
+        self.assertEqual(person['totals']['night_pc'], 0)
+        w3 = self.work(self.lotte, [(sat, 'am')])
+        self.ot(w3, sat, time(18), time(19), 1)
+        _, days, _ = self.sheet()
+        self.assertEqual(days[sat.isoformat()]['night_pc'], 20000)
+        TravelAllowanceRate.objects.filter(effective_from=date(2026, 1, 1)).update(night_enabled=False)
+        _, days, _ = self.sheet()
+        self.assertEqual(days[sat.isoformat()]['night_pc'], 0)
+
     def test_half_day_far_site_has_no_lunch(self):
         self.work(self.bat, [(MON, 'am')])
         _, days, _ = self.sheet()

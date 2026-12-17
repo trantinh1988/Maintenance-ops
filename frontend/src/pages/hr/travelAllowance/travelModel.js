@@ -50,6 +50,8 @@ export const SHEET_ROWS = [
   { key: 'travel', label: 'Di chuyển (quy đổi)', total: (t) => fmtHours(t.travel_equiv) },
   { key: 'site_pc', label: 'PC công trình', total: (t) => fmtMoney(t.site_pc) },
   { key: 'lunch', label: 'PC cơm trưa', total: (t) => fmtMoney(t.lunch) },
+  { key: 'night_pc', label: 'PC tăng ca đêm', total: (t) => fmtMoney(t.night_pc) },
+  { key: 'night_meal', label: 'Cơm tối', total: (t) => fmtMoney(t.night_meal) },
   { key: 'province', label: 'CT tỉnh', total: (t) => fmtMoney(t.province) },
 ]
 
@@ -81,9 +83,22 @@ export function cellText(rowKey, day) {
     case 'travel': return day.travel_equiv ? `${fmtHours(day.travel_equiv)} (thực tế ${fmtHours(day.travel_hours)})` : ''
     case 'site_pc': return day.site_pc ? fmtNum(day.site_pc) : ''
     case 'lunch': return day.lunch ? fmtNum(day.lunch) : ''
+    case 'night_pc': return day.night_pc ? fmtNum(day.night_pc) : ''
+    case 'night_meal': return day.night_meal ? fmtNum(day.night_meal) : ''
     case 'province': return day.province_amount ? fmtNum(day.province_amount) : ''
     default: return ''
   }
+}
+
+/** Diễn giải PC tăng ca đêm / cơm tối của một ngày (tooltip). */
+export function nightHint(day, key) {
+  return (day.nights || []).map((n) => {
+    const head = `Tăng ca ${dayjs(n.ot_date).format('DD/MM')}${n.overnight ? ' (qua đêm)' : ''} · ${fmtHours(n.hours)} · ${n.sites.join(', ')}`
+    if (key === 'night_pc') return `${head}: ${n.hours >= n.min_hours ? `từ ${fmtNum(n.min_hours)}h` : `dưới ${fmtNum(n.min_hours)}h`} → ${fmtNum(n.amount)}đ`
+    if (n.meal) return `${head}: hôm sau nghỉ bù → cơm tối ${fmtNum(n.meal)}đ`
+    if (!n.comp_next) return `${head}: hôm sau không nghỉ bù → không có cơm tối`
+    return `${head}: công trình dưới ${fmtNum(n.meal_min_km)} km → không có cơm tối`
+  }).join('\n')
 }
 
 export function leaveLabel(type) {
