@@ -47,6 +47,18 @@ const SECTIONS = [
     ],
   },
   {
+    title: 'Tăng ca đêm (công trình xe máy)',
+    rows: [
+      { name: 'night_enabled', label: 'Tính phụ cấp tăng ca đêm', hint: 'Tăng ca ngày thường ở công trình «Xe máy · TP.HCM» / «Xe máy · ngoài TP.HCM». Ghi vào ngày tăng ca kết thúc (qua đêm = ngày hôm sau)', isSwitch: true },
+      { name: 'night_min_hours', label: 'Mốc giờ tăng ca', hint: 'Tổng giờ OT đã duyệt cả đêm', unit: 'giờ', step: 0.5 },
+      { name: 'night_half_amount', label: 'Dưới mốc giờ', unit: 'đ', money: true },
+      { name: 'night_full_amount', label: 'Từ mốc giờ trở lên', unit: 'đ', money: true },
+      { name: 'night_meal_amount', label: 'Tiền cơm tối', hint: 'Chỉ khi hôm sau nghỉ bù (B / BS / BC trên bảng chấm công)', unit: 'đ', money: true },
+      { name: 'night_meal_min_km', label: 'Cơm tối: km từ công ty tối thiểu', hint: 'Có công trình tăng ca cách công ty từ mức này trở lên', unit: 'km', step: 0.5 },
+      { name: 'night_meal_near_enabled', label: 'Cơm tối cả công trình dưới mốc km', hint: 'Bật = công trình gần cũng có cơm tối (vẫn cần nghỉ bù hôm sau)', isSwitch: true },
+    ],
+  },
+  {
     title: 'Tiền xăng',
     rows: [
       { name: 'km_per_liter', label: 'Xe máy chạy được', hint: 'Tiền xăng = tổng km ÷ số này × giá xăng', unit: 'km / lít', step: 0.5 },
@@ -69,7 +81,7 @@ const SECTIONS = [
 ]
 
 function versionSummary(v) {
-  return `Xăng ${fmtMoney(v.fuel_price)}/lít · ${fmtNum(v.km_per_liter)} km/lít · PC ${fmtMoney(v.site_half_amount)}/${fmtMoney(v.site_full_amount)} · cơm ${fmtMoney(v.lunch_amount)} · tỉnh ${fmtMoney(v.province_per_day)}`
+  return `Xăng ${fmtMoney(v.fuel_price)}/lít · ${fmtNum(v.km_per_liter)} km/lít · PC ${fmtMoney(v.site_half_amount)}/${fmtMoney(v.site_full_amount)} · cơm ${fmtMoney(v.lunch_amount)} · đêm ${fmtMoney(v.night_half_amount)}/${fmtMoney(v.night_full_amount)} · tỉnh ${fmtMoney(v.province_per_day)}`
 }
 
 export default function SettingsTab({ canEdit }) {

@@ -5,7 +5,7 @@ import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { ExportMenu, PageToolbar, ReloadButton, StatCards } from '../../../components/ui'
 import {
-  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText, fmtHours, fuelHint
+  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText, fmtHours, fuelHint, nightHint
 } from './travelModel'
 import { exportTravelExcel, printTravel } from './travelExport'
 import SiteKmModal from './SiteKmModal'
@@ -67,7 +67,16 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
   }
   const value = {
     fuel: day.fuel, site_pc: day.site_pc, lunch: day.lunch, province: day.province_amount,
+    night_pc: day.night_pc, night_meal: day.night_meal,
   }[rowKey]
+  if ((rowKey === 'night_pc' || rowKey === 'night_meal') && day.nights?.length) {
+    if (!value && rowKey === 'night_pc') return null
+    return (
+      <Tooltip title={<span style={{ whiteSpace: 'pre-line' }}>{nightHint(day, rowKey)}</span>}>
+        <span>{value ? fmtNum(value) : <span className="ta-muted">—</span>}</span>
+      </Tooltip>
+    )
+  }
   if (rowKey === 'travel') {
     if (!day.travel_equiv) return null
     return (
@@ -246,6 +255,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     { key: 'fuel', label: 'Tiền xăng', value: fmtMoney(s.fuel), hint: 'Km ÷ km/lít × giá xăng (Cài đặt)' },
     { key: 'pc', label: 'PC công trình', value: fmtMoney(s.site_pc) },
     { key: 'lunch', label: 'PC cơm trưa', value: fmtMoney(s.lunch) },
+    { key: 'night', label: 'Tăng ca đêm', value: fmtMoney(s.night_pc + s.night_meal), hint: `PC ${fmtMoney(s.night_pc)} · cơm tối ${fmtMoney(s.night_meal)}` },
     { key: 'prov', label: 'Công tác tỉnh', value: fmtMoney(s.province), hint: `${s.province_days} ngày` },
     {
       key: 'miss', label: 'Ngày thiếu km', value: s.missing_days, suffix: ' ngày',
@@ -264,6 +274,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     { title: 'Tiền xăng', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.fuel) },
     { title: 'PC công trình', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.site_pc) },
     { title: 'PC cơm trưa', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.lunch) },
+    { title: 'PC đêm · cơm tối', align: 'right', width: 130, render: (_, p) => fmtMoney(p.totals.night_pc + p.totals.night_meal) },
     { title: 'CT tỉnh', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.province) },
     { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday || p.totals.ot_comp ? (
       <Tooltip title={p.totals.ot_comp ? `Đã trừ ${fmtHours(p.totals.ot_comp)} quy đổi nghỉ bù` : ''}>
