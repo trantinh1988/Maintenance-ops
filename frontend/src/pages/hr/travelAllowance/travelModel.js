@@ -22,23 +22,20 @@ export const fmtKm = (v) => (v == null ? '—' : `${fmtNum(v)} km`)
 export const fmtHours = (v) => (v ? `${Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} giờ` : '')
 export const dayLabel = (iso) => `${WEEKDAY[(dayjs(iso).day() + 6) % 7]} ${dayjs(iso).format('DD/MM')}`
 
-/** Chuỗi chặng «Cty → A 12 km → B 28 km → Cty 15 km». */
+/** Chuỗi công trình «A 12 km × 2 · B 15 km × 2» (mỗi công trình đi về công ty). */
 export function routeText(day) {
   if (!day?.legs?.length) return ''
-  return day.legs.map((leg, i) => `${i === 0 ? `${leg.from} → ` : ''}${leg.to} ${leg.km == null ? '?' : fmtNum(leg.km)} km`)
-    .join(' → ')
+  return day.legs.map((leg) => `${leg.to} ${leg.km == null ? '?' : fmtNum(leg.km)} km × 2`).join(' · ')
 }
 
-/** Ghi chú dưới số km: «45 × 2» / «12 + 28 + 15». */
+/** Ghi chú dưới số km: «6 × 2» / «5 × 2 + 7 × 2». */
 export function kmNote(day) {
   if (!day?.legs?.length) return ''
-  const kms = day.legs.map((l) => l.km)
-  if (kms.length === 2 && kms[0] === kms[1] && kms[0] != null) return `${fmtNum(kms[0])} × 2`
-  return kms.map((k) => (k == null ? '?' : fmtNum(k))).join(' + ')
+  return day.legs.map((l) => `${l.km == null ? '?' : fmtNum(l.km)} × 2`).join(' + ')
 }
 
 export function missingText(day) {
-  return (day?.missing || []).map((m) => (m.type === 'pair' ? `${m.a} ↔ ${m.b}` : `${m.name} (chưa có km từ công ty)`))
+  return (day?.missing || []).map((m) => (m.site_id ? `${m.name} (chưa có km từ công ty)` : `${m.name} (chưa có trong bảng km)`))
     .join('; ')
 }
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Table, message } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { Button, Card, Input, InputNumber, Segmented, Table, message } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { HintIcon, PageToolbar, ReloadButton } from '../../../components/ui'
 import { MODE_LABEL, MODE_OPTIONS, fmtNum } from './travelModel'
+import SiteKmModal from './SiteKmModal'
 
 const fold = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase()
 
@@ -62,54 +63,18 @@ function SiteEditor({ site, canEdit, onSaved }) {
   )
 }
 
-function PairModal({ open, sites, onClose, onSaved, preset }) {
-  const [form] = Form.useForm()
-  const [saving, setSaving] = useState(false)
-  useEffect(() => { if (open) form.setFieldsValue(preset || { site_a_id: undefined, site_b_id: undefined, km: undefined }) }, [open, preset, form])
-  const options = useMemo(() => sites.map((s) => ({ value: s.id, label: s.name, search: fold(s.name) })), [sites])
-  const save = async () => {
-    const values = await form.validateFields()
-    setSaving(true)
-    try {
-      await api.post('/travel-allowance/distances/', values)
-      message.success('Đã lưu km chặng')
-      onSaved()
-    } catch (err) {
-      message.error(getApiErrorMessage(err, 'Không lưu được'))
-    } finally {
-      setSaving(false)
-    }
-  }
-  const select = (
-    <Select showSearch options={options} filterOption={(input, opt) => opt.search.includes(fold(input))} placeholder="Chọn công trình" />
-  )
-  return (
-    <Modal open={open} title="Km giữa hai công trình" onCancel={onClose} onOk={save} okText="Lưu" confirmLoading={saving}>
-      <Form form={form} layout="vertical">
-        <Form.Item name="site_a_id" label="Công trình A" rules={[{ required: true, message: 'Chọn công trình' }]}>{select}</Form.Item>
-        <Form.Item name="site_b_id" label="Công trình B" rules={[{ required: true, message: 'Chọn công trình' }]}>{select}</Form.Item>
-        <Form.Item name="km" label="Km" tooltip="Một chiều, đi từ A sang B" rules={[{ required: true, message: 'Nhập km' }]}>
-          <InputNumber min={0.1} max={2000} addonAfter="km" style={{ width: 180 }} />
-        </Form.Item>
-      </Form>
-    </Modal>
-  )
-}
-
 export default function KmTab({ canEdit }) {
   const [sites, setSites] = useState([])
-  const [distances, setDistances] = useState([])
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
-  const [pairOpen, setPairOpen] = useState(false)
+  const [adding, setAdding] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
       const res = await api.get('/travel-allowance/sites/')
       setSites(res.data.sites || [])
-      setDistances(res.data.distances || [])
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Không tải được bảng km'))
     } finally {
@@ -130,20 +95,11 @@ export default function KmTab({ canEdit }) {
     })
   }, [sites, search, filter])
 
-  const deletePair = async (id) => {
-    try {
-      await api.delete(`/travel-allowance/distances/${id}/`)
-      setDistances((prev) => prev.filter((d) => d.id !== id))
-    } catch (err) {
-      message.error(getApiErrorMessage(err, 'Không xóa được'))
-    }
-  }
-
   return (
     <div className="ta-tab">
       <Card
         size="small"
-        title={<span>Km từ công ty tới công trình <HintIcon text="Một chiều. Phiếu tự nhân 2 khi đi về trong ngày. Công tác tỉnh không tính km." /></span>}
+        title={<span>Km từ công ty tới công trình <HintIcon text="Một chiều. Mỗi công trình đi trong ngày tính km × 2 (sáng A 5 km + chiều B 7 km = 5 × 2 + 7 × 2). Công tác tỉnh không tính km. Công trình trên lịch chưa có trong danh sách: bấm «Thêm công trình» (ghi đúng tên trên lịch)." /></span>}
       >
         <PageToolbar
           left={(
@@ -160,7 +116,12 @@ export default function KmTab({ canEdit }) {
               />
             </>
           )}
-          right={<ReloadButton onClick={load} loading={loading} />}
+          right={(
+            <>
+              {canEdit && <Button icon={<PlusOutlined />} onClick={() => setAdding({ name: search })}>Thêm công trình</Button>}
+              <ReloadButton onClick={load} loading={loading} />
+            </>
+          )}
         />
         <Table
           size="small"
@@ -182,33 +143,7 @@ export default function KmTab({ canEdit }) {
         />
       </Card>
 
-      <Card
-        size="small"
-        title={<span>Km giữa hai công trình <HintIcon text="Dùng khi một ngày đi nhiều nơi: Cty → A → B → Cty. Nhập một lần, phiếu các tuần sau tự dùng lại." /></span>}
-        extra={canEdit && <Button icon={<PlusOutlined />} onClick={() => setPairOpen(true)}>Thêm km cho một cặp công trình</Button>}
-      >
-        <Table
-          size="small"
-          rowKey="id"
-          dataSource={distances}
-          pagination={{ pageSize: 30, showSizeChanger: false }}
-          columns={[
-            { title: 'Công trình A', dataIndex: 'site_a_name' },
-            { title: 'Công trình B', dataIndex: 'site_b_name' },
-            { title: 'Km', dataIndex: 'km', align: 'right', width: 100, render: (v) => `${fmtNum(v)} km` },
-            canEdit && {
-              title: '', width: 60,
-              render: (_, d) => (
-                <Popconfirm title="Xóa km chặng này?" onConfirm={() => deletePair(d.id)} okText="Xóa" cancelText="Hủy">
-                  <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="Xóa" />
-                </Popconfirm>
-              ),
-            },
-          ].filter(Boolean)}
-        />
-      </Card>
-
-      <PairModal open={pairOpen} sites={sites} onClose={() => setPairOpen(false)} onSaved={() => { setPairOpen(false); load() }} />
+      <SiteKmModal target={adding} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); load() }} />
     </div>
   )
 }
