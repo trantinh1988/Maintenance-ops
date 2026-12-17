@@ -275,7 +275,13 @@ def build_board(
     days_iso = _iso_days(date_from, date_to)
     in_range = set(days_iso)
 
-    rows = StaffAssignmentStatsService.collect_rows(date_from=date_from, date_to=date_to, sources=sources)
+    plan_cells = _load_plan_cells(date_from, date_to) if team == TEAM_TECH else []
+    # Phiếu chỉ có ô Tăng ca trong khoảng xem (lưới không ai có ca): collect_rows vẫn giữ dòng phụ trách
+    # làm dòng mẫu cho _attach_plan_cells — trước đây phiếu bị loại, xem 1 ngày thì việc chỉ OT biến mất
+    rows = StaffAssignmentStatsService.collect_rows(
+        date_from=date_from, date_to=date_to, sources=sources,
+        keep_visible={(c['source_type'], c['source_id']) for c in plan_cells},
+    )
     ot_records = list(
         OvertimeRecord.objects.filter(work_date__gte=date_from, work_date__lte=date_to).values(
             'employee_id', 'source_type', 'source_id', 'work_date', 'ot_hours', 'ot_start_time',
@@ -283,7 +289,6 @@ def build_board(
         )
     ) if team == TEAM_TECH else []
 
-    plan_cells = _load_plan_cells(date_from, date_to) if team == TEAM_TECH else []
     raw_ids = sorted(
         {r['user_id'] for r in rows if r.get('user_id')} | {r['employee_id'] for r in ot_records}
         | {c['user_id'] for c in plan_cells}
@@ -296,6 +301,16 @@ def build_board(
     if scope_user_ids is not None:
         scope = {to_canon.get(uid, uid) for uid in scope_user_ids}
         visible_keys = {_job_key(r) for r in rows if r.get('user_id') in scope}
+        # Người chỉ có ô Tăng ca (không có ca trên lưới) cũng thấy việc đó
+        own_cells = {
+            (c['source_type'], c['source_id']) for c in plan_cells
+            if to_canon.get(c['user_id'], c['user_id']) in scope
+        }
+        visible_keys |= {
+            _job_key(r) for r in rows
+            if _row_key(r) in own_cells
+            or (r.get('source') == 'project' and ('project', r.get('project_id')) in own_cells)
+        }
         rows = [r for r in rows if _job_key(r) in visible_keys]
 
     shifts = _load_shifts(rows, date_from, date_to, to_canon)
@@ -390,17 +405,18 @@ def build_board(
             end = date.fromisoformat(row['date_to']) if row.get('date_to') else start
             for iso in _iso_days(max(start, date_from), min(end, date_to)) if start <= date_to and end >= date_from else []:
                 add_person(job_for(iso, row), row, iso, with_shift=False)
+    # Ô Tăng ca (OvertimePlanCell): người chỉ làm ngoài giờ (không có ca trên lưới) vẫn hiện trên việc —
+    # `ot_only` (không vẽ thanh giờ hành chính), mọi người có ô thì kèm `ot_plan` {start, end} (thẻ Đội kỹ thuật hôm nay)
+    if plan_cells:
+        _attach_plan_cells(plan_cells, rows, jobs, job_for, to_canon, user_map)
+
     # Người phụ trách không có tên trên lưới: hiện "PT" ở những ngày việc có người làm
+    # (sau ô Tăng ca: việc cả đội chỉ làm ngoài giờ cũng có PT)
     for row in pending_leads:
         key = _job_key(row)
         for (iso, k), job in list(jobs.items()):
             if k == key:
                 add_person(job, row, iso, with_shift=False)
-
-    # Ô Tăng ca (OvertimePlanCell): người chỉ làm ngoài giờ (không có ca trên lưới) vẫn hiện trên việc —
-    # `ot_only` (không vẽ thanh giờ hành chính), mọi người có ô thì kèm `ot_plan` {start, end} (thẻ Đội kỹ thuật hôm nay)
-    if plan_cells:
-        _attach_plan_cells(plan_cells, rows, jobs, job_for, to_canon, user_map)
 
     # Dự án: trạng thái theo dự án (không theo Công việc đầu tiên), tiêu đề = mã, hệ thống —
     # cùng luật Dashboard / Bảng công việc (services/project_day_display.py)
@@ -439,6 +455,19 @@ def build_board(
         same_shift = len({p['shift'] for p in job['people'].values() if p.get('shift')}) <= 1
         if same_shift and ':' in job['shift_label'] and not job.get('time_label'):
             job['time_label'] = job['shift_label']
+
+    # Việc trong ngày chỉ có người làm Tăng ca (không ai có ca giờ hành chính; người phụ trách «PT» không tính)
+    # → `ot_only` + giờ = giờ Tăng ca, không phải khung giờ hành chính cả ngày
+    for job in jobs.values():
+        workers = [p for p in job['people'].values() if p.get('worker') or p.get('shift')]
+        if not workers or not all(p.get('ot_only') for p in workers):
+            continue
+        job['ot_only'] = True
+        starts = [p['ot_plan']['start'] for p in workers if (p.get('ot_plan') or {}).get('start')]
+        ends = [p['ot_plan']['end'] for p in workers if (p.get('ot_plan') or {}).get('end')]
+        if starts:
+            job['time_label'] = f"{min(starts)}–{max(ends)}" if ends else f"từ {min(starts)}"
+            job['shift_label'] = job['time_label']
 
     # ── OT của Chấm công ──
     project_of_task = {}
@@ -560,6 +589,8 @@ def build_board(
                 people_info[p['user_id']] = {k: p[k] for k in ('user_id', 'full_name', 'employee_code', 'team')}
                 cell = person_days[p['user_id']].setdefault(iso, {'shift': None, 'jobs': 0, 'lead_only': True, 'ot_hours': 0.0})
                 cell['jobs'] += 1
+                if p.get('ot_only'):
+                    cell['ot_only'] = True  # có việc chỉ làm Tăng ca (ô «OT» trên bảng Theo người)
                 if (p['worker'] or p['shift']) and not p.get('ot_only'):
                     cell['lead_only'] = False
                     cell['shift'] = _merge_shift(cell['shift'], p['shift'] or SHIFT_FULL)

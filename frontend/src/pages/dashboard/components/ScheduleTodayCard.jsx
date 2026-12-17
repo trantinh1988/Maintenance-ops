@@ -45,9 +45,20 @@ const WORK_TYPE_ICON = {
   project: <ProjectOutlined />,
 }
 
+/** Người chỉ làm Tăng ca (ô Tăng ca, không có ca trên lưới) ghi «Tên (OT 18:00–21:00)». */
+const otOnlyName = (u) => {
+  const { start, end } = u.ot_plan || {}
+  const range = start ? `${start}${end ? `–${end}` : ''}` : '?'
+  return `${u.user_name || ''} (OT ${range})`
+}
+
 const peopleText = (item) =>
   (item.user_names || [])
-    .map((u) => (typeof u === 'string' ? u : formatNameWithShift(u?.user_name ?? u, u?.shift)))
+    .map((u) => {
+      if (typeof u === 'string') return u
+      if (u?.ot_only) return otOnlyName(u)
+      return formatNameWithShift(u?.user_name ?? u, u?.shift)
+    })
     .filter(Boolean)
     .join(', ')
 
@@ -187,6 +198,11 @@ const ScheduleTodayCard = ({ items = [], loading, onItemClick, onSeeAll }) => {
                         </span>
                         <span className="dash-schedule-state">
                           <StatusTag tone={scheduleStatusTone(item)}>{status.label}</StatusTag>
+                          {item.ot_only && (
+                            <span title="Hôm nay không ai có ca giờ hành chính — chỉ làm Tăng ca (ô Tăng ca trên lưới)">
+                              <Tag color="purple" bordered={false}>Chỉ OT</Tag>
+                            </span>
+                          )}
                           {item.overrun && (
                             <span title={`Đã qua giờ kết thúc ${item.overrun_minutes || 0} phút mà chưa xác nhận hoàn thành`}>
                               <StatusTag tone="danger">Quá giờ chưa đóng</StatusTag>

@@ -7,13 +7,13 @@ const LEAVE_TEXT = { full: 'Nghỉ phép', half: 'Nghỉ phép nửa buổi' }
 
 const cellTip = (cell, showOt) => [
   cell.leave ? LEAVE_TEXT[cell.leave] : null,
-  cell.jobs ? `${cell.jobs} việc${cell.lead_only ? ' (phụ trách)' : cell.shift ? ` — ca ${SHIFT_TEXT[cell.shift]}` : ''}` : null,
+  cell.jobs ? `${cell.jobs} việc${cell.lead_only ? (cell.ot_only ? ' (chỉ Tăng ca)' : ' (phụ trách)') : cell.shift ? ` — ca ${SHIFT_TEXT[cell.shift]}` : ''}` : null,
   showOt && cell.ot_hours ? `OT ${fmtHours(cell.ot_hours)} giờ` : null,
   cell.jobs ? 'Bấm để xem việc ngày này' : null,
 ].filter(Boolean).join('\n')
 
 /**
- * Theo người: bảng người × ngày giống lưới phân công. Ô = ca (N / S / C), PT = chỉ phụ trách,
+ * Theo người: bảng người × ngày giống lưới phân công. Ô = ca (N / S / C), PT = chỉ phụ trách, OT = chỉ Tăng ca,
  * P = nghỉ phép, chấm tím = có OT. Người trong đội không có việc vẫn hiện để thấy ai còn trống.
  */
 export default function PersonView({ board, showOt, loading, onOpenCell }) {
@@ -55,6 +55,9 @@ export default function PersonView({ board, showOt, loading, onOpenCell }) {
           } else if (cell.jobs && !cell.lead_only) {
             label = '✓'
             cls = 'assignment-shift-cell--full'
+          } else if (cell.jobs && cell.ot_only) {
+            label = 'OT'
+            cls = 'wsb-pv-lead'
           } else if (cell.jobs) {
             label = 'PT'
             cls = 'wsb-pv-lead'

@@ -1063,7 +1063,11 @@ class StaffAssignmentStatsService:
         role: str = 'all',
         sources: Iterable[str] | None = None,
         department_group: str | None = None,
+        keep_visible: Iterable[tuple] | None = None,
     ) -> list[dict]:
+        """keep_visible: {(source, source_id)} — phiếu luôn giữ dù lưới không có ai trong khoảng
+        (Lịch công tác: phiếu có ô Tăng ca mà ngày đó không ai có ca). Dự án: source_id = id dự án.
+        Chỉ để có dòng phụ trách (dòng mẫu của việc); KPI / Thống kê không truyền."""
         if date_to < date_from:
             date_from, date_to = date_to, date_from
         if (date_to - date_from).days > MAX_RANGE_DAYS:
@@ -1087,17 +1091,18 @@ class StaffAssignmentStatsService:
             if not user_filter:
                 return []
 
+        keep = frozenset(keep_visible or ())
         rows: list[dict] = []
         if 'maintenance' in source_set:
-            rows.extend(cls._from_maintenance(date_from, date_to, user_filter))
+            rows.extend(cls._from_maintenance(date_from, date_to, user_filter, keep))
         if 'incident' in source_set:
-            rows.extend(cls._from_incidents(date_from, date_to, user_filter))
+            rows.extend(cls._from_incidents(date_from, date_to, user_filter, keep))
         if 'construction' in source_set:
-            rows.extend(cls._from_construction(date_from, date_to, user_filter))
+            rows.extend(cls._from_construction(date_from, date_to, user_filter, keep))
         if 'repair' in source_set:
-            rows.extend(cls._from_repairs(date_from, date_to, user_filter))
+            rows.extend(cls._from_repairs(date_from, date_to, user_filter, keep))
         if 'project' in source_set:
-            rows.extend(cls._from_projects(date_from, date_to, user_filter))
+            rows.extend(cls._from_projects(date_from, date_to, user_filter, keep))
 
         if role_filter == 'lead':
             rows = [r for r in rows if r['role'] == 'lead']
@@ -1695,6 +1700,7 @@ class StaffAssignmentStatsService:
         date_from: date,
         date_to: date,
         user_filter: set[int] | None,
+        keep: frozenset = frozenset(),
     ) -> list[dict]:
         from app.models import PersonnelTask, UserBuildingAssignment
         from app.services.personnel_task_daily_staffing import (
@@ -1742,7 +1748,7 @@ class StaffAssignmentStatsService:
 
             weight_map = weights_by_task.get(task.id) or {}
             day_map = _day_map_from_weights(weight_map)
-            if not _visible_with_daily(day_map, date_from, date_to):
+            if not _visible_with_daily(day_map, date_from, date_to) and ('maintenance', task.id) not in keep:
                 continue
 
             site_id = task.building_id
@@ -1831,6 +1837,7 @@ class StaffAssignmentStatsService:
         date_from: date,
         date_to: date,
         user_filter: set[int] | None,
+        keep: frozenset = frozenset(),
     ) -> list[dict]:
         from app.models import Incident, IncidentAssignment, PersonnelTask
         from app.services.personnel_task_daily_staffing import (
@@ -1904,7 +1911,7 @@ class StaffAssignmentStatsService:
 
             weight_map = weights_by_inc.get(inc.id) or {}
             day_map = _day_map_from_weights(weight_map)
-            if not _visible_with_daily(day_map, date_from, date_to):
+            if not _visible_with_daily(day_map, date_from, date_to) and ('incident', inc.id) not in keep:
                 continue
 
             site_id = inc.building_id
@@ -1990,6 +1997,7 @@ class StaffAssignmentStatsService:
         date_from: date,
         date_to: date,
         user_filter: set[int] | None,
+        keep: frozenset = frozenset(),
     ) -> list[dict]:
         from app.models import ConstructionWork, ConstructionWorkAssignment
         from app.services.construction_work_daily_staffing import (
@@ -2036,7 +2044,7 @@ class StaffAssignmentStatsService:
 
             weight_map = weights_by_cw.get(cw.id) or {}
             day_map = _day_map_from_weights(weight_map)
-            if not _visible_with_daily(day_map, date_from, date_to):
+            if not _visible_with_daily(day_map, date_from, date_to) and ('construction', cw.id) not in keep:
                 continue
 
             site_name = (cw.building_name or '').strip() or 'Công trình'
@@ -2111,6 +2119,7 @@ class StaffAssignmentStatsService:
         date_from: date,
         date_to: date,
         user_filter: set[int] | None,
+        keep: frozenset = frozenset(),
     ) -> list[dict]:
         from app.models import Repair
         from app.services.repair_daily_staffing import (
@@ -2160,7 +2169,7 @@ class StaffAssignmentStatsService:
 
             weight_map = weights_by_repair.get(repair.id) or {}
             day_map = _day_map_from_weights(weight_map)
-            if not _visible_with_daily(day_map, date_from, date_to):
+            if not _visible_with_daily(day_map, date_from, date_to) and ('repair', repair.id) not in keep:
                 continue
 
             site_name = _repair_building_name(repair) or 'Công trình'
@@ -2239,6 +2248,7 @@ class StaffAssignmentStatsService:
         date_from: date,
         date_to: date,
         user_filter: set[int] | None,
+        keep: frozenset = frozenset(),
     ) -> list[dict]:
         """
         Khớp Lịch công tác / Tab Phân công:
@@ -2285,7 +2295,16 @@ class StaffAssignmentStatsService:
             project_ids_seen.add(project.id)
             task_rows[task.id].append(row)
 
-        if not task_rows:
+        # Dự án có ô Tăng ca mà lưới không có ai trong khoảng (keep_visible): vẫn dựng dòng phụ trách
+        kept_projects = {sid for src, sid in keep if src == 'project'}
+        if kept_projects:
+            project_ids_seen |= set(
+                Project.objects.filter(id__in=kept_projects)
+                .exclude(status__in=list(EXCLUDED_PROJECT_STATUSES))
+                .values_list('id', flat=True)
+            )
+
+        if not task_rows and not project_ids_seen:
             return []
 
         if project_ids_seen:

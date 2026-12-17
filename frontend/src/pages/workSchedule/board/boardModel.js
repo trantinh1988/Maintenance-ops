@@ -236,7 +236,8 @@ export function boardStats(board) {
         if (st === 'running') running += 1
         if (st === 'pending') pending += 1
         if (p.ot?.hours) otHours += p.ot.hours
-        if (p.worker || p.shift) {
+        // Người chỉ làm Tăng ca (ô Tăng ca, không có ca trên lưới) không tính ngày công — khớp backend
+        if ((p.worker || p.shift) && !p.ot_only) {
           const prev = dayShift.get(p.user_id)
           const cur = p.shift || 'full'
           dayShift.set(p.user_id, prev && prev !== cur ? 'full' : cur)
@@ -277,7 +278,7 @@ export function exportRows(board, { team }) {
           weekday: day.weekday,
           employee_code: p.employee_code || '',
           full_name: p.full_name,
-          shift: p.shift ? SHIFT_TEXT[p.shift] : (p.lead && !p.worker ? 'Phụ trách' : '—'),
+          shift: p.shift ? SHIFT_TEXT[p.shift] : (p.ot_only ? 'Chỉ Tăng ca' : (p.lead && !p.worker ? 'Phụ trách' : '—')),
           role: roleText(p),
           source: job.source_label,
           site: job.site_name || '',
