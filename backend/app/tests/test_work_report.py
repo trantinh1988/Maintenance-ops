@@ -3,6 +3,8 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 from unittest import mock
 
+from dateutil.relativedelta import relativedelta
+
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -263,7 +265,10 @@ class WorkReportTests(TestCase):
             batch(1, self.building, 'CT Báo cáo', 3, d0, 'done', d0),  # xong đợt đến hạn
             batch(2, self.building, 'CT Báo cáo', 4, later, 'planned'),  # đợt sau chưa tới hạn
             batch(3, other, 'CT Sắp tới', 2, later, 'planned'),  # chỉ có đợt chưa tới hạn
-            batch(4, busy, 'CT Đang làm', 2, d0, 'in_progress'),
+            # đợt 1 xong tháng trước → hạn đợt 2 = d0, việc bắt đầu d0 = đúng hạn, đã tới ngày làm → Đang làm
+            dict(batch(4, busy, 'CT Đang làm', 1, d0 - relativedelta(months=1), 'done', d0 - relativedelta(months=1)),
+                 chu_ky_thang=1),
+            dict(batch(4, busy, 'CT Đang làm', 2, d0, 'in_progress'), id=5),
         ]
         with mock.patch('app.services.maintenance_overview.load_batches', return_value=batches):
             res = self._get(kinds='maintenance', to=(later + timedelta(days=1)).isoformat())
@@ -278,6 +283,69 @@ class WorkReportTests(TestCase):
         self.assertEqual(block['summary']['received'], 2)
         self.assertEqual(block['summary']['upcoming_sites'], 1)
         self.assertEqual((block['period']['due'], block['period']['upcoming']), (2, 2))
+
+    def test_maintenance_scheduled_rounds(self):
+        """Đợt đã xếp lịch trên Điều phối (chủ app chốt 2026-12-17, cùng luật tab Quá hạn của Kế hoạch).
+
+        Việc chưa tới ngày, không trễ hạn = Lên lịch · việc đã tới ngày, đúng hạn = Đang làm · việc bắt đầu
+        sau hạn (chưa / đã tới ngày) = Quá hạn «đã xếp lịch» · chưa có việc mà qua hạn = Quá hạn «chưa điều phối».
+        """
+        today = self.today
+        month = relativedelta(months=1)
+        org = self.building.organization
+
+        def site(code):
+            return Building.objects.create(organization=org, name=f'CT {code}', code=f'WR-S{code}',
+                                           building_type='building')
+
+        def pair(i, b, prev_start, status, start):
+            """Đợt 1 xong ngày prev_start, đợt 2 (chu kỳ 1 tháng, hạn = prev_start + 1 tháng) có ngày đợt = start."""
+            base = {'schedule_id': i, 'building_id': b.id, 'building_name': b.name, 'system_type_id': self.system.id,
+                    'system_type_name': 'Camera WR', 'chu_ky_thang': 1,
+                    'start_date_hd': (prev_start - month).isoformat(),
+                    'end_date_hd': (today + timedelta(days=300)).isoformat()}
+            return [dict(base, id=i * 10 + 1, so_thu_tu_dot=1, ngay_bat_dau=prev_start.isoformat(),
+                         trang_thai='done', ngay_thuc_hien=prev_start.isoformat()),
+                    dict(base, id=i * 10 + 2, so_thu_tu_dot=2, ngay_bat_dau=start.isoformat(),
+                         trang_thai=status, ngay_thuc_hien=None)]
+
+        a, b, c, d, e = site('A'), site('B'), site('C'), site('D'), site('E')
+        batches = (
+            # A: hạn sau 5 ngày, việc xếp sau 3 ngày → Lên lịch
+            pair(1, a, today + timedelta(days=5) - month, 'in_progress', today + timedelta(days=3))
+            # B: hạn 10 ngày trước, việc xếp sau 3 ngày → Quá hạn (đã xếp lịch)
+            + pair(2, b, today - timedelta(days=10) - month, 'in_progress', today + timedelta(days=3))
+            # C: hạn 10 ngày trước, việc bắt đầu 2 ngày trước → Quá hạn (đang làm, bắt đầu trễ)
+            + pair(3, c, today - timedelta(days=10) - month, 'in_progress', today - timedelta(days=2))
+            # D: hạn 10 ngày trước, việc bắt đầu 12 ngày trước (đúng hạn) → Đang làm
+            + pair(4, d, today - timedelta(days=10) - month, 'in_progress', today - timedelta(days=12))
+            # E: hạn 10 ngày trước, chưa có việc → Quá hạn (chưa điều phối)
+            + pair(5, e, today - timedelta(days=10) - month, 'planned', today - timedelta(days=10))
+        )
+        to = (today + timedelta(days=10)).isoformat()
+        frm = (today - timedelta(days=20)).isoformat()
+        with mock.patch('app.services.maintenance_overview.load_batches', return_value=batches):
+            block = self.client.get('/api/work-report/', {'from': frm, 'to': to, 'kinds': 'maintenance'}).data['blocks']['maintenance']
+        sites = {r['site']: r for r in block['rows']}
+        self.assertEqual(sites['CT A']['status'], 'Lên lịch')
+        self.assertIn('xếp lịch', sites['CT A']['note'])
+        self.assertEqual(sites['CT B']['status'], 'Quá hạn')
+        self.assertEqual((sites['CT B']['late_scheduled'], sites['CT B']['late_unplanned']), (1, 0))
+        self.assertEqual(sites['CT C']['status'], 'Quá hạn')
+        self.assertEqual(sites['CT C']['late_scheduled'], 1)
+        self.assertEqual(sites['CT D']['status'], 'Đang làm')
+        self.assertEqual(sites['CT E']['status'], 'Quá hạn')
+        self.assertEqual(sites['CT E']['late_unplanned'], 1)
+        rounds = {(r['site'], r['dot']): r for r in block['round_rows']}
+        self.assertEqual(rounds[('CT A', 2)]['state'], 'scheduled')
+        self.assertEqual(rounds[('CT A', 2)]['due_date'], (today + timedelta(days=5)).isoformat())
+        self.assertTrue(rounds[('CT B', 2)]['late_note'].startswith('đã xếp lịch'))
+        self.assertTrue(rounds[('CT C', 2)]['late_note'].startswith('đang làm'))
+        self.assertEqual(rounds[('CT E', 2)]['late_note'], 'chưa điều phối')
+        st = block['summary']['status']
+        self.assertEqual((st['pending'], st['doing'], st['overdue']), (1, 1, 3))
+        s = block['summary']
+        self.assertEqual((s['overdue_unplanned_sites'], s['overdue_scheduled_sites'], s['scheduled_sites']), (1, 2, 1))
 
     def test_maintenance_on_time_ignores_waived_only_sites(self):
         """Công trình chỉ có đợt đã duyệt bỏ / gộp không nằm trong mẫu số đúng hạn."""
