@@ -86,7 +86,7 @@ export default function RecipientsTab({ settings, canEdit, onSave, onDirtyChange
                 <SettingSwitch name="notify_executor" label="Người thực hiện"
                   desc="Nhận việc được phân trong ngày, link mở Bảng công việc." />
                 <SettingSwitch name="notify_on_change" label="Đổi ca hoặc rút khỏi lưới"
-                  desc="Báo người đã nhận tin khi bị đổi ca hoặc rút khỏi phân công." />
+                  desc="Báo người bị đổi ca hoặc rút khỏi phân công; người phụ trách nhận tin ai được thêm / rút / đổi ca trên lưới." />
               </Section>
               <Section title="Vật tư">
                 <SettingSwitch name="notify_warehouse" label="Mượn / trả vật tư"

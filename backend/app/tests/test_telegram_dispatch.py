@@ -237,6 +237,72 @@ class TelegramDispatchTests(TestCase):
         self.assertIn('Bạn đã được rút khỏi phân công', text)
         self.assertIn('📝 Nguyên nhân: Nghỉ ốm &lt;đột xuất&gt;', text)
 
+    def _third_worker(self, name='Người mới', chat=333):
+        suffix = uuid4().hex[:8]
+        return User.objects.create_user(
+            username=f'tg_new_{suffix}', email=f'tg_new_{suffix}@test.com', password='test',
+            full_name=name, role='technician', telegram_chat_id=chat,
+        )
+
+    @patch('app.services.telegram_service.send_text')
+    def test_leader_told_when_worker_swapped(self, send_text):
+        """2026-12-17: đổi người trên lưới → người phụ trách nhận tin ai được thêm / rút + nguyên nhân."""
+        day = timezone.localdate() + timedelta(days=1)
+        newcomer = self._third_worker()
+        ConstructionWorkDailyStaffing.objects.filter(construction_work=self.work).delete()
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=self.work, user=newcomer, work_date=day, shift='am',
+        )
+        before = {self.worker.id: {day.isoformat(): 'full'}}
+        notify_staffing_delta('construction', self.work.id, before, None, reason='Nghỉ phép')
+        by_chat = {call.args[1]: call.args[2] for call in send_text.call_args_list}
+        self.assertIn(self.leader.telegram_chat_id, by_chat)
+        text = by_chat[self.leader.telegram_chat_id]
+        self.assertIn('Nhân sự phân công đã đổi', text)
+        self.assertIn('➕ Thêm: <b>Người mới</b>', text)
+        self.assertIn('➖ Rút: <b>Người làm</b>', text)
+        self.assertIn('📝 Nguyên nhân: Nghỉ phép', text)
+        self.assertEqual(text.count('Nguyên nhân'), 1)
+        # Người bị rút và người mới vẫn nhận tin riêng như cũ.
+        self.assertIn('rút khỏi phân công', by_chat[self.worker.telegram_chat_id])
+        self.assertIn(newcomer.telegram_chat_id, by_chat)
+
+    @patch('app.services.telegram_service.send_text')
+    def test_leader_told_shift_change_but_not_own_edit(self, send_text):
+        day = timezone.localdate() + timedelta(days=1)
+        ConstructionWorkDailyStaffing.objects.filter(construction_work=self.work).delete()
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=self.work, user=self.worker, work_date=day, shift='pm',
+        )
+        before = {self.worker.id: {day.isoformat(): 'full'}}
+        notify_staffing_delta('construction', self.work.id, before, None)
+        lead_texts = [c.args[2] for c in send_text.call_args_list if c.args[1] == self.leader.telegram_chat_id]
+        self.assertEqual(len(lead_texts), 1)
+        self.assertIn('🔁 Đổi ca: <b>Người làm</b>', lead_texts[0])
+
+        # Chính người phụ trách sửa lưới → không tự báo mình.
+        send_text.reset_mock()
+        notify_staffing_delta('construction', self.work.id, before, self.leader.id)
+        self.assertNotIn(self.leader.telegram_chat_id, [c.args[1] for c in send_text.call_args_list])
+
+        # Tắt «Đổi ca hoặc rút khỏi lưới» → không báo người phụ trách.
+        send_text.reset_mock()
+        self.settings.notify_on_change = False
+        self.settings.save(update_fields=['notify_on_change'])
+        notify_staffing_delta('construction', self.work.id, before, None)
+        self.assertNotIn(self.leader.telegram_chat_id, [c.args[1] for c in send_text.call_args_list])
+
+    @patch('app.services.telegram_service.send_text')
+    def test_past_day_change_not_sent_to_leader(self, send_text):
+        past = timezone.localdate() - timedelta(days=3)
+        before = {self.worker.id: {past.isoformat(): 'full'}, 999999: {past.isoformat(): 'am'}}
+        ConstructionWorkDailyStaffing.objects.filter(construction_work=self.work).delete()
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=self.work, user=self.worker, work_date=past, shift='full',
+        )
+        notify_staffing_delta('construction', self.work.id, before, None)
+        self.assertNotIn(self.leader.telegram_chat_id, [c.args[1] for c in send_text.call_args_list])
+
     @patch('app.services.telegram_service.send_text')
     def test_queue_staffing_delta_reads_request_reason(self, send_text):
         from app.middleware.current_user import set_staffing_reason
