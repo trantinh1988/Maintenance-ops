@@ -1429,7 +1429,7 @@ def _removed_days(old_map, new_map):
 
 
 def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=False, people=None,
-                        removed_days=None, reason=''):
+                        removed_days=None, reason='', event=None, extra_lines=None):
     """Thẻ việc của tin tức thì; people = lead_name / team từ _people_fields.
     removed_days + reason: ngày bị rút và nguyên nhân người quản lý ghi khi lưu lưới."""
     people = people or {}
@@ -1441,7 +1441,7 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
         if removed_days:
             dates = _format_date_ranges(removed_days)
     else:
-        event = EVENT_CHANGED if changed else EVENT_NEW
+        event = event or (EVENT_CHANGED if changed else EVENT_NEW)
         values = {shift_map[key] for key in shift_map} if shift_map else set()
         if len(values) == 1:
             shift = next(iter(values))
@@ -1468,7 +1468,51 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
         event=event,
         lead_name=people.get('lead_name') or '',
         team=None if removed else people.get('team'),
-    ) + _removal_lines(removed_days if not removed else None, reason if (removed or removed_days) else ''))
+    ) + list(extra_lines or []) + _removal_lines(
+        removed_days if not removed else None,
+        reason if (removed or removed_days) and not extra_lines else '',
+    ))
+
+
+EVENT_TEAM = '👥 Nhân sự phân công đã đổi'
+
+
+def _team_change_lines(before, after, users, exclude, reason=''):
+    """Tin cho người phụ trách (2026-12-17): ai được thêm / rút / đổi ca trên lưới, chỉ ngày từ hôm nay.
+
+    exclude = chính người phụ trách (tài khoản ↔ hồ sơ) — thay đổi của họ đã có tin riêng.
+    Trả [] khi không có thay đổi nào của người khác từ hôm nay."""
+    today = timezone.localdate().isoformat()
+    added, removed, shifted = [], [], []
+    for uid in sorted(set(before) | set(after)):
+        if uid in exclude:
+            continue
+        old_map = {iso: v for iso, v in (before.get(uid) or {}).items() if iso >= today}
+        new_map = {iso: v for iso, v in (after.get(uid) or {}).items() if iso >= today}
+        if old_map == new_map:
+            continue
+        name = _person_name(users.get(uid)) or f'#{uid}'
+        plus = {iso: new_map[iso] for iso in new_map if iso not in old_map}
+        minus = {iso: old_map[iso] for iso in old_map if iso not in new_map}
+        moved = {
+            iso: new_map[iso] for iso in new_map
+            if iso in old_map and _shift_code(old_map[iso]) != _shift_code(new_map[iso])
+        }
+        if plus:
+            added.append((name, plus))
+        if minus:
+            removed.append((name, minus))
+        if moved:
+            shifted.append((name, moved))
+    if not (added or removed or shifted):
+        return []
+    lines = ['']
+    for icon, label, items in (('➕', 'Thêm', added), ('➖', 'Rút', removed), ('🔁', 'Đổi ca', shifted)):
+        for name, days in sorted(items, key=lambda item: _name_key(item[0])):
+            lines.append(f'{icon} {label}: <b>{_h(name)}</b> · {_h(_format_date_ranges(days))}')
+    if reason and removed:
+        lines.append(f'📝 Nguyên nhân: {_h(reason)}')
+    return lines
 
 
 def _removal_lines(removed_days, reason):
@@ -1547,6 +1591,23 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=No
             notify_lead=row.notify_lead,
         ) or 'executor'
 
+    lead_me = _self_ids(
+        lead_recipient_id, leader_id=meta.get('leader_id'), lead_recipient_id=lead_recipient_id,
+    ) if lead_recipient_id else set()
+    if meta.get('leader_id'):
+        lead_me.add(meta['leader_id'])
+    # Người phụ trách cùng biết khi thêm / rút / đổi ca người khác (2026-12-17); người sửa lưới là chính họ thì thôi.
+    team_lines = []
+    if (
+        before
+        and row.notify_lead
+        and row.notify_on_change
+        and lead_recipient_id
+        and actor_id not in lead_me
+    ):
+        team_lines = _team_change_lines(before, after, users, lead_me, reason=reason)
+    team_reported = False
+
     for uid in sorted(set(before) | set(after)):
         if uid == actor_id:
             continue
@@ -1578,6 +1639,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=No
                 changed=not _dates_only_added(old_map, new_map),
                 people=people_for(uid, role, shown),
                 removed_days=_removed_days(old_map, new_map), reason=reason,
+                extra_lines=team_lines if role in ('lead', 'both') else None,
             )
             kind_log = TelegramMessageLog.KIND_IMMEDIATE if not old_map else TelegramMessageLog.KIND_CHANGE
         elif old_map and row.notify_on_change and row.notify_executor:
@@ -1586,6 +1648,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=No
             text = _message_for_person(
                 meta, row, role=role, shift_map=shown, changed=True, people=people_for(uid, role, shown),
                 removed_days=_removed_days(old_map, new_map), reason=reason,
+                extra_lines=team_lines if role in ('lead', 'both') else None,
             )
             kind_log = TelegramMessageLog.KIND_CHANGE
         else:
@@ -1605,29 +1668,37 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=No
         ):
             sent += 1
             sent_ids.add(uid)
+            if role in ('lead', 'both') and team_lines:
+                team_reported = True
 
     grid_changed = before != after
     lead_now = kind == 'incident' and row.incident_immediate and grid_changed
     if _sends_immediately(row, kind) and grid_changed and not before:
         lead_now = True
+    lead_team = bool(team_lines) and not team_reported and not (lead_me & sent_ids)
     if (
-        lead_now
+        (lead_now or lead_team)
         and row.notify_lead
         and lead_recipient_id
         and lead_recipient_id != actor_id
-        and lead_recipient_id not in sent_ids
+        and (lead_team or lead_recipient_id not in sent_ids)
     ):
         union = {}
         for shift_map in after.values():
             union.update(shift_map)
+        today_iso = timezone.localdate().isoformat()
+        upcoming = {iso: shift for iso, shift in union.items() if iso >= today_iso}
         text = _message_for_person(
-            meta, row, role='lead', shift_map=union, changed=bool(before),
+            meta, row, role='lead', shift_map=(upcoming or union) if team_lines else union,
+            changed=bool(before),
             people=people_for(lead_recipient_id, 'lead', union),
+            event=EVENT_TEAM if team_lines else None,
+            extra_lines=team_lines or None,
         )
         lead_user = users.get(lead_recipient_id)
         if _deliver(
             row, lead_user, text,
-            kind=TelegramMessageLog.KIND_IMMEDIATE,
+            kind=TelegramMessageLog.KIND_IMMEDIATE if not before else TelegramMessageLog.KIND_CHANGE,
             source_type=kind,
             source_id=source_id,
             work_date=_first_day(union),
