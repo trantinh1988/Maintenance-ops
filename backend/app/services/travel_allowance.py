@@ -3,7 +3,10 @@
 Nguồn: Lịch công tác (`work_schedule_board.build_board`) — mỗi người mỗi ngày đi những công trình nào, ca nào.
 Một ngày của một người:
 
-- **Điểm dừng** = các việc người đó có ca trên lưới (S / C / N) hoặc chỉ có ô Tăng ca (`ot_only`). Phụ trách mà
+- **Điểm dừng** = các việc người đó có ca trên lưới (S / C / N) + nơi có giờ OT **đã duyệt** (`OvertimeRecord` theo
+  người + ngày + phiếu, `_ot_stops` — người dùng chốt 2026-12-17, phương án A: ô Tăng ca kế hoạch không làm thì
+  không tính km; OT làm thật không có ô / không có tên trên lưới vẫn tính). Phiếu OT đã làm chưa duyệt xong = ô ngày
+  ghi «Tăng ca chờ duyệt — chưa tính km» (`ot_pending`), duyệt xong tự tính. Phụ trách mà
   không có tên trên lưới = không đi (không tính). Công trình của việc: `site_id` của lịch; Sửa chữa / Hạng mục nhỏ
   theo `WorkSite`; không có thì khớp đúng tên công trình (`customers.fold`), không khớp = «chưa gắn công trình».
 - **Km** (người dùng chốt 2026-12-17, bỏ tính chặng A → B): mỗi công trình khác nhau trong ngày = km Cty → công
@@ -414,20 +417,132 @@ def _resolve_sites(days):
             job['stop_key'] = f'b{bid}' if bid else f"n:{fold(job.get('site_name') or job.get('title') or '')}"
 
 
-def _person_stops(day, uid):
+def _person_stops(day, uid, ot_stops=()):
+    """Điểm dừng của người trong ngày: việc có ca trên lưới + nơi có giờ OT đã duyệt (`ot_stops`, xem
+    `_ot_stops`). Ô Tăng ca kế hoạch (`ot_only` của lịch) không còn là điểm dừng — buổi Tăng ca không làm
+    (phiếu hủy / từ chối) không được tính km (người dùng chốt 2026-12-17, phương án A)."""
     stops = []
     for job in day['jobs']:
         p = next((x for x in job['people'] if x['user_id'] == uid), None)
-        if p is None or not (p.get('shift') or p.get('ot_only')):
+        if p is None or not p.get('shift') or p.get('ot_only'):
             continue
-        shift = None if p.get('ot_only') else p.get('shift')
         stops.append({
             'site_id': job['stop_site'], 'key': job['stop_key'],
-            'name': job.get('site_name') or job.get('title') or '', 'shift': shift,
+            'name': job.get('site_name') or job.get('title') or '', 'shift': p.get('shift'),
             'source': job.get('source'), 'title': job.get('title'),
         })
+    for st in ot_stops:
+        stops.append({**st, 'shift': None})
     stops.sort(key=lambda s: (SHIFT_ORDER.get(s['shift'], 3), s['name']))
     return stops
+
+
+# OvertimeRecord.source_type → (loại việc, model) để tìm công trình của giờ OT
+OT_RECORD_KINDS = {
+    'MAINTENANCE': 'maintenance', 'INCIDENT': 'incident', 'CONSTRUCTION': 'construction',
+    'REPAIR': 'repair', 'PROJECT_TASK': 'project_task',
+}
+
+
+def _ot_sites(refs):
+    """refs: {(loại, id)} → {(loại, id): (building_id | None, tên)} — công trình của phiếu có giờ OT."""
+    from app.models import Building, ConstructionWork, Incident, PersonnelTask, ProjectTask, Repair
+    from app.services import customer_sites
+
+    by_kind = defaultdict(set)
+    for kind, sid in refs:
+        if sid:
+            by_kind[kind].add(sid)
+    out = {}
+    for pk, bid, name in PersonnelTask.objects.filter(id__in=by_kind['maintenance']).values_list(
+            'id', 'building_id', 'building__name'):
+        out[('maintenance', pk)] = (bid, name or '')
+    for pk, bid, name in Incident.objects.filter(id__in=by_kind['incident']).values_list(
+            'id', 'building_id', 'building__name'):
+        out[('incident', pk)] = (bid, name or '')
+    for pk, bid, bname, pname in ProjectTask.objects.filter(id__in=by_kind['project_task']).values_list(
+            'id', 'project__building_id', 'project__building__name', 'project__name'):
+        out[('project_task', pk)] = (bid, bname or pname or '')
+    for kind, model in (('construction', ConstructionWork), ('repair', Repair)):
+        ids = by_kind[kind]
+        if not ids:
+            continue
+        linked = customer_sites.site_ids_for(kind, ids) if customer_sites.tables_ready() else {}
+        for pk, name in model.objects.filter(id__in=ids).values_list('id', 'building_name'):
+            out[(kind, pk)] = (linked.get(pk), (name or '').strip())
+    names = dict(Building.objects.filter(id__in={v[0] for v in out.values() if v[0]}).values_list('id', 'name'))
+    return {k: (bid, names.get(bid) or name) for k, (bid, name) in out.items()}
+
+
+def _ot_stops(date_from, date_to):
+    """Giờ OT đã duyệt (`OvertimeRecord`, cùng nguồn cột Ngoài giờ) theo người + ngày + phiếu → điểm dừng
+    «chỉ Tăng ca»; cả OT không có ô / không có tên trên lưới (OT ghi sau, Cần ở lại, Yêu cầu tăng ca).
+    Phiếu OT đã làm mà chưa duyệt xong → `pending` (chưa tính km, ô ngày ghi chú).
+
+    Trả ({(hồ sơ, ngày iso): [stop]}, {(hồ sơ, ngày iso): [tên công trình]})."""
+    from app.models import Building, OvertimeRecord, OvertimeSession, OvertimeSessionMember
+    from app.services import overtime_sessions as ot
+    from app.services.customers import fold
+    from app.services.staff_assignment_stats_service import StaffAssignmentStatsService
+
+    records = list(OvertimeRecord.objects.filter(
+        work_date__gte=date_from, work_date__lte=date_to, ot_hours__gt=0,
+    ).values_list('employee_id', 'work_date', 'source_type', 'source_id', 'building_name'))
+    members = list(
+        OvertimeSessionMember.objects.filter(
+            session__work_date__gte=date_from, session__work_date__lte=date_to,
+            session__status__in=(OvertimeSession.STATUS_OPEN, *ot.CLOSED_STATUSES),
+            review_status=OvertimeSessionMember.REVIEW_PENDING,
+        ).exclude(session__ot_source__in=ot.TRAVEL_SOURCES)
+        .exclude(session__approval=OvertimeSession.APPROVAL_REJECTED)
+        .values_list('user_id', 'session__work_date', 'session__source_type', 'session__source_id',
+                     'session__project_task_id')
+    )
+    pending_refs = []
+    for uid, day, stype, sid, ptask in members:
+        if stype == 'project':
+            if not ptask:
+                continue
+            pending_refs.append((uid, day, 'project_task', ptask, ''))
+        else:
+            pending_refs.append((uid, day, stype, sid, ''))
+    rec_refs = [(uid, day, OT_RECORD_KINDS.get((stype or '').upper()), sid, bname) for uid, day, stype, sid, bname in records]
+    every = rec_refs + pending_refs
+    if not every:
+        return {}, {}
+    _u, to_canon, _l = StaffAssignmentStatsService._canonical_user_map(sorted({r[0] for r in every}))
+    sites = _ot_sites({(k, sid) for _uid, _d, k, sid, _n in every if k})
+    by_name = {}
+    for bid, name in Building.objects.filter(building_type__in=('building', 'site')).values_list('id', 'name'):
+        by_name.setdefault(fold(name), []).append(bid)
+
+    def stop_of(kind, sid, fallback):
+        bid, name = sites.get((kind, sid), (None, ''))
+        name = name or (fallback or '').strip()
+        if not bid and name:
+            match = by_name.get(fold(name)) or []
+            bid = match[0] if len(match) == 1 else None
+        if not bid and not name:
+            return None
+        return {'site_id': bid, 'key': f'b{bid}' if bid else f'n:{fold(name)}', 'name': name,
+                'source': kind, 'title': name}
+
+    stops = defaultdict(list)
+    for uid, day, kind, sid, bname in rec_refs:
+        st = stop_of(kind, sid, bname)
+        if st is None:
+            continue
+        key = (to_canon.get(uid, uid), day.isoformat())
+        if all(x['key'] != st['key'] for x in stops[key]):
+            stops[key].append(st)
+    pending = defaultdict(list)
+    for uid, day, kind, sid, _n in pending_refs:
+        st = stop_of(kind, sid, '')
+        name = st['name'] if st else 'Tăng ca'
+        key = (to_canon.get(uid, uid), day.isoformat())
+        if name not in pending[key]:
+            pending[key].append(name)
+    return dict(stops), dict(pending)
 
 
 def _route(stops):
@@ -611,12 +726,13 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         _u, to_canon, _l = StaffAssignmentStatsService._canonical_user_map(sorted(set(raw)))
         travel = _travel_hours(date_from, date_to, to_canon)
     comp_used = _comp_used(date_from, date_to)
+    ot_stops, ot_pending = _ot_stops(date_from - timedelta(days=1), date_to + timedelta(days=1))
 
     missing_sites: dict = {}
     today = timezone.localdate()
 
     def plan(day, uid):
-        stops = _person_stops(day, uid)
+        stops = _person_stops(day, uid, ot_stops.get((uid, day['date'])) or ())
         if not stops:
             return None
         route = _route(stops)
@@ -631,7 +747,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         rows = []
         plans = {iso: plan(day_by_iso[iso], uid) for iso in day_by_iso}
         nights = _nights(person, uid, day_by_iso, profiles, rates, holidays)
-        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'night_pc', 'night_meal', 'province', 'ot_weekday', 'ot_comp', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days', 'no_fuel_days')}
+        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'night_pc', 'night_meal', 'province', 'ot_weekday', 'ot_comp', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days', 'no_fuel_days', 'ot_pending_days')}
         cur = date_from
         while cur <= date_to:
             iso = cur.isoformat()
@@ -647,6 +763,8 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                 'nights': nights.get(iso, []),
                 'ot_weekday': 0.0, 'ot_weekday_raw': 0.0, 'ot_comp': 0.0, 'ot_rest': 0.0, 'travel_hours': 0.0, 'travel_equiv': 0.0,
                 'leave_type': cell.get('leave_type'),
+                # Phiếu OT đã làm, chưa duyệt xong → chưa tính km (tính khi duyệt — phiếu tính lại mỗi lần xem)
+                'ot_pending': list(ot_pending.get((uid, iso)) or []),
             }
             ot = float(cell.get('ot_hours') or 0)
             if kind == 'weekday':
@@ -714,6 +832,8 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                 totals['no_fuel_days'] += 1
             if row['missing']:
                 totals['missing_days'] += 1
+            if row['ot_pending']:
+                totals['ot_pending_days'] += 1
             totals['km'] += row['km'] or 0
             totals['fuel'] += row['fuel']
             totals['site_pc'] += row['site_pc']
@@ -735,7 +855,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         totals['amount'] = (totals['fuel'] + totals['site_pc'] + totals['lunch'] + totals['night_pc']
                             + totals['night_meal'] + totals['province'])
         active = any(r['morning'] or r['afternoon'] or r['ot_only'] or r['province'] or r['ot_weekday_raw'] or r['ot_rest']
-                     or r['travel_equiv']
+                     or r['travel_equiv'] or r['ot_pending']
                      for r in rows)
         if not active:
             continue
@@ -747,7 +867,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
 
     summary = {k: sum(p['totals'][k] for p in out_people)
                for k in ('km', 'fuel', 'site_pc', 'lunch', 'night_pc', 'night_meal', 'province', 'amount',
-                         'missing_days', 'no_fuel_days')}
+                         'missing_days', 'no_fuel_days', 'ot_pending_days')}
     summary['km'] = round(summary['km'], 1)
     summary['people'] = len(out_people)
     summary['province_days'] = sum(1 for p in out_people for r in p['days'] if r['province'])
