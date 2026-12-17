@@ -19,8 +19,11 @@ Một ngày của một người:
 - **PC cơm trưa**: đi đủ 2 buổi ở công trình xe máy (TP.HCM hoặc ngoài) và có công trình cách công ty ≥ 25 km.
 - **Chủ nhật** đi công trình TP.HCM: PC + cơm như ngày thường khi bật `sunday_city_normal` (tắt = chỉ km).
 - **Tiền xăng** = km ÷ km/lít × giá xăng của bản cài đặt ngày đó (làm tròn đồng).
-- Ngoài giờ NT / CN = giờ OT đã duyệt của ngày (`cells[].ot_hours` của lịch = `OvertimeRecord`, giờ gốc — KHÔNG trừ
-  phần đã quy đổi nghỉ bù, người dùng chốt 2026-12-11): ngày thường → NT, nghỉ tuần / lễ → CN.
+- Ngoài giờ NT / CN = giờ OT đã duyệt của ngày (`cells[].ot_hours` của lịch = `OvertimeRecord`): ngày thường → NT,
+  nghỉ tuần / lễ → CN. **NT trừ phần đã quy đổi nghỉ bù** (người dùng đổi 2026-12-16, trước là giờ gốc): phút
+  `conversion.comp_used` của Bảng OT (`overtime_board.build_board`, cùng luật B / BS / BC lấy OT ngày liền trước)
+  theo người + ngày OT → NT = giờ còn lại như cột «Còn lại ngày thường» của Bảng OT; ngày gắn `ot_weekday_raw` +
+  `ot_comp` (giờ đã đổi nghỉ bù) để giao diện ghi rõ.
 - Di chuyển (người dùng chốt 2026-12-11) = phiếu di chuyển T1 / T2 đã duyệt (`_travel_hours`, không nằm trong
   OvertimeRecord), ghi dòng riêng theo giờ QUY ĐỔI về hệ số ngày thường như Bảng OT
   (`overtime_board.travel_equivalent`: giờ × 1 ÷ hệ số ngày thường, 6h → 4h khi hệ số 1,5), kèm giờ thực tế.
@@ -365,6 +368,28 @@ def _travel_hours(date_from, date_to, to_canon):
     return out
 
 
+def _comp_used(date_from, date_to):
+    """{(hồ sơ, ngày iso): giờ OT ngày thường đã dùng cho nghỉ bù} theo Bảng OT của các tháng chạm kỳ."""
+    from app.services.overtime_board import build_board as build_ot_board
+
+    out = defaultdict(float)
+    year, month = date_from.year, date_from.month
+    while (year, month) <= (date_to.year, date_to.month):
+        try:
+            board = build_ot_board(year, month)
+        except Exception:  # Bảng OT lỗi không được làm hỏng phiếu công tác phí
+            board = {'employees': []}
+        for entry in board['employees']:
+            for row in entry['rows']:
+                used = ((row.get('conversion') or {}).get('comp_used') or 0) if row.get('origin') != 'pending' else 0
+                if used:
+                    out[(entry['employee_id'], row['work_date'])] += used / 60
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
+    return out
+
+
 def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -> dict:
     from app.models import TravelDayOverride, TravelSiteDistance, TravelSiteProfile
     from app.services.ot_policy import day_kind, holidays_between
@@ -400,6 +425,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         ).values_list('user_id', flat=True).distinct())
         _u, to_canon, _l = StaffAssignmentStatsService._canonical_user_map(sorted(set(raw)))
         travel = _travel_hours(date_from, date_to, to_canon)
+    comp_used = _comp_used(date_from, date_to)
 
     missing_pairs: dict = {}
     missing_sites: dict = {}
@@ -419,7 +445,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     for uid, person in people.items():
         rows = []
         plans = {iso: plan(day_by_iso[iso], uid) for iso in day_by_iso}
-        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'ot_weekday', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days', 'no_fuel_days')}
+        totals = {k: 0 for k in ('km', 'fuel', 'site_pc', 'lunch', 'province', 'ot_weekday', 'ot_comp', 'ot_rest', 'travel_hours', 'travel_equiv', 'missing_days', 'no_fuel_days')}
         cur = date_from
         while cur <= date_to:
             iso = cur.isoformat()
@@ -432,12 +458,15 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                 'morning': [], 'afternoon': [], 'ot_only': [], 'legs': [], 'km': None, 'km_auto': None,
                 'missing': [], 'override': None, 'province': False, 'province_rest': False,
                 'fuel': 0, 'site_pc': 0, 'lunch': 0, 'province_amount': 0,
-                'ot_weekday': 0.0, 'ot_rest': 0.0, 'travel_hours': 0.0, 'travel_equiv': 0.0,
+                'ot_weekday': 0.0, 'ot_weekday_raw': 0.0, 'ot_comp': 0.0, 'ot_rest': 0.0, 'travel_hours': 0.0, 'travel_equiv': 0.0,
                 'leave_type': cell.get('leave_type'),
             }
             ot = float(cell.get('ot_hours') or 0)
             if kind == 'weekday':
-                row['ot_weekday'] = ot
+                comp = min(ot, round(comp_used.get((uid, iso), 0), 2))
+                row['ot_weekday_raw'] = ot
+                row['ot_comp'] = comp
+                row['ot_weekday'] = round(ot - comp, 2)
             else:
                 row['ot_rest'] = ot
             tr = travel.get((uid, iso))
@@ -492,6 +521,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             totals['lunch'] += row['lunch']
             totals['province'] += row['province_amount']
             totals['ot_weekday'] += row['ot_weekday']
+            totals['ot_comp'] += row['ot_comp']
             totals['ot_rest'] += row['ot_rest']
             totals['travel_hours'] += row['travel_hours']
             totals['travel_equiv'] += row['travel_equiv']
@@ -499,11 +529,12 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             cur += timedelta(days=1)
         totals['km'] = round(totals['km'], 1)
         totals['ot_weekday'] = round(totals['ot_weekday'], 2)
+        totals['ot_comp'] = round(totals['ot_comp'], 2)
         totals['ot_rest'] = round(totals['ot_rest'], 2)
         totals['travel_hours'] = round(totals['travel_hours'], 2)
         totals['travel_equiv'] = round(totals['travel_equiv'], 2)
         totals['amount'] = totals['fuel'] + totals['site_pc'] + totals['lunch'] + totals['province']
-        active = any(r['morning'] or r['afternoon'] or r['ot_only'] or r['province'] or r['ot_weekday'] or r['ot_rest']
+        active = any(r['morning'] or r['afternoon'] or r['ot_only'] or r['province'] or r['ot_weekday_raw'] or r['ot_rest']
                      or r['travel_equiv']
                      for r in rows)
         if not active:
