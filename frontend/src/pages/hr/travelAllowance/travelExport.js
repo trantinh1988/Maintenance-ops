@@ -96,6 +96,10 @@ function signHtml(person) {
     ${cell('Nhân viên', person.full_name)}${cell('Trưởng bộ phận', '')}</tr></table>`
 }
 
+// Phiếu chỉ gồm công tác phí; tiền tăng ca / thi công ngoài giờ tính ở Bảng OT (người dùng chốt 2026-12-17).
+const TOTAL_NOTE = '(Chưa bao gồm chi phí thi công ngoài giờ)'
+const totalText = (person) => `${fmtMoney(person.totals.amount)} ${TOTAL_NOTE}`
+
 const personFile = (person) => `PhieuCongTac_${(person.employee_code || person.full_name).replace(/\s+/g, '')}`
 
 export async function exportPersonExcel(data, person) {
@@ -103,7 +107,7 @@ export async function exportPersonExcel(data, person) {
   return exportStyledSheetsExcel({
     title: `Phiếu công tác · ${t.title}`,
     filenamePrefix: personFile(person),
-    metaItems: [{ label: 'Kỳ', value: periodText(data) }, { label: 'Tổng tiền', value: fmtMoney(person.totals.amount) }],
+    metaItems: [{ label: 'Kỳ', value: periodText(data) }, { label: 'Tổng tiền', value: totalText(person) }],
     sheets: [{
       name: person.full_name,
       tables: [t, {
@@ -123,7 +127,7 @@ export async function printPerson(data, person, mode = 'print') {
     metaItems: [
       { label: 'Nhân viên', value: t.title },
       { label: 'Kỳ', value: periodText(data) },
-      { label: 'Tổng tiền', value: fmtMoney(person.totals.amount) },
+      { label: 'Tổng tiền', value: totalText(person) },
     ],
     columns: t.columns,
     rows: t.rows,
