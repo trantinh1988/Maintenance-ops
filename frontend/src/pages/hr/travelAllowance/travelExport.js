@@ -1,6 +1,7 @@
 // Xuất Excel / In phiếu công tác tuần (mẫu giấy «Phiếu công tác tuần»)
 import dayjs from 'dayjs'
 import { buildDataTableHtml, exportStyledSheetsExcel, openStyledListReportPrint } from '../../../utils/listReportKit'
+import { escapeHtml } from '../../../pages/assignments/exportReportUtils'
 import { SHEET_ROWS, cellText, dayLabel, fmtKm, fmtMoney } from './travelModel'
 
 const SUMMARY_COLUMNS = [
@@ -72,6 +73,57 @@ export async function printTravel(data, mode = 'print') {
     columns: SUMMARY_COLUMNS,
     rows: summaryRows(data.people),
     extraHtml,
+    mode,
+    landscape: true,
+  })
+}
+
+// ---- Phiếu của một nhân viên, có ô ký xác nhận (Nhân viên · Trưởng bộ phận)
+
+const SIGN_COLUMNS = [
+  { key: 'staff', label: 'Nhân viên', width: 30, align: 'center' },
+  { key: 'lead', label: 'Trưởng bộ phận', width: 30, align: 'center' },
+]
+
+function signHtml(person) {
+  const cell = (title, name) => `<td style="width:50%;text-align:center;border:none;vertical-align:top">
+    <strong>${title}</strong><br/><em>(Ký, ghi rõ họ tên)</em><br/><br/><br/><br/><br/>${escapeHtml(name || '')}</td>`
+  return `<table style="width:100%;margin-top:24px;border:none;page-break-inside:avoid"><tr>
+    ${cell('Nhân viên', person.full_name)}${cell('Trưởng bộ phận', '')}</tr></table>`
+}
+
+const personFile = (person) => `PhieuCongTac_${(person.employee_code || person.full_name).replace(/\s+/g, '')}`
+
+export async function exportPersonExcel(data, person) {
+  const t = sheetTable(person)
+  return exportStyledSheetsExcel({
+    title: `Phiếu công tác · ${t.title}`,
+    filenamePrefix: personFile(person),
+    metaItems: [{ label: 'Kỳ', value: periodText(data) }, { label: 'Tổng tiền', value: fmtMoney(person.totals.amount) }],
+    sheets: [{
+      name: person.full_name,
+      tables: [t, {
+        title: 'Xác nhận',
+        columns: SIGN_COLUMNS,
+        rows: [{ staff: '(Ký, ghi rõ họ tên)', lead: '(Ký, ghi rõ họ tên)' }, { staff: '', lead: '' }, { staff: '', lead: '' },
+          { staff: person.full_name, lead: '' }],
+      }],
+    }],
+  })
+}
+
+export async function printPerson(data, person, mode = 'print') {
+  const t = sheetTable(person)
+  return openStyledListReportPrint({
+    title: 'Phiếu công tác phí',
+    metaItems: [
+      { label: 'Nhân viên', value: t.title },
+      { label: 'Kỳ', value: periodText(data) },
+      { label: 'Tổng tiền', value: fmtMoney(person.totals.amount) },
+    ],
+    columns: t.columns,
+    rows: t.rows,
+    extraHtml: signHtml(person),
     mode,
     landscape: true,
   })

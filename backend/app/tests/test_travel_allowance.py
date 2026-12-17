@@ -186,6 +186,84 @@ class TravelAllowanceTests(TestCase):
         _, days, _ = self.sheet()
         self.assertEqual(days[sat.isoformat()]['night_pc'], 0)
 
+    def test_near_site_gets_site_allowance(self):
+        """Người dùng đổi 2026-12-17: «Xe máy · ngoài TP.HCM» cũng có PC công trình."""
+        cuchi = self.site('Coopmart Củ Chi', 'near', 35)
+        self.work(cuchi, [(MON, 'full')])
+        self.work(self.coop, [(MON + timedelta(days=1), 'am')])
+        self.work(cuchi, [(MON + timedelta(days=1), 'pm')])
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['site_pc'], 40000)
+        self.assertEqual(days[MON.isoformat()]['lunch'], 30000)
+        self.assertEqual(days[(MON + timedelta(days=1)).isoformat()]['site_pc'], 40000)
+
+    def test_early_morning_ot_is_not_night(self):
+        """Người dùng chốt 2026-12-17: tăng ca đêm = bắt đầu từ giờ hết ca chiều; 6h–8h sáng không tính."""
+        w = self.work(self.coop, [(MON, 'full'), (MON + timedelta(days=1), 'full')])
+        self.ot(w, MON, time(6), time(8), 2)
+        self.ot(w, MON + timedelta(days=1), time(16, 30), time(19), 2.5)  # bắt đầu trước 17:00 → không tính
+        _, days, person = self.sheet()
+        self.assertEqual(person['totals']['night_pc'], 0)
+
+    def test_day_labels(self):
+        """Người dùng chốt 2026-12-17: buổi không có việc = Ở công ty / Ngày nghỉ / nghỉ phép."""
+        from app.models import Timesheet
+        self.work(self.coop, [(MON, 'am')])
+        Timesheet.objects.create(employee=self.tech, year=2026, month=12, day=(MON + timedelta(days=1)).day, status='MORNING')
+        with self._today(SUN + timedelta(days=1)):
+            _, days, _ = self.sheet()
+        mon, tue, sun = days[MON.isoformat()], days[(MON + timedelta(days=1)).isoformat()], days[SUN.isoformat()]
+        self.assertEqual((mon['am_label'], mon['pm_label']), ('', 'Ở công ty'))
+        self.assertEqual((tue['am_label'], tue['pm_label']), ('Phép sáng', 'Ở công ty'))
+        self.assertEqual((sun['am_label'], sun['pm_label']), ('Ngày nghỉ', 'Ngày nghỉ'))
+
+    def _today(self, day):
+        from unittest import mock
+        return mock.patch('app.services.travel_allowance.timezone.localdate', return_value=day)
+
+    def test_send_sheet_via_bot(self):
+        from unittest import mock
+        from app.models import TelegramMessageLog
+        from app.services import travel_allowance_bot as bot
+
+        self.work(self.coop, [(MON, 'full')])
+        self.tech.telegram_chat_id = '12345'
+        self.tech.save(update_fields=['telegram_chat_id'])
+        bot.RUN_INLINE = True
+        try:
+            with mock.patch('app.services.messaging.channel_of', return_value='telegram'), \
+                    mock.patch('app.services.announce_share.send_photo') as photo:
+                res = self.client.post('/api/travel-allowance/send/', {
+                    'from': MON.isoformat(), 'to': SUN.isoformat(), 'team': 'tech'}, format='json')
+        finally:
+            bot.RUN_INLINE = False
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['queued'], 1)
+        self.assertEqual(photo.call_count, 1)
+        self.assertEqual(photo.call_args.args[2][:2], bytes([0xFF, 0xD8]))  # JPEG
+        self.assertTrue(TelegramMessageLog.objects.filter(source_type='travel_allowance', source_id=self.tech.id,
+                                                          status='sent').exists())
+
+    def test_weekly_auto_send(self):
+        from unittest import mock
+        from app.services import travel_allowance_bot as bot
+
+        self.work(self.coop, [(MON, 'full')])
+        res = self.client.put('/api/travel-allowance/bot/', {'weekly_enabled': True, 'weekday': 0, 'send_time': '08:00'},
+                              format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        next_mon = MON + timedelta(days=7)
+        now = timezone.make_aware(datetime.combine(next_mon, time(9, 0)))
+        with mock.patch('app.services.invite_telegram.can_deliver', return_value=True), \
+                mock.patch.object(bot, 'send_person', return_value=(True, '')) as sp, \
+                mock.patch('app.services.travel_allowance_bot._already', return_value=False):
+            result = bot.run_due(now=now)
+        self.assertEqual(result['sent'], 1)
+        self.assertEqual(sp.call_args.args[1:3], (MON, SUN))
+        early = timezone.make_aware(datetime.combine(next_mon, time(7, 0)))
+        with mock.patch('app.services.invite_telegram.can_deliver', return_value=True):
+            self.assertEqual(bot.run_due(now=early), {})
+
     def test_half_day_far_site_has_no_lunch(self):
         self.work(self.bat, [(MON, 'am')])
         _, days, _ = self.sheet()

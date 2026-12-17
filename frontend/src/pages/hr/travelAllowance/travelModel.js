@@ -3,7 +3,7 @@ import dayjs from 'dayjs'
 
 export const MODE_OPTIONS = [
   { value: 'city', label: 'Xe máy · TP.HCM', hint: 'Tính km + PC công trình' },
-  { value: 'near', label: 'Xe máy · ngoài TP.HCM', hint: 'Chỉ tính km' },
+  { value: 'near', label: 'Xe máy · ngoài TP.HCM', hint: 'Tính km + PC công trình' },
   { value: 'province', label: 'Công tác tỉnh', hint: 'Không tính km · phụ cấp theo ngày' },
 ]
 export const MODE_LABEL = Object.fromEntries(MODE_OPTIONS.map((m) => [m.value, m.label]))
@@ -64,12 +64,11 @@ const LEAVE_LABEL = {
 export function cellText(rowKey, day) {
   switch (rowKey) {
     case 'morning':
-      return day.morning.join(', ') || (['LEAVE', 'MORNING', 'COMP', 'COMP_MORNING'].includes(day.leave_type) ? LEAVE_LABEL[day.leave_type] : '')
+      return day.morning.join(', ') || day.am_label || ''
     case 'afternoon': {
-      const base = day.afternoon.join(', ')
+      const base = day.afternoon.join(', ') || day.pm_label || ''
       const ot = day.ot_only.length ? `Tăng ca: ${day.ot_only.join(', ')}` : ''
-      const leave = ['LEAVE', 'AFTERNOON', 'COMP', 'COMP_AFTERNOON'].includes(day.leave_type) ? LEAVE_LABEL[day.leave_type] : ''
-      return [base || leave, ot].filter(Boolean).join(' · ')
+      return [base, ot].filter(Boolean).join(' · ')
     }
     case 'km':
       if (day.province) return day.override?.mode === 'province' ? 'Công tác tỉnh (sửa)' : (day.province_rest ? 'CN nghỉ tại tỉnh' : 'Công tác tỉnh')

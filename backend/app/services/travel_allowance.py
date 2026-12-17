@@ -15,18 +15,23 @@ Một ngày của một người:
 - **Công tác tỉnh**: có điểm dừng ở công trình «Công tác tỉnh» → cả ngày 120k (theo bản cài đặt), không km, không
   PC công trình, không cơm. Chủ nhật không có việc nằm giữa hai ngày công tác tỉnh (T7 và T2) = nghỉ lại ở tỉnh →
   vẫn tính khi bật `province_sunday_rest`.
-- **PC công trình** (chỉ công trình «Xe máy · TP.HCM»): buổi sáng (ca S / N) + buổi chiều (C / N) — 1 buổi = 20k,
-  2 buổi = 40k. Chỉ Tăng ca không tính buổi.
+- **PC công trình** (công trình «Xe máy · TP.HCM» và «Xe máy · ngoài TP.HCM» — người dùng đổi 2026-12-17, trước chỉ
+  TP.HCM): buổi sáng (ca S / N) + buổi chiều (C / N) — 1 buổi = 20k, 2 buổi = 40k. Chỉ Tăng ca không tính buổi.
 - **PC cơm trưa**: đi đủ 2 buổi ở công trình xe máy (TP.HCM hoặc ngoài) và có công trình cách công ty ≥ 25 km.
 - **Chủ nhật** đi công trình TP.HCM: PC + cơm như ngày thường khi bật `sunday_city_normal` (tắt = chỉ km).
 - **Tăng ca đêm** (người dùng chốt 2026-12-17, `_nights`): ngày thường (`day_kind` = weekday), có giờ OT đã duyệt
   (`job.people[].ot` của lịch = `OvertimeRecord`, giờ gốc) ở công trình «Xe máy · TP.HCM» / «Xe máy · ngoài TP.HCM»
-  (công trình chưa đặt cách đi = TP.HCM; Công tác tỉnh bỏ) → tổng giờ cả đêm < `night_min_hours` (4h) =
+  (công trình chưa đặt cách đi = TP.HCM; Công tác tỉnh bỏ), chỉ tăng ca **bắt đầu từ giờ hết ca chiều** (khung
+  giờ HC cuối của Cài đặt OT ngày đó: T2–T6 17:00, T7 16:00) hoặc kéo qua đêm — tăng ca sáng sớm (6h–8h) không phải
+  tăng ca đêm (người dùng chốt 2026-12-17; ban ngày đã có PC công trình) → tổng giờ cả đêm < `night_min_hours` (4h) =
   `night_half_amount` 20k, từ 4h = `night_full_amount` 40k (`night_enabled`). **Cơm tối** `night_meal_amount` 30k khi
   hôm sau ngày tăng ca có nghỉ bù (B / BS / BC trên bảng công) VÀ có công trình tăng ca cách công ty ≥
   `night_meal_min_km` 25 km; bật `night_meal_near_enabled` (mặc định tắt) = cả công trình dưới mốc (vẫn cần nghỉ
   bù). Ghi vào cột ngày tăng ca KẾT THÚC (giờ xong < giờ bắt đầu = qua đêm → ngày hôm sau), cộng thêm vào PC ngày.
   Mức theo bản cài đặt của ngày tăng ca.
+- **Nhãn buổi** (`am_label` / `pm_label`, người dùng chốt 2026-12-17): buổi không có việc → nghỉ phép / nghỉ bù theo
+  bảng công; không thì ngày lễ = «Nghỉ lễ», nghỉ tuần (CN, T7 không có giờ HC) = «Ngày nghỉ» khi ngày đó không có
+  tăng ca; ngày làm việc đã qua của đội Kỹ thuật = «Ở công ty».
 - **Tiền xăng** = km ÷ km/lít × giá xăng của bản cài đặt ngày đó (làm tròn đồng).
 - Ngoài giờ NT / CN = giờ OT đã duyệt của ngày (`cells[].ot_hours` của lịch = `OvertimeRecord`): ngày thường → NT,
   nghỉ tuần / lễ → CN. **NT trừ phần đã quy đổi nghỉ bù** (người dùng đổi 2026-12-16, trước là giờ gốc): phút
@@ -419,6 +424,35 @@ def _ot_items(day, uid):
     return out
 
 
+def _hm(value):
+    try:
+        h, m = str(value).split(':')[:2]
+        return int(h) * 60 + int(m)
+    except (TypeError, ValueError):
+        return None
+
+
+def _day_end_minutes(day):
+    """Phút hết giờ hành chính của ngày (khung cuối của Cài đặt OT); None = không có khung."""
+    from app.services import ot_calc, ot_policy
+
+    try:
+        windows = ot_calc.business_windows(day, ot_policy.policy_for(day))
+    except Exception:  # noqa: BLE001
+        return None
+    return windows[-1][1] if windows else None
+
+
+def _is_night(item, day_end):
+    """Tăng ca đêm = bắt đầu từ giờ hết ca chiều trở đi, hoặc kéo qua đêm (giờ xong < giờ bắt đầu)."""
+    start, end = _hm(item.get('start')), _hm(item.get('end'))
+    if start is None:
+        return True  # không rõ giờ: giữ như trước
+    if end is not None and end < start:
+        return True
+    return day_end is None or start >= day_end
+
+
 def _nights(person, uid, day_by_iso, profiles, rates, holidays):
     """{ngày iso ghi vào phiếu: [đêm tăng ca]} — xem luật «Tăng ca đêm» ở đầu file."""
     from app.models import TravelSiteProfile
@@ -432,10 +466,13 @@ def _nights(person, uid, day_by_iso, profiles, rates, holidays):
         rate = rate_for(d, rates)
         if not rate.night_enabled:
             continue
+        day_end = _day_end_minutes(d)
         items = []
         for it in _ot_items(day, uid):
             prof = profiles.get(it['site_id']) if it['site_id'] else None
             if prof is not None and prof.mode == TravelSiteProfile.MODE_PROVINCE:
+                continue
+            if not _is_night(it, day_end):
                 continue
             it['km'] = _km(prof.km_from_company) if prof is not None else None
             items.append(it)
@@ -495,6 +532,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     comp_used = _comp_used(date_from, date_to)
 
     missing_sites: dict = {}
+    today = timezone.localdate()
 
     def plan(day, uid):
         stops = _person_stops(day, uid)
@@ -579,6 +617,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             row['fuel_price'] = rate.fuel_price
             row['km_per_liter'] = float(rate.km_per_liter)
             row['rate_from'] = rate.effective_from.isoformat() if rate.effective_from else None
+            _day_labels(row, kind, cur <= today and team == 'tech')
             row['night_pc'] = sum(n['amount'] for n in row['nights'])
             row['night_meal'] = sum(n['meal'] for n in row['nights'])
             totals['night_pc'] += row['night_pc']
@@ -635,6 +674,31 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     }
 
 
+LEAVE_LABEL = {
+    'LEAVE': 'Nghỉ phép', 'MORNING': 'Phép sáng', 'AFTERNOON': 'Phép chiều',
+    'COMP': 'Nghỉ bù', 'COMP_MORNING': 'Bù sáng', 'COMP_AFTERNOON': 'Bù chiều',
+}
+MORNING_LEAVES = frozenset({'LEAVE', 'MORNING', 'COMP', 'COMP_MORNING'})
+AFTERNOON_LEAVES = frozenset({'LEAVE', 'AFTERNOON', 'COMP', 'COMP_AFTERNOON'})
+
+
+def _day_labels(row, kind, office):
+    """Nhãn buổi không có việc: nghỉ phép / nghỉ bù · Nghỉ lễ · Ngày nghỉ · Ở công ty (xem đầu file)."""
+    worked_off = row['ot_rest'] or row['ot_only'] or row['morning'] or row['afternoon']
+    for key, leaves, label_key in (('morning', MORNING_LEAVES, 'am_label'), ('afternoon', AFTERNOON_LEAVES, 'pm_label')):
+        label = ''
+        if not row[key] and not row['province']:
+            if row['leave_type'] in leaves:
+                label = LEAVE_LABEL[row['leave_type']]
+            elif kind == 'holiday':
+                label = '' if worked_off else 'Nghỉ lễ'
+            elif kind != 'weekday':
+                label = '' if worked_off else 'Ngày nghỉ'
+            elif office:
+                label = 'Ở công ty'
+        row[label_key] = label
+
+
 def _price_city_day(row, pl, rate, kind, profiles, missing_sites, person, iso):
     from app.models import TravelSiteProfile
 
@@ -676,7 +740,8 @@ def _price_city_day(row, pl, rate, kind, profiles, missing_sites, person, iso):
     am, pm = modes(MORNING), modes(AFTERNOON)
     allowance_day = not (kind != 'weekday' and row['weekday'] == 6 and not rate.sunday_city_normal)
     if allowance_day:
-        city_buoi = int(TravelSiteProfile.MODE_CITY in am) + int(TravelSiteProfile.MODE_CITY in pm)
+        bike = {TravelSiteProfile.MODE_CITY, TravelSiteProfile.MODE_NEAR}
+        city_buoi = int(bool(bike & am)) + int(bool(bike & pm))
         if city_buoi == 2:
             row['site_pc'] = rate.site_full_amount
         elif city_buoi == 1:

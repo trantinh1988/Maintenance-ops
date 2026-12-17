@@ -1985,8 +1985,17 @@ def tick():
     except Exception as exc:
         logger.exception('work report bot run failed')
         errors.append(f'Báo cáo tổng hợp: {exc}')
+    travel_allowance = {}
+    try:
+        # Phiếu công tác tuần tự gửi cho từng nhân viên (kiểm bảng bên trong)
+        from app.services.travel_allowance_bot import run_due as travel_allowance_run_due
+        travel_allowance = travel_allowance_run_due()
+    except Exception as exc:
+        logger.exception('travel allowance bot run failed')
+        errors.append(f'Công tác phí: {exc}')
     return {
         'poll': polled, 'digest': digest, 'watch': watch, 'reminders': reminders,
+        'travel_allowance': travel_allowance,
         'overtime': overtime, 'invites': invites, 'announcements': announcements, 'greetings': greetings,
         'work_report': work_report, 'cleanup': cleanup, 'errors': errors,
     }
