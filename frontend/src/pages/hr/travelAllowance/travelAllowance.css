@@ -43,3 +43,9 @@
   .ta-settings-history { flex: 1 1 100%; }
   .ta-setting-row { grid-template-columns: 1fr; gap: 6px; }
 }
+
+/* Ô tiền sửa tay được: nút bút hiện khi rê chuột (luôn hiện trên màn hình cảm ứng) */
+.ta-amount-cell { display: flex; align-items: flex-start; gap: 2px; min-height: 22px; }
+.ta-amount-cell .ta-amount-edit { opacity: 0; }
+.ta-sheet td:hover .ta-amount-edit { opacity: 1; }
+@media (hover: none) { .ta-amount-cell .ta-amount-edit { opacity: 1; } }

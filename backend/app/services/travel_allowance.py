@@ -14,7 +14,8 @@ Một ngày của một người:
   sửa ngày cũng chọn được «Công tác tỉnh» (mode province: phụ cấp tỉnh, không km / PC / cơm).
 - **Công tác tỉnh**: có điểm dừng ở công trình «Công tác tỉnh» → cả ngày 120k (theo bản cài đặt), không km, không
   PC công trình, không cơm. Chủ nhật không có việc nằm giữa hai ngày công tác tỉnh (T7 và T2) = nghỉ lại ở tỉnh →
-  vẫn tính khi bật `province_sunday_rest`.
+  vẫn tính khi bật `province_sunday_rest` — trừ khi Thứ Bảy có chặng di chuyển VỀ công ty (T2) đã duyệt (người dùng
+  chốt 2026-12-17: đã về công ty thì Chủ nhật không phải nghỉ lại ở tỉnh).
 - **PC công trình** (công trình «Xe máy · TP.HCM» và «Xe máy · ngoài TP.HCM» — người dùng đổi 2026-12-17, trước chỉ
   TP.HCM): buổi sáng (ca S / N) + buổi chiều (C / N) — 1 buổi = 20k, 2 buổi = 40k. Chỉ Tăng ca không tính buổi.
 - **PC cơm trưa**: đi đủ 2 buổi ở công trình xe máy (TP.HCM hoặc ngoài) và có công trình cách công ty ≥ 25 km.
@@ -32,6 +33,9 @@ Một ngày của một người:
 - **Nhãn buổi** (`am_label` / `pm_label`, người dùng chốt 2026-12-17): buổi không có việc → nghỉ phép / nghỉ bù theo
   bảng công; không thì ngày lễ = «Nghỉ lễ», nghỉ tuần (CN, T7 không có giờ HC) = «Ngày nghỉ» khi ngày đó không có
   tăng ca; ngày làm việc đã qua của đội Kỹ thuật = «Ở công ty».
+- **Sửa tay số tiền** (người dùng chốt 2026-12-17): PC công trình / cơm trưa / tăng ca đêm / cơm tối của một người
+  một ngày sửa được (`TravelDayAmount`, lý do bắt buộc) — thay số tự tính, ngày trả `amount_edits[mục]` = {amount,
+  auto, note}. Tên các mục này đổi được ở Cài đặt (`item_labels`, lưu trong `TravelAllowanceBotSettings.item_labels`).
 - **Tiền xăng** = km ÷ km/lít × giá xăng của bản cài đặt ngày đó (làm tròn đồng).
 - Ngoài giờ NT / CN = giờ OT đã duyệt của ngày (`cells[].ot_hours` của lịch = `OvertimeRecord`): ngày thường → NT,
   nghỉ tuần / lễ → CN. **NT trừ phần đã quy đổi nghỉ bù** (người dùng đổi 2026-12-16, trước là giờ gốc): phút
@@ -255,6 +259,75 @@ def save_override(user_id, work_date, km, note, by=None, mode='km'):
     return row
 
 
+AMOUNT_ITEMS = ('site_pc', 'lunch', 'night_pc', 'night_meal')
+ITEM_LABELS = {'site_pc': 'PC công trình', 'lunch': 'PC cơm trưa', 'night_pc': 'PC tăng ca đêm', 'night_meal': 'Cơm tối'}
+
+
+def amounts_ready() -> bool:
+    from django.db import connection
+
+    try:
+        return 'travel_day_amounts' in connection.introspection.table_names()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def item_labels() -> dict:
+    """Tên hiển thị các mục phụ cấp (người dùng đổi được ở Cài đặt; trống = tên mặc định)."""
+    from app.services.travel_allowance_bot import get_settings
+
+    out = dict(ITEM_LABELS)
+    try:
+        row = get_settings()
+        custom = (getattr(row, 'item_labels', None) or {}) if row is not None else {}
+    except Exception:  # noqa: BLE001 — chưa migrate cột mới
+        custom = {}
+    for key in ITEM_LABELS:
+        value = str(custom.get(key) or '').strip()
+        if value:
+            out[key] = value[:40]
+    return out
+
+
+def save_labels(data, user=None) -> dict:
+    from app.services.travel_allowance_bot import get_settings
+
+    row = get_settings()
+    if row is None:
+        raise ValueError('Chưa cập nhật cơ sở dữ liệu (migrate).')
+    labels = {}
+    for key in ITEM_LABELS:
+        value = str((data or {}).get(key) or '').strip()[:40]
+        if value and value != ITEM_LABELS[key]:
+            labels[key] = value
+    row.item_labels = labels
+    row.updated_by = user if getattr(user, 'pk', None) else None
+    row.save(update_fields=['item_labels', 'updated_by', 'updated_at'])
+    return item_labels()
+
+
+def save_amount(user_id, work_date, item, amount, note, by=None):
+    """Sửa tay số tiền một mục phụ cấp của một ngày (thay số tự tính), bắt buộc lý do."""
+    from app.models import TravelDayAmount
+
+    if item not in AMOUNT_ITEMS:
+        raise ValueError('Mục phụ cấp không hợp lệ')
+    note = str(note or '').strip()
+    if not note:
+        raise ValueError('Ghi lý do sửa')
+    try:
+        value = int(Decimal(str(amount).replace('.', '').replace(',', '')))
+    except (ArithmeticError, ValueError, TypeError):
+        raise ValueError('Số tiền không hợp lệ')
+    if value < 0 or value > 10_000_000:
+        raise ValueError('Số tiền không hợp lệ')
+    row, _ = TravelDayAmount.objects.update_or_create(
+        user_id=user_id, work_date=work_date, item=item,
+        defaults={'amount': value, 'note': note[:255], 'updated_by': by},
+    )
+    return row
+
+
 def add_site(name, *, mode, km_from_company, user=None):
     """Thêm công trình vào bảng km theo tên trên lịch: tên trùng (không dấu) một công trình có sẵn → dùng công
     trình đó (chỉ đặt km); không có → tạo «Công trình khách hàng» (`customer_sites.create_site`) cùng tên để lịch
@@ -369,11 +442,11 @@ def _route(stops):
 
 def _travel_hours(date_from, date_to, to_canon):
     """{(hồ sơ, ngày iso): {'hours': giờ thực tế, 'equiv': giờ quy đổi NT}} từ phiếu di chuyển đã duyệt."""
-    from app.models import OvertimeSessionMember
+    from app.models import OvertimeSession, OvertimeSessionMember
     from app.services import overtime_sessions as ot
     from app.services.overtime_board import travel_equivalent
 
-    out = defaultdict(lambda: {'hours': 0.0, 'equiv': 0.0})
+    out = defaultdict(lambda: {'hours': 0.0, 'equiv': 0.0, 'back': False})
     members = OvertimeSessionMember.objects.filter(
         session__work_date__gte=date_from, session__work_date__lte=date_to,
         session__ot_source__in=ot.TRAVEL_SOURCES, session__status__in=ot.CLOSED_STATUSES,
@@ -381,11 +454,14 @@ def _travel_hours(date_from, date_to, to_canon):
     ).select_related('session')
     for m in members:
         if not m.ot_minutes:
+            if m.session.ot_source == OvertimeSession.SOURCE_TRAVEL_BACK:  # chặng về nằm trọn giờ HC: vẫn là đã về
+                out[(to_canon.get(m.user_id, m.user_id), m.session.work_date.isoformat())]['back'] = True
             continue
         equiv, _rate = travel_equivalent(m.ot_minutes, m.session.work_date)
         cell = out[(to_canon.get(m.user_id, m.user_id), m.session.work_date.isoformat())]
         cell['hours'] = round(cell['hours'] + m.ot_minutes / 60, 2)
         cell['equiv'] = round(cell['equiv'] + equiv / 60, 2)
+        cell['back'] = cell['back'] or m.session.ot_source == OvertimeSession.SOURCE_TRAVEL_BACK
     return out
 
 
@@ -517,6 +593,11 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
     if ready:
         for o in TravelDayOverride.objects.filter(work_date__gte=date_from, work_date__lte=date_to):
             overrides[(o.user_id, o.work_date.isoformat())] = o
+    amount_edits = {}
+    if amounts_ready():
+        from app.models import TravelDayAmount
+        for a in TravelDayAmount.objects.filter(work_date__gte=date_from, work_date__lte=date_to):
+            amount_edits[(a.user_id, a.work_date.isoformat(), a.item)] = a
     holidays = holidays_between(date_from - timedelta(days=1), date_to + timedelta(days=1))
     day_by_iso = {d['date']: d for d in days}
     people = {p['user_id']: p for p in board['people']}
@@ -576,7 +657,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             else:
                 row['ot_rest'] = ot
             tr = travel.get((uid, iso))
-            if tr:
+            if tr and tr['equiv']:
                 row['travel_hours'] = tr['hours']
                 row['travel_equiv'] = tr['equiv']
             if pl:
@@ -596,7 +677,8 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             elif cur.weekday() == 6 and rate.province_sunday_rest:
                 prev_pl = plans.get((cur - timedelta(days=1)).isoformat())
                 next_pl = plans.get((cur + timedelta(days=1)).isoformat())
-                if prev_pl and next_pl and prev_pl['province'] and next_pl['province']:
+                came_back = (travel.get((uid, (cur - timedelta(days=1)).isoformat())) or {}).get('back')
+                if prev_pl and next_pl and prev_pl['province'] and next_pl['province'] and not came_back:
                     row['province'] = row['province_rest'] = True
                     row['province_amount'] = rate.province_per_day
             ov = overrides.get((uid, iso))
@@ -620,6 +702,12 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
             _day_labels(row, kind, cur <= today and team == 'tech')
             row['night_pc'] = sum(n['amount'] for n in row['nights'])
             row['night_meal'] = sum(n['meal'] for n in row['nights'])
+            row['amount_edits'] = {}
+            for item in AMOUNT_ITEMS:
+                edit = amount_edits.get((uid, iso, item))
+                if edit is not None:
+                    row['amount_edits'][item] = {'amount': edit.amount, 'auto': row[item], 'note': edit.note}
+                    row[item] = edit.amount
             totals['night_pc'] += row['night_pc']
             totals['night_meal'] += row['night_meal']
             if row['no_fuel_price']:
@@ -670,6 +758,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         'rates': [rate_payload(r) for r in rates],
         'people': out_people,
         'summary': summary,
+        'labels': item_labels(),
         'missing_sites': sorted(missing_sites.values(), key=lambda m: (-len(m['people']), m['name'])),
     }
 

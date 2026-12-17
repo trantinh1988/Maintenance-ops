@@ -4,6 +4,7 @@ import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { fmtMoney, fmtNum } from './travelModel'
 import BotSendCard from './BotSendCard'
+import LabelsCard from './LabelsCard'
 
 /** Một dòng cài đặt: tên + giải thích | ô nhập. */
 function Row({ name, label, hint, unit, money, step = 1, isSwitch, disabled }) {
@@ -212,6 +213,7 @@ export default function SettingsTab({ canEdit }) {
             )
           })}
         </Card>
+        <LabelsCard />
         <BotSendCard />
       </div>
     </Spin>

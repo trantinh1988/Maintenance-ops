@@ -246,3 +246,66 @@ class TravelSendView(APIView):
             _sheet, ready, missing, _tg = plan_send(d_from, d_to, team, user_ids)
             return Response({'queued': 0, 'names': [p['full_name'] for p in ready], 'missing': missing})
         return Response(queue_send(d_from, d_to, team, user_ids))
+
+
+class TravelAmountView(APIView):
+    """POST travel-allowance/amounts/ {user_id, date, item, amount, note} · DELETE ?user_id=&date=&item="""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .models import User
+        from .services.travel_allowance import save_amount
+
+        if (resp := _denied(request.user, 'edit')):
+            return resp
+        try:
+            work_date = _parse_date(request.data.get('date'))
+            uid = int(request.data.get('user_id'))
+            if not User.objects.filter(pk=uid).exists():
+                raise ValueError('Không tìm thấy nhân viên')
+            row = save_amount(uid, work_date, request.data.get('item'), request.data.get('amount'),
+                              request.data.get('note'), by=request.user)
+        except (ValueError, TypeError) as exc:
+            return _bad(exc if isinstance(exc, ValueError) else 'Sai tham số')
+        return Response({'user_id': row.user_id, 'date': row.work_date.isoformat(), 'item': row.item,
+                         'amount': row.amount, 'note': row.note})
+
+    def delete(self, request):
+        from .models import TravelDayAmount
+
+        if (resp := _denied(request.user, 'edit')):
+            return resp
+        qp = request.query_params
+        try:
+            work_date = _parse_date(qp.get('date'))
+            uid = int(qp.get('user_id'))
+        except (ValueError, TypeError):
+            return _bad('Sai tham số')
+        TravelDayAmount.objects.filter(user_id=uid, work_date=work_date, item=qp.get('item')).delete()
+        return Response(status=204)
+
+
+class TravelLabelsView(APIView):
+    """GET / PUT travel-allowance/labels/ — tên các mục phụ cấp (PUT = quyền Sửa cài đặt)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .services.travel_allowance import ITEM_LABELS, item_labels
+
+        if (resp := _denied(request.user, 'view')):
+            return resp
+        return Response({'labels': item_labels(), 'defaults': ITEM_LABELS,
+                         'can_edit': user_has_module_action(request.user, MODULE, 'edit_rate')})
+
+    def put(self, request):
+        from .services.travel_allowance import ITEM_LABELS, save_labels
+
+        if (resp := _denied(request.user, 'edit_rate')):
+            return resp
+        try:
+            labels = save_labels(request.data.get('labels') or request.data, request.user)
+        except ValueError as exc:
+            return _bad(exc)
+        return Response({'labels': labels, 'defaults': ITEM_LABELS, 'can_edit': True})

@@ -346,6 +346,55 @@ class TravelAllowanceTests(TestCase):
         self.assertTrue(days[SUN.isoformat()]['province_rest'])  # CN nghỉ lại ở tỉnh
         self.assertEqual(person['totals']['province'], 240000)
 
+    def test_sunday_after_return_trip_is_not_province(self):
+        """Người dùng chốt 2026-12-17: T7 có chặng di chuyển về công ty đã duyệt → CN không tính nghỉ lại ở tỉnh."""
+        from app.models import OvertimeSession, OvertimeSessionMember
+        sat = MON + timedelta(days=5)
+        w = self.work(self.cantho, [(sat, 'full')])
+        self.work(self.cantho, [(SUN + timedelta(days=1), 'full')])
+        session = OvertimeSession.objects.create(
+            source_type='construction', source_id=w.id, lead=self.tech, work_date=sat,
+            ot_source=OvertimeSession.SOURCE_TRAVEL_BACK, status=OvertimeSession.STATUS_CLOSED,
+            started_at=aware(sat, 16), ended_at=aware(sat, 21),
+        )
+        OvertimeSessionMember.objects.create(session=session, user=self.tech, started_at=aware(sat, 16),
+                                             ot_weekday_minutes=240, review_status=OvertimeSessionMember.REVIEW_APPROVED)
+        _, days, person = self.sheet()
+        self.assertTrue(days[sat.isoformat()]['province'])
+        self.assertFalse(days[SUN.isoformat()]['province'])
+        self.assertEqual(person['totals']['province'], 120000)
+
+    def test_amount_edit_and_labels(self):
+        """Người dùng chốt 2026-12-17: sửa tay số tiền PC từng ngày (lý do bắt buộc) + đổi tên mục phụ cấp."""
+        self.work(self.coop, [(MON, 'full')])
+        res = self.client.post('/api/travel-allowance/amounts/', {
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'item': 'site_pc', 'amount': 30000, 'note': ''},
+            format='json')
+        self.assertEqual(res.status_code, 400)
+        res = self.client.post('/api/travel-allowance/amounts/', {
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'item': 'site_pc', 'amount': 30000, 'note': 'Về sớm'},
+            format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        data, days, person = self.sheet()
+        mon = days[MON.isoformat()]
+        self.assertEqual(mon['site_pc'], 30000)
+        self.assertEqual(mon['amount_edits']['site_pc'], {'amount': 30000, 'auto': 40000, 'note': 'Về sớm'})
+        self.assertEqual(person['totals']['site_pc'], 30000)
+        res = self.client.delete('/api/travel-allowance/amounts/', {'user_id': self.tech.id, 'date': MON.isoformat(),
+                                                                    'item': 'site_pc'}, QUERY_STRING=(
+            f'user_id={self.tech.id}&date={MON.isoformat()}&item=site_pc'))
+        self.assertEqual(res.status_code, 204)
+        _, days, _ = self.sheet()
+        self.assertEqual(days[MON.isoformat()]['site_pc'], 40000)
+
+        self.assertEqual(data['labels']['site_pc'], 'PC công trình')
+        res = self.client.put('/api/travel-allowance/labels/', {'labels': {'site_pc': 'Phụ cấp hiện trường', 'lunch': ''}},
+                              format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        data, _, _ = self.sheet()
+        self.assertEqual(data['labels']['site_pc'], 'Phụ cấp hiện trường')
+        self.assertEqual(data['labels']['lunch'], 'PC cơm trưa')
+
     def test_sunday_city_follows_setting(self):
         self.work(self.bat, [(SUN, 'full')])
         _, days, _ = self.sheet()

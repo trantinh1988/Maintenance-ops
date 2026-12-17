@@ -55,6 +55,13 @@ export const SHEET_ROWS = [
   { key: 'province', label: 'CT tỉnh', total: (t) => fmtMoney(t.province) },
 ]
 
+export const AMOUNT_ITEMS = ['site_pc', 'lunch', 'night_pc', 'night_meal']
+
+/** Dòng phiếu với tên mục phụ cấp người dùng đã đặt (data.labels của API). */
+export function sheetRows(labels) {
+  return SHEET_ROWS.map((r) => (labels?.[r.key] ? { ...r, label: labels[r.key] } : r))
+}
+
 const LEAVE_LABEL = {
   LEAVE: 'Nghỉ phép', MORNING: 'Phép sáng', AFTERNOON: 'Phép chiều',
   COMP: 'Nghỉ bù', COMP_MORNING: 'Bù sáng', COMP_AFTERNOON: 'Bù chiều',

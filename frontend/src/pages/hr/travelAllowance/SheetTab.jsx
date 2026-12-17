@@ -5,7 +5,7 @@ import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { ExportMenu, PageToolbar, ReloadButton, StatCards } from '../../../components/ui'
 import {
-  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, missingText, periodRange, routeText, fmtHours, fuelHint, nightHint
+  AMOUNT_ITEMS, sheetRows, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, missingText, periodRange, routeText, fmtHours, fuelHint, nightHint
 } from './travelModel'
 import { exportPersonExcel, exportTravelExcel, printPerson, printTravel } from './travelExport'
 import SiteKmModal from './SiteKmModal'
@@ -110,7 +110,103 @@ function SheetCell({ rowKey, day, canEdit, onEditKm }) {
   return value ? fmtNum(value) : null
 }
 
-function WeekSheet({ person, canEdit, onEditKm }) {
+/** Ô tiền phụ cấp (PC công trình, cơm trưa, tăng ca đêm, cơm tối): người có quyền Sửa đổi được số tiền. */
+function AmountCell({ rowKey, day, canEdit, onEdit }) {
+  const edit = day.amount_edits?.[rowKey]
+  const btn = canEdit && (
+    <Tooltip title="Sửa số tiền">
+      <Button size="small" type="text" className="ta-amount-edit" icon={<EditOutlined />} onClick={() => onEdit(day)} aria-label="Sửa số tiền" />
+    </Tooltip>
+  )
+  if (edit) {
+    return (
+      <div className="ta-amount-cell">
+        <Tooltip title={`Tự tính: ${fmtMoney(edit.auto)}`}>
+          <div>
+            <b>{fmtNum(edit.amount)}</b> ✎
+            <div className="ta-note-edit">Đã sửa: {edit.note}</div>
+          </div>
+        </Tooltip>
+        {btn}
+      </div>
+    )
+  }
+  return <div className="ta-amount-cell"><SheetCell rowKey={rowKey} day={day} />{btn}</div>
+}
+
+function AmountModal({ target, onClose, onSaved }) {
+  const [form] = Form.useForm()
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (target) {
+      const edit = target.day.amount_edits?.[target.item.key]
+      form.setFieldsValue({ amount: edit ? edit.amount : target.day[target.item.key], note: edit?.note || '' })
+    }
+  }, [target, form])
+  if (!target) return null
+  const { person, day, item } = target
+  const edit = day.amount_edits?.[item.key]
+  const auto = edit ? edit.auto : day[item.key]
+  const params = { user_id: person.user_id, date: day.date, item: item.key }
+
+  const save = async () => {
+    const values = await form.validateFields()
+    setSaving(true)
+    try {
+      await api.post('/travel-allowance/amounts/', { ...params, ...values })
+      message.success('Đã sửa số tiền')
+      onSaved()
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Không lưu được'))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const remove = async () => {
+    setSaving(true)
+    try {
+      await api.delete('/travel-allowance/amounts/', { params })
+      message.success('Đã bỏ phần sửa, dùng lại số tự tính')
+      onSaved()
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Không xóa được'))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Modal
+      open
+      title={`${item.label} · ${dayLabel(day.date)}/${dayjs(day.date).year()} · ${person.full_name}`}
+      onCancel={onClose}
+      footer={[
+        edit && <Button key="rm" danger onClick={remove} loading={saving}>Bỏ sửa, dùng tự tính</Button>,
+        <Button key="c" onClick={onClose}>Hủy</Button>,
+        <Button key="s" type="primary" onClick={save} loading={saving}>Lưu</Button>,
+      ]}
+    >
+      <p className="ta-muted">Số tự tính: {fmtMoney(auto)}</p>
+      <Form form={form} layout="vertical">
+        <Form.Item name="amount" label="Số tiền dùng cho ngày này" rules={[{ required: true, message: 'Nhập số tiền' }]}>
+          <InputNumber
+            min={0}
+            max={10000000}
+            step={10000}
+            addonAfter="đ"
+            style={{ width: 220 }}
+            formatter={(v) => (v == null || v === '' ? '' : Number(v).toLocaleString('vi-VN'))}
+            parser={(v) => String(v || '').replace(/\D/g, '')}
+          />
+        </Form.Item>
+        <Form.Item name="note" label="Lý do" rules={[{ required: true, whitespace: true, message: 'Ghi lý do sửa' }]}>
+          <Input maxLength={255} />
+        </Form.Item>
+      </Form>
+    </Modal>
+  )
+}
+
+function WeekSheet({ person, labels, canEdit, onEditKm, onEditAmount }) {
   const columns = [
     { title: '', dataIndex: 'label', fixed: 'left', width: 120, render: (v) => <b>{v}</b> },
     ...person.days.map((d) => ({
@@ -118,7 +214,9 @@ function WeekSheet({ person, canEdit, onEditKm }) {
       key: d.date,
       width: 150,
       className: d.weekday === 6 ? 'ta-sunday' : undefined,
-      render: (_, row) => <SheetCell rowKey={row.key} day={d} canEdit={canEdit} onEditKm={(day) => onEditKm(person, day)} />,
+      render: (_, row) => (AMOUNT_ITEMS.includes(row.key)
+        ? <AmountCell rowKey={row.key} day={d} canEdit={canEdit} onEdit={(day) => onEditAmount(person, day, row)} />
+        : <SheetCell rowKey={row.key} day={d} canEdit={canEdit} onEditKm={(day) => onEditKm(person, day)} />),
     })),
     { title: 'Tổng cộng', key: 'total', width: 120, align: 'right', render: (_, row) => (row.total ? <b>{row.total(person.totals)}</b> : null) },
   ]
@@ -131,7 +229,7 @@ function WeekSheet({ person, canEdit, onEditKm }) {
       bordered
       scroll={{ x: 'max-content' }}
       columns={columns}
-      dataSource={SHEET_ROWS}
+      dataSource={sheetRows(labels)}
       rowClassName={(r) => (r.key === 'km' ? 'ta-row-km' : '')}
     />
   )
@@ -229,6 +327,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
   const [editing, setEditing] = useState(null)
   const [addingSite, setAddingSite] = useState(null)
   const [query, setQuery] = useState('')
+  const [editingAmount, setEditingAmount] = useState(null)
   const [sending, setSending] = useState(null)
   const [from, to] = periodRange(mode, anchor)
 
@@ -250,24 +349,28 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
   useEffect(() => { load() }, [load])
 
   const s = data?.summary
+  const labels = data?.labels || {}
   const stats = useMemo(() => (s ? [
     { key: 'km', label: 'Tổng km', value: fmtNum(s.km), suffix: ' km', hint: `${s.people} nhân viên có lịch` },
     { key: 'fuel', label: 'Tiền xăng', value: fmtMoney(s.fuel), hint: 'Km ÷ km/lít × giá xăng (Cài đặt)' },
-    { key: 'pc', label: 'PC công trình', value: fmtMoney(s.site_pc) },
-    { key: 'lunch', label: 'PC cơm trưa', value: fmtMoney(s.lunch) },
-    { key: 'night', label: 'Tăng ca đêm', value: fmtMoney(s.night_pc + s.night_meal), hint: `PC ${fmtMoney(s.night_pc)} · cơm tối ${fmtMoney(s.night_meal)}` },
+    { key: 'pc', label: labels.site_pc || 'PC công trình', value: fmtMoney(s.site_pc) },
+    { key: 'lunch', label: labels.lunch || 'PC cơm trưa', value: fmtMoney(s.lunch) },
+    {
+      key: 'night', label: labels.night_pc || 'PC tăng ca đêm', value: fmtMoney(s.night_pc + s.night_meal),
+      hint: `${labels.night_pc || 'PC tăng ca đêm'} ${fmtMoney(s.night_pc)} · ${labels.night_meal || 'Cơm tối'} ${fmtMoney(s.night_meal)}`,
+    },
     { key: 'prov', label: 'Công tác tỉnh', value: fmtMoney(s.province), hint: `${s.province_days} ngày` },
     {
       key: 'miss', label: 'Ngày thiếu km', value: s.missing_days, suffix: ' ngày',
       tone: s.missing_days ? 'warning' : 'neutral', hint: 'Ngày có công trình chưa có km không cộng vào tổng',
     },
-  ] : []), [s])
+  ] : []), [s, labels])
 
   const missingSites = data?.missing_sites || []
   const people = useMemo(() => {
-    const q = query.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+    const q = query.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
     if (!q) return data?.people || []
-    const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+    const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
     return (data?.people || []).filter((p) => fold(p.full_name).includes(q) || fold(p.employee_code).includes(q))
   }, [data, query])
 
@@ -313,9 +416,9 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     },
     { title: 'Km', align: 'right', width: 90, render: (_, p) => <b>{fmtNum(p.totals.km)}</b> },
     { title: 'Tiền xăng', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.fuel) },
-    { title: 'PC công trình', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.site_pc) },
-    { title: 'PC cơm trưa', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.lunch) },
-    { title: 'PC đêm · cơm tối', align: 'right', width: 130, render: (_, p) => fmtMoney(p.totals.night_pc + p.totals.night_meal) },
+    { title: labels.site_pc || 'PC công trình', align: 'right', width: 120, render: (_, p) => fmtMoney(p.totals.site_pc) },
+    { title: labels.lunch || 'PC cơm trưa', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.lunch) },
+    { title: `${labels.night_pc || 'PC tăng ca đêm'} · ${labels.night_meal || 'Cơm tối'}`, align: 'right', width: 150, render: (_, p) => fmtMoney(p.totals.night_pc + p.totals.night_meal) },
     { title: 'CT tỉnh', align: 'right', width: 110, render: (_, p) => fmtMoney(p.totals.province) },
     { title: 'Ngoài giờ NT', align: 'right', width: 100, render: (_, p) => (p.totals.ot_weekday || p.totals.ot_comp ? (
       <Tooltip title={p.totals.ot_comp ? `Đã trừ ${fmtHours(p.totals.ot_comp)} quy đổi nghỉ bù` : ''}>
@@ -460,7 +563,13 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
                     <b>Phiếu công tác · {p.full_name} · {periodLabel}</b>
                     <span className="ta-muted">Km mỗi ngày = km từ công ty tới mỗi công trình trên Lịch công tác × 2. Rê chuột vào ô km để xem từng công trình.</span>
                   </div>
-                  <WeekSheet person={p} canEdit={canEdit} onEditKm={(person, day) => setEditing({ person, day })} />
+                  <WeekSheet
+                    person={p}
+                    labels={labels}
+                    canEdit={canEdit}
+                    onEditKm={(person, day) => setEditing({ person, day })}
+                    onEditAmount={(person, day, item) => setEditingAmount({ person, day, item })}
+                  />
                 </div>
               ),
             }}
@@ -468,6 +577,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
         )}
       </Spin>
 
+      <AmountModal target={editingAmount} onClose={() => setEditingAmount(null)} onSaved={() => { setEditingAmount(null); load() }} />
       <OverrideModal target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />
       <SiteKmModal target={addingSite} onClose={() => setAddingSite(null)} onSaved={() => { setAddingSite(null); load() }} />
     </div>
