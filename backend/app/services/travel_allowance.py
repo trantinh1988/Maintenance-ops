@@ -6,9 +6,10 @@ Một ngày của một người:
 - **Điểm dừng** = các việc người đó có ca trên lưới (S / C / N) hoặc chỉ có ô Tăng ca (`ot_only`). Phụ trách mà
   không có tên trên lưới = không đi (không tính). Công trình của việc: `site_id` của lịch; Sửa chữa / Hạng mục nhỏ
   theo `WorkSite`; không có thì khớp đúng tên công trình (`customers.fold`), không khớp = «chưa gắn công trình».
-- **Lộ trình** Cty → công trình theo thứ tự ca (S → N → C → chỉ Tăng ca) → Cty; hai việc liền nhau cùng công trình
-  gộp một điểm. Km = km Cty → đầu + Σ km cặp liền nhau (`TravelSiteDistance`, nhập tay) + km cuối → Cty. Một công
-  trình = km × 2. Thiếu km công trình / cặp → ngày «thiếu km» (không cộng vào tổng, liệt kê chặng thiếu).
+- **Km** (người dùng chốt 2026-12-17, bỏ tính chặng A → B): mỗi công trình khác nhau trong ngày = km Cty → công
+  trình × 2 (sáng A 5 km + chiều B 7 km = 5 × 2 + 7 × 2 = 24 km); cùng một công trình cả sáng lẫn chiều = một
+  lượt × 2. Thiếu km công trình → ngày «thiếu km» (không cộng vào tổng, liệt kê công trình thiếu). Bảng
+  `TravelSiteDistance` (km cặp) còn trong CSDL nhưng không dùng nữa.
   Trưa về công ty rồi chiều đi lại = 2 lượt: lịch không biết → người duyệt sửa km ngày (`TravelDayOverride`, lý do);
   sửa ngày cũng chọn được «Công tác tỉnh» (mode province: phụ cấp tỉnh, không km / PC / cơm).
 - **Công tác tỉnh**: có điểm dừng ở công trình «Công tác tỉnh» → cả ngày 120k (theo bản cài đặt), không km, không
@@ -185,10 +186,6 @@ def _km(value):
     return None if value is None else float(value)
 
 
-def pair_key(a, b):
-    return (a, b) if a < b else (b, a)
-
-
 def save_profile(building, *, mode, km_from_company, user=None):
     from app.models import TravelSiteProfile
 
@@ -203,23 +200,6 @@ def save_profile(building, *, mode, km_from_company, user=None):
         building=building, defaults={'mode': mode, 'km_from_company': km, 'updated_by': user},
     )
     return profile
-
-
-def save_distance(site_a_id, site_b_id, km, user=None):
-    from app.models import Building, TravelSiteDistance
-
-    if not site_a_id or not site_b_id or int(site_a_id) == int(site_b_id):
-        raise ValueError('Chọn hai công trình khác nhau')
-    a, b = pair_key(int(site_a_id), int(site_b_id))
-    if Building.objects.filter(pk__in=[a, b]).count() != 2:
-        raise ValueError('Không tìm thấy công trình')
-    value = Decimal(str(km).replace(',', '.')).quantize(Decimal('0.1'))
-    if value <= 0 or value > 2000:
-        raise ValueError('Km không hợp lệ')
-    row, _ = TravelSiteDistance.objects.update_or_create(
-        site_a_id=a, site_b_id=b, defaults={'km': value, 'updated_by': user},
-    )
-    return row
 
 
 def save_override(user_id, work_date, km, note, by=None, mode='km'):
@@ -246,6 +226,33 @@ def save_override(user_id, work_date, km, note, by=None, mode='km'):
     return row
 
 
+def add_site(name, *, mode, km_from_company, user=None):
+    """Thêm công trình vào bảng km theo tên trên lịch: tên trùng (không dấu) một công trình có sẵn → dùng công
+    trình đó (chỉ đặt km); không có → tạo «Công trình khách hàng» (`customer_sites.create_site`) cùng tên để lịch
+    tự khớp theo tên (`_resolve_sites`). Trả (building, created)."""
+    from app.models import Building
+    from app.services import customer_sites
+    from app.services.customers import fold
+
+    name = ' '.join(str(name or '').split())[:255]
+    if not name:
+        raise ValueError('Nhập tên công trình')
+    key = fold(name)
+    match = [b for b in Building.objects.filter(building_type__in=('building', 'site')).only('id', 'name')
+             if fold(b.name) == key]
+    created = False
+    if match:
+        building = match[0]
+    else:
+        try:
+            building = customer_sites.create_site({'name': name}, user=user)
+        except customer_sites.SiteError as exc:
+            raise ValueError(str(exc))
+        created = True
+    save_profile(building, mode=mode, km_from_company=km_from_company, user=user)
+    return building, created
+
+
 def site_rows() -> list[dict]:
     """Danh sách công trình (bảo trì + công trình khách hàng) kèm cách đi / km."""
     from app.models import Building, TravelSiteProfile
@@ -268,21 +275,6 @@ def site_rows() -> list[dict]:
             'updated_at': p.updated_at.isoformat() if p and p.updated_at else None,
         })
     return rows
-
-
-def distance_rows() -> list[dict]:
-    from app.models import TravelSiteDistance
-
-    if not tables_ready():
-        return []
-    return [
-        {
-            'id': d.id, 'site_a_id': d.site_a_id, 'site_a_name': d.site_a.name,
-            'site_b_id': d.site_b_id, 'site_b_name': d.site_b.name, 'km': _km(d.km),
-            'updated_at': d.updated_at.isoformat() if d.updated_at else None,
-        }
-        for d in TravelSiteDistance.objects.select_related('site_a', 'site_b').order_by('site_a__name', 'site_b__name')
-    ]
 
 
 # ---------------------------------------------------------------- tính phiếu
@@ -391,7 +383,7 @@ def _comp_used(date_from, date_to):
 
 
 def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -> dict:
-    from app.models import TravelDayOverride, TravelSiteDistance, TravelSiteProfile
+    from app.models import TravelDayOverride, TravelSiteProfile
     from app.services.ot_policy import day_kind, holidays_between
     from app.services.work_schedule_board import build_board
 
@@ -407,7 +399,6 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
 
     ready = tables_ready()
     profiles = {p.building_id: p for p in TravelSiteProfile.objects.all()} if ready else {}
-    distances = {(d.site_a_id, d.site_b_id): d.km for d in TravelSiteDistance.objects.all()} if ready else {}
     rates = load_rates()
     overrides = {}
     if ready:
@@ -427,7 +418,6 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         travel = _travel_hours(date_from, date_to, to_canon)
     comp_used = _comp_used(date_from, date_to)
 
-    missing_pairs: dict = {}
     missing_sites: dict = {}
 
     def plan(day, uid):
@@ -486,7 +476,7 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
                 row['province'] = True
                 row['province_amount'] = rate.province_per_day
             elif pl:
-                _price_city_day(row, pl, rate, kind, profiles, distances, missing_pairs, missing_sites, person, iso)
+                _price_city_day(row, pl, rate, kind, profiles, missing_sites, person, iso)
             elif cur.weekday() == 6 and rate.province_sunday_rest:
                 prev_pl = plans.get((cur - timedelta(days=1)).isoformat())
                 next_pl = plans.get((cur + timedelta(days=1)).isoformat())
@@ -557,21 +547,25 @@ def build_sheet(*, date_from: date, date_to: date, team='tech', user_ids=None) -
         'rates': [rate_payload(r) for r in rates],
         'people': out_people,
         'summary': summary,
-        'missing_pairs': sorted(missing_pairs.values(), key=lambda m: (-len(m['people']), m['a_name'], m['b_name'])),
         'missing_sites': sorted(missing_sites.values(), key=lambda m: (-len(m['people']), m['name'])),
     }
 
 
-def _price_city_day(row, pl, rate, kind, profiles, distances, missing_pairs, missing_sites, person, iso):
+def _price_city_day(row, pl, rate, kind, profiles, missing_sites, person, iso):
     from app.models import TravelSiteProfile
 
-    route = pl['route']
+    # Km = Σ (km Cty → công trình × 2) cho từng công trình khác nhau trong ngày (người dùng chốt 2026-12-17:
+    # không tính chặng A → B; một công trình đi cả sáng lẫn chiều chỉ tính một lượt đi về).
     legs = []
     missing = []
-
-    def from_company(stop):
+    seen = set()
+    for stop in pl['stops']:
+        if stop['key'] in seen:
+            continue
+        seen.add(stop['key'])
         prof = profiles.get(stop['site_id']) if stop['site_id'] else None
-        if prof is None or prof.km_from_company is None:
+        km = prof.km_from_company if prof is not None else None
+        if km is None:
             missing.append({'type': 'site', 'name': stop['name'], 'site_id': stop['site_id']})
             entry = missing_sites.setdefault(stop['key'], {
                 'key': stop['key'], 'site_id': stop['site_id'], 'name': stop['name'], 'people': [], 'dates': [],
@@ -580,42 +574,11 @@ def _price_city_day(row, pl, rate, kind, profiles, distances, missing_pairs, mis
                 entry['people'].append(person['full_name'])
             if iso not in entry['dates']:
                 entry['dates'].append(iso)
-            return None
-        return prof.km_from_company
-
-    first = from_company(route[0])
-    legs.append({'from': 'Công ty', 'to': route[0]['name'], 'km': _km(first)})
-    for a, b in zip(route, route[1:]):
-        km = None
-        if a['site_id'] and b['site_id']:
-            km = distances.get(pair_key(a['site_id'], b['site_id']))
-        if km is None:
-            missing.append({'type': 'pair', 'a': a['name'], 'b': b['name']})
-            if a['site_id'] and b['site_id']:
-                k = pair_key(a['site_id'], b['site_id'])
-                names = (a['name'], b['name']) if k[0] == a['site_id'] else (b['name'], a['name'])
-                entry = missing_pairs.setdefault(k, {
-                    'site_a_id': k[0], 'site_b_id': k[1], 'a_name': names[0], 'b_name': names[1],
-                    'people': [], 'dates': [],
-                })
-                if person['full_name'] not in entry['people']:
-                    entry['people'].append(person['full_name'])
-                if iso not in entry['dates']:
-                    entry['dates'].append(iso)
-        legs.append({'from': a['name'], 'to': b['name'], 'km': _km(km)})
-    last = first if len(route) == 1 else from_company(route[-1])
-    legs.append({'from': route[-1]['name'], 'to': 'Công ty', 'km': _km(last)})
+        legs.append({'from': 'Công ty', 'to': stop['name'], 'km': _km(km), 'km_round': None if km is None else _km(km * 2)})
     row['legs'] = legs
-    # bỏ trùng thông báo thiếu (một công trình vừa đầu vừa cuối)
-    seen, uniq = set(), []
-    for m in missing:
-        key = (m['type'], m.get('name'), m.get('a'), m.get('b'))
-        if key not in seen:
-            seen.add(key)
-            uniq.append(m)
-    row['missing'] = uniq
-    if not uniq:
-        row['km'] = row['km_auto'] = round(sum(leg['km'] for leg in legs), 1)
+    row['missing'] = missing
+    if not missing:
+        row['km'] = row['km_auto'] = round(sum(leg['km_round'] for leg in legs), 1)
 
     # Phụ cấp: chỉ tính buổi có ca (không tính chỉ Tăng ca)
     def modes(shift_set):

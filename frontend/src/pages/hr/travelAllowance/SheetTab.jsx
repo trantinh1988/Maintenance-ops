@@ -8,6 +8,7 @@ import {
   SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText, fmtHours, fuelHint
 } from './travelModel'
 import { exportTravelExcel, printTravel } from './travelExport'
+import SiteKmModal from './SiteKmModal'
 
 /** Ô của phiếu tuần (bảng xoay: dòng = mục, cột = ngày). */
 function SheetCell({ rowKey, day, canEdit, onEditKm }) {
@@ -218,6 +219,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
   const [loading, setLoading] = useState(false)
   const [expanded, setExpanded] = useState([])
   const [editing, setEditing] = useState(null)
+  const [addingSite, setAddingSite] = useState(null)
   const [from, to] = periodRange(mode, anchor)
 
   const load = useCallback(async () => {
@@ -247,11 +249,10 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
     { key: 'prov', label: 'Công tác tỉnh', value: fmtMoney(s.province), hint: `${s.province_days} ngày` },
     {
       key: 'miss', label: 'Ngày thiếu km', value: s.missing_days, suffix: ' ngày',
-      tone: s.missing_days ? 'warning' : 'neutral', hint: 'Chặng chưa có km không cộng vào tổng',
+      tone: s.missing_days ? 'warning' : 'neutral', hint: 'Ngày có công trình chưa có km không cộng vào tổng',
     },
   ] : []), [s])
 
-  const missingPairs = data?.missing_pairs || []
   const missingSites = data?.missing_sites || []
 
   const columns = [
@@ -329,24 +330,25 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
         />
       )}
 
-      {(missingPairs.length > 0 || missingSites.length > 0) && (
+      {missingSites.length > 0 && (
         <Alert
           type="warning"
           showIcon
           className="ta-alert"
-          message={`Còn ${missingPairs.length + missingSites.length} chặng / công trình chưa có km`}
+          message={`Còn ${missingSites.length} công trình chưa có km`}
           description={(
             <div>
-              {missingSites.slice(0, 5).map((m) => (
+              {missingSites.slice(0, 8).map((m) => (
                 <div key={m.key}>
-                  <b>{m.name}</b>{m.site_id ? ' — chưa có km từ công ty' : ' — chưa gắn công trình trong danh mục'} ({m.people.join(', ')})
+                  <b>{m.name}</b>{m.site_id ? ' — chưa có km từ công ty' : ' — chưa có trong bảng km'} ({m.people.join(', ')})
+                  {canEdit && (
+                    <Button size="small" type="link" onClick={() => setAddingSite({ site_id: m.site_id, name: m.name })}>
+                      {m.site_id ? 'Nhập km' : 'Thêm vào bảng km'}
+                    </Button>
+                  )}
                 </div>
               ))}
-              {missingPairs.slice(0, 5).map((m) => (
-                <div key={`${m.site_a_id}-${m.site_b_id}`}>
-                  Chặng <b>{m.a_name} ↔ {m.b_name}</b> ({m.people.join(', ')})
-                </div>
-              ))}
+              {missingSites.length > 8 && <div className="ta-muted">… và {missingSites.length - 8} công trình khác</div>}
               <div className="ta-muted">Nhập một lần, các tuần sau tự dùng lại.</div>
             </div>
           )}
@@ -372,7 +374,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
                 <div className="ta-sheet-wrap">
                   <div className="ta-sheet-title">
                     <b>Phiếu công tác · {p.full_name} · {periodLabel}</b>
-                    <span className="ta-muted">Lộ trình mỗi ngày dựng từ Lịch công tác: Cty → công trình theo thứ tự ca → Cty. Rê chuột vào ô km để xem chặng.</span>
+                    <span className="ta-muted">Km mỗi ngày = km từ công ty tới mỗi công trình trên Lịch công tác × 2. Rê chuột vào ô km để xem từng công trình.</span>
                   </div>
                   <WeekSheet person={p} canEdit={canEdit} onEditKm={(person, day) => setEditing({ person, day })} />
                 </div>
@@ -383,6 +385,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
       </Spin>
 
       <OverrideModal target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />
+      <SiteKmModal target={addingSite} onClose={() => setAddingSite(null)} onSaved={() => { setAddingSite(null); load() }} />
     </div>
   )
 }

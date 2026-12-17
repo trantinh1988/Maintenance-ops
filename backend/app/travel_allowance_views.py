@@ -1,7 +1,7 @@
 """Công tác phí — trang Nhân sự → Công tác phí (services/travel_allowance.py).
 
-Quyền module `travel_allowance`: view = xem phiếu tuần / bảng km / cài đặt, edit = nhập km công trình, km cặp,
-sửa km một ngày; edit_rate = lưu / xóa bản Cài đặt công tác phí.
+Quyền module `travel_allowance`: view = xem phiếu tuần / bảng km / cài đặt, edit = nhập km công trình,
+sửa km một ngày, thêm công trình vào bảng km; edit_rate = lưu / xóa bản Cài đặt công tác phí.
 """
 from datetime import date
 
@@ -56,20 +56,32 @@ class TravelSheetView(APIView):
 
 
 class TravelSitesView(APIView):
-    """GET travel-allowance/sites/ · PUT travel-allowance/sites/<id>/ {mode, km_from_company}"""
+    """GET travel-allowance/sites/ · POST {name, mode, km_from_company} · PUT travel-allowance/sites/<id>/"""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from .services.travel_allowance import distance_rows, site_rows
+        from .services.travel_allowance import site_rows
 
         if (resp := _denied(request.user, 'view')):
             return resp
         return Response({
             'sites': site_rows(),
-            'distances': distance_rows(),
             'can_edit': user_has_module_action(request.user, MODULE, 'edit'),
         })
+
+    def post(self, request):
+        """{name, mode, km_from_company} — thêm công trình (tên trên lịch) vào bảng km."""
+        from .services.travel_allowance import add_site
+
+        if (resp := _denied(request.user, 'edit')):
+            return resp
+        try:
+            building, created = add_site(request.data.get('name'), mode=request.data.get('mode') or 'city',
+                                         km_from_company=request.data.get('km_from_company'), user=request.user)
+        except (ValueError, ArithmeticError) as exc:
+            return _bad(exc if isinstance(exc, ValueError) else 'Km không hợp lệ')
+        return Response({'id': building.id, 'name': building.name, 'created': created})
 
 
 class TravelSiteDetailView(APIView):
@@ -93,36 +105,6 @@ class TravelSiteDetailView(APIView):
             'id': building.id, 'mode': profile.mode,
             'km_from_company': None if profile.km_from_company is None else float(profile.km_from_company),
         })
-
-
-class TravelDistancesView(APIView):
-    """POST travel-allowance/distances/ {site_a_id, site_b_id, km}"""
-
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        from .services.travel_allowance import save_distance
-
-        if (resp := _denied(request.user, 'edit')):
-            return resp
-        try:
-            row = save_distance(request.data.get('site_a_id'), request.data.get('site_b_id'),
-                                request.data.get('km'), user=request.user)
-        except (ValueError, ArithmeticError, TypeError) as exc:
-            return _bad(exc if isinstance(exc, ValueError) else 'Km không hợp lệ')
-        return Response({'id': row.id, 'site_a_id': row.site_a_id, 'site_b_id': row.site_b_id, 'km': float(row.km)})
-
-
-class TravelDistanceDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def delete(self, request, pk):
-        from .models import TravelSiteDistance
-
-        if (resp := _denied(request.user, 'edit')):
-            return resp
-        TravelSiteDistance.objects.filter(pk=pk).delete()
-        return Response(status=204)
 
 
 class TravelOverrideView(APIView):

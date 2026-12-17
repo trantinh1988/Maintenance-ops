@@ -7,7 +7,7 @@ from .construction_overview_views import ConstructionOverviewView
 from .incidents_repairs_overview_views import IncidentsRepairsOverviewView
 from .work_report_views import WorkReportBotTestView, WorkReportBotView, WorkReportView
 from .travel_allowance_views import (
-    TravelDistanceDetailView, TravelDistancesView, TravelOverrideView, TravelRatesView, TravelSheetView,
+    TravelOverrideView, TravelRatesView, TravelSheetView,
     TravelSiteDetailView, TravelSitesView,
 )
 from .maintenance_overview_views import (
@@ -420,8 +420,6 @@ urlpatterns = [
     path('travel-allowance/sheet/', TravelSheetView.as_view(), name='travel-allowance-sheet'),
     path('travel-allowance/sites/', TravelSitesView.as_view(), name='travel-allowance-sites'),
     path('travel-allowance/sites/<int:pk>/', TravelSiteDetailView.as_view(), name='travel-allowance-site'),
-    path('travel-allowance/distances/', TravelDistancesView.as_view(), name='travel-allowance-distances'),
-    path('travel-allowance/distances/<int:pk>/', TravelDistanceDetailView.as_view(), name='travel-allowance-distance'),
     path('travel-allowance/overrides/', TravelOverrideView.as_view(), name='travel-allowance-overrides'),
     path('travel-allowance/rates/', TravelRatesView.as_view(), name='travel-allowance-rates'),
     path('maintenance-overview/reports-coverage/', MaintenanceReportsCoverageView.as_view(), name='maintenance-reports-coverage'),

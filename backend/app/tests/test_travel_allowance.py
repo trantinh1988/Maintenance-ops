@@ -36,7 +36,6 @@ class TravelAllowanceTests(TestCase):
         self.bat = self.site('Nhà máy BAT', 'city', 45)
         self.cantho = self.site('Vincom Cần Thơ', 'province', None)
         self.lotte = self.site('Lotte Mart Quận 7', 'city', 10)
-        ta.save_distance(self.coop.id, self.mobi.id, 28)
         TravelAllowanceRate.objects.create(effective_from=date(2026, 1, 1), fuel_price=20000)
 
     def site(self, name, mode, km):
@@ -71,8 +70,8 @@ class TravelAllowanceTests(TestCase):
         data, days, person = self.sheet()
 
         mon = days[MON.isoformat()]
-        self.assertEqual(mon['km'], 55.0)  # 12 + 28 + 15
-        self.assertEqual([leg['km'] for leg in mon['legs']], [12.0, 28.0, 15.0])
+        self.assertEqual(mon['km'], 54.0)  # sáng 12 × 2 + chiều 15 × 2, không tính chặng A → B
+        self.assertEqual([leg['km_round'] for leg in mon['legs']], [24.0, 30.0])
         self.assertEqual(mon['site_pc'], 40000)
         self.assertEqual(mon['lunch'], 0)  # công trình gần, dưới 25 km
 
@@ -85,7 +84,7 @@ class TravelAllowanceTests(TestCase):
         wed = days[(MON + timedelta(days=2)).isoformat()]
         self.assertEqual(wed['km'], 24.0)
         self.assertEqual(wed['site_pc'], 20000)
-        self.assertEqual(person['totals']['km'], 169.0)
+        self.assertEqual(person['totals']['km'], 168.0)  # 54 + 90 + 24
         self.assertEqual(person['totals']['site_pc'], 100000)
 
     def test_ot_raw_hours_and_travel_converted(self):
@@ -140,34 +139,47 @@ class TravelAllowanceTests(TestCase):
         self.assertEqual(days[MON.isoformat()]['lunch'], 0)
         self.assertEqual(days[MON.isoformat()]['site_pc'], 20000)
 
-    def test_missing_pair_and_override(self):
+    def test_missing_site_and_override(self):
         self.work(self.mobi, [(MON, 'am')])
-        self.work(self.lotte, [(MON, 'pm')])
+        self.work(self.coop, [(MON, 'pm'), (MON + timedelta(days=1), 'am')])  # cùng công trình 2 buổi = 1 lượt
+        name = 'Coopsmile UEF mới'
+        w = ConstructionWork.objects.create(
+            name='TA-new', building_name=name, status='in_progress', leader=self.tech,
+            start_date=aware(MON + timedelta(days=1), 8), end_date=aware(MON + timedelta(days=1), 17),
+        )
+        bulk_set_work_daily_staffing(w, days=[{'work_date': (MON + timedelta(days=1)).isoformat(),
+                                               'assignments': [{'user_id': self.tech.id, 'shift': 'pm'}]}])
         data, days, person = self.sheet()
-        mon = days[MON.isoformat()]
-        self.assertIsNone(mon['km'])
-        self.assertEqual(mon['missing'][0]['type'], 'pair')
+        self.assertEqual(days[MON.isoformat()]['km'], 54.0)
+        tue = days[(MON + timedelta(days=1)).isoformat()]
+        self.assertIsNone(tue['km'])
+        self.assertEqual(tue['missing'][0]['name'], name)
         self.assertEqual(person['totals']['missing_days'], 1)
-        self.assertEqual(len(data['missing_pairs']), 1)
-        self.assertEqual(mon['site_pc'], 40000)  # phụ cấp vẫn tính khi thiếu km
+        self.assertNotIn('missing_pairs', data)
+        self.assertEqual(tue['site_pc'], 40000)  # phụ cấp vẫn tính khi thiếu km
+
+        # Công trình chưa có trong danh mục → thêm vào bảng km theo tên trên lịch
+        res = self.client.post('/api/travel-allowance/sites/', {'name': name, 'mode': 'city', 'km_from_company': 8})
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data['created'])
+        sites = self.client.get('/api/travel-allowance/sites/').data['sites']
+        self.assertTrue(any(s['name'] == name and s['km_from_company'] == 8.0 for s in sites))
+        _, days, person = self.sheet()
+        self.assertEqual(days[(MON + timedelta(days=1)).isoformat()]['km'], 40.0)  # 12 × 2 + 8 × 2
+        self.assertEqual(person['totals']['missing_days'], 0)
+        # tên trùng (khác hoa thường) → dùng lại công trình đã có
+        res = self.client.post('/api/travel-allowance/sites/', {'name': name.upper(), 'mode': 'city', 'km_from_company': 9})
+        self.assertFalse(res.data['created'])
 
         res = self.client.post('/api/travel-allowance/overrides/',
                                {'user_id': self.tech.id, 'date': MON.isoformat(), 'km': 50, 'note': ''})
         self.assertEqual(res.status_code, 400)  # bắt buộc lý do
         res = self.client.post('/api/travel-allowance/overrides/', {
-            'user_id': self.tech.id, 'date': MON.isoformat(), 'km': 50, 'note': 'Trưa về công ty',
+            'user_id': self.tech.id, 'date': MON.isoformat(), 'km': 70, 'note': 'Trưa về công ty',
         })
         self.assertEqual(res.status_code, 200, res.data)
-        _, days, person = self.sheet()
-        self.assertEqual(days[MON.isoformat()]['km'], 50.0)
-        self.assertEqual(person['totals']['missing_days'], 0)
-
-        res = self.client.post('/api/travel-allowance/distances/',
-                               {'site_a_id': self.lotte.id, 'site_b_id': self.mobi.id, 'km': 20})
-        self.assertEqual(res.status_code, 200, res.data)
-        self.client.delete(f'/api/travel-allowance/overrides/?user_id={self.tech.id}&date={MON.isoformat()}')
         _, days, _ = self.sheet()
-        self.assertEqual(days[MON.isoformat()]['km'], 45.0)  # 15 + 20 + 10
+        self.assertEqual(days[MON.isoformat()]['km'], 70.0)
 
     def test_override_marks_province(self):
         self.work(self.mobi, [(MON, 'full')])
