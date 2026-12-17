@@ -6113,6 +6113,23 @@ class TravelSiteDistance(models.Model):
         constraints = [models.UniqueConstraint(fields=['site_a', 'site_b'], name='travel_distance_unique_pair')]
 
 
+class TravelAllowanceBotSettings(models.Model):
+    """Tự gửi phiếu công tác tuần qua bot cho từng nhân viên (singleton pk=1; services/travel_allowance_bot.py).
+
+    Bật `weekly_enabled` → vào thứ `weekday` (0 = Thứ Hai) lúc `send_time`, mỗi nhân viên có phiếu tuần trước
+    nhận ảnh phiếu của chính mình; `include_external` = gửi cả Đội ngoài. Bảng riêng — đọc qua `tables_ready()`."""
+
+    weekly_enabled = models.BooleanField(default=False)
+    weekday = models.PositiveSmallIntegerField(default=0)
+    send_time = models.TimeField(default='08:00:00')
+    include_external = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'travel_allowance_bot_settings'
+
+
 class TravelDayOverride(models.Model):
     """Sửa một ngày của một người, bắt buộc lý do: nhập km (vd. trưa về công ty rồi chiều đi lại)
     hoặc đánh dấu Công tác tỉnh (công trình chưa đặt cách đi / thật sự đi tỉnh)."""

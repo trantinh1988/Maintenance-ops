@@ -211,7 +211,8 @@ MODULE_SPECS = [
     },
     {
         'key': 'travel_allowance', 'label': 'Công tác phí', 'section': _MANAGE, 'subgroup': 'Nhân sự',
-        'tables': ['travel_allowance_rates', 'travel_site_profiles', 'travel_site_distances', 'travel_day_overrides'],
+        'tables': ['travel_allowance_rates', 'travel_site_profiles', 'travel_site_distances', 'travel_day_overrides',
+                   'travel_allowance_bot_settings'],
     },
     {
         'key': 'ot_settings', 'label': 'Cài đặt OT', 'section': _MANAGE, 'subgroup': 'Nhân sự',

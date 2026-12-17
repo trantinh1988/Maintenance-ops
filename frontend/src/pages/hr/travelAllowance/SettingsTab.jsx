@@ -3,6 +3,7 @@ import { Button, Card, DatePicker, Empty, Form, Input, InputNumber, Modal, Popco
 import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { fmtMoney, fmtNum } from './travelModel'
+import BotSendCard from './BotSendCard'
 
 /** Một dòng cài đặt: tên + giải thích | ô nhập. */
 function Row({ name, label, hint, unit, money, step = 1, isSwitch, disabled }) {
@@ -33,9 +34,9 @@ function Row({ name, label, hint, unit, money, step = 1, isSwitch, disabled }) {
 
 const SECTIONS = [
   {
-    title: 'Phụ cấp công trình (TP.HCM)',
+    title: 'Phụ cấp công trình (xe máy)',
     rows: [
-      { name: 'site_half_amount', label: 'Một buổi', hint: 'Làm sáng hoặc chiều ở công trình «Xe máy · TP.HCM»', unit: 'đ', money: true },
+      { name: 'site_half_amount', label: 'Một buổi', hint: 'Làm sáng hoặc chiều ở công trình «Xe máy · TP.HCM» / «Xe máy · ngoài TP.HCM»', unit: 'đ', money: true },
       { name: 'site_full_amount', label: 'Cả ngày', hint: 'Làm cả sáng và chiều (2 buổi)', unit: 'đ', money: true },
     ],
   },
@@ -49,7 +50,7 @@ const SECTIONS = [
   {
     title: 'Tăng ca đêm (công trình xe máy)',
     rows: [
-      { name: 'night_enabled', label: 'Tính phụ cấp tăng ca đêm', hint: 'Tăng ca ngày thường ở công trình «Xe máy · TP.HCM» / «Xe máy · ngoài TP.HCM». Ghi vào ngày tăng ca kết thúc (qua đêm = ngày hôm sau)', isSwitch: true },
+      { name: 'night_enabled', label: 'Tính phụ cấp tăng ca đêm', hint: 'Tăng ca ngày thường ở công trình «Xe máy · TP.HCM» / «Xe máy · ngoài TP.HCM», bắt đầu từ giờ hết ca chiều (tăng ca sáng sớm không tính). Ghi vào ngày tăng ca kết thúc (qua đêm = ngày hôm sau)', isSwitch: true },
       { name: 'night_min_hours', label: 'Mốc giờ tăng ca', hint: 'Tổng giờ OT đã duyệt cả đêm', unit: 'giờ', step: 0.5 },
       { name: 'night_half_amount', label: 'Dưới mốc giờ', unit: 'đ', money: true },
       { name: 'night_full_amount', label: 'Từ mốc giờ trở lên', unit: 'đ', money: true },
@@ -211,6 +212,7 @@ export default function SettingsTab({ canEdit }) {
             )
           })}
         </Card>
+        <BotSendCard />
       </div>
     </Spin>
   )

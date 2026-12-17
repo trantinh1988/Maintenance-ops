@@ -1,26 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, DatePicker, Empty, Form, InputNumber, Input, Modal, Segmented, Spin, Table, Tooltip, message } from 'antd'
-import { EditOutlined } from '@ant-design/icons'
+import { EditOutlined, SendOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getApiErrorMessage } from '../../../utils/api'
 import { ExportMenu, PageToolbar, ReloadButton, StatCards } from '../../../components/ui'
 import {
-  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, leaveLabel, missingText, periodRange, routeText, fmtHours, fuelHint, nightHint
+  SHEET_ROWS, dayLabel, fmtKm, fmtMoney, fmtNum, kmNote, missingText, periodRange, routeText, fmtHours, fuelHint, nightHint
 } from './travelModel'
-import { exportTravelExcel, printTravel } from './travelExport'
+import { exportPersonExcel, exportTravelExcel, printPerson, printTravel } from './travelExport'
 import SiteKmModal from './SiteKmModal'
 
 /** Ô của phiếu tuần (bảng xoay: dòng = mục, cột = ngày). */
 function SheetCell({ rowKey, day, canEdit, onEditKm }) {
   if (rowKey === 'morning' || rowKey === 'afternoon') {
     const names = day[rowKey]
-    const morningLeave = ['LEAVE', 'MORNING', 'COMP', 'COMP_MORNING']
-    const afternoonLeave = ['LEAVE', 'AFTERNOON', 'COMP', 'COMP_AFTERNOON']
-    const leaveHere = (rowKey === 'morning' ? morningLeave : afternoonLeave).includes(day.leave_type)
+    const label = rowKey === 'morning' ? day.am_label : day.pm_label
+    const quiet = ['Ở công ty', 'Ngày nghỉ', 'Nghỉ lễ'].includes(label)
     return (
       <div>
         {names.map((n) => <div key={n}>{n}</div>)}
-        {!names.length && leaveHere && <span className="ta-muted-warn">{leaveLabel(day.leave_type)}</span>}
+        {!names.length && label && <span className={quiet ? 'ta-muted' : 'ta-muted-warn'}>{label}</span>}
         {rowKey === 'afternoon' && day.ot_only.length > 0 && (
           <div className="ta-muted">Tăng ca: {day.ot_only.join(', ')}</div>
         )}
@@ -229,6 +228,8 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
   const [expanded, setExpanded] = useState([])
   const [editing, setEditing] = useState(null)
   const [addingSite, setAddingSite] = useState(null)
+  const [query, setQuery] = useState('')
+  const [sending, setSending] = useState(null)
   const [from, to] = periodRange(mode, anchor)
 
   const load = useCallback(async () => {
@@ -238,7 +239,6 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
         params: { from: from.format('YYYY-MM-DD'), to: to.format('YYYY-MM-DD'), team },
       })
       setData(res.data)
-      setExpanded((prev) => (prev.length ? prev : res.data.people.slice(0, 1).map((p) => p.user_id)))
     } catch (err) {
       message.error(getApiErrorMessage(err, 'Không tải được phiếu công tác'))
     } finally {
@@ -264,6 +264,47 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
   ] : []), [s])
 
   const missingSites = data?.missing_sites || []
+  const people = useMemo(() => {
+    const q = query.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+    if (!q) return data?.people || []
+    const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+    return (data?.people || []).filter((p) => fold(p.full_name).includes(q) || fold(p.employee_code).includes(q))
+  }, [data, query])
+
+  const sendSheets = async (persons) => {
+    const body = { from: data.date_from, to: data.date_to, team, user_ids: persons ? persons.map((p) => p.user_id) : undefined }
+    setSending(persons ? persons[0].user_id : 'all')
+    try {
+      const plan = (await api.post('/travel-allowance/send/', { ...body, dry_run: true })).data
+      if (!plan.names.length) {
+        message.warning(plan.missing.length ? `${plan.missing.join(', ')} chưa liên kết Telegram / Zalo` : 'Không có phiếu để gửi')
+        return
+      }
+      Modal.confirm({
+        title: persons ? `Gửi phiếu cho ${persons[0].full_name}?` : `Gửi phiếu cho ${plan.names.length} nhân viên?`,
+        content: (
+          <div>
+            <div>Mỗi người nhận ảnh phiếu công tác {periodLabel} của chính mình qua Telegram / Zalo.</div>
+            {plan.missing.length > 0 && <div className="ta-muted-warn">Chưa liên kết bot (không gửi): {plan.missing.join(', ')}</div>}
+          </div>
+        ),
+        okText: 'Gửi',
+        cancelText: 'Hủy',
+        onOk: async () => {
+          try {
+            const res = (await api.post('/travel-allowance/send/', body)).data
+            message.success(`Đang gửi phiếu cho ${res.queued} nhân viên — xem kết quả ở Bot nhắn tin → Nhật ký gửi`)
+          } catch (err) {
+            message.error(getApiErrorMessage(err, 'Không gửi được'))
+          }
+        },
+      })
+    } catch (err) {
+      message.error(getApiErrorMessage(err, 'Không gửi được'))
+    } finally {
+      setSending(null)
+    }
+  }
 
   const columns = [
     {
@@ -289,6 +330,26 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
         ? <span className="ta-tag-warn">Thiếu km {p.totals.missing_days} ngày</span>
         : <span className="ta-tag-ok">Đủ km</span>),
     },
+    {
+      title: 'Phiếu', width: 150, fixed: 'right',
+      render: (_, p) => (
+        <span onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', gap: 4 }}>
+          <ExportMenu
+
+            items={[
+              { key: 'excel', label: 'Excel', onClick: () => exportPersonExcel(data, p) },
+              { key: 'pdf', label: 'PDF', onClick: () => printPerson(data, p, 'pdf') },
+              { key: 'print', label: 'In phiếu', onClick: () => printPerson(data, p, 'print') },
+            ]}
+          />
+          {canEdit && (
+            <Tooltip title="Gửi ảnh phiếu qua bot cho nhân viên">
+              <Button size="small" icon={<SendOutlined />} loading={sending === p.user_id} onClick={() => sendSheets([p])} aria-label="Gửi phiếu" />
+            </Tooltip>
+          )}
+        </span>
+      ),
+    },
   ]
 
   const periodLabel = mode === 'week'
@@ -311,10 +372,22 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
               style={{ width: 170 }}
             />
             <Segmented value={team} onChange={setTeam} options={[{ value: 'tech', label: 'Kỹ thuật' }, { value: 'external', label: 'Đội ngoài' }]} />
+            <Input.Search
+              allowClear
+              placeholder="Tìm nhân viên"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{ width: 200 }}
+            />
           </>
         )}
         right={(
           <>
+            {canEdit && (
+              <Button icon={<SendOutlined />} disabled={!data?.people?.length} loading={sending === 'all'} onClick={() => sendSheets(null)}>
+                Gửi tất cả
+              </Button>
+            )}
             <ReloadButton onClick={load} loading={loading} />
             <ExportMenu
               disabled={!data?.people?.length}
@@ -376,7 +449,7 @@ export default function SheetTab({ canEdit, onOpenKm, onOpenSettings }) {
             rowKey="user_id"
             pagination={false}
             columns={columns}
-            dataSource={data?.people || []}
+            dataSource={people}
             scroll={{ x: 'max-content' }}
             expandable={{
               expandedRowKeys: expanded,

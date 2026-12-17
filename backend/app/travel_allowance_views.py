@@ -190,3 +190,59 @@ class TravelRatesView(APIView):
         except ValueError as exc:
             return _bad(exc)
         return Response(status=204)
+
+
+class TravelBotView(APIView):
+    """GET / PUT travel-allowance/bot/ — cài đặt tự gửi phiếu tuần qua bot (PUT = quyền Sửa cài đặt)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .services.travel_allowance_bot import get_settings, serialize
+
+        if (resp := _denied(request.user, 'view')):
+            return resp
+        data = serialize(get_settings())
+        data['can_edit'] = user_has_module_action(request.user, MODULE, 'edit_rate')
+        return Response(data)
+
+    def put(self, request):
+        from .services.travel_allowance_bot import apply, get_settings, serialize
+
+        if (resp := _denied(request.user, 'edit_rate')):
+            return resp
+        row = get_settings()
+        if row is None:
+            return Response({'detail': 'Chưa cập nhật cơ sở dữ liệu (migrate).'}, status=503)
+        try:
+            apply(row, request.data, request.user)
+        except ValueError as exc:
+            return _bad(exc)
+        data = serialize(row)
+        data['can_edit'] = True
+        return Response(data)
+
+
+class TravelSendView(APIView):
+    """POST travel-allowance/send/ {from, to, team, user_ids?, dry_run?} — gửi ảnh phiếu qua bot cho nhân viên."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .services.travel_allowance_bot import plan_send, queue_send
+
+        if (resp := _denied(request.user, 'edit')):
+            return resp
+        data = request.data
+        try:
+            d_from = _parse_date(data.get('from'), 'ngày bắt đầu')
+            d_to = _parse_date(data.get('to'), 'ngày kết thúc')
+        except ValueError as exc:
+            return _bad(exc)
+        raw = data.get('user_ids') or []
+        user_ids = [int(x) for x in raw if str(x).isdigit()] or None
+        team = data.get('team') if data.get('team') in ('tech', 'external') else 'tech'
+        if data.get('dry_run'):
+            _sheet, ready, missing, _tg = plan_send(d_from, d_to, team, user_ids)
+            return Response({'queued': 0, 'names': [p['full_name'] for p in ready], 'missing': missing})
+        return Response(queue_send(d_from, d_to, team, user_ids))
