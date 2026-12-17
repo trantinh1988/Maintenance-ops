@@ -2,9 +2,9 @@
 import dayjs from 'dayjs'
 import { buildDataTableHtml, exportStyledSheetsExcel, openStyledListReportPrint } from '../../../utils/listReportKit'
 import { escapeHtml } from '../../../pages/assignments/exportReportUtils'
-import { SHEET_ROWS, cellText, dayLabel, fmtKm, fmtMoney } from './travelModel'
+import { cellText, dayLabel, fmtKm, fmtMoney, sheetRows } from './travelModel'
 
-const SUMMARY_COLUMNS = [
+const BASE_SUMMARY_COLUMNS = [
   { key: 'name', label: 'Nhân viên', width: 26 },
   { key: 'code', label: 'Mã NV', width: 10 },
   { key: 'km', label: 'Km', width: 10, align: 'right' },
@@ -17,6 +17,10 @@ const SUMMARY_COLUMNS = [
   { key: 'amount', label: 'Tổng tiền', width: 14, align: 'right' },
   { key: 'missing', label: 'Ngày thiếu km', width: 12, align: 'right' },
 ]
+
+function summaryColumns(labels) {
+  return BASE_SUMMARY_COLUMNS.map((c) => (labels?.[c.key] ? { ...c, label: labels[c.key] } : c))
+}
 
 function summaryRows(people) {
   return people.map((p) => ({
@@ -34,13 +38,13 @@ function summaryRows(people) {
   }))
 }
 
-function sheetTable(person) {
+function sheetTable(person, labels) {
   const columns = [
     { key: 'item', label: '', width: 14 },
     ...person.days.map((d) => ({ key: d.date, label: dayLabel(d.date), width: 18 })),
     { key: 'total', label: 'Tổng cộng', width: 14, align: 'right' },
   ]
-  const rows = SHEET_ROWS.map((r) => ({
+  const rows = sheetRows(labels).map((r) => ({
     item: r.label,
     ...Object.fromEntries(person.days.map((d) => [d.date, cellText(r.key, d)])),
     total: r.total ? r.total(person.totals) : '',
@@ -56,21 +60,21 @@ export async function exportTravelExcel(data) {
     filenamePrefix: 'CongTacPhi',
     metaItems: [{ label: 'Kỳ', value: periodText(data) }],
     sheets: [
-      { name: 'Tổng hợp', tables: [{ title: 'Tổng hợp theo nhân viên', columns: SUMMARY_COLUMNS, rows: summaryRows(data.people) }] },
-      ...data.people.map((p) => ({ name: p.full_name, tables: [sheetTable(p)] })),
+      { name: 'Tổng hợp', tables: [{ title: 'Tổng hợp theo nhân viên', columns: summaryColumns(data.labels), rows: summaryRows(data.people) }] },
+      ...data.people.map((p) => ({ name: p.full_name, tables: [sheetTable(p, data.labels)] })),
     ],
   })
 }
 
 export async function printTravel(data, mode = 'print') {
   const extraHtml = data.people.map((p) => {
-    const t = sheetTable(p)
+    const t = sheetTable(p, data.labels)
     return `<div style="page-break-before:always">${buildDataTableHtml({ title: `Phiếu công tác · ${t.title}`, columns: t.columns, rows: t.rows })}</div>`
   }).join('')
   return openStyledListReportPrint({
     title: 'Phiếu công tác phí',
     metaItems: [{ label: 'Kỳ', value: periodText(data) }],
-    columns: SUMMARY_COLUMNS,
+    columns: summaryColumns(data.labels),
     rows: summaryRows(data.people),
     extraHtml,
     mode,
@@ -95,7 +99,7 @@ function signHtml(person) {
 const personFile = (person) => `PhieuCongTac_${(person.employee_code || person.full_name).replace(/\s+/g, '')}`
 
 export async function exportPersonExcel(data, person) {
-  const t = sheetTable(person)
+  const t = sheetTable(person, data.labels)
   return exportStyledSheetsExcel({
     title: `Phiếu công tác · ${t.title}`,
     filenamePrefix: personFile(person),
@@ -113,7 +117,7 @@ export async function exportPersonExcel(data, person) {
 }
 
 export async function printPerson(data, person, mode = 'print') {
-  const t = sheetTable(person)
+  const t = sheetTable(person, data.labels)
   return openStyledListReportPrint({
     title: 'Phiếu công tác phí',
     metaItems: [

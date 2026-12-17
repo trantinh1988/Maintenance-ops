@@ -6123,11 +6123,32 @@ class TravelAllowanceBotSettings(models.Model):
     weekday = models.PositiveSmallIntegerField(default=0)
     send_time = models.TimeField(default='08:00:00')
     include_external = models.BooleanField(default=False)
+    # Tên hiển thị các mục phụ cấp do người dùng đặt (site_pc, lunch, night_pc, night_meal) — chung cho cả module
+    item_labels = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
 
     class Meta:
         db_table = 'travel_allowance_bot_settings'
+
+
+class TravelDayAmount(models.Model):
+    """Người quản lý sửa tay số tiền một mục phụ cấp của một người / một ngày (site_pc, lunch, night_pc,
+    night_meal), bắt buộc lý do — thay số tự tính."""
+
+    ITEMS = ('site_pc', 'lunch', 'night_pc', 'night_meal')
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    work_date = models.DateField()
+    item = models.CharField(max_length=20)
+    amount = models.PositiveIntegerField()
+    note = models.CharField(max_length=255)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'travel_day_amounts'
+        constraints = [models.UniqueConstraint(fields=['user', 'work_date', 'item'], name='travel_amount_unique')]
 
 
 class TravelDayOverride(models.Model):

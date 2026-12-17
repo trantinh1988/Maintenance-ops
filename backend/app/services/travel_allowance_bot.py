@@ -181,9 +181,10 @@ def total_text(key, totals):
     return ''
 
 
-def _rows_for(person):
+def _rows_for(person, labels=None):
     out = []
     for key, label in ROWS:
+        label = (labels or {}).get(key, label)
         if key in ALWAYS_ROWS or any(cell_text(key, d) for d in person['days']):
             out.append((key, label))
     return out
@@ -217,7 +218,9 @@ def render(person, d_from, d_to) -> bytes:
     s = 2
     W = 1400
     LABEL_W, TOTAL_W, PAD = 200, 150, 30
-    rows = _rows_for(person)
+    from app.services.travel_allowance import item_labels
+
+    rows = _rows_for(person, item_labels())
     days = person['days']
     quiet = ('', 'Ngày nghỉ', 'Nghỉ lễ')
     chunks = [days[i:i + 7] for i in range(0, len(days), 7)]
@@ -300,8 +303,11 @@ def _caption(person, d_from, d_to):
 def _text(person, d_from, d_to):
     t = person['totals']
     lines = [_caption(person, d_from, d_to), f"Km: {_num(t['km'])} · Tiền xăng: {money(t['fuel'])}"]
-    for key, label in (('site_pc', 'PC công trình'), ('lunch', 'PC cơm trưa'), ('night_pc', 'PC tăng ca đêm'),
-                       ('night_meal', 'Cơm tối'), ('province', 'CT tỉnh')):
+    from app.services.travel_allowance import item_labels
+
+    names = {**item_labels(), 'province': 'CT tỉnh'}
+    for key in ('site_pc', 'lunch', 'night_pc', 'night_meal', 'province'):
+        label = names[key]
         if t[key]:
             lines.append(f'{label}: {money(t[key])}')
     return '\n'.join(lines)

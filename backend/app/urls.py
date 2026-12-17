@@ -7,7 +7,7 @@ from .construction_overview_views import ConstructionOverviewView
 from .incidents_repairs_overview_views import IncidentsRepairsOverviewView
 from .work_report_views import WorkReportBotTestView, WorkReportBotView, WorkReportView
 from .travel_allowance_views import (
-    TravelBotView, TravelOverrideView, TravelRatesView, TravelSendView, TravelSheetView,
+    TravelAmountView, TravelBotView, TravelLabelsView, TravelOverrideView, TravelRatesView, TravelSendView, TravelSheetView,
     TravelSiteDetailView, TravelSitesView,
 )
 from .maintenance_overview_views import (
@@ -424,6 +424,8 @@ urlpatterns = [
     path('travel-allowance/rates/', TravelRatesView.as_view(), name='travel-allowance-rates'),
     path('travel-allowance/bot/', TravelBotView.as_view(), name='travel-allowance-bot'),
     path('travel-allowance/send/', TravelSendView.as_view(), name='travel-allowance-send'),
+    path('travel-allowance/amounts/', TravelAmountView.as_view(), name='travel-allowance-amounts'),
+    path('travel-allowance/labels/', TravelLabelsView.as_view(), name='travel-allowance-labels'),
     path('maintenance-overview/reports-coverage/', MaintenanceReportsCoverageView.as_view(), name='maintenance-reports-coverage'),
     path('maintenance-overview/equipment-coverage/', EquipmentCoverageView.as_view(), name='maintenance-equipment-coverage'),
     path('staffing-busy/', StaffingBusyView.as_view(), name='staffing-busy'),
