@@ -1172,8 +1172,16 @@
 }
 
 /* Tách Kỹ thuật / Đội ngoài */
-.materials-loan-teams {
+.materials-loan-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: 12px;
+}
+
+.materials-loan-teams {
   max-width: 100%;
   overflow-x: auto;
 }
@@ -1221,7 +1229,7 @@
   flex-wrap: wrap;
   gap: 2px 4px;
   font-size: 12px;
-  margin-bottom: -6px;
+  margin-inline-start: auto;
 }
 
 .materials-loan-items {
