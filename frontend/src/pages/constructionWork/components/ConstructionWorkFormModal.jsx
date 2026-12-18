@@ -22,6 +22,7 @@ import {
   constructionStepNote,
 } from '../../../utils/constructionWorkDisplayUtils'
 import StepProgress from '../../../components/workQueue/StepProgress'
+import { focusFirstError } from '../../../utils/formErrors'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -287,7 +288,7 @@ const ConstructionWorkFormModal = ({
         </FormDrawerFooter>
       }
     >
-      <Form form={form} layout="vertical" size="small" onFinish={handleFinish}>
+      <Form form={form} layout="vertical" size="small" onFinish={handleFinish} onFinishFailed={(info) => focusFirstError(form, info)}>
         {(() => {
           // Quy trình 4 bước (cùng danh sách): theo Trạng thái đang chọn + người trên lưới
           const parts = { status: watchedStatus || 'pending', hasStaff: poolUserIds.length > 0, startDate: watchedStartDate }

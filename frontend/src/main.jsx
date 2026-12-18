@@ -17,6 +17,7 @@ import { installInAppWindow } from './utils/inAppWindow'
 import { installMobileScrollLock } from './utils/mobileScrollLock'
 import { installVisualViewportFix } from './utils/visualViewportFix'
 import { cleanupPersistedCache } from './utils/apiCache'
+import { SCROLL_TO_ERROR } from './utils/formErrors'
 
 // Lịch, tên tháng/thứ, "Hôm nay"… của DatePicker theo tiếng Việt
 dayjs.locale('vi')
@@ -38,7 +39,7 @@ cleanupPersistedCache() // H3: bỏ cache cũ / quá lớn trong localStorage
 function ThemedApp() {
   const { resolved } = useThemeMode()
   return (
-    <ConfigProvider locale={viVN} theme={buildAppTheme(resolved)}>
+    <ConfigProvider locale={viVN} theme={buildAppTheme(resolved)} form={{ scrollToFirstError: SCROLL_TO_ERROR }}>
       <App />
     </ConfigProvider>
   )

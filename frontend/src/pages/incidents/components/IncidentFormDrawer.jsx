@@ -79,6 +79,7 @@ import {
 import RepairPhotos from '../../repairs/components/RepairPhotos'
 import { equipmentLabel, isCriticalEquipment } from '../../../utils/criticalEquipment'
 import { useRepairPhotos } from '../../repairs/hooks/useRepairPhotos'
+import { focusFirstError, setFieldError } from '../../../utils/formErrors'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -345,7 +346,7 @@ export default function IncidentFormDrawer({
     try {
       const values = await form.validateFields(fields)
       if (!values.building_id && !values.construction_work_id && !values.project_id) {
-        message.error('Vui lòng chọn công trình')
+        setFieldError(form, 'site_key', 'Vui lòng chọn công trình')
         return
       }
       setSaving(true)
@@ -362,7 +363,10 @@ export default function IncidentFormDrawer({
         onClose?.()
       }
     } catch (error) {
-      if (error?.errorFields) return
+      if (error?.errorFields) {
+        focusFirstError(form, error)
+        return
+      }
       console.error('[IncidentFormDrawer] saveIntake:', error)
       message.error(getApiErrorMessage(error, 'Có lỗi xảy ra khi lưu sự cố'))
     } finally {
@@ -440,7 +444,10 @@ export default function IncidentFormDrawer({
         onClose?.()
       }
     } catch (error) {
-      if (error?.errorFields) return
+      if (error?.errorFields) {
+        focusFirstError(form, error)
+        return
+      }
       console.error('[IncidentFormDrawer] saveAssign:', error)
       message.error(getApiErrorMessage(error, 'Có lỗi xảy ra khi phân công'))
     } finally {
@@ -473,7 +480,10 @@ export default function IncidentFormDrawer({
       message.success('Đã hoàn tất xử lý sự cố')
       onClose?.()
     } catch (error) {
-      if (error?.errorFields) return
+      if (error?.errorFields) {
+        focusFirstError(form, error)
+        return
+      }
       console.error('[IncidentFormDrawer] saveComplete:', error)
       message.error(getApiErrorMessage(error, 'Có lỗi xảy ra khi lưu kết quả'))
     } finally {

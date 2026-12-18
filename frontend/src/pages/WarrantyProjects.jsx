@@ -61,6 +61,7 @@ import {
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
 import './Maintenance/maintenance.css'
+import { focusFirstError } from '../utils/formErrors'
 
 const { TextArea } = Input
 
@@ -643,6 +644,7 @@ const WarrantyProjects = () => {
           form={form}
           layout="vertical"
           onFinish={handleSubmit}
+          onFinishFailed={(info) => focusFirstError(form, info)}
           onValuesChange={(changed, all) => {
             if (!('start_date' in changed) && !('warranty_months' in changed)) return
             const endDate = computeWarrantyEndDate(all.start_date, all.warranty_months)
