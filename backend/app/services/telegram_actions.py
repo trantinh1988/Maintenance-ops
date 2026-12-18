@@ -332,6 +332,22 @@ def _short_name(task):
     return title or (task.site_name or '').strip() or f'#{task.id}'
 
 
+def _one_site(tasks):
+    """Mọi việc là bảo trì cùng một công trình → được «… tất cả» / «Cả công trình»."""
+    tasks = [task for task in tasks if task is not None]
+    return bool(tasks) and all(task.source_type == StaffTask.SOURCE_MAINTENANCE for task in tasks) and         len({(task.site_name or '').strip().lower() for task in tasks}) == 1
+
+
+def _entry_name(task, one_site):
+    """Tên trên nút: cùng công trình = «PCCC · Đợt 3»; tin nhắc nhiều công trình = «Công trình · PCCC · Đợt 3»."""
+    if one_site:
+        return _short_name(task)
+    site = (task.site_name or '').strip()
+    if task.source_type == StaffTask.SOURCE_MAINTENANCE and site:
+        return f'{site} · {_short_name(task)}'
+    return site or _short_name(task)
+
+
 def _named(button, n, name):
     """Nút chính của một hệ thống trên thẻ gom: «1. PCCC · Đợt 3: ▶️ Bắt đầu»."""
     text = str(button.get('text') or '')
@@ -351,12 +367,15 @@ def _group_rows(tasks, entries, confirming):
 
     ordered = [(tasks[obj_id], n) for prefix, obj_id, n in entries if prefix == 'st' and obj_id in tasks]
     first = ordered[0][0].id
+    one_site = _one_site([task for task, _n in ordered])
     group = lambda text, act: {'text': text, 'callback_data': f'{GROUP_PREFIX}:{act}:{first}:0'}  # noqa: E731
     days = {task.id: day_state(task) for task, _n in ordered if task.status == StaffTask.STATUS_IN_PROGRESS}
     assigned = [task for task, _n in ordered if task.status == StaffTask.STATUS_ASSIGNED]
     todo = [task for task, _n in ordered if days.get(task.id) == 'todo']
     rows = []
-    if len(assigned) >= 2:
+    if not one_site:
+        pass
+    elif len(assigned) >= 2:
         rows.append([group(f'▶️ Bắt đầu tất cả ({len(assigned)})', ACT_START)])
     elif len(todo) >= 2:
         rows.append([group(f'🗓️ Đã làm hôm nay tất cả ({len(todo)})', ACT_DAY)])
@@ -370,11 +389,11 @@ def _group_rows(tasks, entries, confirming):
         media |= acts & {ACT_PHOTO, ACT_NOTE}
         if confirming == ('st', task.id):
             head = task_rows[0]
-            rows.append([_named(head[0], n, _short_name(task))] + head[1:])
+            rows.append([_named(head[0], n, _entry_name(task, one_site))] + head[1:])
             rows.extend(task_rows[1:])
         else:
             main = task_rows[0][0]
-            line = [_named(main, n, _short_name(task))]
+            line = [_named(main, n, _entry_name(task, one_site))]
             finish = [b for row in task_rows[1:] for b in row
                       if str(b.get('callback_data') or '').split(':')[1:2] == [ACT_DONE]]
             if finish and not str(main.get('callback_data') or '').startswith(f'st:{ACT_DONE}:'):
@@ -723,6 +742,7 @@ def _group_callback(token, callback_id, user, chat, message, action):
         _answer(token, callback_id, text, alert, chat_id=chat_id if alert else None, fallback_key=f'sg{action}{ids[0]}')
         return
     tasks = StaffTask.objects.in_bulk(ids)
+    one_site = _one_site(list(tasks.values()))
     if action in (ACT_PHOTO, ACT_NOTE):
         buttons = []
         for _pre, obj, n in entries:
@@ -736,15 +756,16 @@ def _group_callback(token, callback_id, user, chat, message, action):
                 from app.services.telegram_photos import within_grace
                 if not (task.status == StaffTask.STATUS_DONE and within_grace(task.completed_at)):
                     continue
-            buttons.append([{'text': f'{n}. {_short_name(task)}', 'callback_data': f'st:{action}:{task.id}:{n}'}])
+            buttons.append([{'text': f'{n}. {_entry_name(task, one_site)}', 'callback_data': f'st:{action}:{task.id}:{n}'}])
         if not buttons:
             _answer(token, callback_id, 'Không còn hệ thống nào nhận ảnh / ghi chú.', True)
             return
         whole = ACT_GROUP_NOTE if action == ACT_NOTE else ACT_GROUP_PHOTO
-        if len(buttons) >= 2:
+        if len(buttons) >= 2 and one_site:
             buttons.append([{'text': '🏢 Cả công trình (mọi hệ thống)',
                              'callback_data': f'{GROUP_PREFIX}:{whole}:{ids[0]}:0'}])
-        payload = {'chat_id': chat_id, 'text': PICK_TITLE[action], 'reply_markup': {'inline_keyboard': buttons}}
+        title = PICK_TITLE[action] if one_site else PICK_TITLE[action].replace('hệ thống', 'việc')
+        payload = {'chat_id': chat_id, 'text': title, 'reply_markup': {'inline_keyboard': buttons}}
         if message.get('message_id'):
             payload['reply_parameters'] = {'message_id': message['message_id'], 'allow_sending_without_reply': True}
         try:
@@ -755,7 +776,7 @@ def _group_callback(token, callback_id, user, chat, message, action):
             text, alert = 'Không gửi được danh sách hệ thống. Thử lại.', True
         _answer(token, callback_id, text, alert)
         return
-    if action not in (ACT_START, ACT_DAY):
+    if action not in (ACT_START, ACT_DAY) or not one_site:
         _answer(token, callback_id, 'Nút không hợp lệ.', True)
         return
     wanted = []
