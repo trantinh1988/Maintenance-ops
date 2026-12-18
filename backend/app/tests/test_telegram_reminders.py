@@ -130,10 +130,10 @@ class ReminderTests(TestCase):
         chats = self._chats(send_text)
         self.assertTrue(chats and set(chats) == {self.leader.telegram_chat_id})
         summary = send_text.call_args_list[0].args[2]
+        self.assertEqual(len(chats), 1)  # một tin gọn, nút ngay dưới
         self.assertIn('Cuối ngày', summary)
-        self.assertIn('chưa ghi chú', summary)
-        self.assertIn('chưa có ảnh', summary)
-        self.assertIn('chưa xác nhận hoàn thành', summary)
+        self.assertIn('thiếu ghi chú, ảnh, xác nhận hoàn thành', summary)
+        self.assertTrue(send_text.call_args_list[0].kwargs.get('reply_markup'))
         send_text.reset_mock()
         tr.run_due(_at(self.today, 18, 0))
         send_text.assert_not_called()
@@ -147,8 +147,28 @@ class ReminderTests(TestCase):
                                      body='Đã kiểm tra tủ báo cháy')
         tr.run_due(_at(self.today, 17, 5))
         summary = send_text.call_args_list[0].args[2]
-        self.assertNotIn('chưa ghi chú', summary)
-        self.assertIn('chưa có ảnh', summary)
+        self.assertIn('thiếu ảnh, xác nhận hoàn thành', summary)
+
+    @patch('app.services.telegram_service.send_text')
+    def test_two_sites_one_message_without_start_all(self, send_text):
+        from app.models import Repair, RepairDailyStaffing
+
+        repair = Repair.objects.create(description='Camera hỏng', building_name='Nhà Anh Tuấn', status='pending',
+                                       leader=self.leader, receive_date=_at(self.today, 8),
+                                       expected_return_date=_at(self.today, 17))
+        RepairDailyStaffing.objects.create(repair=repair, user=self.worker, work_date=self.today, shift='full')
+        sync_source('repair', repair.id)
+        StaffTask.objects.filter(source_type='repair', source_id=repair.id).update(
+            status=StaffTask.STATUS_ASSIGNED, start_at=_at(self.today, 8))
+        tr.run_due(_at(self.today, 8, 31))
+        self.assertEqual(send_text.call_count, 1)
+        text = send_text.call_args.args[2]
+        self.assertIn('1. ', text)
+        self.assertIn('2. ', text)
+        markup = send_text.call_args.kwargs.get('reply_markup') or {}
+        labels = [b.get('text', '') for row in markup.get('inline_keyboard') or [] for b in row]
+        self.assertFalse(any('tất cả' in label for label in labels), labels)
+        self.assertTrue(any('Nhà Anh Tuấn' in label for label in labels), labels)
 
     def test_settings_api(self):
         from rest_framework.test import APIClient

@@ -8,14 +8,14 @@ Chỉ nhắc **người phụ trách** (người có nút trên tin), chỉ vi�
    cuối ngày. Giờ làm = giờ bắt đầu trên phiếu (StaffTask.start_at) nếu đúng hôm nay và khác 00:00, không thì giờ vào
    ca theo ca trên lưới × Cài đặt OT của ngày (ca Sáng / Cả ngày = đầu khung sáng, ca Chiều = đầu khung chiều).
    Dự án: Công việc lá 0% có người trên lưới hôm nay, hôm nay là ngày đầu có lịch → nút Bắt đầu (25%).
-   Chỉ gửi trong `START_WINDOW_HOURS` 4 giờ sau mốc (bật tính năng giữa ngày không dồn tin cũ). Bảo trì cùng công trình
-   gom một thẻ như tin hằng ngày. Một lần / việc / ngày (TelegramMessageLog source_type `remind_start`).
+   Chỉ gửi trong `START_WINDOW_HOURS` 4 giờ sau mốc (bật tính năng giữa ngày không dồn tin cũ). Mọi việc tới hạn của một
+   người = MỘT tin gọn (mỗi việc một dòng) + nút. Một lần / việc / ngày (TelegramMessageLog source_type `remind_start`).
    **Báo quản lý** (`escalate_enabled`): sau `escalate_minutes` (60) kể từ tin nhắc mà vẫn chưa bắt đầu → một tin cho
    `escalate_user_ids` liệt kê các việc (source_type `remind_escalate`, một lần / việc / ngày).
 2. **Nhắc cuối ngày** (`day_end_enabled`): từ `day_end_time` (17:00) tới hết ngày, mỗi người phụ trách một lần / ngày
    (source_type `remind_day_end`): việc còn mở có lịch hôm nay mà THIẾU một trong ghi chú ngày · ảnh hiện trường ·
    «Đã làm hôm nay» (ngày cuối: «Xác nhận hoàn thành») — người dùng chốt: cập nhật đủ cả ba mỗi ngày khi chưa xong.
-   Dự án theo Công việc (nhật ký ngày: ghi chú, ảnh, Đã làm). Tin tóm tắt (thiếu gì từng việc) + thẻ có nút.
+   Dự án theo Công việc (nhật ký ngày: ghi chú, ảnh, Đã làm). MỘT tin gọn (mỗi việc một dòng: thiếu gì) + nút ngay dưới (người dùng chốt 2026-12-18: tin nhắc chỉ tóm tắt).
 
 Chạy trong `telegram_tick` (mỗi phút, `run_due`). Theo công tắc «Bật bot gửi tin» + kênh gửi được; tin đi qua
 `telegram_service._deliver` (Telegram hoặc Zalo theo kênh của người nhận).
@@ -35,7 +35,7 @@ START_WINDOW_HOURS = 4
 SRC_START = 'remind_start'
 SRC_ESCALATE = 'remind_escalate'
 SRC_DAY_END = 'remind_day_end'
-HEAD_START = '⏰ Đã tới giờ làm, việc chưa bắt đầu'
+HEAD_START = '⏰ Chưa bấm Bắt đầu'
 
 _table = {'ok': False}
 
@@ -200,6 +200,18 @@ def _project_first_day(task_id):
             .order_by('work_date').values_list('work_date', flat=True).first())
 
 
+def _line(index, item, tail=''):
+    """Một dòng gọn: «1. 🔧 Nhà Anh Tuấn — Sửa chữa · Camera · 08:00»."""
+    from app.services import telegram_service as ts
+
+    what = ' · '.join(bit for bit in (
+        ts.KIND_LABEL.get(item['kind'], 'Công việc'), item.get('system'),
+        f'Đợt {item["batch"]}' if item.get('batch') else '',
+    ) if bit)
+    site = item.get('site') or 'Chưa có công trình'
+    return f'{index}. {ts.KIND_ICON.get(item["kind"], "📌")} <b>{ts._h(site)}</b> — {ts._h(what)}{tail}'
+
+
 # ---------------------------------------------------------------- 1. nhắc bắt đầu
 
 def _needs_start(user, item, slot, day):
@@ -248,25 +260,20 @@ def _start_reminders(now, rule, tg):
             due = start_at + delay
             if due <= now <= due + timedelta(hours=START_WINDOW_HOURS):
                 due_items.append({**item, 'start_label': timezone.localtime(start_at).strftime('%H:%M')})
-        for card in ts.group_digest_items(due_items):
-            members = card.get('group') or [card]
-            starts = sorted({m['start_label'] for m in members})
-            if 'group' in card:
-                body = ts.format_group_card(day, card)
-                markup = ts._task_keyboard(user, members, numbered=True)
-            else:
-                body = ts.format_card(day, card)
-                markup = ts._task_keyboard(user, [card], numbered=False)
-            text = (f'<b>{HEAD_START}</b>\nGiờ làm: {", ".join(starts)}. Đến nơi thì bấm Bắt đầu để cập nhật '
-                    f'Bảng công việc.\n\n{body}')
-            ok = ts._deliver(tg, user, text, kind=TelegramMessageLog.KIND_REMINDER, source_type=SRC_START,
-                             source_id=members[0]['source_id'], work_date=day, reply_markup=markup, track=False)
-            if ok:
-                count += 1
-                for member in members[1:]:
-                    ts._log(user, kind=TelegramMessageLog.KIND_REMINDER, status=TelegramMessageLog.STATUS_SENT,
-                            detail='(gom chung tin nhắc bắt đầu)', source_type=SRC_START,
-                            source_id=member['source_id'], work_date=day)
+        if not due_items:
+            continue
+        lines = [f'<b>{HEAD_START} · {day.strftime("%d/%m")}</b>']
+        lines += [_line(i, it, f' · {it["start_label"]}') for i, it in enumerate(due_items, 1)]
+        lines.append('Đến nơi thì bấm Bắt đầu bên dưới.')
+        markup = ts._task_keyboard(user, due_items, numbered=len(due_items) > 1)
+        ok = ts._deliver(tg, user, '\n'.join(lines), kind=TelegramMessageLog.KIND_REMINDER, source_type=SRC_START,
+                         source_id=due_items[0]['source_id'], work_date=day, reply_markup=markup, track=False)
+        if ok:
+            count += 1
+            for member in due_items[1:]:
+                ts._log(user, kind=TelegramMessageLog.KIND_REMINDER, status=TelegramMessageLog.STATUS_SENT,
+                        detail='(gom chung tin nhắc bắt đầu)', source_type=SRC_START,
+                        source_id=member['source_id'], work_date=day)
     return count
 
 
@@ -300,9 +307,7 @@ def _escalations(now, rule, tg):
         return 0
     lines = [f'<b>⚠️ Việc quá giờ vẫn chưa bắt đầu</b> (đã nhắc người phụ trách hơn {rule.escalate_minutes} phút)']
     for index, (user, item) in enumerate(late, 1):
-        title = ts._job_title(item['kind'], item.get('site') or '')
-        extra = ' · '.join(bit for bit in (item.get('system'), f'Đợt {item["batch"]}' if item.get('batch') else '') if bit)
-        lines.append(f'{index}. {ts._h(title)}{" · " + ts._h(extra) if extra else ""} — {ts._h(ts._person_name(user))}')
+        lines.append(_line(index, item, f' · PT: {ts._h(ts._person_name(user))}'))
     text = '\n'.join(lines)
     count = 0
     for target in User.objects.filter(pk__in=rule.escalate_user_ids or [], status='active', is_terminated=False):
@@ -338,11 +343,11 @@ def _missing(user, item, day):
             return []
         gaps = []
         if not (entry.get('body') or '').strip() and not entry.get('lines'):
-            gaps.append('chưa ghi chú')
+            gaps.append('ghi chú')
         if not entry.get('photos'):
-            gaps.append('chưa có ảnh')
+            gaps.append('ảnh')
         if not entry.get('done'):
-            gaps.append('chưa bấm Đã làm')
+            gaps.append('Đã làm')
         return gaps
     task = _board_task(user, item['kind'], item['source_id'])
     if task is None or task.status not in StaffTask.OPEN_STATUSES:
@@ -357,14 +362,14 @@ def _missing(user, item, day):
         source_type=task.source_type, source_id=task.source_id, work_date=day,
     ).values_list('body', flat=True).first()
     if not (note or '').strip():
-        gaps.append('chưa ghi chú')
+        gaps.append('ghi chú')
     if not WorkPhoto.objects.filter(source_type=task.source_type, source_id=task.source_id, work_date=day,
                                     deleted_at__isnull=True).exists():
-        gaps.append('chưa có ảnh')
+        gaps.append('ảnh')
     if state == 'last':
-        gaps.append('chưa xác nhận hoàn thành')
+        gaps.append('xác nhận hoàn thành')
     elif state == 'todo':
-        gaps.append('chưa bấm Đã làm hôm nay')
+        gaps.append('Đã làm hôm nay')
     return gaps
 
 
@@ -389,38 +394,21 @@ def _day_end(now, rule, tg):
                 lacking.append({**item, 'gaps': gaps})
         if not lacking:
             continue
-        cards = ts.group_digest_items(lacking)
-        lines = [f'<b>🌇 Cuối ngày {day.strftime("%d/%m")} — còn {len(lacking)} việc chưa cập nhật đủ</b>']
-        for index, card in enumerate(cards, 1):
-            members = card.get('group') or [card]
-            title = ts._h(ts._job_title(card['kind'], card.get('site') or ''))
-            if len(members) == 1:
-                extra = ' · '.join(bit for bit in (members[0].get('system'),
-                                                   f'Đợt {members[0]["batch"]}' if members[0].get('batch') else '') if bit)
-                lines.append(f'{index}. {title}{" · " + ts._h(extra) if extra else ""} — {", ".join(members[0]["gaps"])}')
-            else:
-                lines.append(f'{index}. {title}')
-                for member in members:
-                    name = ' · '.join(bit for bit in (member.get('system'),
-                                                      f'Đợt {member["batch"]}' if member.get('batch') else '') if bit)
-                    lines.append(f'   • {ts._h(name or "Hệ thống")} — {", ".join(member["gaps"])}')
-        lines.append('')
-        lines.append('Mỗi ngày khi việc chưa xong: ghi chú, gửi ảnh và bấm «Đã làm hôm nay» (ngày cuối: Hoàn thành). '
-                     'Nút ở các tin bên dưới.')
-        ok = ts._deliver(tg, user, '\n'.join(lines), kind=TelegramMessageLog.KIND_REMINDER,
-                         source_type=SRC_DAY_END, source_id=user.id, work_date=day)
-        if not ok:
-            continue
-        count += 1
-        for card in cards:
-            if 'group' in card:
-                body = ts.format_group_card(day, card)
-                markup = ts._task_keyboard(user, card['group'], numbered=True)
-            else:
-                body = ts.format_card(day, card)
-                markup = ts._task_keyboard(user, [card], numbered=False)
-            ts._deliver(tg, user, body, kind=TelegramMessageLog.KIND_REMINDER, source_type='remind_card',
-                        source_id=card['source_id'], work_date=day, reply_markup=markup, track=False)
+        lines = [f'<b>🌇 Cuối ngày {day.strftime("%d/%m")} — {len(lacking)} việc chưa cập nhật đủ</b>']
+        for index, item in enumerate(lacking, 1):
+            gaps = list(item['gaps'])
+            bits = []
+            if 'chưa bắt đầu' in gaps:
+                gaps.remove('chưa bắt đầu')
+                bits.append('chưa bắt đầu')
+            if gaps:
+                bits.append('thiếu ' + ', '.join(gaps))
+            lines.append(_line(index, item, ': ' + '; '.join(bits)))
+        lines.append('Mỗi ngày khi việc chưa xong: ghi chú, ảnh và «Đã làm hôm nay» (ngày cuối: Hoàn thành).')
+        markup = ts._task_keyboard(user, lacking, numbered=len(lacking) > 1)
+        if ts._deliver(tg, user, '\n'.join(lines), kind=TelegramMessageLog.KIND_REMINDER, source_type=SRC_DAY_END,
+                       source_id=user.id, work_date=day, reply_markup=markup, track=False):
+            count += 1
     return count
 
 
