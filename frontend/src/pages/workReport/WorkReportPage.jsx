@@ -15,10 +15,11 @@ import {
   ALL_KIND_KEYS,
   INSIGHT_TONE,
   KIND_LABEL,
-  MANPOWER_DAYS_COLUMNS,
   MANPOWER_HINT,
   MANPOWER_KIND_COLUMNS,
-  MANPOWER_LEAD_COLUMNS,
+  STAFF_COLUMNS,
+  STAFF_HINT,
+  STAFF_TEAMS,
   PLAN_COLUMNS,
   PLAN_HINT,
   PLAN_LATE_COLUMNS,
@@ -521,20 +522,38 @@ function ManpowerPanel({ mp }) {
         ]}
       />
       <SimpleTable columns={MANPOWER_KIND_COLUMNS} rows={mp.by_kind} rowKey="kind" />
-      <div className="wr-two">
-        <div>
-          <div className="wr-subtitle">Phụ trách nhiều việc nhất</div>
-          {mp.top_leads.length
-            ? <SimpleTable columns={MANPOWER_LEAD_COLUMNS} rows={mp.top_leads} rowKey="user_id" />
-            : <Text type="secondary">Chưa có</Text>}
-        </div>
-        <div>
-          <div className="wr-subtitle">Nhiều ngày công nhất</div>
-          {mp.top_days.length
-            ? <SimpleTable columns={MANPOWER_DAYS_COLUMNS} rows={mp.top_days} rowKey="user_id" />
-            : <Text type="secondary">Chưa có</Text>}
-        </div>
+      {mp.staff ? <StaffByTeam staff={mp.staff} /> : null}
+    </div>
+  )
+}
+
+/** Cá nhân theo đội — số của trang KPI (chủ app chốt 2026-12-18). */
+function StaffByTeam({ staff }) {
+  const teams = STAFF_TEAMS.filter((t) => staff[t.key]?.length)
+  const [team, setTeam] = useState(teams[0]?.key || 'tech')
+  const [limit, setLimit] = useState(LIST_SHOWN)
+  if (!teams.length) return null
+  const current = teams.some((t) => t.key === team) ? team : teams[0].key
+  const rows = staff[current] || []
+  return (
+    <div>
+      <div className="wr-subtitle">
+        Theo nhân viên
+        <HintIcon text={STAFF_HINT} />
       </div>
+      <Segmented
+        size="small"
+        value={current}
+        onChange={(v) => { setTeam(v); setLimit(LIST_SHOWN) }}
+        options={teams.map((t) => ({ value: t.key, label: `${t.label} · ${staff[t.key].length}` }))}
+        style={{ marginBottom: 8 }}
+      />
+      <SimpleTable columns={STAFF_COLUMNS} rows={rows.slice(0, limit)} rowKey="user_id" />
+      {rows.length > limit ? (
+        <Button type="link" size="small" className="wr-more" onClick={() => setLimit(rows.length)}>
+          Xem thêm {rows.length - limit} người
+        </Button>
+      ) : null}
     </div>
   )
 }

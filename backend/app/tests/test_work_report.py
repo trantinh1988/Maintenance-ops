@@ -500,6 +500,29 @@ class WorkReportPhase2Tests(TestCase):
         self.assertEqual(mp['top_leads'][0]['name'], 'PT Hai')
         self.assertEqual(mp['top_days'][0]['name'], 'Thợ Hai')
 
+    def test_manpower_staff_matches_kpi_page_and_splits_teams(self):
+        from app.services.staff_assignment_stats_service import StaffAssignmentStatsService as SAS
+
+        User.objects.filter(pk=self.worker.pk).update(department='Đội ngoài')
+        start = self.today - timedelta(days=3)
+        cw = ConstructionWork.objects.create(
+            name='HM đội ngoài', building_name='CT So sánh', leader=self.lead, employee_ids=[self.worker.id],
+            start_date=_aware(start), end_date=_aware(self.today, 17), status='in_progress',
+        )
+        for i in range(3):
+            ConstructionWorkDailyStaffing.objects.create(construction_work=cw, user=self.worker,
+                                                         work_date=start + timedelta(days=i), shift='full')
+        staff = self._get().data['manpower']['staff']
+        self.assertEqual([p['name'] for p in staff['tech']], ['PT Hai'])
+        self.assertEqual([p['name'] for p in staff['external']], ['Thợ Hai'])
+        kpi = {e['user_id']: e for e in SAS.build_summary(date_from=self.d_from, date_to=self.today)['employees']}
+        for p in staff['tech'] + staff['external']:
+            e = kpi[p['user_id']]
+            d = e['kpi_detail'] or {}
+            self.assertEqual(
+                (p['lead_jobs'], p['work_jobs'], p['worker_points'], p['lead_points'], p['score']),
+                (e['lead_count'], e['worker_count'], d.get('worker_points'), d.get('lead_points'), e['kpi_score']))
+
     def test_manpower_needs_schedule_permission(self):
         Role.objects.create(code='wr2_boss', name='Lãnh đạo WR2', permissions={
             'work_report': {'view': True}, 'incidents': {'view': True},

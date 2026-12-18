@@ -1487,7 +1487,44 @@ def _manpower_block(kinds: List[str], d_from: date, d_to: date, today: date) -> 
         'by_kind': by_kind_rows,
         'top_leads': top_leads,
         'top_days': top_days,
+        'staff': _manpower_staff(rows, sources, d_from, d_to),
     }
+
+
+def _manpower_staff(rows, sources, d_from, d_to) -> dict:
+    """Bảng cá nhân tách Kỹ thuật / Đội ngoài (chủ app chốt 2026-12-18) — số lấy THẲNG từ bộ tính trang KPI
+    (`StaffAssignmentStatsService._aggregate`, cùng đầu vào `build_summary`: đếm theo loại việc đang chọn,
+    điểm theo toàn bộ phân công) nên Phụ trách · Thực hiện · Chuyên cần · Công làm · KPI khớp đúng trang KPI
+    cùng kỳ. Trước đó bảng cá nhân ghi «ngày công» thô (không hệ số loại việc) nên lệch «Công làm» của KPI.
+    Đội = phòng ban «Đội ngoài» (`work_schedule_board.team_of`), còn lại Kỹ thuật."""
+    from types import SimpleNamespace
+
+    from app.services.staff_assignment_stats_service import StaffAssignmentStatsService as SAS
+    from app.services.work_schedule_board import TEAM_EXTERNAL, team_of
+
+    shown = [r for r in rows if r.get('source') in sources]
+    partial = set(sources) != set(KINDS)
+    summary = SAS._aggregate(shown, date_from=d_from, date_to=d_to, kpi_rows=rows, kpi_partial=partial)
+    teams = {'tech': [], 'external': []}
+    for e in summary['employees']:
+        d = e.get('kpi_detail') or {}
+        team = 'external' if team_of(SimpleNamespace(department=e.get('department'))) == TEAM_EXTERNAL else 'tech'
+        teams[team].append({
+            'user_id': e['user_id'],
+            'name': e['full_name'],
+            'code': e.get('employee_code') or '',
+            'lead_jobs': e['lead_count'],
+            'work_jobs': e['worker_count'],
+            'present_days': d.get('attendance_present'),
+            'need_days': d.get('attendance_need'),
+            'worker_points': d.get('worker_points'),
+            'output_target': d.get('output_target'),
+            'lead_points': d.get('lead_points'),
+            'score': e.get('kpi_score'),
+            'grade': e.get('kpi_grade'),
+            'manager': e.get('kpi_group') == 'manager',
+        })
+    return {**teams, 'kpi_until': summary['metrics'].get('kpi_until')}
 
 
 INSIGHT_LIMIT = 6
