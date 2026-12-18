@@ -334,6 +334,75 @@ export function listenInAppNavigate(navigate) {
   }
 }
 
+/**
+ * Máy tính: cửa sổ báo cáo không tự bật hộp In.
+ *
+ * Cửa sổ mở bằng `window.open('')` cùng nguồn với tab app nên Chrome cho hai tab
+ * chạy chung một luồng; `print()` dừng luồng đó tới khi hộp In đóng. Báo cáo cũ
+ * tự gọi `print()` → người dùng quay về tab app khi hộp In còn mở ở tab báo cáo
+ * thì tab app trắng, quay tải mãi (2026-12-18). Nay mọi lời gọi `print()` của cửa
+ * sổ báo cáo (từ trang gọi hoặc script trong HTML) chỉ hiện thanh «In / Lưu PDF»
+ * trên đầu cửa sổ; hộp In mở khi bấm nút đó — lúc người dùng đang ở chính tab báo
+ * cáo. Thanh ẩn khi in. Ctrl+P vẫn như cũ.
+ */
+const PRINT_BAR_ID = 'mo-print-bar'
+
+function showPrintBar(win, nativePrint) {
+  let doc
+  try {
+    doc = win.document
+  } catch {
+    return
+  }
+  if (!doc || win.closed) return
+  const mount = () => {
+    if (!doc.body || doc.getElementById(PRINT_BAR_ID)) return
+    const style = doc.createElement('style')
+    style.textContent = `
+#${PRINT_BAR_ID}{position:sticky;top:0;z-index:2147483647;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+padding:10px 16px;margin:0 0 12px;background:#e6f4ff;border-bottom:1px solid #91caff;
+font:14px/1.4 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#0f1e3c}
+#${PRINT_BAR_ID} button{font:600 14px/1 inherit;padding:9px 16px;border-radius:6px;cursor:pointer;border:1px solid #1677ff}
+#${PRINT_BAR_ID} .mo-pb-main{background:#1677ff;color:#fff}
+#${PRINT_BAR_ID} .mo-pb-close{background:#fff;color:#1677ff}
+#${PRINT_BAR_ID} span{flex:1;min-width:220px;color:#45556c}
+@media print{#${PRINT_BAR_ID}{display:none!important}}`
+    const bar = doc.createElement('div')
+    bar.id = PRINT_BAR_ID
+    const main = doc.createElement('button')
+    main.type = 'button'
+    main.className = 'mo-pb-main'
+    main.textContent = 'In / Lưu PDF'
+    main.addEventListener('click', () => nativePrint())
+    const closeBtn = doc.createElement('button')
+    closeBtn.type = 'button'
+    closeBtn.className = 'mo-pb-close'
+    closeBtn.textContent = 'Đóng'
+    closeBtn.addEventListener('click', () => win.close())
+    const note = doc.createElement('span')
+    note.textContent = 'Khi hộp In đang mở, tab ứng dụng tạm dừng — bấm In / Lưu hoặc Hủy xong rồi hãy quay lại.'
+    bar.append(main, closeBtn, note)
+    ;(doc.head || doc.body).appendChild(style)
+    doc.body.insertBefore(bar, doc.body.firstChild)
+    try { win.focus() } catch { /* bỏ qua */ }
+  }
+  if (doc.body && doc.readyState !== 'loading') mount()
+  else doc.addEventListener('DOMContentLoaded', mount, { once: true })
+}
+
+function guardPrintWindow(win) {
+  if (!win) return win
+  try {
+    const nativePrint = win.print.bind(win)
+    // document.open/write giữ nguyên đối tượng window → script `window.print()`
+    // trong HTML ghi vào cũng gọi hàm này.
+    win.print = () => showPrintBar(win, nativePrint)
+  } catch {
+    // Không ghi đè được (không xảy ra với about:blank cùng nguồn): giữ như cũ.
+  }
+  return win
+}
+
 /** Thay window.open (gọi một lần trong main.jsx). */
 export function installInAppWindow() {
   if (installed || typeof window === 'undefined') return
@@ -341,7 +410,11 @@ export function installInAppWindow() {
   const nativeOpen = window.open.bind(window)
 
   window.open = function inAppOpen(url, target, features) {
-    if (!shouldUseInAppWindow()) return nativeOpen(url, target, features)
+    if (!shouldUseInAppWindow()) {
+      const raw = url == null ? '' : String(url).trim()
+      const win = nativeOpen(url, target, features)
+      return !raw || raw === 'about:blank' ? guardPrintWindow(win) : win
+    }
 
     const raw = url == null ? '' : String(url).trim()
     if (!raw || raw === 'about:blank') return createInAppWindow()
