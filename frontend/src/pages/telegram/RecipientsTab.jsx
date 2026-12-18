@@ -15,7 +15,7 @@ const FIELDS = [
 
 const toForm = (settings) => Object.fromEntries(FIELDS.map((key) => [key, settings[key]]))
 
-/** Tab Người nhận: ai nhận tin việc, người giám sát, cảnh báo hệ thống, vật tư. */
+/** Tab Người nhận: ai nhận tin việc, người giám sát, cảnh báo hệ thống, công cụ - dụng cụ. */
 export default function RecipientsTab({ settings, canEdit, onSave, onDirtyChange, onLogsChanged }) {
   const { form, dirty, setDirty, reset } = useTabForm({ settings, toForm, onDirtyChange })
   const [saving, setSaving] = useState(false)
@@ -88,10 +88,10 @@ export default function RecipientsTab({ settings, canEdit, onSave, onDirtyChange
                 <SettingSwitch name="notify_on_change" label="Đổi ca hoặc rút khỏi lưới"
                   desc="Báo người bị đổi ca hoặc rút khỏi phân công; người phụ trách nhận tin ai được thêm / rút / đổi ca trên lưới." />
               </Section>
-              <Section title="Vật tư">
-                <SettingSwitch name="notify_warehouse" label="Mượn / trả vật tư"
+              <Section title="Công cụ - Dụng cụ">
+                <SettingSwitch name="notify_warehouse" label="Mượn / trả công cụ - dụng cụ"
                   desc="Người mượn nhận tin khi xuất kho, nhận trả, gia hạn, chuyển thiết bị." />
-                <SettingSwitch name="warehouse_reminder" label="Nhắc trả vật tư hằng ngày"
+                <SettingSwitch name="warehouse_reminder" label="Nhắc trả công cụ - dụng cụ hằng ngày"
                   desc="Từ giờ gửi việc, tối đa một tin nhắc mỗi ngày cho người có thiết bị quá hạn (cần bật mục trên)." />
               </Section>
             </Col>

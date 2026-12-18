@@ -51,7 +51,7 @@ const CheckoutModal = ({
   const lockedCount = selectedAssets.filter((a) => onSiteCategoryIds.has(a.category)).length
   const locationModeHint = {
     auto: !selectedAssets.length
-      ? 'Loại vật tư đánh dấu «Để tại công trình» sẽ cố định tại công trình; còn lại đi theo người mượn.'
+      ? 'Loại công cụ - dụng cụ đánh dấu «Để tại công trình» sẽ cố định tại công trình; còn lại đi theo người mượn.'
       : lockedCount === selectedAssets.length
         ? 'Tất cả thiết bị đã chọn thuộc loại «Để tại công trình» → cố định tại công trình.'
         : lockedCount

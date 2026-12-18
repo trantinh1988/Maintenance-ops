@@ -115,7 +115,7 @@ LOCATION_MODE_FOLLOW = 'follow'
 def _wants_location_lock(data, asset, destination_type):
     """
     Cố định tại công trình hay đi theo người mượn:
-    location_mode = lock | follow | auto (mặc định: theo loại vật tư «Để tại công trình»).
+    location_mode = lock | follow | auto (mặc định: theo loại công cụ - dụng cụ «Để tại công trình»).
     Vẫn nhận location_locked (bool) kiểu cũ.
     """
     if destination_type not in _SITE_LOCK_DESTINATIONS:
@@ -750,7 +750,7 @@ def _create_checkout_movement(*, slip_code, **fields):
 @transaction.atomic
 def checkout_asset(*, asset_id, actor, data, slip_code=None, notify=True):
     """
-    Xuất kho vật tư.
+    Xuất kho công cụ - dụng cụ.
     destination_type: project | maintenance | incident | construction | repair | personal
     slip_code: ép vào phiếu có sẵn (xuất nhiều thiết bị một lần).
     """
@@ -761,12 +761,12 @@ def checkout_asset(*, asset_id, actor, data, slip_code=None, notify=True):
         .first()
     )
     if not asset:
-        raise ValidationError({'asset_id': 'Không tìm thấy vật tư.'})
+        raise ValidationError({'asset_id': 'Không tìm thấy công cụ - dụng cụ.'})
     if asset.status != 'active':
-        raise ValidationError({'asset_id': 'Vật tư không còn hoạt động.'})
+        raise ValidationError({'asset_id': 'Công cụ - Dụng cụ không còn hoạt động.'})
     if asset.lifecycle_status != EquipmentAsset.LIFECYCLE_IN_STOCK:
         raise ValidationError({
-            'asset_id': f'Vật tư không còn trong kho (trạng thái: {asset.lifecycle_status}).',
+            'asset_id': f'Công cụ - Dụng cụ không còn trong kho (trạng thái: {asset.lifecycle_status}).',
         })
 
     destination_type = data.get('destination_type')
@@ -984,7 +984,7 @@ def checkout_asset(*, asset_id, actor, data, slip_code=None, notify=True):
     asset.current_holder_id = borrower_id
     asset.current_movement = movement
     asset.condition_on_hand = movement.condition_out
-    # Đồng bộ ghi chú bàn giao lên cột Ghi chú danh sách vật tư (có thể sửa sau).
+    # Đồng bộ ghi chú bàn giao lên cột Ghi chú danh sách công cụ - dụng cụ (có thể sửa sau).
     asset.notes = data.get('handover_notes_out') or ''
     asset.save(update_fields=[
         'lifecycle_status', 'current_project', 'current_building',
@@ -1046,7 +1046,7 @@ def checkin_asset(*, movement_id, actor, data, return_slip_code='', notify=True)
 
     asset = EquipmentAsset.objects.select_for_update().filter(pk=movement.asset_id).first()
     if not asset:
-        raise ValidationError({'asset_id': 'Vật tư không tồn tại.'})
+        raise ValidationError({'asset_id': 'Công cụ - Dụng cụ không tồn tại.'})
 
     now = timezone.now()
     condition_in = data.get('condition_in') or 'good'
@@ -1289,7 +1289,7 @@ def delete_slip_task(*, slip_code, slip_type, actor):
             .first()
         )
         if not asset:
-            raise ValidationError({'detail': f'Không tìm thấy vật tư của dòng {mov.code}.'})
+            raise ValidationError({'detail': f'Không tìm thấy công cụ - dụng cụ của dòng {mov.code}.'})
         if asset.lifecycle_status != EquipmentAsset.LIFECYCLE_IN_STOCK:
             raise ValidationError({
                 'detail': (
@@ -1438,9 +1438,9 @@ def apply_lifecycle_action(*, asset_id, actor, action, notes=''):
 
     asset = EquipmentAsset.objects.select_for_update().filter(pk=asset_id).first()
     if not asset:
-        raise ValidationError({'asset_id': 'Không tìm thấy vật tư.'})
+        raise ValidationError({'asset_id': 'Không tìm thấy công cụ - dụng cụ.'})
     if asset.status != 'active':
-        raise ValidationError({'asset_id': 'Vật tư đã thanh lý hoặc thất lạc.'})
+        raise ValidationError({'asset_id': 'Công cụ - Dụng cụ đã thanh lý hoặc thất lạc.'})
     if asset.lifecycle_status not in spec['from']:
         raise ValidationError({
             'action': (
@@ -1518,7 +1518,7 @@ def apply_lifecycle_action(*, asset_id, actor, action, notes=''):
 @transaction.atomic
 @_without_activity_log
 def sync_asset_after_repair_completed(repair):
-    """Khi phiếu SC hoàn thành/đã trả → đưa vật tư kho về Trong kho (nếu đang under_repair)."""
+    """Khi phiếu SC hoàn thành/đã trả → đưa công cụ - dụng cụ kho về Trong kho (nếu đang under_repair)."""
     if not repair or not repair.equipment_asset_id:
         return None
     if repair.status not in ('completed', 'returned'):
@@ -1581,7 +1581,7 @@ def transfer_asset(*, movement_id, actor, data):
 
     asset = EquipmentAsset.objects.select_for_update().filter(pk=movement.asset_id).first()
     if not asset:
-        raise ValidationError({'asset_id': 'Vật tư không tồn tại.'})
+        raise ValidationError({'asset_id': 'Công cụ - Dụng cụ không tồn tại.'})
     if asset.lifecycle_status not in ALLOCATED_LIFECYCLE_STATUSES:
         raise ValidationError({'asset_id': 'Thiết bị không ở trạng thái có thể điều động.'})
     previous_holder_id = movement.borrower_id

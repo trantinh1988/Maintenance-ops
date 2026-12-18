@@ -1,5 +1,5 @@
 """
-API ViewSets — Quản lý vật tư (kho).
+API ViewSets — Quản lý công cụ - dụng cụ (kho).
 """
 from django.db.models import Count, Q, Prefetch
 from django.db.models.deletion import ProtectedError

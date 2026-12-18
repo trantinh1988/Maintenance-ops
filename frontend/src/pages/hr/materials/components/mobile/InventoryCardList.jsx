@@ -304,7 +304,7 @@ const InventoryCardList = ({
   if (!categories.length) {
     return (
       <Empty
-        description="Chưa có loại vật tư — hãy thêm «Máy Khoan», «Thang»…"
+        description="Chưa có loại công cụ - dụng cụ — hãy thêm «Máy Khoan», «Thang»…"
         className="materials-m-empty"
       />
     )

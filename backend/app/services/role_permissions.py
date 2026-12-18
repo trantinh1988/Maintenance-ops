@@ -180,7 +180,7 @@ def sale_permissions():
 
 
 def warehouse_keeper_permissions():
-    """Thủ kho — Dashboard + Quản lý vật tư (full CRUD)."""
+    """Thủ kho — Dashboard + Quản lý công cụ - dụng cụ (full CRUD)."""
     perms = build_module_permissions(set())
     perms['dashboard'] = {'view': True}
     perms['materials'] = {

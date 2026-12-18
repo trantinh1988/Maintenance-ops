@@ -32,7 +32,7 @@ const asList = (res) => {
 }
 
 /**
- * Toàn bộ state + loaders của trang Vật tư.
+ * Toàn bộ state + loaders của trang Công cụ - Dụng cụ.
  * - refreshInventory: sau CRUD loại / thiết bị (stats + cây + loại)
  * - refreshAfterMovement: sau xuất / trả / chuyển / xử lý / xóa phiếu (stats + cây + đang mượn [+ lịch sử nếu đã mở])
  * - refreshAll: nút "Làm mới"
@@ -88,7 +88,7 @@ export default function useMaterialsData() {
       const res = await api.get('/equipment-asset-categories/tree/', { params })
       setTreeData(Array.isArray(res.data) ? res.data : [])
     } catch {
-      message.error('Không tải được danh sách vật tư')
+      message.error('Không tải được danh sách công cụ - dụng cụ')
       setTreeData([])
     } finally {
       setLoading(false)
@@ -144,7 +144,7 @@ export default function useMaterialsData() {
     }
   }, [historyFilters])
 
-  /** Danh mục cho form xuất / chuyển (theo quyền vật tư, không phụ thuộc quyền module nguồn). */
+  /** Danh mục cho form xuất / chuyển (theo quyền công cụ - dụng cụ, không phụ thuộc quyền module nguồn). */
   const ensureLookups = useCallback(async () => {
     if (Date.now() - optionsLoadedAt.current < OPTIONS_TTL) return
     optionsLoadedAt.current = Date.now()

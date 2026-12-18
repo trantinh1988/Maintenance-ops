@@ -12,7 +12,7 @@ import HistoryCardList from './mobile/HistoryCardList'
 const resetHistoryFilters = () => ({ ...INITIAL_HISTORY_FILTERS, checkout_range: defaultHistoryRange() })
 
 /**
- * Gom người mượn/giữ từ danh sách vật tư (+ phiếu đã tải), không lấy toàn bộ User.
+ * Gom người mượn/giữ từ danh sách công cụ - dụng cụ (+ phiếu đã tải), không lấy toàn bộ User.
  * Map tích lũy để khi lọc theo 1 người, dropdown không bị thu hẹp.
  */
 function mergeBorrowerEntries(map, entries) {
@@ -141,14 +141,14 @@ const HistoryTab = ({
           value={historyFilters.borrower}
           onChange={(v) => setHistoryFilters((f) => ({ ...f, borrower: v }))}
           options={borrowerOptions}
-          notFoundContent="Chưa có người mượn trong kho vật tư"
+          notFoundContent="Chưa có người mượn trong kho công cụ - dụng cụ"
         />
       </div>
       <div className="materials-filter-field">
-        <label>Loại vật tư</label>
+        <label>Loại công cụ - dụng cụ</label>
         <Select
           allowClear
-          placeholder="Loại vật tư"
+          placeholder="Loại công cụ - dụng cụ"
           style={{ width: '100%' }}
           value={historyFilters.category_id}
           onChange={(v) => setHistoryFilters((f) => ({ ...f, category_id: v }))}
@@ -274,11 +274,11 @@ const HistoryTab = ({
           value={historyFilters.borrower}
           onChange={(v) => setHistoryFilters((f) => ({ ...f, borrower: v }))}
           options={borrowerOptions}
-          notFoundContent="Chưa có người mượn trong kho vật tư"
+          notFoundContent="Chưa có người mượn trong kho công cụ - dụng cụ"
         />
         <Select
           allowClear
-          placeholder="Loại vật tư"
+          placeholder="Loại công cụ - dụng cụ"
           style={{ width: 160 }}
           value={historyFilters.category_id}
           onChange={(v) => setHistoryFilters((f) => ({ ...f, category_id: v }))}

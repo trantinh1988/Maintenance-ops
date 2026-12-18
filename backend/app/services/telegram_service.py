@@ -342,7 +342,7 @@ def apply_settings(row, data):
             stock.reminder_enabled = bool(data['warehouse_reminder'])
             stock.save(update_fields=['reminder_enabled', 'updated_at'])
         elif data['warehouse_reminder']:
-            raise ValueError('CSDL chưa cập nhật (migration 0178) — chưa bật được nhắc trả vật tư')
+            raise ValueError('CSDL chưa cập nhật (migration 0178) — chưa bật được nhắc trả công cụ - dụng cụ')
     if 'alert_user_ids' in data:
         ids = data.get('alert_user_ids') or []
         if not isinstance(ids, list):
@@ -2353,7 +2353,7 @@ def tick():
         reminders = run_due_reminders()
     except Exception as exc:
         logger.exception('telegram warehouse reminder failed')
-        errors.append(f'Nhắc trả vật tư: {exc}')
+        errors.append(f'Nhắc trả công cụ - dụng cụ: {exc}')
     cleanup = {}
     try:
         from app.services.telegram_cleanup import run_due as cleanup_run_due

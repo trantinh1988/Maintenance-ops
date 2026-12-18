@@ -1,4 +1,4 @@
-/* ========== Quản lý vật tư — visual system ========== */
+/* ========== Quản lý công cụ - dụng cụ — visual system ========== */
 .materials-page {
   /* Nối vào màu chung của app (index.css --app-*) để trang đồng bộ */
   --mat-primary: var(--app-primary);

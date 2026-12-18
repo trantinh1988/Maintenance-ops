@@ -11,7 +11,7 @@ import { useIsMobile } from '../../../../hooks/useIsMobile'
 import { ExportMenu, PageToolbar, ReloadButton } from '../../../../components/ui'
 
 /**
- * Thanh công cụ trang Vật tư (tiêu đề trang đã hiện ở header).
+ * Thanh công cụ trang Công cụ - Dụng cụ (tiêu đề trang đã hiện ở header).
  * Trái: chỉ hai việc hằng ngày của thủ kho — Xuất kho, Nhận trả.
  * Phải: Danh mục (thêm thiết bị / loại — ít dùng), Làm mới, Xuất (theo tab đang mở).
  * exportItems: [{ key, label, onClick }]
@@ -22,7 +22,7 @@ const MaterialsHero = ({ canCreate, canEdit, onCheckout, onCheckin, onAddAsset, 
   const addMenu = {
     items: [
       { key: 'asset', icon: <PlusOutlined />, label: 'Thêm thiết bị', onClick: onAddAsset },
-      { key: 'category', icon: <AppstoreAddOutlined />, label: 'Thêm loại vật tư', onClick: onAddCategory },
+      { key: 'category', icon: <AppstoreAddOutlined />, label: 'Thêm loại công cụ - dụng cụ', onClick: onAddCategory },
     ],
   }
 

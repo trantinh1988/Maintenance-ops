@@ -13,7 +13,7 @@ export const MODULE_OPTIONS = [
   { value: 'buildings', label: 'Công trình' },
   { value: 'assignments', label: 'Phân công' },
   { value: 'hr', label: 'Nhân sự' },
-  { value: 'materials', label: 'Vật tư' },
+  { value: 'materials', label: 'Công cụ - Dụng cụ' },
   { value: 'construction', label: 'Hạng mục nhỏ' },
   { value: 'resources', label: 'Tài nguyên' },
 ]

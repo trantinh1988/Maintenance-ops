@@ -87,7 +87,7 @@ export function exportMovementsPdf(rows, title) {
     <h2>${title}</h2>
     <div class="meta">Xuất lúc: ${dayjs().format('DD/MM/YYYY HH:mm')}</div>
     <table><thead><tr>
-      <th>STT</th><th>Phiếu</th><th>Vật tư</th><th>Loại</th><th>Người mượn</th>
+      <th>STT</th><th>Phiếu</th><th>Công cụ - Dụng cụ</th><th>Loại</th><th>Người mượn</th>
       <th>Nơi / Dự án</th><th>Ngày mượn</th><th>Trả / Hạn</th><th>Trạng thái</th>
     </tr></thead><tbody>${bodyRows}</tbody></table>
     </body></html>`)
@@ -283,7 +283,7 @@ export function flattenAssetsForExport(tableRows) {
   return rows
 }
 
-/** Xuất toàn bộ danh sách vật tư (từ cây loại/thiết bị) ra Excel. */
+/** Xuất toàn bộ danh sách công cụ - dụng cụ (từ cây loại/thiết bị) ra Excel. */
 export async function exportAssetListExcel(tableRows) {
   const rows = flattenAssetsForExport(tableRows)
   if (!rows.length) {
@@ -296,13 +296,13 @@ export async function exportAssetListExcel(tableRows) {
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'DanhSachVatTu')
     XLSX.writeFile(wb, `VatTu_DanhSach_${dayjs().format('YYYYMMDD_HHmm')}.xlsx`)
-    message.success('Đã xuất Excel danh sách vật tư')
+    message.success('Đã xuất Excel danh sách công cụ - dụng cụ')
   } catch {
     message.error('Xuất Excel thất bại')
   }
 }
 
-/** Xuất toàn bộ danh sách vật tư (từ cây loại/thiết bị) ra PDF (in). */
+/** Xuất toàn bộ danh sách công cụ - dụng cụ (từ cây loại/thiết bị) ra PDF (in). */
 export function exportAssetListPdf(tableRows) {
   const rows = flattenAssetsForExport(tableRows)
   if (!rows.length) {
@@ -329,7 +329,7 @@ export function exportAssetListPdf(tableRows) {
     </tr>`
     )
     .join('')
-  w.document.write(`<!DOCTYPE html><html><head><title>Danh sách vật tư</title>
+  w.document.write(`<!DOCTYPE html><html><head><title>Danh sách công cụ - dụng cụ</title>
     <style>
       body{font-family:Arial,sans-serif;font-size:11px;padding:16px}
       h2{margin:0 0 8px} .meta{color:#666;margin-bottom:12px}

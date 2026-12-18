@@ -20,7 +20,7 @@ const SlipModal = ({ open, loading, data, onCancel, canEdit = false, onReturnOpe
         ? data.slip_type === 'return'
           ? `Phiếu trả ${data.slip_code}`
           : `Phiếu mượn ${data.slip_code}`
-        : 'Phiếu vật tư'
+        : 'Phiếu công cụ - dụng cụ'
     }
     open={open}
     onClose={onCancel}

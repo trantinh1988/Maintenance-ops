@@ -2185,7 +2185,7 @@ class Repair(models.Model):
         null=True,
         blank=True,
         related_name='repairs',
-        help_text='Vật tư kho cần sửa (từ module Quản lý vật tư)',
+        help_text='Công cụ - dụng cụ kho cần sửa (từ module Công cụ - Dụng cụ)',
     )
     
     # Thông tin tự nhập (nếu không chọn từ hệ thống)
@@ -3549,7 +3549,7 @@ class ActivityLog(models.Model):
         ('buildings', 'Công trình'),
         ('assignments', 'Phân công'),
         ('hr', 'Nhân sự'),
-        ('materials', 'Vật tư'),
+        ('materials', 'Công cụ - Dụng cụ'),
         ('construction', 'Hạng mục nhỏ'),
         ('resources', 'Tài nguyên'),
     ]
@@ -4721,7 +4721,7 @@ class TelegramSettings(models.Model):
     maintenance_immediate = models.BooleanField(default=True, help_text='Bảo trì gửi ngay khi lưu lưới')
     project_immediate = models.BooleanField(default=True, help_text='Dự án gửi ngay khi lưu lưới')
     notify_on_change = models.BooleanField(default=True, help_text='Gửi khi rút khỏi lưới hoặc đổi ca')
-    notify_warehouse = models.BooleanField(default=True, help_text='Gửi tin xác nhận mượn / trả / chuyển vật tư')
+    notify_warehouse = models.BooleanField(default=True, help_text='Gửi tin xác nhận mượn / trả / chuyển công cụ - dụng cụ')
     last_run = models.DateTimeField(null=True, blank=True)
     next_run = models.DateTimeField(null=True, blank=True)
     update_offset = models.BigIntegerField(default=0, help_text='Offset getUpdates của bot')
@@ -4775,7 +4775,7 @@ class TelegramMessageLog(models.Model):
         (KIND_REMOVAL, 'Rút phân công'),
         (KIND_TEST, 'Tin thử'),
         (KIND_ALERT, 'Cảnh báo hệ thống'),
-        (KIND_WAREHOUSE, 'Mượn / trả vật tư'),
+        (KIND_WAREHOUSE, 'Mượn / trả công cụ - dụng cụ'),
         (KIND_ACTION, 'Bấm nút trên tin'),
         (KIND_WATCH, 'Giám sát'),
         (KIND_ACCOUNT, 'Tài khoản / mật khẩu'),

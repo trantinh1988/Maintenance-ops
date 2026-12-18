@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 WORK_EVENT_TYPES = ('work_photo_uploaded', 'work_completed', 'work_day_done')
 
-# Vai trò chỉ nghe chuông Vật tư (vật tư quá hạn trả — FE đọc /equipment-movements/overdue/),
+# Vai trò chỉ nghe chuông Công cụ - Dụng cụ (công cụ - dụng cụ quá hạn trả — FE đọc /equipment-movements/overdue/),
 # không nhận sự kiện công việc dù ma trận có tích Xem module khác.
 MATERIALS_ONLY_ROLES = frozenset({'warehouse_keeper'})
 
@@ -87,7 +87,7 @@ def _led_work_q(leader_ids) -> Q:
 def filter_bell_queryset_for_user(queryset, user):
     """Chuông theo ma trận quyền.
 
-    - Thủ kho (`MATERIALS_ONLY_ROLES`): không có sự kiện công việc, chuông chỉ có Vật tư.
+    - Thủ kho (`MATERIALS_ONLY_ROLES`): không có sự kiện công việc, chuông chỉ có Công cụ - Dụng cụ.
     - Vai trò giới hạn (kỹ thuật viên, QL dự án): chỉ việc mình phụ trách.
     - Còn lại: sự kiện tạo / giao của module có quyền Xem; cập nhật của người phụ trách
       (ảnh, đã làm ngày, hoàn thành) cần quyền «Xem tất cả» của Bảng công việc — link mở ở đó.

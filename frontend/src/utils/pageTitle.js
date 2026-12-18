@@ -98,7 +98,7 @@ const ROUTE_ENTRIES = [
   // Tạm ẩn KPI — chờ phát triển sau
   // { path: '/hr/kpi', title: 'KPI Nhân viên' },
   { path: '/hr', title: 'Nhân viên' },
-  { path: '/materials', title: 'Vật tư' },
+  { path: '/materials', title: 'Công cụ - Dụng cụ' },
   { path: '/events', title: 'Sự kiện & Thiệp mời' },
   { path: '/announcements', title: 'Thông báo nghỉ lễ & sự kiện' },
   { path: '/customers', title: 'Khách hàng' },
