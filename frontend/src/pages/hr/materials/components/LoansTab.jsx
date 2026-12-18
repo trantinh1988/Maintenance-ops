@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Button, Empty, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
-import { ClockCircleOutlined, ImportOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons'
+import {
+  ClockCircleOutlined,
+  DownOutlined,
+  ImportOutlined,
+  RightOutlined,
+  SwapOutlined,
+  UserOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../hooks/useIsMobile'
 import { RowActions } from '../../../../components/ui'
@@ -16,6 +23,26 @@ const fmt = (v, f = 'DD/MM/YYYY') => (v ? dayjs(v).format(f) : '—')
 export const LOAN_FILTERS = ['all', 'attention', 'overdue', 'due_soon']
 
 const ATTENTION_TAG = { overdue: 'error', work_done: 'warning', holder_inactive: 'error' }
+
+/** Mở rộng / thu gọn mặc định của các nhóm người mượn — nhớ theo trình duyệt. */
+const EXPAND_KEY = 'mo_loans_expand_all'
+/** Lọc còn ít người (tìm / chọn Người giữ) thì tự mở rộng. */
+const AUTO_OPEN_MAX = 2
+
+const readExpandAll = () => {
+  try {
+    return localStorage.getItem(EXPAND_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** Tên vài thiết bị cho dòng tóm tắt khi nhóm đang thu gọn. */
+const previewNames = (items, max = 4) => {
+  const names = items.map((m) => m.asset_name).filter(Boolean)
+  const head = names.slice(0, max).join(', ')
+  return names.length > max ? `${head} … +${names.length - max}` : head
+}
 
 function DueText({ row }) {
   if (!row.expected_return_at) return <Text type="secondary">Chưa hẹn</Text>
@@ -97,6 +124,9 @@ const LoansTab = ({
   const [dest, setDest] = useState()
   const [holder, setHolder] = useState()
   const [selected, setSelected] = useState({})
+  const [expandAll, setExpandAll] = useState(readExpandAll)
+  // Nhóm người dùng tự bấm mở / gập: { key: true | false }, ghi đè mặc định.
+  const [toggled, setToggled] = useState({})
 
   const counts = useMemo(() => {
     const now = new Date()
@@ -138,6 +168,21 @@ const LoansTab = ({
     }
   }, [loans, filterMode, search, dest, holder])
   const groups = [...flaggedGroups, ...otherGroups]
+
+  const narrowed = Boolean(search || holder != null) && groups.length <= AUTO_OPEN_MAX
+  const defaultOpen = expandAll || narrowed || groups.length === 1
+  const isOpen = (group) => toggled[group.key] ?? defaultOpen
+  const openCount = groups.filter(isOpen).length
+  const toggleGroup = (group) => setToggled((prev) => ({ ...prev, [group.key]: !isOpen(group) }))
+  const setAll = (open) => {
+    setExpandAll(open)
+    setToggled({})
+    try {
+      localStorage.setItem(EXPAND_KEY, open ? '1' : '0')
+    } catch {
+      /* localStorage không dùng được — chỉ giữ trong phiên */
+    }
+  }
 
   const pickedOf = (group) => {
     const picked = selected[group.key] || []
@@ -233,10 +278,28 @@ const LoansTab = ({
     const picked = selected[group.key] || []
     const flagged = group.items.filter((m) => (m.attention || []).length).length
     const scope = picked.length ? `${picked.length} đã chọn` : 'tất cả'
+    const open = isOpen(group)
     return (
-      <section key={group.key} className={`materials-loan-group${flagged ? ' has-overdue' : ''}`}>
+      <section
+        key={group.key}
+        className={`materials-loan-group${flagged ? ' has-overdue' : ''}${open ? '' : ' is-collapsed'}`}
+      >
         <header className="materials-loan-group-head">
-          <div className="materials-loan-group-who">
+          <div
+            className="materials-loan-group-who is-toggle"
+            role="button"
+            tabIndex={0}
+            aria-expanded={open}
+            title={open ? 'Thu gọn' : 'Mở rộng'}
+            onClick={() => toggleGroup(group)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                toggleGroup(group)
+              }
+            }}
+          >
+            {open ? <DownOutlined className="materials-loan-caret" /> : <RightOutlined className="materials-loan-caret" />}
             <UserOutlined />
             <Text strong>{group.borrower_name}</Text>
             <Tag>{group.items.length} thiết bị</Tag>
@@ -258,7 +321,11 @@ const LoansTab = ({
             </Space>
           )}
         </header>
-        {isMobile ? (
+        {!open ? (
+          <button type="button" className="materials-loan-preview" onClick={() => toggleGroup(group)}>
+            {previewNames(group.items)}
+          </button>
+        ) : isMobile ? (
           <div className="materials-loan-items">
             {group.items.map((r) => (
               <div key={r.id} className={`materials-loan-item${(r.attention || []).length ? ' is-overdue' : ''}`}>
@@ -327,6 +394,19 @@ const LoansTab = ({
         <Empty className="materials-m-empty" description={emptyText} />
       ) : (
         <div className="materials-loan-groups">
+          {groups.length > 1 && (
+            <div className="materials-loan-expand">
+              <Text type="secondary">
+                Đang mở {openCount}/{groups.length} người
+              </Text>
+              <Button size="small" type="link" disabled={openCount === groups.length} onClick={() => setAll(true)}>
+                Mở rộng tất cả
+              </Button>
+              <Button size="small" type="link" disabled={openCount === 0} onClick={() => setAll(false)}>
+                Thu gọn tất cả
+              </Button>
+            </div>
+          )}
           {flaggedGroups.length > 0 && (
             <div className="materials-loan-section is-danger">
               Cần thu hồi · {flaggedGroups.length} người
