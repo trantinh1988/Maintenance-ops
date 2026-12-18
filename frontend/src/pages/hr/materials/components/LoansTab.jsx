@@ -437,24 +437,26 @@ const LoansTab = ({
   return (
     <>
       {filterBar}
-      {teamSwitch}
+      <div className="materials-loan-bar">
+        {teamSwitch}
+        {groups.length > 1 && (
+          <div className="materials-loan-expand">
+            <Text type="secondary">
+              {rowCount} thiết bị · đang mở {openCount}/{groups.length} người
+            </Text>
+            <Button size="small" type="link" disabled={openCount === groups.length} onClick={() => setAll(true)}>
+              Mở rộng tất cả
+            </Button>
+            <Button size="small" type="link" disabled={openCount === 0} onClick={() => setAll(false)}>
+              Thu gọn tất cả
+            </Button>
+          </div>
+        )}
+      </div>
       {groups.length === 0 ? (
         <Empty className="materials-m-empty" description={emptyText} />
       ) : (
         <div className="materials-loan-groups">
-          {groups.length > 1 && (
-            <div className="materials-loan-expand">
-              <Text type="secondary">
-                {rowCount} thiết bị · đang mở {openCount}/{groups.length} người
-              </Text>
-              <Button size="small" type="link" disabled={openCount === groups.length} onClick={() => setAll(true)}>
-                Mở rộng tất cả
-              </Button>
-              <Button size="small" type="link" disabled={openCount === 0} onClick={() => setAll(false)}>
-                Thu gọn tất cả
-              </Button>
-            </div>
-          )}
           {flaggedGroups.length > 0 && (
             <div className="materials-loan-section is-danger">
               Cần thu hồi · {flaggedGroups.length} người
