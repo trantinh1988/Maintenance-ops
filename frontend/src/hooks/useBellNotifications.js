@@ -93,7 +93,7 @@ function tryBeep(soundArmedRef) {
 
 /**
  * Chuông: nạp sự kiện gần nhất khi mở app (`/bell-feed/?recent=1`), sau đó poll `after_id`.
- * Chưa đọc = id > mốc đã xem. Thủ kho chỉ có vật tư quá hạn trả (không đọc /bell-feed/).
+ * Chưa đọc = id > mốc đã xem. Thủ kho chỉ có công cụ - dụng cụ quá hạn trả (không đọc /bell-feed/).
  */
 export default function useBellNotifications(user) {
   const userId = user?.id
@@ -162,7 +162,7 @@ export default function useBellNotifications(user) {
     }
 
     const pollFeed = async () => {
-      // Thủ kho: chuông chỉ có Vật tư — không đọc sự kiện công việc.
+      // Thủ kho: chuông chỉ có Công cụ - Dụng cụ — không đọc sự kiện công việc.
       if (isWarehouse) return
       if (feedFetchingRef.current) return
       if (shouldSkipFetchDueToBackoff(backoffUntilRef.current)) return

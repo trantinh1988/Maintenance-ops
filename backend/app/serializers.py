@@ -4050,7 +4050,7 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
 
 
 # =====================================================
-# WAREHOUSE / MATERIALS — Quản lý vật tư
+# WAREHOUSE / MATERIALS — Quản lý công cụ - dụng cụ
 # =====================================================
 class EquipmentAssetCategorySerializer(serializers.ModelSerializer):
     asset_count = serializers.IntegerField(read_only=True, required=False)

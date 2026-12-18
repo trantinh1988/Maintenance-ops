@@ -3,7 +3,7 @@ import { Button, Checkbox, Drawer, Form, Input, Space } from 'antd'
 const CategoryFormModal = ({ open, editing, form, onOk, onCancel }) => (
   <Drawer
     rootClassName="materials-drawer"
-    title={editing ? 'Sửa loại vật tư' : 'Thêm loại vật tư'}
+    title={editing ? 'Sửa loại công cụ - dụng cụ' : 'Thêm loại công cụ - dụng cụ'}
     open={open}
     onClose={onCancel}
     width="min(520px, 96vw)"

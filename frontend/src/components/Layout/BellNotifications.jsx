@@ -71,7 +71,7 @@ function MaterialsBlock({ count, rows, onOpen }) {
     <div className="bell-materials">
       <button type="button" className="bell-materials-head" onClick={() => onOpen(MATERIALS_PATH)}>
         <InboxOutlined />
-        <span>{count} vật tư quá hạn trả</span>
+        <span>{count} công cụ - dụng cụ quá hạn trả</span>
         <RightOutlined className="bell-materials-arrow" />
       </button>
       {rows.map((item, index) => (
@@ -107,11 +107,11 @@ function MaterialsPanel({ bell, onOpen }) {
         ) : (
           <div className="bell-panel-empty">
             <InboxOutlined className="bell-panel-empty-icon" />
-            <div>Không có vật tư quá hạn trả</div>
+            <div>Không có công cụ - dụng cụ quá hạn trả</div>
           </div>
         )}
       </div>
-      <div className="bell-panel-foot">Vật tư quá hạn trả · cập nhật mỗi phút</div>
+      <div className="bell-panel-foot">Công cụ - Dụng cụ quá hạn trả · cập nhật mỗi phút</div>
     </div>
   )
 }

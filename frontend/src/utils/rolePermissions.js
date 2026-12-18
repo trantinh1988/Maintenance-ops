@@ -132,7 +132,7 @@ export const SYSTEM_ROLE_DEFAULTS = [
   {
     code: 'warehouse_keeper',
     name: 'Thủ kho',
-    description: 'Quản lý vật tư kho: xuất / nhập / điều động thiết bị',
+    description: 'Quản lý công cụ - dụng cụ kho: xuất / nhập / điều động thiết bị',
     color: 'gold',
     permissions: warehouseKeeperPermissions(),
   },

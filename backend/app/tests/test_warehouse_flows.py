@@ -1,4 +1,4 @@
-"""Quản lý vật tư: xuất / trả nhiều thiết bị, kiểm tra nghiệp vụ và tin Telegram xác nhận."""
+"""Quản lý công cụ - dụng cụ: xuất / trả nhiều thiết bị, kiểm tra nghiệp vụ và tin Telegram xác nhận."""
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -68,7 +68,7 @@ class WarehouseFlowTests(TestCase):
         self.assertEqual(send.call_count, 1)
         chat_id, text = send.call_args.args[1], send.call_args.args[2]
         self.assertEqual(chat_id, 501)
-        self.assertIn('Xác nhận mượn vật tư', text)
+        self.assertIn('Xác nhận mượn công cụ - dụng cụ', text)
         self.assertIn(self.assets[0].asset_code, text)
         self.assertIn(self.assets[1].asset_code, text)
         log = TelegramMessageLog.objects.get()
@@ -162,11 +162,11 @@ class WarehouseFlowTests(TestCase):
         self.assertEqual(len(resp.data['created_repair_ids']), 1)
         texts = {call.args[1]: call.args[2] for call in send.call_args_list}
         self.assertEqual(set(texts), {501, 502})
-        self.assertIn('Xác nhận trả vật tư', texts[501])
+        self.assertIn('Xác nhận trả công cụ - dụng cụ', texts[501])
         self.assertIn('Còn đang mượn (1)', texts[501])
         self.assertIn(second.asset.asset_code, texts[501])
         self.assertIn('phiếu sửa chữa', texts[502])
-        self.assertIn('Không còn vật tư nào đang mượn', texts[502])
+        self.assertIn('Không còn công cụ - dụng cụ nào đang mượn', texts[502])
 
     def test_transfer_notifies_new_and_old_holder(self):
         self._checkout(self.assets[:1])
@@ -177,8 +177,8 @@ class WarehouseFlowTests(TestCase):
             }, format='json')
         self.assertEqual(resp.status_code, 200, resp.data)
         texts = {call.args[1]: call.args[2] for call in send.call_args_list}
-        self.assertIn('Nhận bàn giao vật tư', texts[502])
-        self.assertIn('Đã chuyển vật tư', texts[501])
+        self.assertIn('Nhận bàn giao công cụ - dụng cụ', texts[502])
+        self.assertIn('Đã chuyển công cụ - dụng cụ', texts[501])
         self.assertEqual(EquipmentAsset.objects.get(pk=self.assets[0].pk).current_holder_id, self.worker2.id)
 
     def test_no_message_when_bot_inactive(self):
@@ -280,7 +280,7 @@ class WarehouseFlowTests(TestCase):
             self.assertIn('gia hạn', mov.handover_notes_out)
             self.assertIn('Còn làm tiếp', mov.handover_notes_out)
         self.assertEqual(send.call_count, 1)
-        self.assertIn('Gia hạn trả vật tư', send.call_args.args[2])
+        self.assertIn('Gia hạn trả công cụ - dụng cụ', send.call_args.args[2])
 
     def test_extend_rejects_past_due(self):
         self._checkout(self.assets[:1])
@@ -311,7 +311,7 @@ class WarehouseFlowTests(TestCase):
         mov.refresh_from_db()
         self.assertEqual(mov.building_id, site.id)
         self.assertEqual(mov.expected_return_at, due_before)
-        self.assertIn('nhớ trả vật tư', send.call_args.args[2])
+        self.assertIn('nhớ trả công cụ - dụng cụ', send.call_args.args[2])
         rows = self.client.get('/api/equipment-movements/', {'status': 'open'}).data
         rows = rows['results'] if isinstance(rows, dict) else rows
         self.assertIn('work_done', rows[0]['attention'])
@@ -402,7 +402,7 @@ class WarehouseFlowTests(TestCase):
             self.assertEqual(run_due_reminders()['sent'], 1)
             self.assertEqual(run_due_reminders()['sent'], 0)
         self.assertEqual(send.call_count, 1)
-        self.assertIn('Nhắc trả vật tư', send.call_args.args[2])
+        self.assertIn('Nhắc trả công cụ - dụng cụ', send.call_args.args[2])
         self.assertIn('quá hạn', send.call_args.args[2])
 
     def test_reminder_waits_for_send_time(self):

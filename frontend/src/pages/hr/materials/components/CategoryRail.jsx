@@ -161,10 +161,10 @@ const CategoryRail = ({
   return (
     <aside className="mat-rail">
       <div className="mat-rail-head">
-        <span>Loại vật tư</span>
+        <span>Loại công cụ - dụng cụ</span>
         {canCreate && (
-          <Tooltip title="Thêm loại vật tư">
-            <button type="button" className="mat-rail-add" onClick={onAddCategory} aria-label="Thêm loại vật tư">
+          <Tooltip title="Thêm loại công cụ - dụng cụ">
+            <button type="button" className="mat-rail-add" onClick={onAddCategory} aria-label="Thêm loại công cụ - dụng cụ">
               <AppstoreAddOutlined />
             </button>
           </Tooltip>

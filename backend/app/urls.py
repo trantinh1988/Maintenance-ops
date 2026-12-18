@@ -343,7 +343,7 @@ router.register(r'hr/overtime',       OvertimeRecordViewSet, basename='hr-overti
 router.register(r'hr/overtime-review', OvertimeReviewViewSet, basename='hr-overtime-review')
 router.register(r'hr/holidays',       PublicHolidayViewSet,  basename='hr-holiday')
 
-# ── Quản lý vật tư (kho) ─────────────────────────────────────────────────────
+# ── Quản lý công cụ - dụng cụ (kho) ─────────────────────────────────────────────────────
 router.register(r'equipment-asset-categories', EquipmentAssetCategoryViewSet, basename='equipment-asset-category')
 router.register(r'equipment-assets', EquipmentAssetViewSet, basename='equipment-asset')
 router.register(r'equipment-movements', EquipmentMovementViewSet, basename='equipment-movement')

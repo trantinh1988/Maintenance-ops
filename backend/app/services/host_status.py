@@ -226,7 +226,7 @@ MODULE_SPECS = [
         'tables': ['employee_kpis'], 'note': 'Menu đang tạm ẩn',
     },
     {
-        'key': 'materials', 'label': 'Vật tư', 'section': _MANAGE,
+        'key': 'materials', 'label': 'Công cụ - Dụng cụ', 'section': _MANAGE,
         'tables': [
             'equipment_asset_categories', 'equipment_assets', 'equipment_movements',
             'equipment_movement_events', 'warehouse_settings',

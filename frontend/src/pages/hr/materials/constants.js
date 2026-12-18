@@ -128,7 +128,7 @@ export const ATTENTION_LABELS = {
 
 /** Thiết bị xuất ra: cố định tại công trình hay đi theo người mượn */
 export const LOCATION_MODE_OPTIONS = [
-  { value: 'auto', label: 'Theo loại vật tư' },
+  { value: 'auto', label: 'Theo loại công cụ - dụng cụ' },
   { value: 'lock', label: 'Cố định tại công trình' },
   { value: 'follow', label: 'Đi theo người mượn' },
 ]
@@ -138,7 +138,7 @@ export const REPAIR_STATUS_LABELS = {
   in_progress: 'Đang làm',
 }
 
-/** Bảng màu cố định cho loại vật tư — lặp theo index/id để dễ nhận diện. */
+/** Bảng màu cố định cho loại công cụ - dụng cụ — lặp theo index/id để dễ nhận diện. */
 export const CATEGORY_COLOR_PALETTE = [
   { key: 'teal', tag: 'cyan', ink: 'var(--c-tx-0f766e)', soft: 'var(--c-bg-ecfeff)', border: '#5eead4' },
   { key: 'blue', tag: 'blue', ink: 'var(--c-tx-1d4ed8)', soft: 'var(--c-bg-eff6ff)', border: 'var(--c-bd-93c5fd)' },
@@ -153,7 +153,7 @@ export const CATEGORY_COLOR_PALETTE = [
 ]
 
 /**
- * Màu nhận diện theo loại vật tư.
+ * Màu nhận diện theo loại công cụ - dụng cụ.
  * Ưu tiên index trong danh sách (ổn định khi sắp xếp cố định); fallback hash theo id.
  */
 export function getCategoryColor(categoryId, index) {

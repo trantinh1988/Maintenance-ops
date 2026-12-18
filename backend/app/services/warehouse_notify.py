@@ -1,5 +1,5 @@
 """
-Tin Telegram xác nhận mượn / trả / chuyển vật tư cho nhân viên.
+Tin Telegram xác nhận mượn / trả / chuyển công cụ - dụng cụ cho nhân viên.
 
 Bật / tắt bằng TelegramSettings.notify_warehouse. Gửi sau khi giao dịch kho đã commit; mọi lỗi chỉ ghi vào TelegramMessageLog,
 không bao giờ làm hỏng thao tác xuất / trả (cùng nguyên tắc với tin phân công).
@@ -142,7 +142,7 @@ def checkout_message(movements):
     first = movements[0]
     dues = {m.expected_return_at for m in movements}
     lines = [
-        '📦 <b>Xác nhận mượn vật tư</b>',
+        '📦 <b>Xác nhận mượn công cụ - dụng cụ</b>',
         f'🧾 Phiếu mượn: {tg._h(first.slip_code or first.code)}',
         f'📍 Nơi dùng: {tg._h(_place(first))}',
         f'📅 Ngày mượn: {_dt(first.checkout_at)}',
@@ -185,7 +185,7 @@ def _remaining_lines(borrower_id):
         .order_by('expected_return_at', 'id')
     )
     if not open_rows:
-        return ['', 'Không còn vật tư nào đang mượn.']
+        return ['', 'Không còn công cụ - dụng cụ nào đang mượn.']
     now = timezone.now()
     lines = ['', f'<b>Còn đang mượn ({len(open_rows)}):</b>']
     for m in open_rows[:REMAINING_LIMIT]:
@@ -203,7 +203,7 @@ def _remaining_lines(borrower_id):
 def checkin_message(movements):
     first = movements[0]
     lines = [
-        '✅ <b>Xác nhận trả vật tư</b>',
+        '✅ <b>Xác nhận trả công cụ - dụng cụ</b>',
         f'🧾 Phiếu trả: {tg._h(first.return_slip_code or first.code)}',
         f'📅 Ngày trả: {_dt(first.actual_return_at)}',
     ]
@@ -249,21 +249,21 @@ def transfer_messages(movement, previous_holder):
         head.append(f'⏰ Hạn trả: {_dt(movement.expected_return_at)}')
     if holder_changed:
         to_new = [
-            '🔁 <b>Nhận bàn giao vật tư</b>',
+            '🔁 <b>Nhận bàn giao công cụ - dụng cụ</b>',
             f'👤 Từ: {tg._h(_name(previous_holder))}',
             *head,
             '',
             'Thiết bị đã chuyển sang tên bạn; khi xong việc hãy trả lại kho.',
         ]
         to_old = [
-            '🔁 <b>Đã chuyển vật tư</b>',
+            '🔁 <b>Đã chuyển công cụ - dụng cụ</b>',
             f'📦 Thiết bị: {_asset_text(movement)}',
             f'👤 Người giữ mới: {tg._h(_name(movement.borrower))}',
             '',
             'Bạn không còn phải trả thiết bị này.',
         ]
         return '\n'.join(to_new), '\n'.join(to_old)
-    return '\n'.join(['📍 <b>Đổi nơi dùng vật tư</b>', *head]), None
+    return '\n'.join(['📍 <b>Đổi nơi dùng công cụ - dụng cụ</b>', *head]), None
 
 
 def send_transfer_notice(movement_id, previous_holder_id):
@@ -284,7 +284,7 @@ def send_transfer_notice(movement_id, previous_holder_id):
 def extend_message(movements):
     first = movements[0]
     lines = [
-        '⏰ <b>Gia hạn trả vật tư</b>',
+        '⏰ <b>Gia hạn trả công cụ - dụng cụ</b>',
         f'⏰ Hạn trả mới: {_dt(first.expected_return_at)}',
         f'📍 Nơi dùng: {tg._h(_place(first))}',
         '',
@@ -297,7 +297,7 @@ def extend_message(movements):
 def work_done_message(movements):
     first = movements[0]
     lines = [
-        '📦 <b>Việc đã xong — nhớ trả vật tư</b>',
+        '📦 <b>Việc đã xong — nhớ trả công cụ - dụng cụ</b>',
         f'📍 {tg._h(_place(first))}',
         '',
         f'<b>Bạn đang giữ ({len(movements)}):</b>',
@@ -356,7 +356,7 @@ def reminder_message(items, holding_count):
     from app.services.warehouse_attention import ATTENTION_LABELS, ATTENTION_OVERDUE
 
     lines = [
-        '🔔 <b>Nhắc trả vật tư</b>',
+        '🔔 <b>Nhắc trả công cụ - dụng cụ</b>',
         f'Bạn đang giữ {holding_count} thiết bị, trong đó {len(items)} cần trả hoặc báo thủ kho:',
         '',
     ]

@@ -24,7 +24,7 @@ export const LOG_KINDS = [
   { value: 'account', label: 'Tài khoản / mật khẩu' },
   { value: 'action', label: 'Bấm nút trên tin' },
   { value: 'alert', label: 'Cảnh báo hệ thống' },
-  { value: 'warehouse', label: 'Mượn / trả vật tư' },
+  { value: 'warehouse', label: 'Mượn / trả công cụ - dụng cụ' },
   { value: 'test', label: 'Tin thử' },
 ]
 

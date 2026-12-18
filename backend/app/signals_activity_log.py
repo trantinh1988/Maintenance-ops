@@ -957,23 +957,23 @@ def public_holiday_delete_activity(sender, instance, **kwargs):
     _log('delete', 'hr', object_name=label, object_id=instance.pk)
 
 
-# ─── EquipmentAssetCategory (Quản lý vật tư) ──────────────────────────────────
+# ─── EquipmentAssetCategory (Quản lý công cụ - dụng cụ) ──────────────────────────────────
 
 @receiver(post_save, sender='app.EquipmentAssetCategory')
 def equipment_asset_category_activity(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
-    name = getattr(instance, 'name', '') or f'Loại vật tư #{instance.pk}'
+    name = getattr(instance, 'name', '') or f'Loại công cụ - dụng cụ #{instance.pk}'
     action = 'create' if created else 'update'
     _log(action, 'materials', object_name=name, object_id=instance.pk,
-         description=f'{"Tạo" if created else "Cập nhật"} loại vật tư: {name}')
+         description=f'{"Tạo" if created else "Cập nhật"} loại công cụ - dụng cụ: {name}')
 
 
 @receiver(post_delete, sender='app.EquipmentAssetCategory')
 def equipment_asset_category_delete_activity(sender, instance, **kwargs):
-    name = getattr(instance, 'name', '') or f'Loại vật tư #{instance.pk}'
+    name = getattr(instance, 'name', '') or f'Loại công cụ - dụng cụ #{instance.pk}'
     _log('delete', 'materials', object_name=name, object_id=instance.pk,
-         description=f'Xóa loại vật tư: {name}')
+         description=f'Xóa loại công cụ - dụng cụ: {name}')
 
 
 # ─── EquipmentAsset ───────────────────────────────────────────────────────────
@@ -989,26 +989,26 @@ _ASSET_SYNC_FIELDS = frozenset({
 def equipment_asset_activity(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
-    # Xuất/điều động đã ghi ở phiếu kho — không ghi thêm dòng cập nhật vật tư đi kèm.
+    # Xuất/điều động đã ghi ở phiếu kho — không ghi thêm dòng cập nhật công cụ - dụng cụ đi kèm.
     if not created:
         update_fields = kwargs.get('update_fields')
         if update_fields is not None and set(update_fields) <= _ASSET_SYNC_FIELDS:
             return
     code = getattr(instance, 'asset_code', '') or ''
     name = getattr(instance, 'name', '') or ''
-    label = f'{code} – {name}' if code and name else (name or code or f'Vật tư #{instance.pk}')
+    label = f'{code} – {name}' if code and name else (name or code or f'Công cụ - Dụng cụ #{instance.pk}')
     action = 'create' if created else 'update'
     _log(action, 'materials', object_name=label, object_id=instance.pk,
-         description=f'{"Tạo" if created else "Cập nhật"} vật tư: {label}')
+         description=f'{"Tạo" if created else "Cập nhật"} công cụ - dụng cụ: {label}')
 
 
 @receiver(post_delete, sender='app.EquipmentAsset')
 def equipment_asset_delete_activity(sender, instance, **kwargs):
     code = getattr(instance, 'asset_code', '') or ''
     name = getattr(instance, 'name', '') or ''
-    label = f'{code} – {name}' if code and name else (name or code or f'Vật tư #{instance.pk}')
+    label = f'{code} – {name}' if code and name else (name or code or f'Công cụ - Dụng cụ #{instance.pk}')
     _log('delete', 'materials', object_name=label, object_id=instance.pk,
-         description=f'Xóa vật tư: {label}')
+         description=f'Xóa công cụ - dụng cụ: {label}')
 
 
 # ─── EquipmentMovement ────────────────────────────────────────────────────────

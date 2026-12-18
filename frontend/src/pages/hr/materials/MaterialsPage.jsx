@@ -495,7 +495,7 @@ const MaterialsPage = () => {
         message.success('Đã cập nhật loại')
       } else {
         await api.post('/equipment-asset-categories/', payload)
-        message.success('Đã thêm loại vật tư')
+        message.success('Đã thêm loại công cụ - dụng cụ')
       }
       setCategoryModal({ open: false, editing: null })
       categoryForm.resetFields()
@@ -617,7 +617,7 @@ const MaterialsPage = () => {
         setActiveTab('assets')
         openEditAsset(data)
       } catch {
-        message.error('Không tải được vật tư')
+        message.error('Không tải được công cụ - dụng cụ')
       } finally {
         if (!cancelled) {
           const next = new URLSearchParams(searchParams)
@@ -754,8 +754,8 @@ const MaterialsPage = () => {
             },
           ]
         : [
-            { key: 'excel', label: 'Excel — danh sách vật tư', onClick: () => exportAssetListExcel(tableRows) },
-            { key: 'pdf', label: 'PDF — danh sách vật tư', onClick: () => exportAssetListPdf(tableRows) },
+            { key: 'excel', label: 'Excel — danh sách công cụ - dụng cụ', onClick: () => exportAssetListExcel(tableRows) },
+            { key: 'pdf', label: 'PDF — danh sách công cụ - dụng cụ', onClick: () => exportAssetListPdf(tableRows) },
           ]
 
   const attentionCount = loans.filter((m) => (m.attention || []).length).length

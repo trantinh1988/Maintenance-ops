@@ -398,7 +398,7 @@ export const NAVIGATION_TREE = [
       },
       {
         key: 'materials',
-        label: 'Vật tư',
+        label: 'Công cụ - Dụng cụ',
         path: '/materials',
         iconName: 'InboxOutlined',
         module: 'materials',

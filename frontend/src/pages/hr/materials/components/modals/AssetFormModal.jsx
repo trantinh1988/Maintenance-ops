@@ -18,7 +18,7 @@ const AssetFormModal = ({ open, editing, categories, form, onOk, onCancel }) => 
     }
   >
     <Form form={form} layout="vertical">
-      <Form.Item name="category" label="Loại vật tư" rules={[{ required: true, message: 'Chọn loại' }]}>
+      <Form.Item name="category" label="Loại công cụ - dụng cụ" rules={[{ required: true, message: 'Chọn loại' }]}>
         <Select
           showSearch
           optionFilterProp="label"

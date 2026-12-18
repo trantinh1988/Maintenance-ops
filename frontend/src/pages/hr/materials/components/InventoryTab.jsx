@@ -253,7 +253,7 @@ const InventoryTab = ({
                 description={
                   railItems.length
                     ? 'Không có thiết bị khớp bộ lọc'
-                    : 'Chưa có loại vật tư — hãy thêm «Máy Khoan», «Thang»…'
+                    : 'Chưa có loại công cụ - dụng cụ — hãy thêm «Máy Khoan», «Thang»…'
                 }
               />
             ),
