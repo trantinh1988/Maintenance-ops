@@ -645,19 +645,39 @@ def _merge_by_building(rows: list, tree: dict, pick, sort_key) -> list:
         bid = r['building_id']
         g = grouped.get(bid)
         if g is None:
-            grouped[bid] = {'rep': r, 'systems': [r.get('system_type_name')]}
+            grouped[bid] = {'rep': r, 'systems': [r.get('system_type_name')], 'rows': [r]}
         else:
             g['systems'].append(r.get('system_type_name'))
+            g['rows'].append(r)
             g['rep'] = pick(g['rep'], r)
     out = []
     for bid, g in grouped.items():
         rep = g['rep']
-        out.append(_building_row(bid, tree.get(bid), g['systems'], {
+        extra = {
             k: rep.get(k) for k in (
                 'due_date', 'days', 'dot', 'dot_status', 'dot_task_id', 'dot_leader',
                 'last_done_date', 'end_date_hd', 'days_left', 'state', 'done_date', 'plan_item_id',
             ) if k in rep
-        }))
+        }
+        # Điều phối gom theo công trình: có việc trên Điều phối ở hệ thống nào thì báo lịch
+        # (sớm nhất), kèm số hệ thống còn chưa điều phối — trước đây bỏ mất các khóa này
+        # nên dòng luôn hiện «Chưa điều phối».
+        members = g['rows']
+        if any('scheduled' in r for r in members):
+            planned = [r for r in members if r.get('scheduled')]
+            starts = [r['task_start'] for r in planned if r.get('task_start')]
+            lead = next((r for r in planned if r.get('task_start') == min(starts)), None) if starts else (
+                planned[0] if planned else None)
+            extra.update({
+                'scheduled': bool(planned),
+                'started': any(r.get('started') for r in planned),
+                'task_start': min(starts) if starts else None,
+                'unplanned_systems': sorted({r.get('system_type_name') for r in members
+                                             if not r.get('scheduled') and r.get('system_type_name')}),
+            })
+            if lead and lead.get('dot_leader'):
+                extra['dot_leader'] = lead.get('dot_leader')
+        out.append(_building_row(bid, tree.get(bid), g['systems'], extra))
     out.sort(key=sort_key)
     return out
 

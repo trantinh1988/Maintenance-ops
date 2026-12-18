@@ -84,6 +84,23 @@ class ScheduleStateTests(SimpleTestCase):
         row = _state(batches)
         self.assertEqual((row['state'], row['dot'], row['days']), ('overdue', 3, -37))
 
+    def test_attention_list_keeps_dispatch_state_per_building(self):
+        # «Công trình cần xử lý» gom theo công trình: phải giữ trạng thái điều phối
+        # (trước đây mất khóa scheduled → luôn «Chưa điều phối»)
+        from app.services.maintenance_overview import _merge_by_building
+        cam = _contract(['done', 'done', 'in_progress', 'planned'], schedule=1, system=1)
+        cam[2]['ngay_bat_dau'] = '2026-10-20'
+        pccc = _contract(['done', 'done', 'planned', 'planned'], schedule=2, system=2)
+        rows = [r for r in schedule_states(cam + pccc, TODAY) if r['state'] == 'overdue']
+        self.assertEqual(len(rows), 2)
+        merged = _merge_by_building(rows, {}, pick=lambda a, b: a, sort_key=lambda r: 0)
+        self.assertEqual(len(merged), 1)
+        m = merged[0]
+        self.assertTrue(m['scheduled'])
+        self.assertTrue(m['started'])
+        self.assertEqual(m['task_start'], '2026-10-20')
+        self.assertEqual(m['unplanned_systems'], ['HT 2'])
+
     def test_scheduled_after_due_date_stays_overdue(self):
         # Đợt 2 xong (bắt đầu 01/04) → đợt 3 đến hạn 01/07; việc lên lịch 08/11 → vẫn quá hạn, nhóm "đã lên lịch"
         batches = _contract(['done', 'done', 'in_progress', 'planned'])

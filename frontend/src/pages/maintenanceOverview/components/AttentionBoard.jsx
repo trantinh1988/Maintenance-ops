@@ -114,7 +114,18 @@ const AttentionBoard = ({ lists, counts, loading, onOpenRow, onOpenList }) => {
                       {view === 'upcoming'
                         ? row.dot_leader || formatDate(row.due_date)
                         : row.scheduled
-                          ? `${row.started ? 'Đang làm từ' : 'Lịch'} ${formatDate(row.task_start)}${row.dot_leader ? ` · ${row.dot_leader}` : ''}`
+                          ? (
+                            <>
+                              {`${row.started ? 'Đang làm từ' : 'Lịch'} ${formatDate(row.task_start)}${row.dot_leader ? ` · ${row.dot_leader}` : ''}`}
+                              {(row.unplanned_systems || []).length > 0 && (
+                                <Tooltip title={`Chưa điều phối: ${row.unplanned_systems.join(', ')}`}>
+                                  <span style={{ color: toneColor('warning') }}>
+                                    {' · '}{row.unplanned_systems.length} hệ thống chưa điều phối
+                                  </span>
+                                </Tooltip>
+                              )}
+                            </>
+                          )
                           : <span style={{ color: toneColor('danger') }}>Chưa điều phối</span>}
                     </span>
                   </span>
