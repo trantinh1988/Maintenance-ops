@@ -63,6 +63,11 @@ class Command(BaseCommand):
             except Exception:
                 logger.exception('telegram photo session sweep failed')
             try:
+                from app.services.telegram_service import flush_groups
+                flush_groups()
+            except Exception:
+                logger.exception('telegram group flush failed')
+            try:
                 watch = dispatch_due()
                 if watch.get('sent'):
                     self.stdout.write(f'watch {watch}')

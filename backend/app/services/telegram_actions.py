@@ -44,13 +44,17 @@ ACT_INFO = 'i'
 ACT_PHOTO = 'p'
 ACT_NOTE = 'g'
 ACT_DAY = 'w'
+# Thẻ gom nhiều hệ thống bảo trì (2026-12-18, prefix sg): «Cả công trình» cho ảnh / ghi chú.
+ACT_GROUP_PHOTO = 'a'
+ACT_GROUP_NOTE = 'n'
+GROUP_PREFIX = 'sg'
 # <loại>:<thao tác>:<id>:<số thứ tự trong tin> — tối đa ~20 byte (Telegram cho 64).
 # st = StaffTask (4 loại phiếu) · pt = tiến độ Công việc dự án · pw = Đã làm hôm nay · pj = Chờ nghiệm thu.
 # ph = phiên gửi ảnh / ghi chú (ph:x = Xong). Thao tác p / g trên st / pt = mở phiên ảnh / ghi chú
 # (telegram_photos); w trên st = Đã làm hôm nay. ot = phiên làm ngoài giờ (telegram_overtime).
 # Chữ hoa chỉ dùng cho ot: (hết chữ thường) — ot:E, ot:C, ot:A.
 # tv = phiếu di chuyển (telegram_travel, lệnh /dichuyen) — xử lý trước luồng ảnh nên không vướng chữ p / g.
-CALLBACK_RE = re.compile(r'^(st|pt|pw|pj|ph|ot|tv|bd):([a-zA-Z]):(\d{1,10}):(\d{1,3})$')
+CALLBACK_RE = re.compile(r'^(st|pt|pw|pj|ph|ot|tv|bd|sg):([a-zA-Z]):(\d{1,10}):(\d{1,3})$')
 # Thao tác có thể ghi dữ liệu (ghi nhật ký kind=action).
 WRITE_ACTIONS = {'s', 'c', 'h', 't', 'w'}
 
@@ -320,12 +324,85 @@ def _complete_later_url(task):
     return f'{base}/tasks?{query}'
 
 
+def _short_name(task):
+    """Tên ngắn của một hệ thống trên nút thẻ gom: «PCCC · Đợt 3» (bỏ «Bảo trì · »)."""
+    title = (task.title or '').strip()
+    if title.startswith('Bảo trì · '):
+        title = title[len('Bảo trì · '):]
+    return title or (task.site_name or '').strip() or f'#{task.id}'
+
+
+def _named(button, n, name):
+    """Nút chính của một hệ thống trên thẻ gom: «1. PCCC · Đợt 3: ▶️ Bắt đầu»."""
+    text = str(button.get('text') or '')
+    prefix = f'{n}. '
+    if n and text.startswith(prefix):
+        text = text[len(prefix):]
+    short = text.replace(' làm', '') if text.startswith('▶️') else text
+    return {**button, 'text': f'{n}. {name}: {short}' if n else f'{name}: {short}'}
+
+
+def _group_rows(tasks, entries, confirming):
+    """Thẻ gom nhiều hệ thống bảo trì cùng công trình + ngày (người dùng chốt 2026-12-18).
+
+    «… tất cả» khi ≥ 2 hệ thống cùng bước Bắt đầu / Đã làm hôm nay · mỗi hệ thống một dòng (nút chính + Hoàn thành) ·
+    một cặp 📝 / 📷 cho cả thẻ (bấm → chọn hệ thống hoặc «Cả công trình»)."""
+    from app.services.telegram_overtime import task_button
+
+    ordered = [(tasks[obj_id], n) for prefix, obj_id, n in entries if prefix == 'st' and obj_id in tasks]
+    first = ordered[0][0].id
+    group = lambda text, act: {'text': text, 'callback_data': f'{GROUP_PREFIX}:{act}:{first}:0'}  # noqa: E731
+    days = {task.id: day_state(task) for task, _n in ordered if task.status == StaffTask.STATUS_IN_PROGRESS}
+    assigned = [task for task, _n in ordered if task.status == StaffTask.STATUS_ASSIGNED]
+    todo = [task for task, _n in ordered if days.get(task.id) == 'todo']
+    rows = []
+    if len(assigned) >= 2:
+        rows.append([group(f'▶️ Bắt đầu tất cả ({len(assigned)})', ACT_START)])
+    elif len(todo) >= 2:
+        rows.append([group(f'🗓️ Đã làm hôm nay tất cả ({len(todo)})', ACT_DAY)])
+    media = set()
+    for task, n in ordered:
+        task_rows = _work_rows(task, n, confirming=confirming == ('st', task.id), day=days.get(task.id))
+        if not task_rows:
+            continue
+        acts = {str(b.get('callback_data') or '').split(':')[1:2][0] for row in task_rows for b in row
+                if b.get('callback_data')}
+        media |= acts & {ACT_PHOTO, ACT_NOTE}
+        if confirming == ('st', task.id):
+            head = task_rows[0]
+            rows.append([_named(head[0], n, _short_name(task))] + head[1:])
+            rows.extend(task_rows[1:])
+        else:
+            main = task_rows[0][0]
+            line = [_named(main, n, _short_name(task))]
+            finish = [b for row in task_rows[1:] for b in row
+                      if str(b.get('callback_data') or '').split(':')[1:2] == [ACT_DONE]]
+            if finish and not str(main.get('callback_data') or '').startswith(f'st:{ACT_DONE}:'):
+                line.append({**finish[0], 'text': '✅ Xong'})
+            rows.append(line)
+        overtime = task_button(task, n)
+        if overtime:
+            rows.append([overtime])
+    tail = []
+    if ACT_NOTE in media:
+        tail.append(group('📝 Ghi chú', ACT_NOTE))
+    if ACT_PHOTO in media:
+        tail.append(group('📷 Ảnh', ACT_PHOTO))
+    if tail:
+        rows.append(tail)
+    return rows
+
+
 def _render(user, entries, *, confirming=None):
-    """entries [(loại, id, số thứ tự)] → inline_keyboard theo trạng thái hiện tại trong DB."""
+    """entries [(loại, id, số thứ tự)] → inline_keyboard theo trạng thái hiện tại trong DB.
+
+    ≥ 2 việc Bảng công việc trên một tin = thẻ gom nhiều hệ thống bảo trì (`_group_rows`)."""
     from app.services.telegram_project_actions import Renderer
 
     st_ids = [obj_id for prefix, obj_id, _n in entries if prefix == 'st']
     tasks = StaffTask.objects.in_bulk(st_ids) if st_ids else {}
+    if len([obj_id for obj_id in st_ids if obj_id in tasks]) >= 2 and len(st_ids) == len(entries):
+        return {'inline_keyboard': _group_rows(tasks, entries, confirming)}
     project_rows = Renderer(user, entries, confirming)
     rows = []
     for prefix, obj_id, n in entries:
@@ -402,7 +479,7 @@ def _entries_from_message(message):
         for button in row or []:
             match = CALLBACK_RE.match(str(button.get('callback_data') or ''))
             # Nút OT dựng lại từ việc (st / pt), không phải một mục riêng.
-            if not match or match.group(1) == 'ot':
+            if not match or match.group(1) in ('ot', GROUP_PREFIX):
                 continue
             key = (match.group(1), int(match.group(3)))
             if key in seen:
@@ -618,6 +695,110 @@ def _photo_callback(token, callback_id, user, chat, message, prefix, obj_id, act
     _answer(token, callback_id, text, alert, chat_id=chat_id if alert else None, fallback_key=f'photo{obj_id}')
 
 
+PICK_TITLE = {ACT_PHOTO: '📷 Gửi ảnh cho hệ thống nào?', ACT_NOTE: '📝 Ghi chú cho hệ thống nào?'}
+
+
+def _group_callback(token, callback_id, user, chat, message, action):
+    """Nút của thẻ gom: Bắt đầu / Đã làm hôm nay tất cả · 📷 / 📝 chọn hệ thống · «Cả công trình»."""
+    from app.middleware.current_user import get_current_user, set_current_user
+    from app.services import telegram_photos
+    from app.services.telegram_cleanup import via_telegram
+    from app.services.telegram_service import telegram_api
+
+    entries = [(pre, obj, n) for pre, obj, n in _entries_from_message(message) if pre == 'st']
+    ids = [obj for _pre, obj, _n in entries]
+    chat_id = chat.get('id')
+    if not ids:
+        _answer(token, callback_id, 'Tin đã cũ, mở tin việc mới nhất.', True)
+        return
+    if action in (ACT_GROUP_PHOTO, ACT_GROUP_NOTE):
+        mode = 'note' if action == ACT_GROUP_NOTE else 'photo'
+        try:
+            text, alert = telegram_photos.open_session(
+                token, user, chat_id, 'st', ids[0], message.get('message_id'), mode=mode, group_ids=ids,
+            )
+        except Exception:
+            logger.exception('telegram group session failed')
+            text, alert = 'Không mở được phiên. Thử lại.', True
+        _answer(token, callback_id, text, alert, chat_id=chat_id if alert else None, fallback_key=f'sg{action}{ids[0]}')
+        return
+    tasks = StaffTask.objects.in_bulk(ids)
+    if action in (ACT_PHOTO, ACT_NOTE):
+        buttons = []
+        for _pre, obj, n in entries:
+            task = tasks.get(obj)
+            if task is None:
+                continue
+            open_ = task.status in StaffTask.OPEN_STATUSES
+            if action == ACT_NOTE and not open_:
+                continue
+            if action == ACT_PHOTO and not open_:
+                from app.services.telegram_photos import within_grace
+                if not (task.status == StaffTask.STATUS_DONE and within_grace(task.completed_at)):
+                    continue
+            buttons.append([{'text': f'{n}. {_short_name(task)}', 'callback_data': f'st:{action}:{task.id}:{n}'}])
+        if not buttons:
+            _answer(token, callback_id, 'Không còn hệ thống nào nhận ảnh / ghi chú.', True)
+            return
+        whole = ACT_GROUP_NOTE if action == ACT_NOTE else ACT_GROUP_PHOTO
+        if len(buttons) >= 2:
+            buttons.append([{'text': '🏢 Cả công trình (mọi hệ thống)',
+                             'callback_data': f'{GROUP_PREFIX}:{whole}:{ids[0]}:0'}])
+        payload = {'chat_id': chat_id, 'text': PICK_TITLE[action], 'reply_markup': {'inline_keyboard': buttons}}
+        if message.get('message_id'):
+            payload['reply_parameters'] = {'message_id': message['message_id'], 'allow_sending_without_reply': True}
+        try:
+            telegram_api(token, 'sendMessage', payload, timeout=10)
+            text, alert = 'Chọn hệ thống ở tin bên dưới.', False
+        except RuntimeError:
+            logger.warning('telegram group pick failed', exc_info=True)
+            text, alert = 'Không gửi được danh sách hệ thống. Thử lại.', True
+        _answer(token, callback_id, text, alert)
+        return
+    if action not in (ACT_START, ACT_DAY):
+        _answer(token, callback_id, 'Nút không hợp lệ.', True)
+        return
+    wanted = []
+    for obj in ids:
+        task = tasks.get(obj)
+        if task is None:
+            continue
+        if action == ACT_START and task.status == StaffTask.STATUS_ASSIGNED:
+            wanted.append(obj)
+        elif action == ACT_DAY and task.status == StaffTask.STATUS_IN_PROGRESS and day_state(task) == 'todo':
+            wanted.append(obj)
+    changed, failed = 0, []
+    previous_user = get_current_user()
+    set_current_user(user)
+    try:
+        with via_telegram():
+            for obj in wanted:
+                try:
+                    outcome = apply_action(user, obj, action)
+                except Exception:
+                    logger.exception('telegram group action failed st#%s', obj)
+                    failed.append(obj)
+                    continue
+                if outcome.changed:
+                    changed += 1
+                elif outcome.alert:
+                    failed.append(obj)
+    finally:
+        set_current_user(previous_user)
+    done_text = 'bắt đầu' if action == ACT_START else 'ghi «Đã làm hôm nay» cho'
+    text = f'Đã {done_text} {changed} hệ thống.' if changed else 'Không có hệ thống nào cần đổi.'
+    if failed:
+        text += f' {len(failed)} hệ thống không đổi được, bấm từng nút để xem lý do.'
+    from app.services.telegram_service import _log
+    _log(user, kind=TelegramMessageLog.KIND_ACTION,
+         status=TelegramMessageLog.STATUS_SENT if changed else TelegramMessageLog.STATUS_SKIPPED,
+         detail=f'Thẻ gom: {text}', source_type=StaffTask.SOURCE_MAINTENANCE,
+         source_id=None)
+    _answer(token, callback_id, text, bool(failed), chat_id=chat_id if changed else None,
+            fallback_key=f'sg{action}{ids[0]}')
+    _refresh_keyboard(token, message, user)
+
+
 def handle_callback(row, callback):
     """Một lượt bấm nút. Zalo (services/zalo_bridge.py) gọi với row=None, chat ảo `zl:<id>` ở from / chat / id."""
     from app.services import zalo_bridge
@@ -663,6 +844,9 @@ def handle_callback(row, callback):
     if prefix == 'tv':
         from app.services.telegram_travel import handle_callback as handle_travel
         handle_travel(token, callback_id, user, chat, message, action, obj_id)
+        return
+    if prefix == GROUP_PREFIX:
+        _group_callback(token, callback_id, user, chat, message, action)
         return
     if action in (ACT_PHOTO, ACT_NOTE) or prefix == 'ph':
         _photo_callback(token, callback_id, user, chat, message, prefix, obj_id, action)

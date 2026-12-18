@@ -4767,6 +4767,7 @@ class TelegramMessageLog(models.Model):
     KIND_WATCH = 'watch'
     KIND_ACCOUNT = 'account'
     KIND_EVENT = 'event'
+    KIND_REMINDER = 'reminder'
     KIND_CHOICES = [
         (KIND_SCHEDULED, 'Theo giờ'),
         (KIND_IMMEDIATE, 'Gửi ngay'),
@@ -4779,6 +4780,7 @@ class TelegramMessageLog(models.Model):
         (KIND_WATCH, 'Giám sát'),
         (KIND_ACCOUNT, 'Tài khoản / mật khẩu'),
         (KIND_EVENT, 'Thiệp mời'),
+        (KIND_REMINDER, 'Nhắc việc'),
     ]
     STATUS_SENT = 'sent'
     STATUS_SKIPPED = 'skipped'
@@ -4847,6 +4849,28 @@ class TelegramWatchEvent(models.Model):
 
     def __str__(self):
         return f'{self.event} {self.source_type}#{self.source_id}'
+
+
+class TelegramReminderSettings(models.Model):
+    """Nhắc việc qua bot (singleton pk=1, services/telegram_reminders.py; người dùng chốt 2026-12-18).
+
+    Bảng riêng, không thêm cột vào TelegramSettings (worker đọc bảng đó, chạy code mới trước migrate sẽ lỗi)."""
+
+    start_enabled = models.BooleanField(default=False, help_text='Nhắc người phụ trách bấm Bắt đầu khi tới giờ làm')
+    start_delay_minutes = models.PositiveIntegerField(default=30, help_text='Nhắc sau giờ bắt đầu bao nhiêu phút')
+    escalate_enabled = models.BooleanField(default=False, help_text='Vẫn chưa bắt đầu sau N phút → báo quản lý')
+    escalate_minutes = models.PositiveIntegerField(default=60)
+    escalate_user_ids = models.JSONField(default=list, blank=True)
+    day_end_enabled = models.BooleanField(default=False, help_text='Nhắc cập nhật cuối ngày')
+    day_end_time = models.TimeField(default='17:00', help_text='Giờ nhắc cuối ngày')
+    kinds = models.JSONField(default=list, blank=True, help_text='Loại việc áp dụng; trống = cả 5 loại')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'telegram_reminder_settings'
+
+    def __str__(self):
+        return 'Nhắc việc qua bot'
 
 
 class TelegramCleanupSettings(models.Model):

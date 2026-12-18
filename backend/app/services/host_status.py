@@ -298,7 +298,7 @@ MODULE_SPECS = [
         'key': 'system_telegram', 'label': 'Telegram', 'section': _SYSTEM,
         'tables': [
             'telegram_settings', 'telegram_digest_stamps', 'telegram_message_logs',
-            'telegram_watchers', 'telegram_watch_events', 'telegram_sent_messages', 'telegram_cleanup_settings',
+            'telegram_watchers', 'telegram_watch_events', 'telegram_sent_messages', 'telegram_cleanup_settings', 'telegram_reminder_settings',
             'zalo_settings', 'zalo_chats', 'zalo_message_logs', 'messaging_settings',
         ],
     },
