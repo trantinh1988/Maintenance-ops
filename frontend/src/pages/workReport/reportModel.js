@@ -227,6 +227,24 @@ export const MANPOWER_DAYS_COLUMNS = [
   { key: 'lead_jobs', label: 'Việc phụ trách', width: 12, align: 'center' },
 ]
 
+// Bảng cá nhân theo đội (chủ app chốt 2026-12-18) — số lấy thẳng từ bộ tính trang KPI (`manpower.staff`),
+// cùng tên cột trang Thống kê KPI: Phụ trách · Thực hiện · Chuyên cần · Công làm · KPI.
+export const STAFF_HINT = 'Cùng số trang KPI (Lịch công tác → Thống kê KPI) cho cùng kỳ: Phụ trách / Thực hiện = số việc; '
+  + 'Chuyên cần = ngày có mặt / phải có mặt; Công làm = ngày công × hệ số loại việc so với chuẩn 1 công / ngày, «+ PT» = công phụ trách; '
+  + 'KPI 0–100 (quản lý không chấm). Khác «Ngày công» ở bảng trên (ngày thô, không hệ số).'
+const fmtPair = (a, b) => (a == null ? '—' : `${fmtNumber(a)}${b ? ` / ${fmtNumber(b)}` : ''}`)
+export const STAFF_COLUMNS = [
+  { key: 'name', label: 'Nhân viên', width: 24 },
+  { key: 'lead_jobs', label: 'Phụ trách', width: 10, align: 'center' },
+  { key: 'work_jobs', label: 'Thực hiện', width: 10, align: 'center' },
+  { key: 'present_days', label: 'Chuyên cần (ngày)', width: 15, align: 'center', get: (r) => fmtPair(r.present_days, r.need_days) },
+  { key: 'worker_points', label: 'Công làm', width: 15, align: 'center', get: (r) => fmtPair(r.worker_points, r.output_target) },
+  { key: 'lead_points', label: 'Công PT', width: 10, align: 'center', get: (r) => (r.lead_points ? fmtNumber(r.lead_points) : '') },
+  { key: 'score', label: 'KPI', width: 10, align: 'center',
+    get: (r) => (r.manager ? 'Quản lý' : r.score == null ? '—' : `${fmtNumber(r.score)}${r.grade ? ` · ${r.grade}` : ''}`) },
+]
+export const STAFF_TEAMS = [{ key: 'tech', label: 'Kỹ thuật' }, { key: 'external', label: 'Đội ngoài' }]
+
 export const INSIGHT_TONE = { bad: 'danger', warn: 'warning', good: 'success', info: 'info' }
 
 export const SUMMARY_HINTS = {

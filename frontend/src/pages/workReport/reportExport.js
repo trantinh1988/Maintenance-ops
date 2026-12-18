@@ -16,12 +16,12 @@ import {
   KEY_FACT_COLUMNS,
   KIND_LABEL,
   MAINT_ROUND_COLUMNS,
-  MANPOWER_DAYS_COLUMNS,
   MANPOWER_KIND_COLUMNS,
-  MANPOWER_LEAD_COLUMNS,
   PLAN_COLUMNS,
   PLAN_LATE_COLUMNS,
   SUMMARY_COLUMNS,
+  STAFF_COLUMNS,
+  STAFF_TEAMS,
   SUMMARY_COMPARE_COLUMNS,
   attentionTotals,
   blockFacts,
@@ -162,10 +162,15 @@ export async function exportWorkReportExcel({ data, period, userName }) {
     }] })
   }
   const mp = data?.manpower
-  if (mp && (mp.top_leads?.length || mp.top_days?.length)) {
+  // Cá nhân theo đội — cùng số trang KPI (chủ app chốt 2026-12-18)
+  const staffTables = STAFF_TEAMS
+    .filter((t) => mp?.staff?.[t.key]?.length)
+    .map((t) => ({ title: `${t.label} — ${mp.staff[t.key].length} người (cùng số trang KPI)`, columns: STAFF_COLUMNS,
+      rows: formatRows(STAFF_COLUMNS, mp.staff[t.key]) }))
+  if (mp && staffTables.length) {
     sheets.push({ name: 'Nhân lực', tables: [
-      { title: 'Phụ trách nhiều việc nhất', columns: MANPOWER_LEAD_COLUMNS, rows: formatRows(MANPOWER_LEAD_COLUMNS, mp.top_leads || []) },
-      { title: 'Nhiều ngày công nhất', columns: MANPOWER_DAYS_COLUMNS, rows: formatRows(MANPOWER_DAYS_COLUMNS, mp.top_days || []) },
+      { title: 'Ngày công theo loại việc', columns: MANPOWER_KIND_COLUMNS, rows: formatRows(MANPOWER_KIND_COLUMNS, mp.by_kind) },
+      ...staffTables,
     ] })
   }
   return exportStyledSheetsExcel({
