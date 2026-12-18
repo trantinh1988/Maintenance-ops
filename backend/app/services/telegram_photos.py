@@ -148,6 +148,37 @@ def _prepare(user, prefix, obj_id, mode='photo'):
 TOO_LATE = f'Đã quá {DONE_GRACE_MINUTES} phút sau khi hoàn thành, không gửi thêm ảnh qua Telegram được.'
 
 
+def targets(session):
+    """Nơi ghi ảnh / ghi chú của phiên: việc chính + các việc thêm («Cả công trình» trên thẻ gom nhiều hệ thống)."""
+    first = {'source_type': session['source_type'], 'source_id': session['source_id'], 'phase': session.get('phase')}
+    return [first] + list(session.get('extra') or [])
+
+
+def prepare_group(user, task_ids, mode='photo'):
+    """Một phiên cho nhiều việc bảo trì cùng công trình (thẻ gom, 2026-12-18). Việc không mở được thì bỏ qua.
+
+    (Outcome, phiên hoặc None). Phiên = phiên của việc đầu + `extra` các việc còn lại."""
+    sessions, first_fail = [], None
+    for task_id in task_ids:
+        outcome, session = _prepare(user, 'st', task_id, mode)
+        if session is None:
+            first_fail = first_fail or outcome
+            continue
+        sessions.append(session)
+    if not sessions:
+        return (first_fail or _outcome('Không có hệ thống nào mở được.', True)), None
+    base = sessions[0]
+    if len(sessions) > 1:
+        base['extra'] = [
+            {'source_type': item['source_type'], 'source_id': item['source_id'], 'phase': item['phase']}
+            for item in sessions[1:]
+        ]
+        site = StaffTask.objects.filter(pk=task_ids[0]).values_list('site_name', flat=True).first() or ''
+        base['label'] = f'Bảo trì — {site} · {len(sessions)} hệ thống'.replace(' —  ·', ' —')
+    base['task_key'] = f'{mode}:sg:{".".join(str(i) for i in task_ids)}'
+    return _outcome(f'Gửi vào chat trong 10 phút: {base["label"]}', False), base
+
+
 def within_grace(moment):
     return bool(moment) and timezone.now() - moment <= timedelta(minutes=DONE_GRACE_MINUTES)
 
@@ -271,10 +302,15 @@ def _close(token, chat_id, session):
     _forget(chat_id)
 
 
-def open_session(token, user, chat_id, prefix, obj_id, reply_to=None, mode='photo'):
-    """Bấm 📷: (câu trả lời lượt bấm, có hiện hộp thoại?). Mỗi phiên một tin; bấm lại cùng việc không gửi tin mới."""
+def open_session(token, user, chat_id, prefix, obj_id, reply_to=None, mode='photo', group_ids=None):
+    """Bấm 📷: (câu trả lời lượt bấm, có hiện hộp thoại?). Mỗi phiên một tin; bấm lại cùng việc không gửi tin mới.
+
+    group_ids = «Cả công trình» trên thẻ gom nhiều hệ thống: một ảnh / ghi chú ghi cho mọi việc trong nhóm."""
     # Luôn kiểm tra lại (việc có thể vừa xong / quá 120 phút / đổi người phụ trách).
-    outcome, session = _prepare(user, prefix, obj_id, mode)
+    if group_ids:
+        outcome, session = prepare_group(user, list(group_ids), mode)
+    else:
+        outcome, session = _prepare(user, prefix, obj_id, mode)
     current = cache.get(_key(chat_id))
     if current:
         same = (
@@ -385,6 +421,50 @@ def _notice_once(token, chat_id, text):
         logger.warning('telegram photo notice failed', exc_info=True)
 
 
+def save_to_targets(user, session, data, caption, filename):
+    """Lưu một ảnh cho mọi nơi của phiên (Telegram + Zalo). Lỗi ở việc đầu = báo lỗi; việc thêm lỗi thì bỏ qua."""
+    from app.services.staff_task_service import add_work_photo
+
+    for index, target in enumerate(targets(session)):
+        phase = target.get('phase') or PHASE
+        try:
+            add_work_photo(
+                user,
+                source_type=target['source_type'],
+                source_id=target['source_id'],
+                work_date=timezone.localdate(),
+                phase=phase,
+                caption=caption,
+                uploaded=ContentFile(data, name=filename),
+                done_grace_minutes=DONE_GRACE_MINUTES if phase == DONE_PHASE else 0,
+            )
+        except Exception:
+            if index == 0:
+                raise
+            logger.warning('group photo save failed %s#%s', target['source_type'], target['source_id'], exc_info=True)
+
+
+def append_note_to_targets(user, session, line, day):
+    """Nối một dòng ghi chú ngày cho mọi nơi của phiên. Lỗi ở việc đầu = báo lỗi; việc thêm lỗi thì bỏ qua."""
+    from app.models import WorkDailyNote
+    from app.services.staff_task_service import StaffTaskError, save_daily_note
+
+    for index, target in enumerate(targets(session)):
+        try:
+            current = WorkDailyNote.objects.filter(
+                source_type=target['source_type'], source_id=target['source_id'], work_date=day,
+            ).values_list('body', flat=True).first() or ''
+            body = f'{current.rstrip()}\n{line}' if current.strip() else line
+            if len(body) > NOTE_MAX:
+                raise StaffTaskError(f'Ghi chú ngày đã đủ {NOTE_MAX} ký tự, sửa bớt trên Bảng công việc.')
+            save_daily_note(user, source_type=target['source_type'], source_id=target['source_id'],
+                            work_date=day, body=body)
+        except Exception:
+            if index == 0:
+                raise
+            logger.warning('group note save failed %s#%s', target['source_type'], target['source_id'], exc_info=True)
+
+
 def handle_photo_message(row, message):
     """Một tin có ảnh. True nếu đã lưu ảnh."""
     from app.services.staff_task_service import StaffTaskError, add_work_photo
@@ -427,16 +507,7 @@ def handle_photo_message(row, message):
             raise StaffTaskError('Ảnh vượt 8 MB.')
         info = _api(token, 'getFile', {'file_id': file_id}).get('result') or {}
         data = download_file(token, info.get('file_path') or '')
-        add_work_photo(
-            user,
-            source_type=session['source_type'],
-            source_id=session['source_id'],
-            work_date=timezone.localdate(),
-            phase=session.get('phase') or PHASE,
-            caption=caption,
-            uploaded=ContentFile(data, name='telegram.jpg'),
-            done_grace_minutes=DONE_GRACE_MINUTES if session.get('phase') == DONE_PHASE else 0,
-        )
+        save_to_targets(user, session, data, caption, 'telegram.jpg')
     except StaffTaskError as exc:
         session['errors'].append(exc.message)
     except Exception as exc:
@@ -498,14 +569,7 @@ def handle_note_message(row, message):
     line = f'{timezone.localtime().strftime("%H:%M")} {text}'
     saved_now = False
     try:
-        current = WorkDailyNote.objects.filter(
-            source_type=session['source_type'], source_id=session['source_id'], work_date=today,
-        ).values_list('body', flat=True).first() or ''
-        body = f'{current.rstrip()}\n{line}' if current.strip() else line
-        if len(body) > NOTE_MAX:
-            raise StaffTaskError(f'Ghi chú ngày đã đủ {NOTE_MAX} ký tự, sửa bớt trên Bảng công việc.')
-        save_daily_note(user, source_type=session['source_type'], source_id=session['source_id'],
-                        work_date=today, body=body)
+        append_note_to_targets(user, session, line, today)
     except StaffTaskError as exc:
         session['errors'].append(exc.message)
     except Exception as exc:

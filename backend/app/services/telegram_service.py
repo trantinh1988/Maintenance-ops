@@ -692,6 +692,102 @@ def _job_lines(*, kind, site, code='', system='', batch='', description='', shif
     return lines
 
 
+# ---------------------------------------------------------------- thẻ gom nhiều hệ thống (2026-12-18)
+# Bảo trì cùng công trình + cùng ngày (+ cùng người nhận) = MỘT thẻ, mỗi hệ thống một dòng (người dùng chốt
+# 2026-12-18). Tin theo giờ gom trong `_send_digest_messages`; tin gửi ngay gom qua hàng chờ ngắn
+# `GROUP_HOLD_SECONDS` (form Điều phối lưu mỗi hệ thống một request) — `_group_push` / `flush_groups`.
+
+GROUP_KINDS = ('maintenance',)
+
+
+def _merge_role(roles):
+    roles = {role for role in roles if role}
+    if 'both' in roles or ('lead' in roles and 'executor' in roles):
+        return 'both'
+    return next(iter(roles), '')
+
+
+def _group_lines(*, kind, site, entries, role='', url='', dates='', event='', lead_name='', team=None,
+                 tail=None):
+    """Thẻ gom: tiêu đề · «N hệ thống:» mỗi hệ thống một dòng (hệ thống · đợt · khi nào) · khi nào · vai trò · người."""
+    lines = []
+    if event:
+        lines.append(f'<b>{_h(event)}</b>')
+    lines.append(f'<b>{_h(_job_title(kind, site))}</b>')
+    lines.append(f'{len(entries)} hệ thống:')
+    for index, entry in enumerate(entries, 1):
+        bits = [entry.get('system') or 'Hệ thống', f'Đợt {entry["batch"]}' if entry.get('batch') else '',
+                entry.get('when') or '']
+        lines.append(f' {index}. ' + ' · '.join(_h(bit) for bit in bits if bit))
+    details = []
+    if dates:
+        details.append(f'🗓️ {_h(dates)}')
+    if role in ROLE_LINE:
+        details.append(ROLE_LINE[role])
+    if role == 'executor' and lead_name:
+        details.append(f'👤 Phụ trách: {_h(lead_name)}')
+    if team is not None:
+        if role == 'lead':
+            details.append(f'👥 Thực hiện: {_names_text(team)}' if team else '⚠️ Chưa có người thực hiện')
+        elif role in ('both', 'executor') and team:
+            details.append(f'👥 Cùng làm: {_names_text(team)}')
+    link = _open_link(url)
+    if link:
+        details.append(link)
+    if details:
+        lines.append('')
+        lines.extend(details)
+    lines.extend(tail or [])
+    return lines
+
+
+def group_digest_items(items):
+    """Việc bảo trì cùng công trình của một người trong ngày → một mục {'group': [...]}; việc khác giữ nguyên."""
+    out, groups = [], {}
+    for item in items:
+        if item.get('kind') not in GROUP_KINDS or not (item.get('site') or '').strip():
+            out.append(item)
+            continue
+        key = (item['kind'], _name_key(item['site']))
+        if key in groups:
+            groups[key]['group'].append(item)
+            continue
+        holder = {'group': [item], 'kind': item['kind'], 'source_id': item['source_id'], 'site': item['site']}
+        groups[key] = holder
+        out.append(holder)
+    return [entry['group'][0] if 'group' in entry and len(entry['group']) == 1 else entry for entry in out]
+
+
+def _when_of(shifts):
+    shifts = {s for s in shifts if s is not None}
+    if len(shifts) == 1:
+        return SHIFT_PHRASE.get(next(iter(shifts)) or '') or ''
+    return ''
+
+
+def format_group_card(day, holder):
+    members = holder['group']
+    role = _merge_role(item.get('role') for item in members)
+    teams = set()
+    for item in members:
+        teams.update(item.get('team') or [])
+    lead_names = [item.get('lead_name') for item in members if item.get('lead_name')]
+    shifts = {item.get('shift') or '' for item in members}
+    same_shift = _when_of(shifts) if len(shifts) == 1 else ''
+    entries = [{
+        'system': item.get('system') or '',
+        'batch': item.get('batch') or '',
+        'when': '' if same_shift else (SHIFT_PHRASE.get(item.get('shift') or '') or 'Phụ trách'),
+    } for item in members]
+    dates = ' · '.join(bit for bit in (_day_label(day), same_shift) if bit)
+    lead_first = next((item for item in members if item.get('role') in ('lead', 'both')), members[0])
+    return '\n'.join(_group_lines(
+        kind=holder['kind'], site=holder.get('site') or '', entries=entries, role=role,
+        url=lead_first.get('url') or '', dates=dates, lead_name=lead_names[0] if lead_names else '',
+        team=sorted(teams, key=_name_key) if any(item.get('team') is not None for item in members) else None,
+    ))
+
+
 def _item_key(item):
     return (
         item['kind'],
@@ -1124,9 +1220,15 @@ def format_digest(day, items, *, already_sent=None, with_cards=True):
     already_sent = already_sent or {}
     lines = [_digest_heading(day), f'Bạn có {len(items)} việc:']
     for index, item in enumerate(items, 1):
-        when = SHIFT_PHRASE.get(item.get('shift') or '') or 'Phụ trách'
-        line = f'{index}. {_h(_job_title(item["kind"], item.get("site") or ""))} — {when}'
-        sent_at = already_sent.get((item['kind'], item['source_id']))
+        members = item.get('group') or [item]
+        when = _when_of({m.get('shift') or '' for m in members}) or (
+            'Nhiều ca' if any(m.get('shift') for m in members) else 'Phụ trách')
+        title = _h(_job_title(item['kind'], item.get('site') or ''))
+        if len(members) > 1:
+            title += f' ({len(members)} hệ thống)'
+        line = f'{index}. {title} — {when}'
+        sent = [already_sent.get((m['kind'], m['source_id'])) for m in members]
+        sent_at = max(sent) if sent and all(sent) else None
         if sent_at:
             line += f' · đã báo {timezone.localtime(sent_at).strftime("%H:%M")}'
         lines.append(line)
@@ -1211,16 +1313,24 @@ def _send_digest_messages(row, user, day, items, notified):
         for item in ordered
         if (uid, item['kind'], item['source_id']) in notified
     }
-    cards = [item for item in ordered if (item['kind'], item['source_id']) not in already]
+    cards = group_digest_items([item for item in ordered if (item['kind'], item['source_id']) not in already])
+    summary = group_digest_items(ordered)
     messages = []
-    if len(ordered) > 1 or already:
+    if len(summary) > 1 or already:
         first = ordered[0]
         # Tin tóm tắt gồm nhiều việc: không dọn theo một việc.
         messages.append((
-            format_digest(day, ordered, already_sent=already, with_cards=bool(cards)),
+            format_digest(day, summary, already_sent=already, with_cards=bool(cards)),
             None, first['kind'], first['source_id'], False,
         ))
     for item in cards:
+        if 'group' in item:
+            # Thẻ gom nhiều hệ thống: không tự dọn theo một hệ thống (hệ thống khác có thể chưa xong).
+            messages.append((
+                format_group_card(day, item), _task_keyboard(user, item['group'], numbered=True),
+                item['kind'], item['source_id'], False,
+            ))
+            continue
         messages.append((
             format_card(day, item), _task_keyboard(user, [item], numbered=False), item['kind'], item['source_id'],
             True,
@@ -1542,6 +1652,227 @@ def _sends_immediately(row, kind):
     return bool(getattr(row, switch, True)) if switch else True
 
 
+GROUP_HOLD_SECONDS = 8
+GROUP_QUEUE_KEY = 'tg:grp:queue'
+GROUP_LOCK_KEY = 'tg:grp:lock'
+# Test: giữ tin trong hàng chờ để kiểm tra gom (mặc định test gửi ngay như trước).
+GROUP_HOLD_IN_TESTS = False
+
+
+def _group_lock():
+    import time
+    for _ in range(60):
+        try:
+            got = cache.add(GROUP_LOCK_KEY, 1, 5)
+        except Exception:
+            return False
+        if got:
+            return True
+        if got is None:
+            # Cache không ghi được (Redis lỗi, IGNORE_EXCEPTIONS): không gom, gửi ngay như cũ.
+            return False
+        time.sleep(0.05)
+    return False
+
+
+def _group_unlock():
+    try:
+        cache.delete(GROUP_LOCK_KEY)
+    except Exception:
+        pass
+
+
+def _group_push(envelope):
+    """Đưa tin gửi ngay của việc bảo trì vào hàng chờ gom. False = không gom được (gửi ngay như cũ)."""
+    import time
+    envelope = {**envelope, 'at': time.time()}
+    if not _group_lock():
+        return False
+    try:
+        queue = cache.get(GROUP_QUEUE_KEY) or []
+        queue.append(envelope)
+        cache.set(GROUP_QUEUE_KEY, queue, 3600)
+    except Exception:
+        logger.warning('telegram group queue write failed', exc_info=True)
+        return False
+    finally:
+        _group_unlock()
+    if RUN_INLINE:
+        if not GROUP_HOLD_IN_TESTS:
+            flush_groups(force=True)
+        return True
+
+    def _later():
+        from django.db import close_old_connections, connection
+        try:
+            time.sleep(GROUP_HOLD_SECONDS + 0.5)
+            flush_groups()
+        except Exception:
+            logger.exception('telegram group flush failed')
+        finally:
+            close_old_connections()
+            connection.close()
+
+    threading.Thread(target=_later, daemon=False, name='telegram-group').start()
+    return True
+
+
+def _group_key(envelope):
+    category = 'removed' if envelope['kind_log'] == TelegramMessageLog.KIND_REMOVAL else 'work'
+    return (envelope['user_id'], envelope['kind'], _name_key(envelope['meta'].get('site') or ''),
+            envelope.get('work_date') or '', category)
+
+
+def flush_groups(force=False):
+    """Gửi các nhóm đã chờ đủ GROUP_HOLD_SECONDS (force = gửi hết). Chạy ở luồng sau khi lưu + vòng poll / tick."""
+    import time
+    if not _group_lock():
+        return {'sent': 0}
+    ready = {}
+    try:
+        queue = cache.get(GROUP_QUEUE_KEY) or []
+        if not queue:
+            return {'sent': 0}
+        groups = {}
+        for envelope in queue:
+            groups.setdefault(_group_key(envelope), []).append(envelope)
+        now = time.time()
+        keep = []
+        for key, items in groups.items():
+            if force or min(item['at'] for item in items) <= now - GROUP_HOLD_SECONDS:
+                ready[key] = items
+            else:
+                keep.extend(items)
+        cache.set(GROUP_QUEUE_KEY, keep, 3600)
+    except Exception:
+        logger.warning('telegram group queue read failed', exc_info=True)
+        return {'sent': 0}
+    finally:
+        _group_unlock()
+    sent = 0
+    for items in ready.values():
+        try:
+            sent += int(_deliver_group(items))
+        except Exception:
+            logger.exception('telegram group delivery failed')
+    return {'sent': sent}
+
+
+def _envelope_text(envelope, row):
+    return _message_for_person(envelope['meta'], row, **envelope['msg'])
+
+
+def _deliver_group(items):
+    row = get_settings()
+    user = User.objects.filter(pk=items[0]['user_id']).first()
+    if user is None:
+        return False
+    # Cùng phiếu lưu nhiều lần trong lúc chờ: giữ tin mới nhất của phiếu đó.
+    latest = {}
+    for envelope in items:
+        latest[envelope['source_id']] = envelope
+    items = sorted(latest.values(), key=lambda e: (e['meta'].get('system') or '', e['meta'].get('batch') or ''))
+    first = items[0]
+    if len(items) == 1:
+        markup = None
+        if first['msg'].get('role') in ('lead', 'both'):
+            markup = _task_keyboard(user, [{'kind': first['kind'], 'source_id': first['source_id'],
+                                            'role': first['msg']['role']}], numbered=False)
+        return _deliver(
+            row, user, _envelope_text(first, row), kind=first['kind_log'], source_type=first['kind'],
+            source_id=first['source_id'], work_date=_iso_date(first.get('work_date')), reply_markup=markup,
+            track=first.get('track', True),
+        )
+    text = _group_message(items, row)
+    keyboard_items = [{'kind': e['kind'], 'source_id': e['source_id'], 'role': e['msg'].get('role') or ''}
+                      for e in items]
+    markup = None
+    if first['kind_log'] != TelegramMessageLog.KIND_REMOVAL:
+        markup = _task_keyboard(user, keyboard_items, numbered=True)
+    ok = _deliver(
+        row, user, text, kind=first['kind_log'], source_type=first['kind'], source_id=first['source_id'],
+        work_date=_iso_date(first.get('work_date')), reply_markup=markup,
+        # Thẻ gom: không tự dọn theo một hệ thống (hệ thống khác có thể chưa xong).
+        track=False,
+    )
+    if ok:
+        # Mỗi phiếu một dòng nhật ký: tin theo giờ biết các việc này đã báo hôm nay (_notified_today).
+        for envelope in items[1:]:
+            _log(user, kind=envelope['kind_log'], status=TelegramMessageLog.STATUS_SENT,
+                 detail=f'(gom chung tin) {_log_headline(text)}', source_type=envelope['kind'],
+                 source_id=envelope['source_id'], work_date=_iso_date(envelope.get('work_date')))
+    return ok
+
+
+def _iso_date(value):
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
+def _group_message(items, row):
+    """Một tin cho nhiều phiếu bảo trì cùng công trình + ngày của một người (gửi ngay / đổi lịch / rút)."""
+    first = items[0]
+    meta = first['meta']
+    removed = first['kind_log'] == TelegramMessageLog.KIND_REMOVAL
+    spans = []
+    for envelope in items:
+        msg = envelope['msg']
+        shown = msg.get('removed_days') if removed else msg.get('shift_map')
+        spans.append(_format_date_ranges(shown or {}) if shown else '')
+    same_span = len(set(spans)) == 1
+    entries = [{
+        'system': envelope['meta'].get('system') or '',
+        'batch': envelope['meta'].get('batch') or '',
+        'when': '' if same_span else span,
+    } for envelope, span in zip(items, spans)]
+    if removed:
+        event = EVENT_REMOVED
+        role = ''
+    else:
+        events = {e['msg'].get('event') or (EVENT_CHANGED if e['msg'].get('changed') else EVENT_NEW) for e in items}
+        event = next(iter(events)) if len(events) == 1 else EVENT_CHANGED
+        role = _merge_role(e['msg'].get('role') for e in items)
+    people = [e['msg'].get('people') or {} for e in items]
+    team = None
+    if not removed and any(p.get('team') is not None for p in people):
+        names = set()
+        for p in people:
+            names.update(p.get('team') or [])
+        team = sorted(names, key=_name_key)
+    lead_name = next((p.get('lead_name') for p in people if p.get('lead_name')), '')
+    lead_first = next((e for e in items if e['msg'].get('role') in ('lead', 'both')), None)
+    if lead_first is not None:
+        path = _lead_path(first['kind'], lead_first['source_id'], lead_first['meta'].get('project_id'))
+    else:
+        days = sorted((first['msg'].get('shift_map') or {}))
+        day = date.fromisoformat(days[0]) if days else timezone.localdate()
+        path = _executor_path(first['kind'], meta['executor_source_id'], day)
+    tail = []
+    for envelope in items:
+        msg = envelope['msg']
+        extra = list(msg.get('extra_lines') or [])
+        removed_days = None if removed else msg.get('removed_days')
+        if not (extra or removed_days):
+            continue
+        name = ' · '.join(bit for bit in (envelope['meta'].get('system'),
+                                          f'Đợt {envelope["meta"]["batch"]}' if envelope['meta'].get('batch') else '')
+                          if bit)
+        tail.append('')
+        tail.append(f'<b>{_h(name or "Hệ thống")}</b>')
+        tail.extend(line for line in extra if line)
+        if removed_days:
+            tail.append(f'➖ Rút khỏi: {_h(_format_date_ranges(removed_days))}')
+    reasons = {e['msg'].get('reason') for e in items if e['msg'].get('reason')}
+    if reasons and (removed or any(e['msg'].get('removed_days') for e in items)):
+        tail.append(f'📝 Nguyên nhân: {_h(next(iter(reasons)))}')
+    return '\n'.join(_group_lines(
+        kind=first['kind'], site=meta.get('site') or '', entries=entries, role=role, url=_abs(row, path),
+        dates=spans[0] if same_span else '', event=event, lead_name=lead_name, team=team, tail=tail,
+    ))
+
+
 def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=None):
     row = get_settings()
     if not row.is_active or not _any_channel(row) or not _enabled(row, kind):
@@ -1591,6 +1922,24 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=No
             notify_lead=row.notify_lead,
         ) or 'executor'
 
+    def send(user, msg, *, kind_log, work_date, track):
+        """Gửi một thẻ; việc bảo trì đi qua hàng chờ gom (một tin cho nhiều hệ thống cùng công trình + ngày)."""
+        if user is None:
+            return False
+        if kind in GROUP_KINDS and _group_push({
+            'user_id': user.id, 'kind': kind, 'source_id': source_id, 'meta': meta, 'msg': msg,
+            'kind_log': kind_log, 'work_date': work_date.isoformat() if work_date else '', 'track': track,
+        }):
+            return True
+        role = msg.get('role') or ''
+        markup = None
+        if role in ('lead', 'both'):
+            markup = _task_keyboard(user, [{'kind': kind, 'source_id': source_id, 'role': role}], numbered=False)
+        return _deliver(
+            row, user, _message_for_person(meta, row, **msg), kind=kind_log, source_type=kind, source_id=source_id,
+            work_date=work_date, reply_markup=markup, track=track,
+        )
+
     lead_me = _self_ids(
         lead_recipient_id, leader_id=meta.get('leader_id'), lead_recipient_id=lead_recipient_id,
     ) if lead_recipient_id else set()
@@ -1621,51 +1970,39 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=No
         if not new_map:
             if not row.notify_on_change or not row.notify_executor:
                 continue
-            text = _message_for_person(
-                meta, row, role='executor', shift_map={}, removed=True,
-                removed_days=_removed_days(old_map, new_map), reason=reason,
-            )
+            removed_map = _removed_days(old_map, new_map)
+            msg = {'role': 'executor', 'shift_map': {}, 'removed': True, 'removed_days': removed_map,
+                   'reason': reason}
             kind_log = TelegramMessageLog.KIND_REMOVAL
+            work_day = _first_day(removed_map)
         elif row.notify_executor and (
             (kind == 'incident' and row.incident_immediate)
             or (_sends_immediately(row, kind) and _dates_only_added(old_map, new_map))
         ):
             shown = _assigned_span(old_map, new_map) if kind in ('project', 'construction') else new_map
             role = role_for(uid, new_map)
-            text = _message_for_person(
-                meta, row,
-                role=role,
-                shift_map=shown,
-                changed=not _dates_only_added(old_map, new_map),
-                people=people_for(uid, role, shown),
-                removed_days=_removed_days(old_map, new_map), reason=reason,
-                extra_lines=team_lines if role in ('lead', 'both') else None,
-            )
+            msg = {
+                'role': role, 'shift_map': shown, 'changed': not _dates_only_added(old_map, new_map),
+                'people': people_for(uid, role, shown), 'removed_days': _removed_days(old_map, new_map),
+                'reason': reason, 'extra_lines': team_lines if role in ('lead', 'both') else None,
+            }
             kind_log = TelegramMessageLog.KIND_IMMEDIATE if not old_map else TelegramMessageLog.KIND_CHANGE
+            work_day = _first_day(shown)
         elif old_map and row.notify_on_change and row.notify_executor:
             shown = _assigned_span(old_map, new_map) if kind in ('project', 'construction') else new_map
             role = role_for(uid, new_map)
-            text = _message_for_person(
-                meta, row, role=role, shift_map=shown, changed=True, people=people_for(uid, role, shown),
-                removed_days=_removed_days(old_map, new_map), reason=reason,
-                extra_lines=team_lines if role in ('lead', 'both') else None,
-            )
+            msg = {
+                'role': role, 'shift_map': shown, 'changed': True, 'people': people_for(uid, role, shown),
+                'removed_days': _removed_days(old_map, new_map), 'reason': reason,
+                'extra_lines': team_lines if role in ('lead', 'both') else None,
+            }
             kind_log = TelegramMessageLog.KIND_CHANGE
+            work_day = _first_day(shown)
         else:
             continue
-        markup = None
-        if role in ('lead', 'both'):
-            markup = _task_keyboard(user, [{'kind': kind, 'source_id': source_id, 'role': role}], numbered=False)
-        if _deliver(
-            row, user, text,
-            kind=kind_log,
-            source_type=kind,
-            source_id=source_id,
-            work_date=_first_day(shown),
-            reply_markup=markup,
-            # Tin «rút khỏi phân công» là bằng chứng đã báo: không dọn.
-            track=kind_log != TelegramMessageLog.KIND_REMOVAL,
-        ):
+        # Tin «rút khỏi phân công» là bằng chứng đã báo: không dọn.
+        if send(user, msg, kind_log=kind_log, work_date=work_day,
+                track=kind_log != TelegramMessageLog.KIND_REMOVAL):
             sent += 1
             sent_ids.add(uid)
             if role in ('lead', 'both') and team_lines:
@@ -1688,25 +2025,15 @@ def notify_staffing_delta(kind, source_id, before, actor_id, reason='', after=No
             union.update(shift_map)
         today_iso = timezone.localdate().isoformat()
         upcoming = {iso: shift for iso, shift in union.items() if iso >= today_iso}
-        text = _message_for_person(
-            meta, row, role='lead', shift_map=(upcoming or union) if team_lines else union,
-            changed=bool(before),
-            people=people_for(lead_recipient_id, 'lead', union),
-            event=EVENT_TEAM if team_lines else None,
-            extra_lines=team_lines or None,
-        )
+        msg = {
+            'role': 'lead', 'shift_map': (upcoming or union) if team_lines else union, 'changed': bool(before),
+            'people': people_for(lead_recipient_id, 'lead', union),
+            'event': EVENT_TEAM if team_lines else None, 'extra_lines': team_lines or None,
+        }
         lead_user = users.get(lead_recipient_id)
-        if _deliver(
-            row, lead_user, text,
-            kind=TelegramMessageLog.KIND_IMMEDIATE if not before else TelegramMessageLog.KIND_CHANGE,
-            source_type=kind,
-            source_id=source_id,
-            work_date=_first_day(union),
-            reply_markup=_task_keyboard(
-                lead_user, [{'kind': kind, 'source_id': source_id, 'role': 'lead'}], numbered=False,
-            ),
-            track=True,
-        ):
+        if send(lead_user, msg,
+                kind_log=TelegramMessageLog.KIND_IMMEDIATE if not before else TelegramMessageLog.KIND_CHANGE,
+                work_date=_first_day(union), track=True):
             sent += 1
     return {'sent': sent}
 
@@ -1996,6 +2323,10 @@ def tick():
         close_expired()
     except Exception:
         logger.exception('telegram photo session sweep failed')
+    try:
+        flush_groups()
+    except Exception:
+        logger.exception('telegram group flush failed')
     watch = {'sent': 0, 'reason': 'skipped'}
     try:
         from app.services.telegram_watch import dispatch_due

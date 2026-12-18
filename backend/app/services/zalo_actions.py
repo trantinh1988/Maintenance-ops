@@ -40,7 +40,7 @@ PHOTO_HOSTS = ('.zdn.vn', '.zadn.vn', '.zalo.me', '.zaloapp.com')
 DONE_WORDS = {'xong', 'xong.', 'done', 'ok xong', 'het', 'hết'}
 HELP_TTL = 3600
 TRAVEL_WORDS = {'dichuyen', 'di chuyen', 'di chuyển', 'dichuyển', 'dc'}
-BRIDGED_PREFIXES = ('ot', 'tv')
+BRIDGED_PREFIXES = ('ot', 'tv', 'sg')
 OT_PHOTO_MODES = ('start_photo', 'end_photo', 'travel_photo')
 OT_TEXT_MODES = ('stay_time_text', 'stay_reason_text')
 IMAGE_MAGIC = (b'\xff\xd8\xff', b'\x89PNG\r\n\x1a\n', b'RIFF')
@@ -181,6 +181,16 @@ def handle_data(chat, user, data, mid=None):
         if error:
             _reply(chat.chat_id, '⚠️ ' + _e(error))
         return True
+    if prefix == 'sg' and action in (ta.ACT_GROUP_PHOTO, ta.ACT_GROUP_NOTE):
+        # «Cả công trình» của thẻ gom nhiều hệ thống: phiên ảnh / ghi chú Zalo cho mọi việc trên tin.
+        from app.services import zalo_bridge
+        ids = [obj for pre, obj, _n in ta._entries_from_message(zalo_bridge.fake_message(chat.chat_id, mid))
+               if pre == 'st']
+        if not ids:
+            _reply(chat.chat_id, 'Tin đã cũ, mở lại tin việc mới nhất rồi nhắn mã.')
+            return True
+        mode = 'note' if action == ta.ACT_GROUP_NOTE else 'photo'
+        return _open_session(chat, user, 'st', ids[0], mode, group_ids=ids)
     if prefix in BRIDGED_PREFIXES:
         from app.services import zalo_bridge
         try:
@@ -250,10 +260,13 @@ def _store(chat_id, session):
         logger.warning('zalo session store failed', exc_info=True)
 
 
-def _open_session(chat, user, prefix, obj_id, mode):
-    from app.services.telegram_photos import _prepare
+def _open_session(chat, user, prefix, obj_id, mode, group_ids=None):
+    from app.services.telegram_photos import _prepare, prepare_group
 
-    outcome, session = _prepare(user, prefix, obj_id, mode)
+    if group_ids:
+        outcome, session = prepare_group(user, list(group_ids), mode)
+    else:
+        outcome, session = _prepare(user, prefix, obj_id, mode)
     if session is None:
         _reply(chat.chat_id, '⚠️ ' + _e(outcome.text or 'Không mở được.'))
         return True
@@ -342,16 +355,8 @@ def _photo(chat, user, session, url, caption=''):
         caption = f'{session["caption_prefix"]}: {caption}' if caption else session['caption_prefix']
     try:
         data = download_photo(url)
-        add_work_photo(
-            user,
-            source_type=session['source_type'],
-            source_id=session['source_id'],
-            work_date=timezone.localdate(),
-            phase=session.get('phase') or PHASE,
-            caption=caption,
-            uploaded=ContentFile(data, name='zalo.jpg'),
-            done_grace_minutes=DONE_GRACE_MINUTES if session.get('phase') == DONE_PHASE else 0,
-        )
+        from app.services.telegram_photos import save_to_targets
+        save_to_targets(user, session, data, caption, 'zalo.jpg')
     except StaffTaskError as exc:
         _reply(chat.chat_id, f'⚠️ {_e(exc.message)}')
         _store(chat.chat_id, session)
@@ -380,14 +385,8 @@ def _note(chat, user, session, text):
     today = timezone.localdate()
     line = f'{timezone.localtime().strftime("%H:%M")} {body_text}'
     try:
-        current = WorkDailyNote.objects.filter(
-            source_type=session['source_type'], source_id=session['source_id'], work_date=today,
-        ).values_list('body', flat=True).first() or ''
-        body = f'{current.rstrip()}\n{line}' if current.strip() else line
-        if len(body) > NOTE_MAX:
-            raise StaffTaskError(f'Ghi chú ngày đã đủ {NOTE_MAX} ký tự, sửa bớt trên Bảng công việc.')
-        save_daily_note(user, source_type=session['source_type'], source_id=session['source_id'],
-                        work_date=today, body=body)
+        from app.services.telegram_photos import append_note_to_targets
+        append_note_to_targets(user, session, line, today)
     except StaffTaskError as exc:
         _reply(chat.chat_id, f'⚠️ {_e(exc.message)}')
         return True
