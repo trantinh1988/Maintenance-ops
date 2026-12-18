@@ -124,6 +124,31 @@ class CustomerSiteTests(TestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data['type'], 'building')
 
+    def test_fill_falls_back_to_customer_contact(self):
+        from app.models import CustomerContact
+
+        CustomerContact.objects.create(customer=self.other, name='Chị Nhàn', phone='0909215004', is_primary=True)
+        self.other.address = '79/59 ĐHT 10B'
+        self.other.phone = '0281234567'
+        self.other.save()
+        bare = self.client.post('/api/sites/', {'name': 'Shell Q1', 'customer_id': self.other.pk}, format='json').data
+        own = self.make_site()
+        rows = {s['id']: s for s in self.client.get('/api/site-options/').data['sites']}
+        # Công trình chưa có địa chỉ / liên hệ → của khách hàng; trường của chính công trình vẫn trống
+        self.assertEqual(rows[bare['id']]['contact_name'], '')
+        self.assertEqual(rows[bare['id']]['fill'], {
+            'address': '79/59 ĐHT 10B', 'address_from': 'customer',
+            'contact_name': 'Chị Nhàn', 'contact_phone': '0909215004', 'contact_from': 'customer',
+        })
+        # Công trình có liên hệ riêng → giữ của công trình
+        self.assertEqual(rows[own['id']]['fill']['contact_name'], 'Chị Lan')
+        self.assertEqual(rows[own['id']]['fill']['contact_from'], 'site')
+        self.assertEqual(rows[own['id']]['fill']['address_from'], 'site')
+        # Khách hàng không có người liên hệ → SĐT của khách hàng
+        CustomerContact.objects.filter(customer=self.other).delete()
+        fill = sites.sites_by_id([bare['id']])[bare['id']]['fill']
+        self.assertEqual((fill['contact_name'], fill['contact_phone']), ('', '0281234567'))
+
     def test_incident_detail_has_site_contact(self):
         from app.models import Incident, SystemType
 

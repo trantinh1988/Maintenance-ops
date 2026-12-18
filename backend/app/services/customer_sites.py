@@ -93,17 +93,59 @@ def contacts_of(building_ids) -> dict:
     return out
 
 
-def site_payload(building, contacts=None, customer=None) -> dict:
+def customer_fallbacks(customer_ids) -> dict:
+    """{customer_id: {address, contact_name, contact_phone}} — thông tin cấp khách hàng dùng khi công trình chưa có
+    (người dùng chốt 2026-12-18: liên hệ nhập Excel nằm ở khách hàng, SiteContact còn trống)."""
+    from app.models import Customer, CustomerContact
+
+    ids = [i for i in set(customer_ids) if i]
+    if not ids:
+        return {}
+    primary = {}
+    for c in CustomerContact.objects.filter(customer_id__in=ids).order_by('-is_primary', 'sort_order', 'id'):
+        primary.setdefault(c.customer_id, c)
+    out = {}
+    for cid, address, phone in Customer.objects.filter(pk__in=ids).values_list('id', 'address', 'phone'):
+        c = primary.get(cid)
+        out[cid] = {
+            'address': (address or '').strip(),
+            'contact_name': c.name if c else '',
+            'contact_phone': (c.phone if c and c.phone else '') or (phone or '').strip(),
+        }
+    return out
+
+
+def fill_values(address, contact_name, contact_phone, fallback) -> dict:
+    """Giá trị điền vào form: của công trình trước, thiếu thì của khách hàng. `*_from` = 'site' | 'customer' | ''."""
+    fb = fallback or {}
+    out = {}
+    if address:
+        out.update(address=address, address_from='site')
+    else:
+        out.update(address=fb.get('address') or '', address_from='customer' if fb.get('address') else '')
+    if contact_name or contact_phone:
+        out.update(contact_name=contact_name or '', contact_phone=contact_phone or '', contact_from='site')
+    else:
+        name, phone = fb.get('contact_name') or '', fb.get('contact_phone') or ''
+        out.update(contact_name=name, contact_phone=phone, contact_from='customer' if name or phone else '')
+    return out
+
+
+def site_payload(building, contacts=None, customer=None, fallback=None) -> dict:
     contacts = contacts or []
     primary = contacts[0] if contacts else None
+    contact_name = primary['name'] if primary else ''
+    contact_phone = primary['phone'] if primary else ''
     return {
         'id': building.id, 'name': building.name, 'code': building.code, 'type': building.building_type,
         'address': building.address or '', 'status': building.status,
         'zone': building.parent.name if building.parent_id and building.parent else '',
-        'contact_name': primary['name'] if primary else '',
-        'contact_phone': primary['phone'] if primary else '',
+        'contact_name': contact_name,
+        'contact_phone': contact_phone,
         'contacts': contacts,
         'customer': customer,
+        # Giá trị điền vào phiếu (công trình → khách hàng); các trường trên là của chính công trình
+        'fill': fill_values(building.address or '', contact_name, contact_phone, fallback),
     }
 
 
@@ -117,8 +159,12 @@ def sites_by_id(building_ids) -> dict:
         return {}
     contacts = contacts_of(ids)
     customers = cl.customers_for('building', ids)
+    fallbacks = customer_fallbacks(c['id'] for c in customers.values() if c)
     return {
-        b.id: site_payload(b, contacts.get(b.id), customers.get(b.id))
+        b.id: site_payload(
+            b, contacts.get(b.id), customers.get(b.id),
+            fallbacks.get((customers.get(b.id) or {}).get('id')),
+        )
         for b in Building.objects.filter(pk__in=ids).select_related('parent')
     }
 
@@ -134,16 +180,19 @@ def site_options() -> list[dict]:
     primary = {}
     for c in SiteContact.objects.order_by('-is_primary', 'sort_order', 'id'):
         primary.setdefault(c.building_id, c)
+    fallbacks = customer_fallbacks(customers.values())
     out = []
     for b in (Building.objects.filter(building_type__in=SITE_TYPES).exclude(status='inactive')
               .select_related('parent').order_by('name')):
         c = primary.get(b.id)
+        contact_name, contact_phone = (c.name if c else ''), (c.phone if c else '')
         out.append({
             'id': b.id, 'name': b.name, 'code': b.code, 'type': b.building_type,
             'zone': b.parent.name if b.parent_id else '',
             'address': b.address or '',
-            'contact_name': c.name if c else '', 'contact_phone': c.phone if c else '',
+            'contact_name': contact_name, 'contact_phone': contact_phone,
             'customer_id': customers.get(b.id),
+            'fill': fill_values(b.address or '', contact_name, contact_phone, fallbacks.get(customers.get(b.id))),
         })
     return out
 

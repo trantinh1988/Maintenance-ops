@@ -39,7 +39,10 @@ export function buildIncidentSiteOptions({
   constructionWorks = [],
   projects = [],
   sources = DEFAULT_INCIDENT_SITE_SOURCES,
+  /** Map building_id → `fill` của /site-options/ (liên hệ công trình, thiếu thì của khách hàng) */
+  siteFills = null,
 } = {}) {
+  const fillOf = (id) => (id != null && siteFills ? siteFills.get(Number(id)) || null : null)
   const sourceSet = new Set(sources || [])
   const options = []
 
@@ -52,9 +55,9 @@ export function buildIncidentSiteOptions({
         source: 'maintenance',
         buildingId: b.id,
         name: b.name || '',
-        address: b.address || '',
-        contact_person: '',
-        contact_phone: '',
+        address: b.address || fillOf(b.id)?.address || '',
+        contact_person: fillOf(b.id)?.contact_name || '',
+        contact_phone: fillOf(b.id)?.contact_phone || '',
         constructionWorkId: null,
         projectId: null,
         // Khách hàng của công trình (API buildings trả `customer`) — sự cố thuộc khách hàng này
@@ -72,15 +75,16 @@ export function buildIncidentSiteOptions({
       // Hạng mục đã gắn công trình trong danh mục (customer_sites) → đúng công trình đó, liên hệ tại công trình
       const site = w.site || null
       const matched = site ? null : findBuildingByName(buildings, siteName || siteCode)
+      const fill = site?.fill || fillOf(matched?.id)
       options.push({
         value: `construction:${w.id}`,
         label: formatSiteLabel(siteName, siteCode) || `#${w.id}`,
         source: 'construction',
         buildingId: site?.id ?? matched?.id ?? null,
         name: siteName || siteCode,
-        address: site?.address || w.address || matched?.address || '',
-        contact_person: site?.contact_name || w.contact_person || '',
-        contact_phone: site?.contact_phone || w.contact_phone || '',
+        address: site?.address || w.address || matched?.address || fill?.address || '',
+        contact_person: site?.contact_name || w.contact_person || fill?.contact_name || '',
+        contact_phone: site?.contact_phone || w.contact_phone || fill?.contact_phone || '',
         constructionWorkId: w.id,
         projectId: null,
         customer: site?.customer || matched?.customer || w.customer || null,
@@ -100,15 +104,16 @@ export function buildIncidentSiteOptions({
           ? (buildings || []).find((b) => String(b.id) === String(p.building))
           : null) || findBuildingByName(buildings, siteName)
       )
+      const fill = site?.fill || fillOf(matched?.id ?? p.building)
       options.push({
         value: `project:${p.id}`,
         label: formatSiteLabel(siteName, siteCode) || `#${p.id}`,
         source: 'project',
         buildingId: site?.id ?? matched?.id ?? p.building ?? null,
         name: siteName || siteCode,
-        address: site?.address || p.address || matched?.address || '',
-        contact_person: site?.contact_name || p.contact_person || '',
-        contact_phone: site?.contact_phone || p.contact_phone || '',
+        address: site?.address || p.address || matched?.address || fill?.address || '',
+        contact_person: site?.contact_name || p.contact_person || fill?.contact_name || '',
+        contact_phone: site?.contact_phone || p.contact_phone || fill?.contact_phone || '',
         constructionWorkId: null,
         projectId: p.id,
         customer: site?.customer || matched?.customer || p.customer || null,

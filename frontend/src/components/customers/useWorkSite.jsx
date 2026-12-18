@@ -99,9 +99,11 @@ export default function useWorkSite(form, fields, { walkIn = false } = {}) {
     // Công trình trước tự điền mà công trình mới không có → bỏ
     Object.entries(autoFilled.current).forEach(([f, v]) => { if (values[f] === v) patch[f] = '' })
     autoFilled.current = {}
-    put(fields.address, s.address, 'địa chỉ')
-    put(fields.contact, s.contact_name, 'người liên hệ')
-    put(fields.phone, s.contact_phone, 'số điện thoại')
+    // `fill` = của công trình, thiếu thì của khách hàng (services/customer_sites.fill_values)
+    const f = s.fill || s
+    put(fields.address, f.address, 'địa chỉ')
+    put(fields.contact, f.contact_name, 'người liên hệ')
+    put(fields.phone, f.contact_phone, 'số điện thoại')
     if (s.customer_id && s.customer_id !== values.customer_id) {
       patch.customer_id = s.customer_id
       filled.push(`khách hàng ${customerOf(s.customer_id)?.name || ''}`.trim())
@@ -153,10 +155,12 @@ export default function useWorkSite(form, fields, { walkIn = false } = {}) {
     },
   })
 
+  const siteFill = site?.fill || site
+  const siteContact = siteFill ? [siteFill.contact_name, siteFill.contact_phone].filter(Boolean).join(' ') : ''
   const siteHint = site ? (
     <span>
       <EnvironmentOutlined /> Trong danh mục
-      {site.contact_name ? ` · ${site.contact_name}${site.contact_phone ? ` ${site.contact_phone}` : ''}` : ''}
+      {siteContact ? ` · ${siteFill.contact_from === 'customer' ? 'Liên hệ của khách hàng: ' : ''}${siteContact}` : ''}
       {' '}
       <Button type="link" size="small" style={{ padding: 0, height: 'auto' }} onClick={() => setModal({ siteId: site.id })}>
         Sửa công trình

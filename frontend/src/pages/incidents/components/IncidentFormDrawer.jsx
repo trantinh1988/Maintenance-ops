@@ -36,6 +36,7 @@ import useIsMobile from '../../../hooks/useIsMobile'
 import { useAuthStore } from '../../../store/authStore'
 import { isTechnicianRole } from '../../../utils/permissions'
 import api from '../../../utils/api'
+import { loadSiteOptions } from '../../../components/customers/siteOptions'
 import {
   colorIncidentStatus,
   labelIncidentStatus,
@@ -128,6 +129,14 @@ export default function IncidentFormDrawer({
   const [saving, setSaving] = useState(false)
   const [activeStep, setActiveStep] = useState(0)
   const [currentIncident, setCurrentIncident] = useState(null)
+  // Liên hệ / địa chỉ theo công trình (thiếu thì của khách hàng) — /site-options/, nhớ 5 phút
+  const [siteFills, setSiteFills] = useState(null)
+  useEffect(() => {
+    if (!open) return
+    loadSiteOptions()
+      .then((d) => setSiteFills(new Map(d.sites.map((s) => [s.id, s.fill]).filter(([, f]) => f))))
+      .catch(() => {})
+  }, [open])
   const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   const [pdfFile, setPdfFile] = useState(null)
   const [siteSources, setSiteSources] = useState(() => [...DEFAULT_INCIDENT_SITE_SOURCES])
@@ -278,6 +287,7 @@ export default function IncidentFormDrawer({
       constructionWorks,
       projects,
       sources: siteSources,
+      siteFills,
     })
     // Khi sửa: đảm bảo công trình hiện tại vẫn có trong list dù filter nguồn đang tắt Bảo trì
     if (!isCreate && currentIncident) {
@@ -299,7 +309,7 @@ export default function IncidentFormDrawer({
       }
     }
     return options
-  }, [buildings, constructionWorks, projects, siteSources, isCreate, currentIncident])
+  }, [buildings, constructionWorks, projects, siteSources, siteFills, isCreate, currentIncident])
 
   // Khách hàng theo công trình đang chọn (chỉ xem — sự cố không có ô khách hàng riêng)
   const selectedSite = siteOptions.find((o) => o.value === selectedSiteKey) || null
