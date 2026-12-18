@@ -248,6 +248,39 @@ class TelegramCleanupView(APIView):
         return Response({'settings': payload})
 
 
+class TelegramReminderView(APIView):
+    """Nhắc việc qua bot (mục Gửi việc). GET = Xem, PUT = Sửa. settings None = chưa migrate."""
+
+    permission_classes = [HasModulePermission]
+    module_key = 'system_telegram'
+
+    def get(self, request):
+        from .services.telegram_reminders import settings_payload as reminder_payload
+
+        return Response({'settings': reminder_payload()})
+
+    def put(self, request):
+        from .services.telegram_reminders import apply_settings as reminder_apply, settings_payload as reminder_payload
+
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            row = reminder_apply(data)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        payload = reminder_payload(row)
+        try:
+            from .models import ActivityLog
+            ActivityLog.log(
+                action='update', module='system_telegram', object_name='Nhắc việc qua bot', object_id=1,
+                description=f'Nhắc bắt đầu: {payload["start_enabled"]} (+{payload["start_delay_minutes"]} phút) · '
+                            f'báo quản lý: {payload["escalate_enabled"]} · cuối ngày: {payload["day_end_enabled"]} '
+                            f'({payload["day_end_time"]}) · loại: {", ".join(payload["kinds"]) or "cả 5"}',
+            )
+        except Exception:
+            logger.warning('telegram reminder audit failed', exc_info=True)
+        return Response({'settings': payload})
+
+
 class TelegramWatchersView(APIView):
     """Người nhận giám sát. GET = Xem, PUT = Sửa (thay toàn bộ danh sách)."""
 

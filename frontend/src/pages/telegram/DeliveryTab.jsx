@@ -4,6 +4,7 @@ import { SaveOutlined, SendOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { StatusTag } from '../../components/ui'
 import { Section, WORK_KINDS, errorText, useTabForm } from './shared'
+import ReminderCard from './ReminderCard'
 
 const { Text } = Typography
 
@@ -56,6 +57,7 @@ export default function DeliveryTab({ settings, canEdit, onSave, onDirtyChange }
   }
 
   return (
+    <>
     <Form form={form} layout="vertical" disabled={!canEdit} onValuesChange={() => setDirty(true)}>
       <Card
         className="glass"
@@ -166,5 +168,7 @@ export default function DeliveryTab({ settings, canEdit, onSave, onDirtyChange }
         </Section>
       </Card>
     </Form>
+    <ReminderCard canEdit={canEdit} />
+    </>
   )
 }

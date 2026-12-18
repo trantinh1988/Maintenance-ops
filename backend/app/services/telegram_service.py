@@ -2327,6 +2327,12 @@ def tick():
         flush_groups()
     except Exception:
         logger.exception('telegram group flush failed')
+    try:
+        from app.services.telegram_reminders import run_due as reminders_run_due
+        reminders_run_due()
+    except Exception as exc:
+        logger.exception('telegram reminders failed')
+        errors.append(f'Nhắc việc: {exc}')
     watch = {'sent': 0, 'reason': 'skipped'}
     try:
         from app.services.telegram_watch import dispatch_due
