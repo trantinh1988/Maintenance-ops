@@ -4148,6 +4148,7 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
     building_name = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
     attention = serializers.SerializerMethodField()
+    borrower_team = serializers.SerializerMethodField()
 
     class Meta:
         model = EquipmentMovement
@@ -4155,7 +4156,7 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
             'id', 'code', 'slip_code', 'return_slip_code', 'movement_type', 'status', 'attention',
             'asset', 'asset_code', 'asset_name', 'asset_notes', 'category_id', 'category_name',
             'destination_type', 'project', 'project_name', 'building', 'building_name',
-            'borrower', 'borrower_name',
+            'borrower', 'borrower_name', 'borrower_team',
             'checkout_at', 'expected_return_at', 'actual_return_at',
             'condition_out', 'condition_in', 'damage_flag', 'replace_flag',
             'handover_notes_out', 'handover_notes_in',
@@ -4163,6 +4164,15 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
             'location_locked', 'linked_repair', 'is_overdue', 'created_at',
         ]
         read_only_fields = fields
+
+    def get_borrower_team(self, obj):
+        """tech | external — cùng luật Lịch công tác (phòng ban «Đội ngoài»); tài khoản theo hồ sơ đã liên kết."""
+        from app.services.work_schedule_board import team_of
+        person = obj.borrower
+        if person is None:
+            return None
+        profile = getattr(person, 'staff_profile', None)
+        return team_of(profile or person)
 
     def get_building_name(self, obj):
         from app.services.warehouse_service import resolve_movement_building_name

@@ -75,6 +75,18 @@ class WarehouseFlowTests(TestCase):
         self.assertEqual(log.kind, TelegramMessageLog.KIND_WAREHOUSE)
         self.assertEqual(log.status, TelegramMessageLog.STATUS_SENT)
 
+    def test_open_loans_carry_borrower_team(self):
+        """Tab Đang mượn tách Kỹ thuật / Đội ngoài theo phòng ban người mượn (luật Lịch công tác)."""
+        self.worker2.department = 'Đội ngoài'
+        self.worker2.save(update_fields=['department'])
+        self.assertEqual(self._checkout(self.assets[:1]).status_code, 201)
+        self.assertEqual(self._checkout(self.assets[1:2], borrower=self.worker2).status_code, 201)
+        res = self.client.get('/api/equipment-movements/', {'status': 'open', 'page_size': 100})
+        rows = res.data['results'] if isinstance(res.data, dict) else res.data
+        teams = {r['borrower']: r['borrower_team'] for r in rows}
+        self.assertEqual(teams[self.worker.id], 'tech')
+        self.assertEqual(teams[self.worker2.id], 'external')
+
     def test_batch_checkout_is_all_or_nothing(self):
         busy = self.assets[2]
         busy.lifecycle_status = EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL

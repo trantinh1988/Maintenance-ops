@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Empty, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
+import { Button, Empty, Segmented, Space, Spin, Table, Tag, Tooltip, Typography } from 'antd'
 import {
   ClockCircleOutlined,
   DownOutlined,
@@ -23,6 +23,13 @@ const fmt = (v, f = 'DD/MM/YYYY') => (v ? dayjs(v).format(f) : '—')
 export const LOAN_FILTERS = ['all', 'attention', 'overdue', 'due_soon']
 
 const ATTENTION_TAG = { overdue: 'error', work_done: 'warning', holder_inactive: 'error' }
+
+/** Đội của người mượn — cùng luật Lịch công tác (phòng ban «Đội ngoài»); phiếu không có người = Kỹ thuật. */
+const TEAMS = [
+  { value: 'tech', label: 'Kỹ thuật' },
+  { value: 'external', label: 'Đội ngoài' },
+]
+const teamOf = (m) => (m.borrower_team === 'external' ? 'external' : 'tech')
 
 /** Mở rộng / thu gọn mặc định của các nhóm người mượn — nhớ theo trình duyệt. */
 const EXPAND_KEY = 'mo_loans_expand_all'
@@ -127,6 +134,7 @@ const LoansTab = ({
   const [expandAll, setExpandAll] = useState(readExpandAll)
   // Nhóm người dùng tự bấm mở / gập: { key: true | false }, ghi đè mặc định.
   const [toggled, setToggled] = useState({})
+  const [team, setTeam] = useState('tech')
 
   const counts = useMemo(() => {
     const now = new Date()
@@ -152,21 +160,40 @@ const LoansTab = ({
     () => [...new Set(loans.flatMap((m) => [m.borrower_name, m.asset_name, movementPlace(m)]).filter((v) => v && v !== '—'))],
     [loans],
   )
-  const { flaggedGroups, otherGroups, rowCount } = useMemo(() => {
+  const filtered = useMemo(() => {
     const now = new Date()
-    const rows = loans.filter((m) => {
+    return loans.filter((m) => {
       if (filterMode === 'overdue' && !m.is_overdue) return false
       if (filterMode === 'attention' && !(m.attention || []).length) return false
       if (filterMode === 'due_soon' && !isDueSoon(m, now)) return false
       return matches(m, search, dest, holder)
     })
+  }, [loans, filterMode, search, dest, holder])
+  // Số theo đội (theo bộ lọc đang đặt): người, thiết bị, thiết bị cần thu hồi.
+  const teamStats = useMemo(() => {
+    const out = {}
+    TEAMS.forEach(({ value }) => {
+      const rows = filtered.filter((m) => teamOf(m) === value)
+      out[value] = {
+        rows,
+        people: new Set(rows.map((m) => String(m.borrower ?? 'none'))).size,
+        flagged: rows.filter((m) => (m.attention || []).length).length,
+      }
+    })
+    return out
+  }, [filtered])
+  // Đội đang chọn không còn dòng nào (vd. chọn Người giữ của đội kia) → hiện đội còn lại.
+  const other = team === 'tech' ? 'external' : 'tech'
+  const shownTeam = !teamStats[team].rows.length && teamStats[other].rows.length ? other : team
+  const { flaggedGroups, otherGroups, rowCount } = useMemo(() => {
+    const rows = teamStats[shownTeam].rows
     const groups = groupLoansByBorrower(rows)
     return {
       flaggedGroups: groups.filter((g) => g.flagged_count > 0),
       otherGroups: groups.filter((g) => !g.flagged_count),
       rowCount: rows.length,
     }
-  }, [loans, filterMode, search, dest, holder])
+  }, [teamStats, shownTeam])
   const groups = [...flaggedGroups, ...otherGroups]
 
   const narrowed = Boolean(search || holder != null) && groups.length <= AUTO_OPEN_MAX
@@ -270,7 +297,7 @@ const LoansTab = ({
         setHolder(undefined)
         setFilterMode('all')
       }}
-      summary={loading ? '' : `${rowCount} thiết bị · ${groups.length} người`}
+      summary={loading ? '' : `${filtered.length} thiết bị · ${teamStats.tech.people + teamStats.external.people} người`}
     />
   )
 
@@ -387,9 +414,30 @@ const LoansTab = ({
     due_soon: `Không có thiết bị tới hạn trả trong ${DUE_SOON_DAYS} ngày tới`,
   }[filterMode]
 
+  const teamSwitch = (
+    <Segmented
+      className="materials-loan-teams"
+      value={shownTeam}
+      onChange={setTeam}
+      options={TEAMS.map(({ value, label }) => {
+        const st = teamStats[value]
+        return {
+          value,
+          label: (
+            <span>
+              {label} · {st.people} người
+              {st.flagged > 0 && <span className="materials-loan-team-flag"> · {st.flagged} cần thu hồi</span>}
+            </span>
+          ),
+        }
+      })}
+    />
+  )
+
   return (
     <>
       {filterBar}
+      {teamSwitch}
       {groups.length === 0 ? (
         <Empty className="materials-m-empty" description={emptyText} />
       ) : (
@@ -397,7 +445,7 @@ const LoansTab = ({
           {groups.length > 1 && (
             <div className="materials-loan-expand">
               <Text type="secondary">
-                Đang mở {openCount}/{groups.length} người
+                {rowCount} thiết bị · đang mở {openCount}/{groups.length} người
               </Text>
               <Button size="small" type="link" disabled={openCount === groups.length} onClick={() => setAll(true)}>
                 Mở rộng tất cả
