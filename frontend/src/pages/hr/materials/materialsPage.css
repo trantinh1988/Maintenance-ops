@@ -1171,6 +1171,17 @@
   min-width: 0;
 }
 
+/* Tách Kỹ thuật / Đội ngoài */
+.materials-loan-teams {
+  margin-bottom: 12px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.materials-loan-team-flag {
+  color: var(--app-tone-danger);
+}
+
 /* Mở rộng / thu gọn theo người mượn */
 .materials-loan-group-who.is-toggle {
   cursor: pointer;

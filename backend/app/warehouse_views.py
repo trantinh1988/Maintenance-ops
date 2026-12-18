@@ -478,7 +478,7 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         return (
             EquipmentMovement.objects
             .select_related(
-                'asset', 'asset__category', 'project', 'building', 'borrower',
+                'asset', 'asset__category', 'project', 'building', 'borrower', 'borrower__staff_profile',
                 'issued_by', 'received_by', 'linked_repair', 'target_repair',
                 'personnel_task', 'project_task', 'construction_work',
             )
