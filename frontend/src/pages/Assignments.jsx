@@ -148,6 +148,7 @@ import {
 } from './assignments/dispatchCalendarModel'
 import './assignments/assignmentsPage.css'
 import './Maintenance/maintenance.css'
+import { focusFirstError } from '../utils/formErrors'
 
 const { TextArea } = Input
 
@@ -1895,6 +1896,9 @@ const Assignments = () => {
     return { user_ids: rowIds, days }
   }
 
+  // Thiếu trường bắt buộc: cuộn tới ô lỗi đầu tiên (lỗi hiện ngay dưới ô)
+  const handleFormFinishFailed = (info) => focusFirstError(form, info)
+
   const handleSubmit = async (values, { keepOpen = false } = {}) => {
     const editingTaskId = getEditingTaskId(values, editingAssignment)
     const isEditing = editingTaskId != null
@@ -3060,7 +3064,12 @@ const Assignments = () => {
             {!editingAssignment && (
               <Button
                 onClick={() =>
-                  form.validateFields().then((values) => handleSubmit(values, { keepOpen: true }))
+                  form
+                    .validateFields()
+                    .then((values) => handleSubmit(values, { keepOpen: true }))
+                    .catch((info) => {
+                      if (info?.errorFields) handleFormFinishFailed(info)
+                    })
                 }
               >
                 Thêm mới
@@ -3076,6 +3085,7 @@ const Assignments = () => {
           form={form}
           layout="vertical"
           onFinish={(values) => handleSubmit(values)}
+          onFinishFailed={handleFormFinishFailed}
         >
           {isMaintenancePage && editingAssignment?.status !== 'completed' && (() => {
             const parts = {
@@ -3358,8 +3368,10 @@ const Assignments = () => {
                           },
                         }),
                       ]}
-                      validateStatus={dotValidationError ? 'error' : duplicateWarning ? 'warning' : ''}
-                      help={
+                      // Không ghi đè help/validateStatus khi không có lỗi riêng — để lỗi «bắt buộc» hiện tại ô
+                      validateStatus={dotValidationError ? 'error' : duplicateWarning ? 'warning' : undefined}
+                      help={dotValidationError || undefined}
+                      extra={
                         <>
                           {isMakeup && (
                             <div style={{ color: TONE.danger.color, fontSize: 12 }}>
@@ -3373,9 +3385,6 @@ const Assignments = () => {
                           )}
                           {calculatedDot && !dotValidationError && !isMakeup && (
                             <div style={{ color: TONE.success.color, fontSize: 12 }}>Đợt phù hợp: {calculatedDot}</div>
-                          )}
-                          {dotValidationError && (
-                            <div style={{ color: TONE.danger.color, fontSize: 12 }}>{dotValidationError}</div>
                           )}
                           {duplicateWarning && (
                             <div style={{ color: TONE.warning.color, fontSize: 12 }}>{duplicateWarning}</div>

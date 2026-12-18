@@ -7,6 +7,7 @@ import DateTimeField from '../../../components/ui/DateTimeField'
 import { FormDrawerFooter, FormSection, StatusTag } from '../../../components/ui'
 import { projectStatusOptionsFor } from '../constants'
 import { statusLabel, statusTone } from './projectListModel'
+import { focusFirstError } from '../../../utils/formErrors'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -82,7 +83,7 @@ const ProjectFormDrawer = ({
         </FormDrawerFooter>
       }
     >
-      <Form form={form} layout="vertical" onFinish={onSubmit}>
+      <Form form={form} layout="vertical" onFinish={onSubmit} onFinishFailed={(info) => focusFirstError(form, info)}>
         <FormSection title="Thông tin dự án">
           <Row gutter={16}>
             <Col span={isMobile ? 24 : 8}>

@@ -36,6 +36,7 @@ import {
 } from '../../../utils/assigneeSelectOptions'
 import { INCIDENT_ASSIGN_STATUS_OPTIONS } from '../../../constants/incidentRepairLabels'
 import { getApiErrorMessage } from '../utils'
+import { focusFirstError } from '../../../utils/formErrors'
 
 const { TextArea } = Input
 
@@ -187,7 +188,7 @@ export default function IncidentTransferModal({
       )}
     >
       <Spin spinning={loadingStaffing}>
-        <Form form={form} layout="vertical" onFinish={handleFinish} disabled={busy}>
+        <Form form={form} layout="vertical" onFinish={handleFinish} onFinishFailed={(info) => focusFirstError(form, info)} disabled={busy}>
           {users.length === 0 ? (
             <Alert
               type="warning"

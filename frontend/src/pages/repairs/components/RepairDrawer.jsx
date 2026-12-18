@@ -84,6 +84,7 @@ import {
   seedCheckedForRange,
   unionUserIdsFromChecked,
 } from '../../assignments/staffingUtils'
+import { focusFirstError } from '../../../utils/formErrors'
 
 const { TextArea } = Input
 
@@ -397,7 +398,10 @@ export default function RepairDrawer({
     try {
       values = await form.validateFields()
     } catch (error) {
-      if ((error?.errorFields || []).some((f) => FIELD_INTAKE.has(f.name?.[0]))) setIntakeOpen(true)
+      // Ô lỗi nằm trong khối Tiếp nhận đang thu gọn → mở ra rồi mới cuộn tới
+      const inIntake = (error?.errorFields || []).some((f) => FIELD_INTAKE.has(f.name?.[0]))
+      if (inIntake) setIntakeOpen(true)
+      focusFirstError(form, error, { delay: inIntake ? 150 : 0 })
       return
     }
     setSaving(true)
