@@ -7071,6 +7071,10 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             )
         else:
             queryset = super().get_queryset()
+        if self.action == 'list':
+            # Bước Lên lịch → Có người làm theo lưới phân công theo ngày (serializer `has_staff`)
+            from app.services.maintenance_dispatch import has_staff_exists
+            queryset = queryset.annotate(_has_staff=has_staff_exists())
 
         # Annotate để FE/BE sort theo ưu tiên trạng thái (Đang làm → Hoàn thành)
         queryset = queryset.annotate(status_rank=_personnel_task_status_rank())
@@ -9122,6 +9126,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         Lấy kế hoạch bảo trì và tự động sinh các đợt từ MaintenanceSchedule
         Trả về danh sách các đợt với đầy đủ thông tin: Khu vực, Công trình, Hệ thống, Đợt, Ngày bắt đầu, Ngày kết thúc
         """
+        from app.services.maintenance_overview import with_batch_steps
         # Cache ngắn hạn (read-only). Key theo user + querystring để không đổi logic phân quyền/lọc.
         try:
             full_path = request.get_full_path()
@@ -9138,12 +9143,15 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
-                return Response(cached)
+                return Response(with_batch_steps(cached))
         try:
             data = self._from_schedules_impl(request)
             # _from_schedules_impl trả Response; cache only data payload
             if cache_ttl > 0 and isinstance(data, Response):
                 _cache_set_safe(cache_key, data.data, timeout=cache_ttl)
+            if isinstance(data, Response) and isinstance(data.data, list):
+                # Bước Lên lịch / Có người làm / Đang làm của đợt có việc — tính lúc trả, không vào cache
+                return Response(with_batch_steps(data.data), status=data.status_code)
             return data
         except Exception as e:
             logger.exception('from_schedules failed')

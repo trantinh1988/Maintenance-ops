@@ -22,6 +22,7 @@ import { useMaintenancePage } from '../MaintenancePageContext'
 import TabToolbar from './TabToolbar'
 import TablePagination from './TablePagination'
 import { PendingWaivers, ProposeWaiverModal, useRoundWaivers } from './RoundWaivers'
+import { MAINTENANCE_STEP_LABELS, STEP_TAG_COLOR, planRowStep, planStepText } from '../../../constants/maintenanceSteps'
 
 /**
  * Tab "Bảo trì tới hạn" / "Bảo trì quá hạn" — dữ liệu GET /maintenance-overview/states/
@@ -81,7 +82,7 @@ function windowLabel(r) {
 function scheduleText(r) {
   if (!r.scheduled) return r.state === 'owed' ? 'Chưa làm bù' : 'Chưa điều phối'
   const who = r.dot_leader ? ` · ${r.dot_leader}` : ''
-  return r.started ? `Đang làm từ ${formatDate(r.task_start)}${who}` : `Lịch ${formatDate(r.task_start)}${who}`
+  return `${planStepText(r)}${who}`
 }
 
 const ScheduleCell = ({ row }) => {
@@ -89,8 +90,8 @@ const ScheduleCell = ({ row }) => {
   return (
     <div className="mnt-round-name">
       <span className="is-main">
-        <Tag color={row.started ? 'processing' : 'blue'} style={{ marginInlineEnd: 0 }}>
-          {row.state === 'owed' ? 'Làm bù' : row.started ? 'Đang làm' : 'Đã lên lịch'} {formatDate(row.task_start)}
+        <Tag color={STEP_TAG_COLOR[planRowStep(row)] || 'blue'} style={{ marginInlineEnd: 0 }}>
+          {row.state === 'owed' ? 'Làm bù · ' : ''}{MAINTENANCE_STEP_LABELS[planRowStep(row)]} {formatDate(row.task_start)}
         </Tag>
       </span>
       {row.dot_leader && <span>{row.dot_leader}</span>}

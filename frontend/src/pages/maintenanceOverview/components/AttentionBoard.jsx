@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Card, Empty, Tag, Tooltip } from 'antd'
 import { AlertOutlined, CheckCircleOutlined, RightOutlined } from '@ant-design/icons'
 import { daysTone, formatDate, formatDays, toneColor } from '../overviewModel'
+import { planStepText } from '../../../constants/maintenanceSteps'
 
 const VIEWS = [
   { key: 'overdue', label: 'Quá hạn', tone: 'danger', empty: 'Không có đợt nào quá hạn' },
@@ -116,7 +117,7 @@ const AttentionBoard = ({ lists, counts, loading, onOpenRow, onOpenList }) => {
                         : row.scheduled
                           ? (
                             <>
-                              {`${row.started ? 'Đang làm từ' : 'Lịch'} ${formatDate(row.task_start)}${row.dot_leader ? ` · ${row.dot_leader}` : ''}`}
+                              {`${planStepText(row)}${row.dot_leader ? ` · ${row.dot_leader}` : ''}`}
                               {(row.unplanned_systems || []).length > 0 && (
                                 <Tooltip title={`Chưa điều phối: ${row.unplanned_systems.join(', ')}`}>
                                   <span style={{ color: toneColor('warning') }}>

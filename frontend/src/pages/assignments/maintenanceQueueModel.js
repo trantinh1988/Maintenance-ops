@@ -57,7 +57,7 @@ export function toMaintenanceQueueItem(record, { canEdit, onComplete, onEdit }, 
   // Cùng kiểu Sự cố: chưa có nhân sự trên lưới → «Phân công» (mở form xếp lưới); có người → theo bước
   const actions = []
   if (canEdit && group !== 'done') {
-    if (staffNames(record).length === 0) actions.push({ key: 'assign', label: 'Phân công', type: 'primary', onClick: () => onEdit(record) })
+    if (!hasMaintenanceStaff(record)) actions.push({ key: 'assign', label: 'Phân công', type: 'primary', onClick: () => onEdit(record) })
     else if (group === 'waiting') actions.push({ key: 'edit', label: 'Sửa lịch', onClick: () => onEdit(record) })
     else actions.push({ key: 'complete', label: 'Xác nhận hoàn thành', type: 'primary', onClick: () => onComplete(record) })
   }
@@ -86,6 +86,8 @@ export const MAINTENANCE_STEPS = ['Lên lịch', 'Có người làm', 'Đang là
 export const MAINTENANCE_QUEUE_HINTS = { overdue: 'Hết ngày làm, chưa xác nhận Hoàn thành', today: 'Hôm nay nằm trong khoảng ngày làm' }
 
 const staffNames = (record) => (record?.assignments || []).map((a) => a.user_name).filter(Boolean)
+/** Lưới phân công theo ngày có người — API trả `has_staff` (cùng luật thẻ bước backend), dữ liệu cũ thì theo danh sách người */
+export const hasMaintenanceStaff = (record) => (typeof record?.has_staff === 'boolean' ? record.has_staff : staffNames(record).length > 0)
 
 /**
  * Bước chuẩn của việc bảo trì — một định nghĩa cho form Thêm / Sửa, hàng đợi, khung chi tiết, drawer:
@@ -116,7 +118,7 @@ export function maintenanceStep(record, today = dayjs().startOf('day')) {
   return maintenanceStepFromParts({
     status: record?.status,
     startDate: record?.execution_date,
-    hasStaff: staffNames(record).length > 0,
+    hasStaff: hasMaintenanceStaff(record),
   }, today)
 }
 
@@ -126,7 +128,7 @@ export function toMaintenanceStepItem(item, today = dayjs().startOf('day')) {
   const step = maintenanceStep(r, today)
   const caption = item.group === 'overdue'
     ? 'Quá ngày kết thúc'
-    : (step === 0 && staffNames(r).length === 0 && day(r.execution_date) && !day(r.execution_date).isAfter(today)
+    : (step === 0 && !hasMaintenanceStaff(r) && day(r.execution_date) && !day(r.execution_date).isAfter(today)
       ? 'Lên lịch · tới ngày, chưa có người'
       : MAINTENANCE_STEPS[step])
   return {
@@ -158,6 +160,7 @@ export function maintenanceListRow(record, today = dayjs().startOf('day')) {
   const group = groupOf(record, today)
   const step = maintenanceStep(record, today)
   const staff = staffNames(record)
+  const hasStaff = hasMaintenanceStaff(record)
   const leader = record?.leader_name || null
   const others = staff.filter((name) => name !== leader)
   const canComplete = record?.status === 'in_progress' || record?.status === 'active'
@@ -167,14 +170,14 @@ export function maintenanceListRow(record, today = dayjs().startOf('day')) {
     step,
     stepLabel: group === 'overdue' ? 'Quá ngày kết thúc' : MAINTENANCE_STEPS[step],
     stepTone: group === 'overdue' ? 'danger' : STEP_TONES[step],
-    stepNote: maintenanceStepNote({ status: record?.status, startDate: record?.execution_date, hasStaff: staff.length > 0 }, today),
+    stepNote: maintenanceStepNote({ status: record?.status, startDate: record?.execution_date, hasStaff }, today),
     due: group === 'done' ? null : dueOf(record, group, today),
     leader,
     leaderId: record?.leader || null,
     staff,
     others,
-    noStaff: record?.status !== 'completed' && staff.length === 0,
-    primary: !canComplete ? null : (staff.length === 0 ? 'staff' : (step >= 2 ? 'complete' : null)),
+    noStaff: record?.status !== 'completed' && !hasStaff,
+    primary: !canComplete ? null : (!hasStaff ? 'staff' : (step >= 2 ? 'complete' : null)),
     canComplete,
   }
 }

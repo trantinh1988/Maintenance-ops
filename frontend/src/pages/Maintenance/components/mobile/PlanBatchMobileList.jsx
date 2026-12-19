@@ -7,12 +7,8 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import MaintenanceMobileCard from './MaintenanceMobileCard'
+import { batchStatusInfo } from '../../../../constants/maintenanceSteps'
 
-const STATUS_MAP = {
-  planned: { color: 'default', text: 'Chưa làm', border: 'var(--c-bd-bfbfbf)' },
-  in_progress: { color: 'processing', text: 'Đang làm', border: '#faad14' },
-  done: { color: 'success', text: 'Đã xong', border: '#52c41a' },
-}
 
 const PlanBatchMobileList = ({
   items = [],
@@ -36,7 +32,7 @@ const PlanBatchMobileList = ({
     <div className="mnt-m-card-list">
       {items.map((record) => {
         const statusKey = record.trang_thai || 'planned'
-        const statusInfo = STATUS_MAP[statusKey] || { color: 'default', text: statusKey, border: 'var(--app-border-strong)' }
+        const statusInfo = batchStatusInfo(record)
         const key = `${record.schedule_id}-${record.so_thu_tu_dot}-${record.system_type_id || ''}`
         // Chưa làm mà đã qua Ngày bắt đầu đợt (ngày đến hạn) → quá hạn (cùng luật tab Quá hạn)
         const start = record.ngay_bat_dau ? dayjs(record.ngay_bat_dau) : null

@@ -3,6 +3,7 @@ import { Alert, Empty, Skeleton, Tooltip } from 'antd'
 import { RightOutlined } from '@ant-design/icons'
 import { buildFromBuildingsNavState, parseBuildingsSearchParams } from '../utils/urlSelection'
 import { CONTRACT_META, STATE_META, contractLine, formatDate, formatDays, toneColor } from '../utils/healthModel'
+import { planStepText } from '../../../constants/maintenanceSteps'
 
 function systemLine(s) {
   const dot = s.dot || s.current_dot
@@ -10,7 +11,7 @@ function systemLine(s) {
   switch (s.state) {
     case 'overdue':
       return `Đợt ${dot}${of} đến hạn ${formatDate(s.due_date)} · ${formatDays(s.days).toLowerCase()}${
-        s.scheduled ? ` · ${s.started ? 'đang làm từ' : 'lịch'} ${formatDate(s.task_start)}` : ' · chưa điều phối'
+        s.scheduled ? ` · ${planStepText(s).toLowerCase()}` : ' · chưa điều phối'
       }`
     case 'due':
       return `Đợt ${dot}${of} đến hạn ${formatDate(s.due_date)} · ${formatDays(s.days).toLowerCase()}`

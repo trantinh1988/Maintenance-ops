@@ -230,6 +230,56 @@ def round_bounds(batch: dict) -> tuple:
     )
 
 
+def _staffed_ids_for(batches: Iterable[dict]) -> set:
+    """Id việc Điều phối (đợt đang có việc) có người trên lưới phân công theo ngày.
+
+    Bước của việc bảo trì (`maintenance_dispatch`, đầu file): chưa có người = Lên lịch, có người chưa
+    tới ngày = Có người làm, có người + đã tới ngày = Đang làm — đợt chỉ «Đang làm» ở bước cuối.
+    """
+    from app.services.maintenance_dispatch import staffed_task_ids
+
+    ids = [b.get('personnel_task_id') for b in batches if _status(b.get('trang_thai')) == 'in_progress']
+    try:
+        return staffed_task_ids(ids)
+    except Exception:
+        return set()
+
+
+def batch_has_staff(batch: dict, staffed: set) -> bool:
+    """Đợt có việc mà lưới có người. Đợt «đang làm» không gắn việc Điều phối (đánh dấu tay ở Kế hoạch)
+    không có lưới để xét → coi như có người (giữ luật theo ngày như trước)."""
+    pid = batch.get('personnel_task_id')
+    return pid is None or pid in staffed
+
+
+def work_step(scheduled: bool, has_staff: bool, task_start, today: date) -> Optional[str]:
+    """scheduled (Lên lịch) | staffed (Có người làm) | working (Đang làm) | None (chưa có việc)."""
+    if not scheduled:
+        return None
+    if not has_staff:
+        return 'scheduled'
+    return 'working' if task_start and task_start <= today else 'staffed'
+
+
+def with_batch_steps(batches, today: Optional[date] = None):
+    """
+    Bản sao danh sách đợt (`from_schedules`, có thể đang nằm trong cache) kèm `buoc` cho đợt đang có việc:
+    scheduled (Lên lịch) | staffed (Có người làm) | working (Đang làm). Lưới phân công đổi không làm cache
+    đợt hết hạn nên bước tính lúc trả về (một truy vấn), không lưu vào cache.
+    """
+    if not isinstance(batches, list):
+        return batches
+    today = today or date.today()
+    staffed = _staffed_ids_for(b for b in batches if isinstance(b, dict))
+    out = []
+    for b in batches:
+        if isinstance(b, dict) and _status(b.get('trang_thai')) == 'in_progress':
+            start = _d(b.get('ngay_bat_dau')) or _d(b.get('ngay_thuc_hien'))
+            b = {**b, 'buoc': work_step(True, batch_has_staff(b, staffed), start, today)}
+        out.append(b)
+    return out
+
+
 def schedule_states(batches: Iterable[dict], today: date) -> list:
     """
     Một dòng / hợp đồng (schedule) theo luật "Ngày bắt đầu đợt = ngày đến hạn" — xem đầu file.
@@ -239,7 +289,9 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
     from app.services.round_waivers import apply_waivers
 
     by_schedule = defaultdict(list)
-    for b in _active_batches(apply_waivers(batches)):
+    active = list(_active_batches(apply_waivers(batches)))
+    staffed = _staffed_ids_for(active)
+    for b in active:
         if _int(b.get('so_thu_tu_dot')) <= 0:
             continue
         # HĐ đã hết hạn: không còn tới / quá hạn (theo dõi ở mục "HĐ hết hạn chưa gia hạn")
@@ -285,7 +337,10 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
             rep = nxt
             due_date = nxt[1]
         scheduled = bool(rep and rep[3] == 'in_progress')
-        started = bool(scheduled and task_start and task_start <= today)
+        has_staff = bool(scheduled and batch_has_staff(rep[0], staffed))
+        step = work_step(scheduled, has_staff, task_start, today)
+        # Đang làm = có người trên lưới + đã tới ngày làm (lưới trống thì vẫn Lên lịch dù đã tới ngày)
+        started = step == 'working'
 
         if rep is None:
             state = 'complete'
@@ -294,7 +349,13 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
         elif scheduled and task_start and task_start <= due_date:
             # Việc bắt đầu đúng / trước hạn: đã làm thì "Đang làm", chưa tới ngày làm thì theo hạn
             days_left = (due_date - today).days
-            state = 'in_progress' if started else ('due' if days_left <= DUE_DAYS else 'ok')
+            if started:
+                state = 'in_progress'
+            elif days_left < 0:
+                # Đã tới ngày làm, qua hạn mà lưới chưa có ai → vẫn là quá hạn
+                state = 'overdue'
+            else:
+                state = 'due' if days_left <= DUE_DAYS else 'ok'
         else:
             days_left = (due_date - today).days
             if days_left < 0:
@@ -336,6 +397,8 @@ def schedule_states(batches: Iterable[dict], today: date) -> list:
             'scheduled': scheduled,
             'task_start': _iso(task_start),
             'started': started,
+            'has_staff': has_staff,
+            'step': step,
             'last_done_date': (
                 _iso(last_done[0].get('ngay_thuc_hien')) or _iso(last_done[1])
             ) if last_done else None,
@@ -400,7 +463,9 @@ def schedule_debts(batches: Iterable[dict], today: date) -> list:
 
     by_schedule = defaultdict(list)
     live_pairs = set()
-    for b in _active_batches(apply_waivers(batches)):
+    active = list(_active_batches(apply_waivers(batches)))
+    staffed = _staffed_ids_for(active)
+    for b in active:
         if _int(b.get('so_thu_tu_dot')) <= 0:
             continue
         end_hd = _d(b.get('end_date_hd'))
@@ -427,6 +492,8 @@ def schedule_debts(batches: Iterable[dict], today: date) -> list:
             done, key=lambda x: _d(x.get('ngay_thuc_hien')) or _d(x.get('ngay_bat_dau')) or date.min, default=None,
         )
         task_start = (_d(rep.get('ngay_thuc_hien')) or _d(rep.get('ngay_bat_dau'))) if in_work else None
+        has_staff = bool(in_work and batch_has_staff(rep, staffed))
+        step = work_step(bool(in_work), has_staff, task_start, today)
         cycle = next((_int(x.get('chu_ky_thang')) for x in items if _int(x.get('chu_ky_thang')) > 0), 3)
         rows.append({
             'schedule_id': schedule_id,
@@ -453,7 +520,9 @@ def schedule_debts(batches: Iterable[dict], today: date) -> list:
             'plan_item_id': rep.get('id'),
             'scheduled': bool(in_work),
             'task_start': _iso(task_start),
-            'started': bool(in_work and task_start and task_start <= today),
+            'started': step == 'working',
+            'has_staff': has_staff,
+            'step': step,
             'renewed': (first.get('building_id'), first.get('system_type_id')) in live_pairs,
             'last_done_date': (
                 _iso(last_done.get('ngay_thuc_hien')) or _iso(last_done.get('ngay_bat_dau'))
@@ -526,10 +595,14 @@ def compliance_summary(states: list, by_building: Optional[dict] = None) -> dict
     for r in states:
         any_state[r['state']].add(r['building_id'])
         # Đang làm = có việc "Đang thực hiện" trên Điều phối (kể cả lịch tới); started = đã tới ngày làm
-        if r.get('scheduled'):
-            any_state['in_progress'].add(r['building_id'])
+        # Đang làm = bước cuối của việc (có người trên lưới + đã tới ngày làm) — trước đây mọi đợt có việc
+        # trên Điều phối đều tính Đang làm nên việc mới Lên lịch cũng hiện «Đang làm».
+        # scheduled = đã có việc nhưng chưa tới bước Đang làm (Lên lịch / Có người làm).
         if r.get('started'):
+            any_state['in_progress'].add(r['building_id'])
             any_state['started'].add(r['building_id'])
+        elif r.get('scheduled'):
+            any_state['scheduled'].add(r['building_id'])
         if r['days'] is not None:
             k = (r['state'], r['building_id'])
             min_days[k] = min(min_days.get(k, r['days']), r['days'])
@@ -560,6 +633,8 @@ def compliance_summary(states: list, by_building: Optional[dict] = None) -> dict
         'due_systems': sum(1 for r in states if r['state'] == 'due'),
         'in_progress_buildings': len(any_state['in_progress']),
         'in_progress_started_buildings': len(any_state['started']),
+        # Đã có việc trên Điều phối, chưa Đang làm (trừ công trình đã Đang làm ở hệ thống khác)
+        'scheduled_buildings': len(any_state['scheduled'] - any_state['in_progress']),
         'tracked_buildings': len(by_building),
         'by_state': {k: by_state.get(k, 0) for k in STATE_ORDER if k != 'none'},
         'due_buckets': due_buckets,
@@ -1151,7 +1226,8 @@ def build_buildings_health(today: Optional[date] = None) -> dict:
 ROUND_DUE_DAYS = DUE_DAYS
 
 
-def _round_status(batch: dict, today: date, contract_expired: bool, owed: Optional[set] = None) -> str:
+def _round_status(batch: dict, today: date, contract_expired: bool, owed: Optional[set] = None,
+                  staffed: Optional[set] = None) -> str:
     """
     Trạng thái một đợt để vẽ tiến độ: done | in_progress | scheduled(_late) | overdue | due | planned | waived;
     HĐ đã hết hạn: đợt chưa làm = owed (nợ — `owed` là tập số đợt nợ của `debt_dots`), out_of_term (khung
@@ -1164,11 +1240,13 @@ def _round_status(batch: dict, today: date, contract_expired: bool, owed: Option
     if st == 'done':
         return 'done'
     if st == 'in_progress':
+        # Đang làm chỉ khi lưới có người (bước Đang làm); `staffed` None = không biết → theo ngày như cũ
+        has_staff = staffed is None or batch_has_staff(batch, staffed)
         if contract_expired and owed is not None:
             # Việc làm bù sau hạn HĐ: ngày của việc nằm ở ngay_thuc_hien
             work_on = _d(batch.get('ngay_thuc_hien')) or start
-            return 'in_progress' if work_on and work_on <= today else 'scheduled'
-        return 'in_progress' if start and start <= today else 'scheduled'
+            return 'in_progress' if has_staff and work_on and work_on <= today else 'scheduled'
+        return 'in_progress' if has_staff and start and start <= today else 'scheduled'
     if contract_expired and owed is not None:
         if _int(batch.get('so_thu_tu_dot')) in owed:
             return 'owed'
@@ -1269,8 +1347,9 @@ def build_building_detail(building_id: int, health_row: Optional[dict], today: O
             key=lambda x: _int(x.get('so_thu_tu_dot')),
         )
         owed = debt_dots(chosen_batches, chosen['end']) if expired else None
+        staffed = _staffed_ids_for(chosen_batches)
         for x in chosen_batches:
-            status = _round_status(x, today, expired, owed)
+            status = _round_status(x, today, expired, owed, staffed)
             start = _d(x.get('ngay_bat_dau'))
             # Ngày đến hạn = Ngày bắt đầu đợt trước + chu kỳ (đợt có việc bị kế hoạch dời theo ngày làm)
             due = prev_start + relativedelta(months=cycle) if prev_start else start
@@ -1292,6 +1371,9 @@ def build_building_detail(building_id: int, health_row: Optional[dict], today: O
                 'done_date': _iso(x.get('ngay_thuc_hien')) if status == 'done' else None,
                 'leader': x.get('leader_name'),
                 'task_id': x.get('personnel_task_id'),
+                # Lưới đã có người (Lên lịch → Có người làm); chỉ có nghĩa với đợt đang có việc
+                'has_staff': batch_has_staff(x, staffed)
+                if status in ('scheduled', 'scheduled_late', 'in_progress') else None,
                 'plan_item_id': x.get('id'),
                 'has_report': batch_has_report(x, rkeys) if status == 'done' else None,
                 'waiver': x.get('waived') or None,

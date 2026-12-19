@@ -2,14 +2,10 @@ import { Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { findCategoryForBuilding } from '../../utils'
 import { StackCell, formatRange, siteSubline } from './cells'
+import { batchStatusInfo } from '../../../../constants/maintenanceSteps'
 
 /** Column defs — tab Đợt bảo trì */
 export function createPlanBatchColumns({ isAllDotsBatchView, buildingsTree }) {
-  const statusMap = {
-    planned: { color: 'default', text: 'Chưa làm' },
-    in_progress: { color: 'processing', text: 'Đang làm' },
-    done: { color: 'success', text: 'Đã xong' },
-  }
   const cols = []
   if (isAllDotsBatchView) {
     cols.push({
@@ -88,7 +84,8 @@ export function createPlanBatchColumns({ isAllDotsBatchView, buildingsTree }) {
       width: 170,
       render: (status, record) => {
         const currentStatus = status || 'planned'
-        const statusInfo = statusMap[currentStatus] || { color: 'default', text: currentStatus }
+        // Đợt có việc trên Điều phối hiện đúng bước: Lên lịch / Có người làm / Đang làm
+        const statusInfo = batchStatusInfo(record)
         // Cùng luật với tab Quá hạn / Tổng quan: Ngày bắt đầu đợt là ngày đến hạn
         const today = dayjs().startOf('day')
         const start = record?.ngay_bat_dau ? dayjs(record.ngay_bat_dau).startOf('day') : null

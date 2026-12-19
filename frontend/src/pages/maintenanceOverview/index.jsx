@@ -106,12 +106,13 @@ const MaintenanceOverviewPage = () => {
     },
     canViewPlans && {
       key: 'in_progress',
-      label: 'Đang bảo trì (đã điều phối)',
+      label: 'Đang bảo trì',
       value: c?.in_progress_buildings,
       suffix: 'CT',
       tone: 'info',
       icon: <SyncOutlined />,
-      hint: c ? `${c.in_progress_started_buildings} đã bắt đầu · ${c.in_progress_buildings - c.in_progress_started_buildings} lên lịch tới` : null,
+      // Đang làm = có người trên lưới + đã tới ngày làm (cùng bước «Đang làm» của Điều phối)
+      hint: c ? `Có người trên lưới + đã tới ngày làm · ${c.scheduled_buildings ?? 0} CT khác đã lên lịch (Lên lịch / Có người làm)` : null,
       go: () => go('plans', { tab: 'plan', trang_thai: 'in_progress', all_dots: 1 }),
     },
     canViewPlans && {
