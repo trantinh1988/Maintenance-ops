@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Drawer, Form, Input, Popconfirm, Select, Space, Button, Typography, message } from 'antd'
+import { Col, DatePicker, Drawer, Form, Input, Popconfirm, Row, Select, Space, Button, Typography, message } from 'antd'
 import dayjs from 'dayjs'
 import { UserOutlined, SendOutlined } from '@ant-design/icons'
 import api, { getResponseObject } from '../../../utils/api'
@@ -7,7 +7,12 @@ import useIsMobile from '../../../hooks/useIsMobile'
 import { TONE } from '../../../theme'
 import { linkableStaffProfiles, roleMissingPermissions, sortRoles } from '../userAdminUtils'
 import ZaloLinkField from './ZaloLinkField'
+import { CONTRACT_TYPE_LABELS } from '../../hr/employeeModel'
 import '../../Maintenance/maintenance.css'
+
+const CONTRACT_DATE_FIELDS = ['contract_start_date', 'contract_end_date', 'probation_end_date']
+const CONTRACT_TYPE_OPTIONS = Object.entries(CONTRACT_TYPE_LABELS).map(([value, label]) => ({ value, label }))
+const toDay = (value) => (value ? dayjs(value) : null)
 
 const PASSWORD_HINT = 'Ít nhất 8 ký tự, không toàn chữ số, không giống tên đăng nhập hay mật khẩu phổ biến.'
 
@@ -45,6 +50,7 @@ const UserFormModal = ({
   const [telegramBusy, setTelegramBusy] = useState('')
 
   const selectedRoleCode = Form.useWatch('role', form)
+  const contractType = Form.useWatch('contract_type', form)
   const phoneValue = Form.useWatch('phone', form)
   const staffProfileId = Form.useWatch('staff_profile', form)
   const isAdminMode = mode === 'admin'
@@ -120,6 +126,10 @@ const UserFormModal = ({
         status: editingUser.status,
         password: '',
         employee_code: editingUser.employee_code || '',
+        ...(mode === 'employee' ? {
+          contract_type: editingUser.contract_type || undefined,
+          ...Object.fromEntries(CONTRACT_DATE_FIELDS.map((key) => [key, toDay(editingUser[key])])),
+        } : {}),
         ...(mode === 'admin' ? { staff_profile: editingUser.staff_profile ?? undefined } : {}),
       })
     } else {
@@ -137,7 +147,17 @@ const UserFormModal = ({
     onClose()
   }
 
-  const handleFinish = async (values, { keepOpen = false } = {}) => {
+  const handleFinish = async (rawValues, { keepOpen = false } = {}) => {
+    let values = rawValues
+    if (mode === 'employee') {
+      // Hợp đồng: ngày → 'YYYY-MM-DD', ô trống → null (xóa giá trị cũ khi sửa)
+      values = { ...rawValues, contract_type: rawValues.contract_type || null }
+      CONTRACT_DATE_FIELDS.forEach((key) => {
+        values[key] = rawValues[key] ? rawValues[key].format('YYYY-MM-DD') : null
+      })
+      // Ô thử việc chỉ hiện với HĐ Thử việc — loại khác thì không gửi, giữ giá trị cũ
+      if (values.contract_type !== 'PROBATION') delete values.probation_end_date
+    }
     const ok = await onSave(values, { mode, editingUser, keepOpen })
     if (ok && keepOpen && isEmployeeCreate) {
       form.resetFields()
@@ -380,6 +400,57 @@ const UserFormModal = ({
             <Select.Option value="inactive">Ngừng hoạt động</Select.Option>
           </Select>
         </Form.Item>
+
+        {/* Hợp đồng — hồ sơ nhân viên (cả Nhân viên lẫn Đội ngoài) */}
+        {mode === 'employee' && (
+          <>
+            <Typography.Text strong style={{ display: 'block', margin: '4px 0 12px' }}>Hợp đồng</Typography.Text>
+            <Form.Item
+              name="contract_type"
+              label="Loại hợp đồng"
+              tooltip="Dùng cho cột Hợp đồng, thẻ «Thử việc» và «HĐ hết hạn» của trang Nhân sự."
+            >
+              <Select allowClear placeholder="Chọn loại hợp đồng (không bắt buộc)" options={CONTRACT_TYPE_OPTIONS} />
+            </Form.Item>
+            <Row gutter={12}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="contract_start_date"
+                  label="Ngày bắt đầu"
+                  tooltip="Cũng là ngày vào làm (thiệp kỷ niệm năm làm việc / chào mừng nhân viên mới)."
+                >
+                  <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  name="contract_end_date"
+                  label="Ngày hết hạn"
+                  tooltip="Để trống nếu hợp đồng không thời hạn. Cảnh báo khi còn ≤ 30 ngày."
+                  dependencies={['contract_start_date']}
+                  rules={[({ getFieldValue }) => ({
+                    validator(_, value) {
+                      const start = getFieldValue('contract_start_date')
+                      if (!value || !start || !value.isBefore(start, 'day')) return Promise.resolve()
+                      return Promise.reject(new Error('Ngày hết hạn phải sau ngày bắt đầu'))
+                    },
+                  })]}
+                >
+                  <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+                </Form.Item>
+              </Col>
+            </Row>
+            {contractType === 'PROBATION' && (
+              <Form.Item
+                name="probation_end_date"
+                label="Ngày kết thúc thử việc"
+                tooltip="Cảnh báo khi còn ≤ 14 ngày."
+              >
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+              </Form.Item>
+            )}
+          </>
+        )}
 
         {/* Mật khẩu — chỉ tài khoản đăng nhập; máy chủ kiểm tra độ mạnh */}
         {isAdminMode && (
