@@ -90,6 +90,32 @@
   margin: 0;
 }
 
+/* Công trình cần xử lý: cột cố định cho mọi dòng → chip hệ thống thẳng hàng, bắt đầu cùng một mép trái */
+.mo-row--attention {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+}
+
+.mo-row--attention .mo-row-tags {
+  justify-content: flex-start;
+  align-self: center;
+}
+
+.mo-row--attention .mo-row-side {
+  overflow: hidden;
+}
+
+.mo-row--attention .mo-row-side > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 767px) {
+  .mo-row--attention {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 .mo-more {
   margin-top: 8px;
   font-size: 12px;

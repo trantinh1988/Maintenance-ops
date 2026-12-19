@@ -90,7 +90,7 @@ const AttentionBoard = ({ lists, counts, loading, onOpenRow, onOpenList }) => {
                   key={row.building_id}
                   type="button"
                   role="listitem"
-                  className="mo-row"
+                  className="mo-row mo-row--attention"
                   onClick={() => onOpenRow(row)}
                 >
                   <span className="mo-row-main">
