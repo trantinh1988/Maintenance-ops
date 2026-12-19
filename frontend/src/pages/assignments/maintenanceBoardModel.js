@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { maintenanceStep } from './maintenanceQueueModel'
 
 export const taskStatusKey = (status) => {
   if (status === 'active' || status === 'in_progress') return 'in_progress'
@@ -17,10 +18,42 @@ export const taskStatusLabel = (status) => {
   return status || 'Chờ thực hiện'
 }
 
+/**
+ * Tông theo 4 bước của việc chưa xong (cùng `maintenanceStep` của hàng đợi / Danh sách / thẻ bước):
+ * scheduled = Lên lịch (lưới chưa có người) · staffed = Có người làm (chưa tới ngày) · in_progress = Đang làm.
+ * Việc đã xong: completed (gần nhất) / past (hoàn thành trước).
+ */
+export const STEP_TONES = ['scheduled', 'staffed', 'in_progress']
+export const STEP_TONE_LABEL = { scheduled: 'Lên lịch', staffed: 'Có người làm', in_progress: 'Đang làm' }
+
+export const stepToneOf = (record) => {
+  if (!isTaskActive(record?.status)) return taskStatusKey(record?.status)
+  return STEP_TONES[Math.min(maintenanceStep(record), 2)] || 'scheduled'
+}
+
 export const roundToneLabel = (tone) => {
   if (tone === 'past') return 'Hoàn thành trước'
+  if (STEP_TONE_LABEL[tone]) return STEP_TONE_LABEL[tone]
   return taskStatusLabel(tone)
 }
+
+/** Đếm việc chưa xong theo bước → «Đang làm · 1 · Lên lịch · 2» (bước sau trước) */
+export const stepCountsOf = (items = []) => {
+  const counts = { scheduled: 0, staffed: 0, in_progress: 0 }
+  items.forEach((item) => {
+    const tone = item.roundTone || stepToneOf(item)
+    if (counts[tone] != null) counts[tone] += 1
+  })
+  return counts
+}
+
+export const stepSummary = (counts) => ['in_progress', 'staffed', 'scheduled']
+  .filter((tone) => counts[tone] > 0)
+  .map((tone) => `${STEP_TONE_LABEL[tone]} · ${counts[tone]}`)
+  .join(' · ')
+
+/** Bước «nặng» nhất để tô màu nhóm: đi xa nhất trong quy trình */
+export const leadStepTone = (counts) => ['in_progress', 'staffed', 'scheduled'].find((tone) => counts[tone] > 0) || null
 
 const buildingKeyOf = (record) => (
   record?.building != null ? `id:${record.building}` : `name:${record?.building_name || 'none'}`
@@ -58,7 +91,7 @@ const decorateRounds = (items) => {
   const active = currentItems.filter((item) => isTaskActive(item.status))
   return currentItems.map((item) => {
     const key = taskStatusKey(item.status)
-    let roundTone = key
+    let roundTone = key === 'in_progress' ? stepToneOf(item) : key
     if (key === 'completed') {
       const beforeActive = active.some((current) => compareByDate(item, current) < 0)
       const hasLater = currentItems.some((current) => compareByDate(item, current) < 0)
@@ -173,8 +206,11 @@ export const activeHeadline = (jobs = []) => {
   const sharedPeople = uniqueTexts(peopleKeys).length <= 1
     ? formatPeopleLine(jobs[0].record)
     : ''
+  const tones = uniqueTexts(jobs.map((job) => job.tone))
+  const mixedSteps = tones.length > 1
   const chips = jobs.map((job) => {
     const parts = [job.systemName, formatRoundLabel(job.record)]
+    if (mixedSteps && job.tone) parts.push(roundToneLabel(job.tone))
     if (!sharedRange) {
       const range = compactTaskRange(job.record)
       if (range) parts.push(range)
@@ -192,6 +228,9 @@ export const activeHeadline = (jobs = []) => {
     chips,
     meta: [sharedRange, sharedPeople].filter(Boolean).join(' · '),
     jobs,
+    // Tên khối: cùng một bước → tên bước; nhiều bước → «Chưa hoàn thành»
+    label: mixedSteps ? 'Chưa hoàn thành' : roundToneLabel(tones[0] || 'in_progress'),
+    tone: mixedSteps ? (['in_progress', 'staffed', 'scheduled'].find((t) => tones.includes(t)) || 'in_progress') : (tones[0] || 'in_progress'),
   }
 }
 
@@ -263,6 +302,7 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
 
     const allItems = systems.flatMap((system) => system.items)
     const activeItems = allItems.filter((item) => isTaskActive(item.status))
+    const stepCounts = stepCountsOf(activeItems)
     const idleKeys = new Set(allItems.map((item) => taskStatusKey(item.status)))
     let idleLabel = 'Không có việc đang làm'
     if (idleKeys.has('pending') && idleKeys.has('completed')) idleLabel = 'Chờ thực hiện · Hoàn thành'
@@ -271,7 +311,7 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
     const activeJobs = systems.flatMap((system) => (
       system.items
         .filter((item) => isTaskActive(item.status))
-        .map((record) => ({ record, systemName: system.systemName }))
+        .map((record) => ({ record, systemName: system.systemName, tone: record.roundTone || stepToneOf(record) }))
     ))
     let spotlight = null
     systems.forEach((system) => {
@@ -294,8 +334,13 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
       categoryName: building.categoryName,
       systems,
       taskCount: allItems.length,
+      // activeCount / hasActive = việc chưa xong (mọi bước); bước của từng việc ở stepCounts
       activeCount: activeItems.length,
       hasActive: activeItems.length > 0,
+      stepCounts,
+      stepLabel: stepSummary(stepCounts),
+      stepTone: leadStepTone(stepCounts),
+      workingCount: stepCounts.in_progress,
       idleLabel,
       spotlight,
       headline: activeHeadline(activeJobs),
@@ -323,7 +368,7 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
 
 /** Tông hiện tại của một hệ: đang làm nếu có việc đang làm, không thì tông của mốc mới nhất */
 export const systemCurrentTone = (system) => {
-  if (system.activeCount > 0) return 'in_progress'
+  if (system.activeCount > 0) return leadStepTone(stepCountsOf(system.items.filter((i) => isTaskActive(i.status)))) || 'in_progress'
   const last = system.items[system.items.length - 1]
   return last ? (last.roundTone || taskStatusKey(last.status)) : 'pending'
 }
@@ -349,7 +394,14 @@ export const buildSiteMatrix = (building) => {
       const key = Number.isFinite(dot) ? `d${dot}` : 'none'
       ;(cells[key] = cells[key] || []).push(item)
     })
-    return { key: system.key, systemName: system.systemName, activeCount: system.activeCount, cells }
+    const counts = stepCountsOf(system.items.filter((i) => isTaskActive(i.status)))
+    return {
+      key: system.key,
+      systemName: system.systemName,
+      activeCount: system.activeCount,
+      stepLabel: stepSummary(counts),
+      cells,
+    }
   })
   return { columns, rows }
 }

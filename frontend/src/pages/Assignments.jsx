@@ -2729,7 +2729,10 @@ const Assignments = () => {
             onSelect={handleSelectDispatchKpi}
           />
 
-          <SummaryList items={dispatchSummary} activeKey={dispatchKpiKey} onSelect={handleSelectDispatchKpi} />
+          {/* Dòng «N CT sắp bắt đầu» nằm bên phải hàng chọn kiểu xem; bảng Cần điều phối mở (không có hàng đó) thì để riêng */}
+          {needState && (
+            <SummaryList items={dispatchSummary} activeKey={dispatchKpiKey} onSelect={handleSelectDispatchKpi} />
+          )}
 
           {/* Theo công trình / Danh sách: thẻ đang xem hiện trên thanh lọc */}
           {!needState && filters.attention && !filtersApply && (
@@ -2771,15 +2774,20 @@ const Assignments = () => {
               value={maintenanceView}
               onChange={changeMaintenanceView}
               options={dispatchViewOptions}
-              extra={maintenanceView === 'queue' ? (
-                <Input.Search
-                  allowClear
-                  placeholder="Tìm công trình, hệ thống, người…"
-                  value={queueKeyword}
-                  onChange={(e) => setQueueKeyword(e.target.value)}
-                  aria-label="Tìm việc trong hàng đợi"
-                />
-              ) : null}
+              extra={(
+                <>
+                  {maintenanceView === 'queue' && (
+                    <Input.Search
+                      allowClear
+                      placeholder="Tìm công trình, hệ thống, người…"
+                      value={queueKeyword}
+                      onChange={(e) => setQueueKeyword(e.target.value)}
+                      aria-label="Tìm việc trong hàng đợi"
+                    />
+                  )}
+                  <SummaryList items={dispatchSummary} activeKey={dispatchKpiKey} onSelect={handleSelectDispatchKpi} />
+                </>
+              )}
             />
           )}
 

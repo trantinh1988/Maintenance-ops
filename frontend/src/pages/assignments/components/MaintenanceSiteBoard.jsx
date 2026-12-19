@@ -10,6 +10,8 @@ import {
   FilePdfOutlined,
   PlayCircleFilled,
   RightOutlined,
+  UserAddOutlined,
+  UserOutlined,
 } from '@ant-design/icons'
 import { TONE } from '../../../theme'
 import useIsMobile from '../../../hooks/useIsMobile'
@@ -23,8 +25,8 @@ import {
   isTaskActive,
   roundToneLabel,
   shortTaskDate,
+  stepToneOf,
   systemCurrentTone,
-  taskStatusKey,
 } from '../maintenanceBoardModel'
 import { MobileDetailBar, MobileSheet, MobileSystemCards, readScroll, restoreScroll } from '../../../components/siteBoard/SiteBoardMobile'
 import './maintenanceSiteBoard.css'
@@ -34,27 +36,32 @@ import './maintenanceSiteBoard.css'
  * khối Đang làm và ma trận Hệ thống × Đợt. Dữ liệu = groupMaintenanceBoard (kỳ hợp đồng hiện tại, cùng luật
  * tông "Hoàn thành trước"); nút Xem / Sửa / Xóa / Hoàn thành / Xuất gọi đúng handler của trang.
  */
+// 4 bước (cùng cột Bước của Danh sách): Lên lịch = cam (cần xếp người) · Có người làm = xám · Đang làm = xanh
 const TONE_OF = {
+  scheduled: TONE.warning,
+  staffed: TONE.neutral,
   in_progress: TONE.info,
   pending: TONE.warning,
   completed: TONE.success,
   past: TONE.accent,
 }
-const TAG_COLOR = { in_progress: 'processing', completed: 'success', pending: 'warning', past: 'purple' }
+const TAG_COLOR = { scheduled: 'warning', staffed: 'default', in_progress: 'processing', completed: 'success', pending: 'warning', past: 'purple' }
 const LEGEND = [
+  ['scheduled', 'Lên lịch'],
+  ['staffed', 'Có người làm'],
   ['in_progress', 'Đang làm'],
-  ['pending', 'Chờ thực hiện'],
   ['past', 'Hoàn thành trước'],
   ['completed', 'Hoàn thành gần nhất'],
 ]
 
 const fold = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-const toneOf = (record) => record.roundTone || taskStatusKey(record.status)
+const toneOf = (record) => record.roundTone || stepToneOf(record)
 const toneStyle = (tone) => ({ '--msb-tone': (TONE_OF[tone] || TONE.neutral).color, '--msb-tone-bg': (TONE_OF[tone] || TONE.neutral).bg })
 
 const ToneIcon = ({ tone }) => {
   if (tone === 'in_progress') return <PlayCircleFilled />
-  if (tone === 'pending') return <ClockCircleOutlined />
+  if (tone === 'staffed') return <UserOutlined />
+  if (tone === 'scheduled' || tone === 'pending') return <ClockCircleOutlined />
   return <CheckOutlined />
 }
 
@@ -74,8 +81,10 @@ const TaskPopover = ({ record, canEdit, canDelete, onView, onEdit, onComplete, o
       <div className="msb-pop-line"><span className="wqp-muted">Thực hiện: </span>{names || '—'}</div>
       <Space wrap size={6} className="msb-pop-actions">
         <Button size="small" icon={<EyeOutlined />} onClick={run(onView)}>Xem</Button>
-        {canEdit && <Button size="small" icon={<EditOutlined />} onClick={run(onEdit)}>Sửa</Button>}
-        {canEdit && isTaskActive(record.status) && (
+        {canEdit && (tone === 'scheduled'
+          ? <Button size="small" type="primary" icon={<UserAddOutlined />} onClick={run(onEdit)}>Xếp người</Button>
+          : <Button size="small" icon={<EditOutlined />} onClick={run(onEdit)}>Sửa</Button>)}
+        {canEdit && tone === 'in_progress' && (
           <Button size="small" type="primary" icon={<CheckOutlined />} onClick={run(onComplete)}>Xác nhận hoàn thành</Button>
         )}
         {canDelete && (
@@ -114,8 +123,11 @@ const SiteListItem = ({ building, selected, onSelect, mobile }) => (
           ))}
           {building.systems.length > 6 && <span className="wqp-muted">+{building.systems.length - 6}</span>}
         </span>
-        <span className={`msb-site-status${building.hasActive ? ' is-active' : ''}`}>
-          {building.hasActive ? `Đang làm · ${building.activeCount}` : building.idleLabel}
+        <span
+          className={`msb-site-status${building.hasActive ? ' is-active' : ''}`}
+          style={building.stepTone ? { color: (TONE_OF[building.stepTone] || TONE.info).color } : undefined}
+        >
+          {building.hasActive ? building.stepLabel : building.idleLabel}
         </span>
       </span>
       {mobile && <RightOutlined className="msb-site-chevron" />}
@@ -140,8 +152,15 @@ const SiteDetail = ({
   const [sheetRecord, setSheetRecord] = useState(null)
   const matrix = useMemo(() => buildSiteMatrix(building), [building])
   const records = building.systems.flatMap((system) => system.items)
-  const activeRecords = records.filter((item) => isTaskActive(item.status))
+  // Xác nhận hoàn thành chỉ cho việc ở bước Đang làm; việc Lên lịch (lưới trống) → Xếp người
+  const activeRecords = records.filter((item) => toneOf(item) === 'in_progress')
+  const toStaff = records.filter((item) => isTaskActive(item.status) && toneOf(item) === 'scheduled')
   const headline = building.headline
+  const staffButton = canEdit && activeRecords.length === 0 && toStaff.length > 0 ? (
+    <Button type="primary" icon={<UserAddOutlined />} onClick={() => onEdit?.(toStaff[0])}>
+      {toStaff.length > 1 ? `Xếp người (${toStaff.length} hệ)` : 'Xếp người'}
+    </Button>
+  ) : null
   const exportButtons = (
     <>
       <Tooltip title="Xuất Excel">
@@ -177,9 +196,9 @@ const SiteDetail = ({
           extra={exportButtons}
         />
         {headline ? (
-          <div className="msb-active" style={toneStyle('in_progress')}>
+          <div className="msb-active" style={toneStyle(headline.tone)}>
             <div className="msb-active-main">
-              <span className="msb-active-label">Đang làm</span>
+              <span className="msb-active-label">{headline.label}</span>
               <span className="msb-active-chips">
                 {headline.chips.map((chip) => <span className="msb-chip" key={chip.key}>{chip.label}</span>)}
               </span>
@@ -200,6 +219,7 @@ const SiteDetail = ({
                 </Button>
               </Popconfirm>
             )}
+            {staffButton}
           </div>
         ) : (
           <div className="msb-idle wqp-muted">{building.idleLabel}</div>
@@ -208,7 +228,7 @@ const SiteDetail = ({
           matrix={matrix}
           showEmpty
           rowTone={(row) => (row.activeCount ? 'active' : null)}
-          rowMeta={(row) => (row.activeCount ? `Đang làm · ${row.activeCount}` : null)}
+          rowMeta={(row) => (row.activeCount ? row.stepLabel : null)}
           renderChip={(record, col) => {
             const tone = toneOf(record)
             return (
@@ -261,9 +281,9 @@ const SiteDetail = ({
       </div>
 
       {headline ? (
-        <div className="msb-active" style={toneStyle('in_progress')}>
+        <div className="msb-active" style={toneStyle(headline.tone)}>
           <div className="msb-active-main">
-            <span className="msb-active-label">Đang làm</span>
+            <span className="msb-active-label">{headline.label}</span>
             <span className="msb-active-chips">
               {headline.chips.map((chip) => <span className="msb-chip" key={chip.key}>{chip.label}</span>)}
             </span>
@@ -284,6 +304,7 @@ const SiteDetail = ({
               </Button>
             </Popconfirm>
           )}
+          {staffButton}
         </div>
       ) : (
         <div className="msb-idle wqp-muted">{building.idleLabel}</div>
@@ -465,7 +486,7 @@ const MaintenanceSiteBoard = ({
             onChange={setScope}
             options={[
               { label: `Tất cả · ${buildings.length}`, value: 'all' },
-              { label: `Đang làm · ${activeTotal}`, value: 'active' },
+              { label: `Chưa xong · ${activeTotal}`, value: 'active' },
             ]}
           />
         </div>
