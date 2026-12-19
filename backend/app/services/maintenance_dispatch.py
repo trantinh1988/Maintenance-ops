@@ -11,17 +11,26 @@ Hai câu hỏi người điều phối cần trả lời mỗi sáng:
    - `upcoming`: đang thực hiện, bắt đầu trong 7 ngày tới;
    - `late`: đã qua ngày kết thúc mà chưa xác nhận Hoàn thành;
    - `no_staff`: đang thực hiện mà chưa có ai trên lưới phân công theo ngày.
+
+**4 bước của một việc bảo trì** (một nguồn cho thẻ bước Điều phối, Kế hoạch, Tổng quan, Dashboard —
+FE mirror `maintenanceQueueModel.maintenanceStepFromParts`; tuần tự, không nhảy bước):
+   - `step_scheduled` Lên lịch = đã lưu, lưới phân công theo ngày chưa có ai (= `no_staff`, kể cả đã tới ngày);
+   - `step_staffed` Có người làm = lưới có người, chưa tới ngày bắt đầu;
+   - `step_working` Đang làm = lưới có người + đã tới ngày bắt đầu, chưa xác nhận Hoàn thành;
+   - `step_done` Hoàn thành = đã xác nhận, ngày kết thúc trong tháng này (thẻ đếm tháng này).
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
-from typing import Optional
+from datetime import date, datetime, time, timedelta
+from typing import Iterable, Optional
 
 from django.db.models import Exists, OuterRef, Q
+from django.utils import timezone
 
 ACTIVE_TASK_STATUSES = ('in_progress', 'active')
 UPCOMING_DAYS = 7
-TASK_ATTENTIONS = ('active', 'today', 'upcoming', 'late', 'no_staff')
+STEP_ATTENTIONS = ('step_scheduled', 'step_staffed', 'step_working', 'step_done')
+TASK_ATTENTIONS = ('active', 'today', 'upcoming', 'late', 'no_staff') + STEP_ATTENTIONS
 NEED_LIST_LIMIT = 200
 
 
@@ -29,6 +38,48 @@ def _no_staff_exists():
     from app.models import PersonnelTaskDailyStaffing
 
     return Exists(PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=OuterRef('pk')))
+
+
+def has_staff_exists():
+    """Annotation: việc có ít nhất một ô trên lưới phân công theo ngày."""
+    return _no_staff_exists()
+
+
+def staffed_task_ids(task_ids: Iterable) -> set:
+    """Id việc (trong `task_ids`) có người trên lưới phân công theo ngày — một truy vấn."""
+    from app.models import PersonnelTaskDailyStaffing
+
+    ids = {int(i) for i in task_ids if i}
+    if not ids:
+        return set()
+    return set(
+        PersonnelTaskDailyStaffing.objects.filter(personnel_task_id__in=ids)
+        .values_list('personnel_task_id', flat=True).distinct()
+    )
+
+
+def _day_start(d: date):
+    """Mốc 00:00 giờ địa phương (không dùng __date: MySQL thiếu bảng múi giờ → CONVERT_TZ NULL)."""
+    dt = datetime.combine(d, time.min)
+    return timezone.make_aware(dt) if timezone.is_aware(timezone.now()) else dt
+
+
+def _step_qs(qs, attention: str, today: date):
+    active = qs.filter(status__in=ACTIVE_TASK_STATUSES)
+    tomorrow = _day_start(today + timedelta(days=1))
+    if attention == 'step_scheduled':
+        return active.filter(~_no_staff_exists())
+    if attention == 'step_staffed':
+        return active.filter(_no_staff_exists()).filter(
+            Q(execution_date__isnull=True) | Q(execution_date__gte=tomorrow)
+        )
+    if attention == 'step_working':
+        return active.filter(_no_staff_exists()).filter(execution_date__lt=tomorrow)
+    if attention == 'step_done':
+        month_start = _day_start(today.replace(day=1))
+        next_month = _day_start((today.replace(day=28) + timedelta(days=4)).replace(day=1))
+        return qs.filter(status='completed', end_date__gte=month_start, end_date__lt=next_month)
+    return qs
 
 
 def task_attention_q(attention: str, today: Optional[date] = None) -> Optional[Q]:
@@ -56,6 +107,8 @@ def task_attention_q(attention: str, today: Optional[date] = None) -> Optional[Q
 def filter_tasks_attention(qs, attention: str, today: Optional[date] = None):
     if attention == 'no_staff':
         return qs.filter(status__in=ACTIVE_TASK_STATUSES).filter(~_no_staff_exists())
+    if attention in STEP_ATTENTIONS:
+        return _step_qs(qs, attention, today or date.today())
     q = task_attention_q(attention, today)
     return qs.filter(q) if q is not None else qs
 
@@ -157,6 +210,7 @@ def build_dispatch_summary(user, today: Optional[date] = None, can_view_rounds: 
         'due_buildings': summary['due_buildings'],
         'in_progress_buildings': summary['in_progress_buildings'],
         'in_progress_started_buildings': summary['in_progress_started_buildings'],
+        'scheduled_buildings': summary['scheduled_buildings'],
     }
     payload['need'] = need[:NEED_LIST_LIMIT]
     payload['rows'] = rows

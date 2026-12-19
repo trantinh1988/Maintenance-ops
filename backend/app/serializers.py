@@ -1827,6 +1827,8 @@ class PersonnelTaskSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.
     zone_name = serializers.SerializerMethodField()
     assignments = serializers.SerializerMethodField()
     daily_staffing = serializers.SerializerMethodField()
+    # Lưới phân công theo ngày có ≥ 1 người — bước Lên lịch → Có người làm (maintenance_dispatch, đầu file)
+    has_staff = serializers.SerializerMethodField()
     # Đảm bảo excluded_dates / excluded_date_notes luôn có trong response (cho Lịch công tác - trạng thái Đang tạm ngừng)
     excluded_dates = serializers.JSONField(required=False, allow_null=True, default=list)
     excluded_date_notes = serializers.JSONField(required=False, allow_null=True, default=dict)
@@ -1859,6 +1861,20 @@ class PersonnelTaskSerializer(CustomerFieldMixin, PlannedDaysMixin, serializers.
             }
             for assignment in assignments
         ]
+
+    def get_has_staff(self, obj):
+        annotated = getattr(obj, '_has_staff', None)
+        if annotated is not None:
+            return bool(annotated)
+        if not getattr(obj, 'pk', None):
+            return False
+        cache = getattr(obj, '_prefetched_objects_cache', None) or {}
+        if 'daily_staffing' in cache:
+            return bool(cache['daily_staffing'])
+        try:
+            return obj.daily_staffing.exists()
+        except Exception:
+            return None
 
     def get_daily_staffing(self, obj):
         """Lịch phân công theo ngày (embed cho Lịch công tác / form edit)."""

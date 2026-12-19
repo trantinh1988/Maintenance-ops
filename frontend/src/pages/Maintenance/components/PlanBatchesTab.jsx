@@ -347,7 +347,7 @@ export default function PlanBatchesTab() {
           value: batchFilters.trang_thai,
           options: [
             { value: 'planned', label: 'Chưa làm' },
-            { value: 'in_progress', label: 'Đang làm' },
+            { value: 'in_progress', label: 'Đã điều phối (chưa xong)' },
             { value: 'done', label: 'Đã xong' },
           ],
           onChange: (v) => {
@@ -391,7 +391,7 @@ export default function PlanBatchesTab() {
       <Col xs={6} sm={6} md={6}>
         <MaintenanceStatCard
           color="#faad14"
-          title="Đang làm"
+          title="Đã điều phối"
           value={planStatsForCurrentDotFiltered.inProgress}
           prefix={<ClockCircleOutlined />}
           onClick={() => {

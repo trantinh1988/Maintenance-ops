@@ -171,13 +171,21 @@ const buildDefaultFiltersByRoute = ({ isMaintenancePage, user }) => ({
   attention: null,
 })
 
-const DISPATCH_ATTENTIONS = ['active', 'today', 'upcoming', 'late', 'no_staff']
+const DISPATCH_ATTENTIONS = [
+  'active', 'today', 'upcoming', 'late', 'no_staff',
+  'step_scheduled', 'step_staffed', 'step_working', 'step_done',
+]
 const DISPATCH_ATTENTION_LABELS = {
-  active: 'Đang thực hiện',
+  active: 'Chưa hoàn thành (mọi bước)',
   today: 'Làm hôm nay',
   upcoming: 'Sắp bắt đầu trong 7 ngày',
   late: 'Quá ngày kết thúc, chưa xác nhận Hoàn thành',
-  no_staff: 'Đang thực hiện nhưng chưa có nhân sự trên lưới',
+  no_staff: 'Lên lịch — lưới chưa có người',
+  // 4 bước (backend maintenance_dispatch: step_*) — cùng luật cột Bước
+  step_scheduled: 'Bước Lên lịch — lưới chưa có người',
+  step_staffed: 'Bước Có người làm — chưa tới ngày bắt đầu',
+  step_working: 'Bước Đang làm — có người, đã tới ngày',
+  step_done: 'Hoàn thành tháng này',
 }
 const NEED_STATES = ['overdue', 'due', 'all']
 
@@ -2425,7 +2433,7 @@ const Assignments = () => {
       value: dispatchTasks.today,
       suffix: 'việc',
       tone: dispatchTasks.today ? 'info' : 'neutral',
-      hint: `${dispatchTasks.active ?? 0} việc đang thực hiện`,
+      hint: `Hôm nay nằm trong khoảng ngày làm · ${dispatchTasks.active ?? 0} việc chưa hoàn thành (mọi bước)`,
     },
     dispatchRounds && {
       key: 'need:due',
@@ -2436,20 +2444,48 @@ const Assignments = () => {
       hint: `${dispatchRounds.need_due_buildings} chưa điều phối · nên lên lịch trước`,
     },
   ].filter(Boolean)
-  const dispatchSummary = [
-    dispatchRounds && {
-      key: 'attention:active',
-      label: <>Đang làm: <b>{dispatchRounds.in_progress_buildings}</b> CT</>,
+  // Thẻ theo 4 bước (Lên lịch → Có người làm → Đang làm → Hoàn thành), cùng luật cột «Bước» của danh sách:
+  // Đang làm = lưới có người + đã tới ngày bắt đầu (trước đây «Đang làm» đếm mọi việc đã điều phối)
+  const dispatchStepTiles = [
+    {
+      key: 'attention:step_scheduled',
+      label: '1 · Lên lịch',
+      value: dispatchTasks.step_scheduled,
+      suffix: 'việc',
+      tone: dispatchTasks.step_scheduled ? 'warning' : 'neutral',
+      hint: 'Đã lưu việc, lưới phân công theo ngày chưa có người — mở việc để xếp người',
     },
+    {
+      key: 'attention:step_staffed',
+      label: '2 · Có người làm',
+      value: dispatchTasks.step_staffed,
+      suffix: 'việc',
+      tone: 'neutral',
+      hint: 'Lưới đã có người, chưa tới ngày bắt đầu — tự sang Đang làm từ ngày bắt đầu',
+    },
+    {
+      key: 'attention:step_working',
+      label: '3 · Đang làm',
+      value: dispatchTasks.step_working,
+      suffix: 'việc',
+      tone: dispatchTasks.step_working ? 'info' : 'neutral',
+      hint: dispatchRounds
+        ? `Có người + đã tới ngày, chưa xác nhận Hoàn thành · ${dispatchRounds.in_progress_buildings ?? 0} công trình (cùng số «Đang làm» của Kế hoạch)`
+        : 'Có người + đã tới ngày, chưa xác nhận Hoàn thành',
+    },
+    {
+      key: 'attention:step_done',
+      label: '4 · Hoàn thành tháng này',
+      value: dispatchTasks.step_done,
+      suffix: 'việc',
+      tone: dispatchTasks.step_done ? 'success' : 'neutral',
+      hint: 'Đã xác nhận Hoàn thành, ngày kết thúc trong tháng này',
+    },
+  ]
+  const dispatchSummary = [
     {
       key: 'attention:upcoming',
       label: <><b>{dispatchTasks.upcoming ?? 0}</b> việc sắp bắt đầu ({dispatchData?.upcoming_days ?? 7} ngày)</>,
-    },
-    dispatchTasks.no_staff > 0 && {
-      key: 'attention:no_staff',
-      chip: true,
-      tone: 'warning',
-      label: `${dispatchTasks.no_staff} việc chưa có nhân sự →`,
     },
   ].filter(Boolean)
 
@@ -2683,6 +2719,14 @@ const Assignments = () => {
 
           <KpiFilterCards
             items={dispatchTiles}
+            loading={dispatchLoading && !dispatchData}
+            activeKey={dispatchKpiKey}
+            onSelect={handleSelectDispatchKpi}
+          />
+
+          <KpiFilterCards
+            label="Theo bước"
+            items={dispatchStepTiles}
             loading={dispatchLoading && !dispatchData}
             activeKey={dispatchKpiKey}
             onSelect={handleSelectDispatchKpi}

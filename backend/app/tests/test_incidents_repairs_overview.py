@@ -247,7 +247,15 @@ class DispatchTaskAttentionTests(_Base):
         with mock.patch('app.services.maintenance_overview.load_batches', return_value=[]):
             res = self.client.get('/api/maintenance-overview/dispatch/', {'cache_ttl': 0})
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data['tasks'], {'active': 4, 'today': 2, 'upcoming': 1, 'late': 1, 'no_staff': 1})
+        tasks = res.data['tasks']
+        self.assertEqual(
+            {k: tasks[k] for k in ('active', 'today', 'upcoming', 'late', 'no_staff')},
+            {'active': 4, 'today': 2, 'upcoming': 1, 'late': 1, 'no_staff': 1},
+        )
+        # 4 bước: chưa có người = Lên lịch · có người chưa tới ngày = Có người làm · có người đã tới ngày = Đang làm
+        self.assertEqual(
+            (tasks['step_scheduled'], tasks['step_staffed'], tasks['step_working']), (1, 1, 2),
+        )
         self.assertEqual(res.data['rounds']['need_total'], 0)
 
 

@@ -113,9 +113,11 @@ class ScheduleStateTests(SimpleTestCase):
         summary = compliance_summary([row])
         self.assertEqual(summary['overdue_scheduled_buildings'], 1)
         self.assertEqual(summary['overdue_unplanned_buildings'], 0)
-        # Đang làm = có việc trên Điều phối (kể cả lịch tới); chưa tới ngày làm nên chưa "đã bắt đầu"
-        self.assertEqual(summary['in_progress_buildings'], 1)
+        # Đang làm = bước Đang làm (có người + đã tới ngày làm); chưa tới ngày làm → «đã lên lịch»
+        self.assertEqual(summary['in_progress_buildings'], 0)
         self.assertEqual(summary['in_progress_started_buildings'], 0)
+        self.assertEqual(summary['scheduled_buildings'], 1)
+        self.assertEqual(row['step'], 'staffed')
 
     def test_expired_contract_is_not_overdue(self):
         batches = _contract(['done', 'planned', 'planned', 'planned'], end_date_hd='2026-10-05')

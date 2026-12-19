@@ -1282,7 +1282,7 @@ const MaintenancePage = () => {
         
         const statusText = {
           planned: 'Chưa làm',
-          in_progress: 'Đang làm',
+          in_progress: 'Đã điều phối',
           done: 'Đã xong',
         }[newStatus] || newStatus
         
@@ -1994,7 +1994,7 @@ const MaintenancePage = () => {
 
   const planBatchStatusFilterLabel = useMemo(() => ({
     planned: 'Chưa làm',
-    in_progress: 'Đang làm',
+    in_progress: 'Đã điều phối (chưa xong)',
     done: 'Đã xong',
   }[batchFilters.trang_thai] || batchFilters.trang_thai), [batchFilters.trang_thai])
 

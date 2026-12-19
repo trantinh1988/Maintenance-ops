@@ -14,6 +14,9 @@ function roundTip(r) {
       {r.owed && r.status !== 'owed' && <div>Làm bù sau khi HĐ hết hạn</div>}
       {r.status === 'done' && <div>Làm xong {formatDate(r.done_date || r.start)}</div>}
       {['scheduled', 'scheduled_late', 'in_progress'].includes(r.status) && <div>Lịch làm {formatDate(r.start)}</div>}
+      {['scheduled', 'scheduled_late'].includes(r.status) && r.has_staff != null && (
+        <div>{r.has_staff ? 'Có người làm — chưa tới ngày bắt đầu' : 'Lên lịch — lưới chưa có người'}</div>
+      )}
       {r.waiver && (
         <div>
           {r.waiver.kind_label}: {r.waiver.reason}
