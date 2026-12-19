@@ -1361,6 +1361,14 @@ const Assignments = () => {
     return '-'
   }
 
+  // Bảo trì: cột Trạng thái của file xuất = bước 4 bước (cùng tab Danh sách: Lên lịch · Có người làm · Đang làm ·
+  // Hoàn thành, trễ = Quá ngày kết thúc) — không dùng `status` thô (mọi việc đã điều phối đều in_progress)
+  const exportStatusLabel = (item) => (
+    item?.work_type === 'maintenance' || (isMaintenancePage && item?.work_type !== 'incident')
+      ? maintenanceListRow(item).stepLabel
+      : getStatusLabel(item?.status, item?.work_type)
+  )
+
   const buildListExportRows = (data) => {
     if (isMaintenancePage) {
       return data.map((item, index) => {
@@ -1377,7 +1385,7 @@ const Assignments = () => {
           item.building_name || '-',
           item.system_type_name || '-',
           item.so_thu_tu_dot ? `Đợt ${item.so_thu_tu_dot}` : '-',
-          getStatusLabel(item.status, item.work_type),
+          exportStatusLabel(item),
         ]
       })
     }
@@ -1396,7 +1404,7 @@ const Assignments = () => {
         item.assignments?.map((a) => a.user_name).join(', ') || '-',
         labor.personDaysCell,
         labor.headcountCell,
-        getStatusLabel(item.status, item.work_type),
+        exportStatusLabel(item),
         item.description || '-',
       ]
     })
@@ -1490,7 +1498,7 @@ const Assignments = () => {
             ['Công trình', assignment.building_name || '-'],
             ['Hệ thống', assignment.system_type_name || '-'],
             ['Người phụ trách', assignment.leader_name || '-'],
-            ['Trạng thái', getStatusLabel(assignment.status, assignment.work_type)],
+            ['Trạng thái', exportStatusLabel(assignment)],
           ],
         },
         { title: 'Nhân sự & ngày công', fields: laborFields },
@@ -1515,7 +1523,7 @@ const Assignments = () => {
             ['Hệ thống', assignment.system_type_name || '-'],
             ['Đợt', assignment.so_thu_tu_dot ? `Đợt ${assignment.so_thu_tu_dot}` : '-'],
             ['Người phụ trách', assignment.leader_name || '-'],
-            ['Trạng thái', getStatusLabel(assignment.status, assignment.work_type)],
+            ['Trạng thái', exportStatusLabel(assignment)],
           ],
         },
         { title: 'Nhân sự & ngày công', fields: laborFields },
@@ -1540,7 +1548,7 @@ const Assignments = () => {
           ['Ngày thực hiện', formatExportDateTime(assignment.execution_date)],
           ['Ngày kết thúc', formatExportDateTime(assignment.end_date)],
           ['Người phụ trách', assignment.leader_name || '-'],
-          ['Trạng thái', getStatusLabel(assignment.status, assignment.work_type)],
+          ['Trạng thái', exportStatusLabel(assignment)],
         ],
       },
       { title: 'Nhân sự & ngày công', fields: laborFields },
@@ -1788,7 +1796,7 @@ const Assignments = () => {
         headerHtml,
         metaItems: [
           { label: 'Công trình', value: enriched.building_name || '-' },
-          { label: 'Trạng thái', value: getStatusLabel(enriched.status, enriched.work_type) },
+          { label: 'Trạng thái', value: exportStatusLabel(enriched) },
           { label: 'Ngày xuất', value: exportDate },
         ],
         kpis: [

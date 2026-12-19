@@ -4,7 +4,7 @@ import { CustomerValue, customerDiffers } from '../../../components/customers/Si
 import { CheckOutlined, EditOutlined, PlusOutlined, SaveOutlined, TeamOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { formatStaffingLaborStats } from '../staffingUtils'
-import { MAINTENANCE_STEPS, describeMaintenanceDue, maintenanceStep } from '../maintenanceQueueModel'
+import { MAINTENANCE_STEPS, describeMaintenanceDue, maintenanceListRow, maintenanceStep } from '../maintenanceQueueModel'
 import DailyLaborDetailPanel from './DailyLaborDetailPanel'
 import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import StepProgress from '../../../components/workQueue/StepProgress'
@@ -175,9 +175,14 @@ const AssignmentDetailModal = ({
       {record && (
         <Form form={viewForm} layout="vertical" size="small">
           <div className="assignments-detail-status">
-            <StatusTag status={record.status === 'active' ? 'in_progress' : record.status}>
-              {getStatusLabel(record.status, record.work_type)}
-            </StatusTag>
+            {isMaintenance ? (
+              // Bảo trì: nhãn = bước 4 bước (status thô của việc đã điều phối luôn là «Đang làm»)
+              <StatusTag tone={maintenanceListRow(record).stepTone}>{maintenanceListRow(record).stepLabel}</StatusTag>
+            ) : (
+              <StatusTag status={record.status === 'active' ? 'in_progress' : record.status}>
+                {getStatusLabel(record.status, record.work_type)}
+              </StatusTag>
+            )}
             {due && <StatusTag tone={due.tone} title={due.title}>{due.text}</StatusTag>}
           </div>
           {isMaintenance && (
