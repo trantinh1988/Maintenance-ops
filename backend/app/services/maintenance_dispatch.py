@@ -121,6 +121,19 @@ def task_attention_counts(qs, today: Optional[date] = None) -> dict:
     return out
 
 
+def task_attention_building_counts(qs, today: Optional[date] = None) -> dict:
+    """Cùng các thẻ của `task_attention_counts` nhưng đếm công trình khác nhau (một công trình nhiều hệ
+    thống / đợt = 1) — thẻ Điều phối đếm thống nhất theo công trình như Bảo trì quá hạn / Tới hạn."""
+    today = today or date.today()
+    out = {}
+    for key in TASK_ATTENTIONS:
+        out[key] = (
+            filter_tasks_attention(qs, key, today).exclude(building_id__isnull=True)
+            .values('building_id').distinct().count()
+        )
+    return out
+
+
 def maintenance_task_queryset(user):
     from app.models import PersonnelTask
     from app.services.technician_work_access import filter_maintenance_queryset_for_user
@@ -178,12 +191,15 @@ def build_dispatch_summary(user, today: Optional[date] = None, can_view_rounds: 
     )
 
     today = today or date.today()
-    tasks = task_attention_counts(maintenance_task_queryset(user), today)
+    task_qs = maintenance_task_queryset(user)
+    tasks = task_attention_counts(task_qs, today)
     payload = {
         'today': today.isoformat(),
         'due_days': DUE_DAYS,
         'upcoming_days': UPCOMING_DAYS,
         'tasks': tasks,
+        # Cùng các thẻ, đếm công trình (một công trình nhiều hệ thống = 1)
+        'task_buildings': task_attention_building_counts(task_qs, today),
         'rounds': None,
         'need': [],
     }

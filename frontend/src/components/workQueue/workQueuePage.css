@@ -104,6 +104,60 @@
   color: var(--app-text-secondary);
 }
 
+/* KpiFilterCards compact: một hàng chia đều, thẻ thấp (trang nhiều thẻ — Điều phối bảo trì) */
+.wqp-kpis.is-compact {
+  display: grid;
+  grid-template-columns: repeat(var(--wqp-cols, 8), minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wqp-kpis.is-compact .wqp-kpi {
+  min-height: 0;
+  min-width: 0;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.wqp-kpis.is-compact .wqp-kpi-label {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.wqp-kpis.is-compact .wqp-kpi-value {
+  font-size: 24px;
+}
+
+.wqp-kpis.is-compact .wqp-kpi-suffix {
+  font-size: 12px;
+}
+
+/* Vạch ngăn nhóm: nằm giữa khoảng cách với thẻ trước */
+.wqp-kpis.is-compact .wqp-kpi.is-group-start {
+  position: relative;
+  overflow: visible;
+}
+
+.wqp-kpis.is-compact .wqp-kpi.is-group-start::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--app-border-strong);
+}
+
+@media (max-width: 1279px) {
+  .wqp-kpis.is-compact {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .wqp-kpis.is-compact .wqp-kpi.is-group-start::before {
+    display: none;
+  }
+}
+
 /* ── SummaryList ── */
 .wqp-summary {
   display: flex;
@@ -554,7 +608,8 @@ button.wqp-sum-item:hover,
 }
 
 @media (max-width: 767px) {
-  .wqp-kpis {
+  .wqp-kpis,
+  .wqp-kpis.is-compact {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;

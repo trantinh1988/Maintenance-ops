@@ -2406,10 +2406,14 @@ const Assignments = () => {
   const dispatchRounds = dispatchData?.rounds
   const dispatchTasks = dispatchData?.tasks || {}
   const dispatchHeadline = dispatchRounds
-    ? `${dispatchRounds.overdue_unplanned_buildings ?? 0} công trình quá hạn chưa điều phối · ${dispatchTasks.late ?? 0} việc quá ngày kết thúc`
+    ? `${dispatchRounds.overdue_unplanned_buildings ?? 0} công trình quá hạn chưa điều phối · ${dispatchData?.task_buildings?.late ?? dispatchTasks.late ?? 0} công trình quá ngày kết thúc`
     : null
   const dispatchKpiKey = needState ? `need:${needState}` : (filters.attention ? `attention:${filters.attention}` : null)
-  // Số trên thẻ = số dòng khi bấm (cùng luật thẻ cũ DispatchKpiCards)
+  // Mọi thẻ đếm CÔNG TRÌNH (một công trình nhiều hệ thống / đợt = 1) — cùng đơn vị với Bảo trì quá hạn / Tới hạn.
+  // Bấm thẻ việc → danh sách hiện từng việc (mỗi hệ thống · đợt một dòng), số việc ghi trong «?».
+  const dispatchBuildings = dispatchData?.task_buildings || {}
+  const taskCt = (key) => dispatchBuildings[key] ?? dispatchTasks[key]
+  const taskHint = (text, key) => `${text} · ${dispatchTasks[key] ?? 0} việc (mỗi hệ thống · đợt một việc)`
   const dispatchTiles = [
     dispatchRounds && {
       key: 'need:overdue',
@@ -2422,18 +2426,18 @@ const Assignments = () => {
     {
       key: 'attention:late',
       label: 'Quá ngày kết thúc',
-      value: dispatchTasks.late,
-      suffix: 'việc',
+      value: taskCt('late'),
+      suffix: 'CT',
       tone: dispatchTasks.late ? 'danger' : 'neutral',
-      hint: 'Chưa xác nhận hoàn thành',
+      hint: taskHint('Hết ngày làm, chưa xác nhận hoàn thành', 'late'),
     },
     {
       key: 'attention:today',
       label: 'Làm hôm nay',
-      value: dispatchTasks.today,
-      suffix: 'việc',
+      value: taskCt('today'),
+      suffix: 'CT',
       tone: dispatchTasks.today ? 'info' : 'neutral',
-      hint: `Hôm nay nằm trong khoảng ngày làm · ${dispatchTasks.active ?? 0} việc chưa hoàn thành (mọi bước)`,
+      hint: taskHint('Hôm nay nằm trong khoảng ngày làm', 'today'),
     },
     dispatchRounds && {
       key: 'need:due',
@@ -2445,47 +2449,46 @@ const Assignments = () => {
     },
   ].filter(Boolean)
   // Thẻ theo 4 bước (Lên lịch → Có người làm → Đang làm → Hoàn thành), cùng luật cột «Bước» của danh sách:
-  // Đang làm = lưới có người + đã tới ngày bắt đầu (trước đây «Đang làm» đếm mọi việc đã điều phối)
+  // Đang làm = lưới có người + đã tới ngày bắt đầu. Công trình có việc ở nhiều bước được tính ở mỗi bước đó.
   const dispatchStepTiles = [
     {
       key: 'attention:step_scheduled',
+      groupStart: true,
       label: '1 · Lên lịch',
-      value: dispatchTasks.step_scheduled,
-      suffix: 'việc',
+      value: taskCt('step_scheduled'),
+      suffix: 'CT',
       tone: dispatchTasks.step_scheduled ? 'warning' : 'neutral',
-      hint: 'Đã lưu việc, lưới phân công theo ngày chưa có người — mở việc để xếp người',
+      hint: taskHint('Đã lưu việc, lưới phân công theo ngày chưa có người — mở việc để xếp người', 'step_scheduled'),
     },
     {
       key: 'attention:step_staffed',
       label: '2 · Có người làm',
-      value: dispatchTasks.step_staffed,
-      suffix: 'việc',
+      value: taskCt('step_staffed'),
+      suffix: 'CT',
       tone: 'neutral',
-      hint: 'Lưới đã có người, chưa tới ngày bắt đầu — tự sang Đang làm từ ngày bắt đầu',
+      hint: taskHint('Lưới đã có người, chưa tới ngày bắt đầu — tự sang Đang làm từ ngày bắt đầu', 'step_staffed'),
     },
     {
       key: 'attention:step_working',
       label: '3 · Đang làm',
-      value: dispatchTasks.step_working,
-      suffix: 'việc',
+      value: taskCt('step_working'),
+      suffix: 'CT',
       tone: dispatchTasks.step_working ? 'info' : 'neutral',
-      hint: dispatchRounds
-        ? `Có người + đã tới ngày, chưa xác nhận Hoàn thành · ${dispatchRounds.in_progress_buildings ?? 0} công trình (cùng số «Đang làm» của Kế hoạch)`
-        : 'Có người + đã tới ngày, chưa xác nhận Hoàn thành',
+      hint: taskHint('Có người + đã tới ngày, chưa xác nhận Hoàn thành', 'step_working'),
     },
     {
       key: 'attention:step_done',
-      label: '4 · Hoàn thành tháng này',
-      value: dispatchTasks.step_done,
-      suffix: 'việc',
+      label: `4 · Hoàn thành T${dayjs().month() + 1}`,
+      value: taskCt('step_done'),
+      suffix: 'CT',
       tone: dispatchTasks.step_done ? 'success' : 'neutral',
-      hint: 'Đã xác nhận Hoàn thành, ngày kết thúc trong tháng này',
+      hint: taskHint('Đã xác nhận Hoàn thành, ngày kết thúc trong tháng này', 'step_done'),
     },
   ]
   const dispatchSummary = [
     {
       key: 'attention:upcoming',
-      label: <><b>{dispatchTasks.upcoming ?? 0}</b> việc sắp bắt đầu ({dispatchData?.upcoming_days ?? 7} ngày)</>,
+      label: <><b>{taskCt('upcoming') ?? 0}</b> CT sắp bắt đầu ({dispatchData?.upcoming_days ?? 7} ngày)</>,
     },
   ].filter(Boolean)
 
@@ -2717,16 +2720,10 @@ const Assignments = () => {
           </PageHeader>
 
 
+          {/* 4 thẻ cần xử lý | 4 thẻ theo bước — một hàng (hẹp hơn 1280px: 2 hàng × 4) */}
           <KpiFilterCards
-            items={dispatchTiles}
-            loading={dispatchLoading && !dispatchData}
-            activeKey={dispatchKpiKey}
-            onSelect={handleSelectDispatchKpi}
-          />
-
-          <KpiFilterCards
-            label="Theo bước"
-            items={dispatchStepTiles}
+            compact
+            items={[...dispatchTiles, ...dispatchStepTiles]}
             loading={dispatchLoading && !dispatchData}
             activeKey={dispatchKpiKey}
             onSelect={handleSelectDispatchKpi}

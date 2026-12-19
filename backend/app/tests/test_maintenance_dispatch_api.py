@@ -100,6 +100,12 @@ class DispatchStepTests(TestCase):
         self.assertEqual(tasks['step_staffed'], 1)
         self.assertEqual(tasks['step_working'], 1)
         self.assertEqual(tasks['step_done'], 1)
+        # Cùng một công trình → mỗi thẻ có việc đếm 1 công trình
+        buildings = res.data['task_buildings']
+        self.assertEqual(
+            (buildings['step_scheduled'], buildings['step_staffed'], buildings['step_working'], buildings['active']),
+            (1, 1, 1, 1),
+        )
 
     def test_list_returns_has_staff(self):
         _, staff = self.ids('active')
